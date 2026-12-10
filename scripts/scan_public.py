@@ -14,6 +14,7 @@ import subprocess
 import sys
 from collections.abc import Iterable, Iterator
 from pathlib import Path
+from typing import NoReturn
 
 _OCTET = r"(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])"
 _NB = r"(?<![0-9.])"  # 前面不是數字或點：避免把版本號的一段當成位址
@@ -72,7 +73,7 @@ PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 
 # 信箱白名單只放 noreply 位址
 _ALLOWED_ADDR = re.compile(
-    r"^(?:(?:[0-9]+\+)?[A-Za-z0-9-]+@users\.noreply\.github\.com|noreply@[A-Za-z0-9.-]+)$",
+    r"^(?:(?:[0-9]+\+)?[A-Za-z0-9-]+@users\.noreply\.github\.com|noreply@(?:github|anthropic)\.com)$",
     re.IGNORECASE,
 )
 
@@ -80,6 +81,14 @@ MEDIA_EXT = re.compile(
     r"(?i)\.(?:mp4|mov|m4v|avi|mkv|webm|onnx|task|tflite|pt|pth|ckpt|safetensors)$"
 )
 SKIP_DIRS = {".git", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache", "node_modules"}
+
+
+def _usage_error(msg: str) -> NoReturn:
+    """設定或用法錯了：印到 stderr、回 2（1 只代表有命中）。"""
+    print(f"scan_public: {msg}", file=sys.stderr)
+    sys.exit(2)
+
+
 HIST_MARK = "\x1eGCSCAN "  # git 端用 %x1e 產生；argv 不能帶 NUL
 HIST_FMT = "%x1eGCSCAN "
 
@@ -90,7 +99,7 @@ def load_denylist() -> list[tuple[str, re.Pattern[str]]]:
         return []
     path = Path(raw).expanduser()
     if not path.is_file():
-        sys.exit(f"scan_public: GC_SCAN_DENYLIST 指到的檔不存在：{path}")
+        _usage_error("GC_SCAN_DENYLIST 指到的檔不存在")  # 不印路徑：可能含帳號名
     out = []
     for line in path.read_text(encoding="utf-8").splitlines():
         s = line.strip()
@@ -145,10 +154,11 @@ def files_in_dir(root: Path) -> Iterator[Path]:
 
 
 def _git(root: Path, *args: str) -> str:
-    r = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True,
+    # core.quotepath=off：非 ASCII 檔名照原樣輸出，不包引號、不轉八進位
+    r = subprocess.run(["git", "-C", str(root), "-c", "core.quotepath=off", *args], capture_output=True, text=True,
                        encoding="utf-8", errors="replace")  # fmt: skip
     if r.returncode != 0:
-        sys.exit(f"scan_public: git {' '.join(args)} 失敗：{r.stderr.strip()}")
+        _usage_error(f"git {args[0]} 失敗：{r.stderr.strip()}")
     return r.stdout
 
 
@@ -191,7 +201,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.path:
         root = Path(args.path)
         if not root.is_dir():
-            sys.exit(f"scan_public: 不是資料夾：{root}")
+            ap.error(f"--path 不是資料夾：{root}")  # argparse 回 2
         for p in files_in_dir(root):
             hits += scan_file(p, str(p), patterns)
         scope = f"path {root}"

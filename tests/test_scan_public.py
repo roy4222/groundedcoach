@@ -79,7 +79,8 @@ def test_denylist_only_when_set(tmp_path: Path):
     assert r.returncode == 1 and "notes.md:1: [denylist]" in r.stdout
 
 
-def test_history_finds_what_was_deleted_from_worktree(tmp_path: Path):
+def _git_repo(tmp_path: Path):
+    """暫存 git repo；回傳 (repo, git)。不讀使用者的 git 設定，作者用 noreply。"""
     repo = tmp_path / "repo"
     repo.mkdir()
     env = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "HOME": str(tmp_path)}
@@ -91,6 +92,11 @@ def test_history_finds_what_was_deleted_from_worktree(tmp_path: Path):
                        capture_output=True)  # fmt: skip
 
     git("init", "-q")
+    return repo, git
+
+
+def test_history_finds_what_was_deleted_from_worktree(tmp_path: Path):
+    repo, git = _git_repo(tmp_path)
     (repo / "hosts.txt").write_text(f"pi = {PRIVATE_IP}\n")
     git("add", "hosts.txt")
     git("commit", "-q", "-m", "add hosts")
@@ -102,3 +108,29 @@ def test_history_finds_what_was_deleted_from_worktree(tmp_path: Path):
     assert r.returncode == 1
     assert "git-log:" in r.stdout and "[private-ipv4]" in r.stdout
     assert PRIVATE_IP not in r.stdout
+
+
+def test_history_finds_non_ascii_media_name(tmp_path: Path):
+    """git 預設會把非 ASCII 檔名包引號、轉八進位，副檔名就對不到。"""
+    repo, git = _git_repo(tmp_path)
+    (repo / "影片.mp4").write_bytes(b"\x00\x01")
+    git("add", "影片.mp4")
+    git("commit", "-q", "-m", "add clip")
+    git("rm", "-q", "影片.mp4")
+    git("commit", "-q", "-m", "remove clip")
+
+    assert _scan("--path", str(repo)).returncode == 0
+    r = _scan("--path", str(repo), "--history")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "影片.mp4: [media-file]" in r.stdout
+
+
+def test_usage_errors_exit_2_not_1(tmp_path: Path):
+    """1 只代表「有命中」；設定錯了要回 2，CI 才分得出來。"""
+    r = _scan("--path", str(tmp_path / "missing"))
+    assert r.returncode == 2, r.stdout + r.stderr
+
+    deny = tmp_path / "private-name" / "deny.txt"
+    r = _scan("--path", str(tmp_path), env_extra={"GC_SCAN_DENYLIST": str(deny)})
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert "private-name" not in r.stdout + r.stderr  # 不印 denylist 的路徑

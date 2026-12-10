@@ -18,6 +18,7 @@ from groundedcoach.llm.system1 import naive_coach
 from groundedcoach.schema import LLM_CALL_FIELDS
 
 TEST_KEY = "sk-or-TEST-1234"  # 短於 scan_public 的金鑰樣式門檻
+KEY_PART = TEST_KEY.removeprefix("sk-or-")  # 金鑰的一段：連部分外洩也要抓到
 
 
 @pytest.fixture
@@ -136,11 +137,11 @@ def test_key_not_leaked(monkeypatch, tmp_path, capsys, fixtures_dir, session):
     assert tuple(row) == LLM_CALL_FIELDS and row["cost_usd_reported"] == 0.00046
     out = capsys.readouterr()
     for blob in (log_text, out.out, out.err, repr(res)):
-        assert "TESTKEY-1234" not in blob
+        assert KEY_PART not in blob
 
     with pytest.raises(GCError) as ei:
         c.logger.append({**row, "text": TEST_KEY})
-    assert "TESTKEY" not in str(ei.value)
+    assert KEY_PART not in str(ei.value)
     assert len((tmp_path / "llm_calls.jsonl").read_text().splitlines()) == 1
 
 
