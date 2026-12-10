@@ -1,0 +1,12 @@
+combo,models,mean_ms_per_frame,fps
+A_retinaface+dmhead+phone_t,retinaface_480x640+dmhead_224+yolov9_t_phone_384x640,167.4,5.97
+A2_yunet640+dmhead+phone_t,yunetv2_640+dmhead_224+yolov9_t_phone_384x640,170.5,5.87
+B_wb12_256x320+dmhead+facemesh,yolox_n_wb12_256x320+dmhead_224+facemesh_v2_256,70.0,14.28
+C_retinaface+nitec+phone_t,retinaface_480x640+nitec_224+yolov9_t_phone_384x640,173.9,5.75
+D_yoloxnano416+movenet_lightning,yolox_nano_416+movenet_lightning,51.9,19.28
+E_wb12_480x640+dmhead+nitec,yolox_n_wb12_480x640+dmhead_224+nitec_224,148.5,6.73
+F_retinaface+dmhead+facemesh+phone_t+pphumanseg,retinaface_480x640+dmhead_224+facemesh_v2_256+yolov9_t_phone_384x640+pphumanseg_192,203.1,4.92
+G_wb12_256x320+mobileclip_s0,yolox_n_wb12_256x320+mobileclip_s0,110.8,9.03
+459_input (240, 320) 60.7 ms
+459_input (480, 640) 61.0 ms
+459_input (720, 1280) 62.1 ms

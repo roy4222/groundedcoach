@@ -1,0 +1,114 @@
+{
+ "session_id": "bicep_curl_34side-20261030T120000-cccc",
+ "source": {
+  "type": "file",
+  "path_or_url": "bicep_curl/bicep_curl_34side_dumbbell_kimmerle_yt-P8MNX2ocp2U.mp4",
+  "license": "CC BY (YouTube)"
+ },
+ "exercise": "bicep_curl",
+ "model": {
+  "pose": "movenet_lightning",
+  "onnx": "115L/model_float32.onnx",
+  "threads": 4
+ },
+ "rules_version": "0.1.0",
+ "counter_mode": "single_threshold",
+ "summary": {
+  "reps_counted": 7,
+  "reps_rejected": 1,
+  "duration_sec": 12.0,
+  "dominant_view": "34",
+  "mean_keypoint_conf": 0.71
+ },
+ "reps": [
+  {
+   "rep": 1,
+   "exercise": "bicep_curl",
+   "side": "right",
+   "t_start": 1.0,
+   "t_end": 3.4,
+   "counted": true,
+   "reject_reason": null,
+   "min_elbow": 52.0,
+   "max_elbow": 168.0,
+   "shoulder_rise": 0.02,
+   "trunk_swing_deg": 4.0,
+   "body_line_deg": null,
+   "min_knee": null,
+   "keypoint_conf": 0.74,
+   "view": "34",
+   "view_confidence": 0.8,
+   "visible_joints": [
+    "right_shoulder",
+    "right_elbow",
+    "right_wrist",
+    "right_hip"
+   ],
+   "flags": []
+  },
+  {
+   "rep": 2,
+   "exercise": "bicep_curl",
+   "side": "right",
+   "t_start": 3.5,
+   "t_end": 5.6,
+   "counted": true,
+   "reject_reason": null,
+   "min_elbow": 58.0,
+   "max_elbow": 165.0,
+   "shoulder_rise": 0.03,
+   "trunk_swing_deg": 12.0,
+   "body_line_deg": null,
+   "min_knee": null,
+   "keypoint_conf": 0.7,
+   "view": "34",
+   "view_confidence": 0.8,
+   "visible_joints": [
+    "right_shoulder",
+    "right_elbow",
+    "right_wrist",
+    "right_hip"
+   ],
+   "flags": [
+    "trunk_swing"
+   ]
+  },
+  {
+   "rep": 3,
+   "exercise": "bicep_curl",
+   "side": "right",
+   "t_start": 5.7,
+   "t_end": 7.1,
+   "counted": false,
+   "reject_reason": "partial_range",
+   "min_elbow": 95.0,
+   "max_elbow": 160.0,
+   "shoulder_rise": 0.01,
+   "trunk_swing_deg": 3.0,
+   "body_line_deg": null,
+   "min_knee": null,
+   "keypoint_conf": 0.69,
+   "view": "34",
+   "view_confidence": 0.8,
+   "visible_joints": [
+    "right_shoulder",
+    "right_elbow",
+    "right_wrist",
+    "right_hip"
+   ],
+   "flags": [
+    "partial_range"
+   ]
+  }
+ ],
+ "unobservable": [
+  "wrist_flexion",
+  "grip",
+  "load_kg"
+ ],
+ "perf": {
+  "e2e_fps": 18.5,
+  "pose_ms_p50": 14.1,
+  "pose_ms_p95": 19.8
+ }
+}

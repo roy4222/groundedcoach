@@ -1,0 +1,19 @@
+{
+  "session_id": "fixture-squat-side-0001",
+  "source": {"type": "file", "path_or_url": "squat/squat_side_air_squat_fixture.mp4", "license": "fixture"},
+  "exercise": "squat",
+  "model": {"pose": "movenet_lightning", "onnx": "115L/model_float32.onnx", "threads": 4},
+  "rules_version": "0.1.0",
+  "counter_mode": "hysteresis",
+  "summary": {"reps_counted": 2, "reps_rejected": 0, "duration_sec": 8.0, "dominant_view": "side", "mean_keypoint_conf": 0.72},
+  "reps": [
+    {"rep": 1, "exercise": "squat", "side": "left", "t_start": 0.8, "t_end": 3.2, "counted": true, "reject_reason": null,
+     "min_elbow": null, "max_elbow": null, "shoulder_rise": null, "trunk_swing_deg": null, "body_line_deg": 38.0, "min_knee": 92.0,
+     "keypoint_conf": 0.73, "view": "side", "view_confidence": 0.85, "visible_joints": ["left_shoulder", "left_hip", "left_knee", "left_ankle"], "flags": []},
+    {"rep": 2, "exercise": "squat", "side": "left", "t_start": 3.6, "t_end": 6.1, "counted": true, "reject_reason": null,
+     "min_elbow": null, "max_elbow": null, "shoulder_rise": null, "trunk_swing_deg": null, "body_line_deg": 40.0, "min_knee": 95.0,
+     "keypoint_conf": 0.71, "view": "side", "view_confidence": 0.84, "visible_joints": ["left_shoulder", "left_hip", "left_knee", "left_ankle"], "flags": []}
+  ],
+  "unobservable": ["spine_flexion", "lower_back_rounding", "heel_lift", "toe_alignment", "knee_valgus_from_side"],
+  "perf": {"e2e_fps": 20.0, "pose_ms_p50": 14.0, "pose_ms_p95": 19.0}
+}

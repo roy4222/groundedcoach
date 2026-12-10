@@ -1,0 +1,31 @@
+yolo11n_coco	baseline(Ultralytics,HF webnn)	det-COCO80	hf/yolo11n_webnn.onnx	{}
+yolov8n_coco	baseline(Ultralytics,HF Kalray)	det-COCO80	hf/yolov8n_kalray.onnx	{}
+yolox_nano_416	132	det-COCO80	132/yolox_nano_416x416.onnx	{}
+yolox_n_wholebody12_480x640	449	det-wholebody12	449/yolox_n_wholebody12_post_0200_1x3x480x640.onnx	{}
+yolox_n_wholebody12_256x320	449	det-wholebody12	449/yolox_n_wholebody12_post_0200_1x3x256x320.onnx	{}
+yolov9_n_wholebody25_480x640	459	det-wholebody25	459/yolov9_n_wholebody25_post_0100_1x3x480x640.onnx	{}
+yolov9_n_wholebody34_640	471	det-wholebody34	471/yolov9_n_wholebody34_post_0100_1x3x640x640.onnx	{"input_bgr":[1,3,640,640]}
+yolov9_n_wholebody34_480x640	471	det-wholebody34	471/yolov9_n_wholebody34_post_0100_1x3x640x640.onnx	{"input_bgr":[1,3,480,640]}
+yolov9_t_wholebody34_480x640	471	det-wholebody34	471/yolov9_t_wholebody34_post_0100_1x3x640x640.onnx	{"input_bgr":[1,3,480,640]}
+yolov9_s_wholebody34_480x640	471	det-wholebody34	471/yolov9_s_wholebody34_post_0100_1x3x640x640.onnx	{"input_bgr":[1,3,480,640]}
+yolov9_t_phone_384x640	461	det-phone	461/yolov9_t_phone_post_0100_1x3x384x640.onnx	{"input_bgr":[1,3,384,640]}
+gold_yolo_n_head_480x640	423	det-head	423/gold_yolo_n_head_post_0277_0.5071_1x3x480x640.onnx	{}
+yunet_120x160	144	face-det	144/face_detection_yunet_120x160.onnx	{}
+yunetv2_2023mar_640	387	face-det	387/face_detection_yunet_2023mar.onnx	{}
+retinaface_mbn025_480x640	431	face-det	431/retinaface_mbn025_with_postprocess_480x640_max20_th0.70.onnx	{}
+sixdrepnet360_224	423	head-pose	423/sixdrepnet360_1x3x224x224.onnx	{}
+dmhead_224	305	head-pose	305/dmhead_merged_N.onnx	{"input":[1,3,224,224]}
+facemesh_v2_256	410	face-landmark(478)	410/face_landmarks_detector_1x3x256x256.onnx	{}
+nitec_rs18_224	431	gaze/eye-contact	431/nitec_rs18_e20_1x3x224x224.onnx	{}
+movenet_lightning_v4_192	115	pose-17kp	115L/model_float32.onnx	{}
+movenet_thunder_v4_256	115	pose-17kp	115T/model_float32.onnx	{}
+rtmpose_hand_256	427	hand-landmark-21	427/rtmpose_hand_1x3x256x256.onnx	{}
+pphumanseg_192	196	person-seg	196/model_float32.onnx	{}
+peopleseg_256x320	466	person-seg	466/peopleseg_Nx3xHxW.onnx	{"input": [1, 3, 256, 320]}
+peopleseg_480x640	466	person-seg	466/peopleseg_Nx3xHxW.onnx	{"input": [1, 3, 480, 640]}
+depth_anything_v2_small_252	439(HF onnx-community)	depth	hf/depth_anything_v2_small.onnx	{"pixel_values":[1,3,252,252]}
+depth_anything_v2_small_518	439(HF onnx-community)	depth	hf/depth_anything_v2_small.onnx	{"pixel_values":[1,3,518,518]}
+mobileclip_s0_vision_256	HF Xenova	CLIP-img-enc	hf/mobileclip_s0_vision.onnx	{"pixel_values":[1,3,256,256]}
+clip_vitb32_vision_224	HF Xenova	CLIP-img-enc	hf/clip_vitb32_vision.onnx	{"pixel_values":[1,3,224,224]}
+clip_vitb32_vision_int8_224	HF Xenova	CLIP-img-enc	hf/clip_vitb32_vision_int8.onnx	{"pixel_values":[1,3,224,224]}
+smolvlm256m_vision_enc_512	HF SmolVLM-256M	VLM-vision-enc	hf/smolvlm256m_vision_encoder.onnx	{"pixel_values":[1,1,3,512,512],"pixel_attention_mask":[1,1,512,512]}

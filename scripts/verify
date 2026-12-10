@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# 一行入口：lint ＋ pytest。
+#   scripts/verify          完整（uv sync、ruff、全部測試；真影片不存在的測試會 skip）
+#   scripts/verify --quick  不跑 uv sync、跳過 slow 測試
+# 結束碼：0 全綠；其他＝第一個失敗步驟的結束碼。pytest 沒收到任何測試（rc 5）也算綠。
+set -u
+cd "$(dirname "$0")/.."
+QUICK=0
+[ "${1:-}" = "--quick" ] && QUICK=1
+
+step() { echo "== $*"; }
+
+if [ "$QUICK" = 0 ]; then
+  step "uv sync"
+  uv sync --quiet || { echo "verify: uv sync 失敗"; exit 1; }
+fi
+
+step "ruff check"
+uv run --no-sync ruff check . || exit $?
+step "ruff format --check"
+uv run --no-sync ruff format --check . || exit $?
+
+step "pytest"
+if [ "$QUICK" = 1 ]; then
+  uv run --no-sync pytest -q -m "not slow and not pi"
+else
+  uv run --no-sync pytest -q
+fi
+rc=$?
+if [ "$rc" = 5 ]; then echo "verify: 沒有測試被收集，視為綠"; rc=0; fi
+[ "$rc" = 0 ] && echo "verify: PASS" || echo "verify: FAIL (rc=$rc)"
+exit $rc

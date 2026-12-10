@@ -1,0 +1,12 @@
+.env
+.venv*/
+__pycache__/
+*.pyc
+/runs/
+/data/
+tests/fixtures/mcp/runs/mcp_audit.jsonl
+*.onnx
+*.mp4
+.pytest_cache/
+*.mov
+*.task

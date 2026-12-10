@@ -1,0 +1,12 @@
+{
+  "summary": "Two squats counted from the side view.",
+  "claims": [
+    {"id": "c1", "text": "You completed 2 reps", "type": "count", "evidence": [], "rule_id": null, "joint": null, "required_view": null},
+    {"id": "c2", "text": "Keep your lower back flat", "type": "form", "evidence": [], "rule_id": null, "joint": "lower_back", "required_view": null},
+    {"id": "c3", "text": "Your knees cave in", "type": "form", "evidence": [], "rule_id": "knee_valgus", "joint": "knee", "required_view": ["front"]},
+    {"id": "c4", "text": "Rep 1 reached 92 degrees at the knee", "type": "form", "evidence": [{"rep": 1, "field": "min_knee", "value": 93}], "rule_id": "depth_shallow", "joint": "knee", "required_view": ["side", "34"]}
+  ],
+  "cannot_judge": [{"topic": "lower_back_rounding", "reason": "MoveNet has no spine points"}],
+  "next_set_tip": "Same depth, steady tempo.",
+  "lang": "en"
+}
