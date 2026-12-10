@@ -1,0 +1,34 @@
+name,pinto_folder,task,file,model_mb,input,mean_ms,p50_ms,min_ms,fps,load_s,peak_rss_mb,class,status,temp_after
+yolo11n_coco,baseline(Ultralytics; HF webnn),det-COCO80,hf/yolo11n_webnn.onnx,10.7,1x3x640x640,145.78,145.79,144.67,6.86,0.05,143.8,勉強,ok,62.0
+yolov8n_coco,baseline(Ultralytics; HF Kalray),det-COCO80,hf/yolov8n_kalray.onnx,12.8,1x3x640x640,154.97,154.75,154.2,6.45,0.03,127.7,勉強,ok,64.2
+yolox_nano_416,132,det-COCO80,132/yolox_nano_416x416.onnx,3.7,1x3x416x416,34.89,34.83,34.64,28.66,0.04,84.8,跑得動,ok,63.1
+yolox_n_wholebody12_480x640,449,det-wholebody12,449/yolox_n_wholebody12_post_0200_1x3x480x640.onnx,4.4,1x3x480x640,63.15,62.93,62.62,15.83,0.04,99.7,跑得動,ok,62.6
+yolox_n_wholebody12_256x320,449,det-wholebody12,449/yolox_n_wholebody12_post_0200_1x3x256x320.onnx,3.9,1x3x256x320,13.91,13.82,13.72,71.89,0.04,78.3,跑得動,ok,62.6
+yolov9_n_wholebody25_480x640,459,det-wholebody25,459/yolov9_n_wholebody25_post_0100_1x3x480x640.onnx,2.7,1x3x1x1,58.58,58.48,58.23,17.07,0.08,91.7,跑得動,ok,63.7
+yolov9_n_wholebody34_640,471,det-wholebody34,471/yolov9_n_wholebody34_post_0100_1x3x640x640.onnx,3.2,1x3x640x640,78.57,78.47,78.24,12.73,0.1,105.2,勉強,ok,63.7
+yolov9_n_wholebody34_480x640,471,det-wholebody34,471/yolov9_n_wholebody34_post_0100_1x3x640x640.onnx,3.2,1x3x480x640,79.33,79.15,78.84,12.61,0.09,103.5,勉強,ok,64.2
+yolov9_t_wholebody34_480x640,471,det-wholebody34,471/yolov9_t_wholebody34_post_0100_1x3x640x640.onnx,8.2,1x3x480x640,155.9,155.71,155.21,6.41,0.1,135.2,勉強,ok,64.8
+yolov9_s_wholebody34_480x640,471,det-wholebody34,471/yolov9_s_wholebody34_post_0100_1x3x640x640.onnx,29.2,1x3x480x640,409.67,409.46,403.67,2.44,0.12,214.0,跑不動,ok,66.4
+yolov9_t_phone_384x640,461,det-phone,461/yolov9_t_phone_post_0100_1x3x384x640.onnx,7.8,1x3x384x640,92.72,92.47,92.08,10.79,0.08,110.0,勉強,ok,67.5
+gold_yolo_n_head_480x640,423,det-head,423/gold_yolo_n_head_post_0277_0.5071_1x3x480x640.onnx,22.6,1x3x480x640,101.19,100.54,100.21,9.88,0.07,115.2,勉強,ok,66.4
+yunet_120x160,144,face-det,144/face_detection_yunet_120x160.onnx,0.3,1x3x120x160,1.18,1.17,1.16,850.29,0.01,66.0,跑得動,ok,65.3
+yunetv2_2023mar_640,387,face-det,387/face_detection_yunet_2023mar.onnx,0.2,1x3x640x640,37.71,37.66,37.37,26.52,0.01,100.6,跑得動,ok,64.8
+retinaface_mbn025_480x640,431,face-det,431/retinaface_mbn025_with_postprocess_480x640_max20_th0.70.onnx,3.2,1x3x480x640,35.13,35.1,34.93,28.47,0.02,93.2,跑得動,ok,65.3
+sixdrepnet360_224,423,head-pose,423/sixdrepnet360_1x3x224x224.onnx,94.0,1x3x224x224,105.11,104.96,104.54,9.51,0.1,169.7,勉強,ok,65.3
+dmhead_224,305,head-pose,305/dmhead_merged_N.onnx,26.6,1x3x224x224,37.41,37.37,37.26,26.73,0.19,118.6,跑得動,ok,64.8
+facemesh_v2_256,410,face-landmark(478),410/face_landmarks_detector_1x3x256x256.onnx,5.0,1x3x256x256,14.65,14.62,14.54,68.26,0.03,77.4,跑得動,ok,64.2
+nitec_rs18_224,431,gaze/eye-contact,431/nitec_rs18_e20_1x3x224x224.onnx,44.7,1x3x224x224,44.84,44.77,44.6,22.3,0.05,114.2,跑得動,ok,65.9
+movenet_lightning_v4_192,115,pose-17kp,115L/model_float32.onnx,9.4,1x192x192x3,14.07,14.04,13.94,71.09,0.03,86.2,跑得動,ok,64.8
+movenet_thunder_v4_256,115,pose-17kp,115T/model_float32.onnx,25.1,1x3x256x256,49.12,49.1,48.88,20.36,0.05,132.0,跑得動,ok,65.3
+rtmpose_hand_256,427,hand-landmark-21,427/rtmpose_hand_1x3x256x256.onnx,55.1,1x3x256x256,71.87,71.76,71.51,13.91,0.07,133.1,勉強,ok,66.4
+pphumanseg_192,196,person-seg,196/model_float32.onnx,6.2,1x3x192x192,18.64,18.62,18.38,53.65,0.03,82.7,跑得動,ok,65.3
+peopleseg_256x320,466,person-seg,466/peopleseg_Nx3xHxW.onnx,50.2,,,,,,,,跑不動,FAIL:  index: 2 Got: 256 Expected: 192  Please fix either the inputs/outputs or the model. ,62.0
+peopleseg_480x640,466,person-seg,466/peopleseg_Nx3xHxW.onnx,50.2,,,,,,,,跑不動,FAIL:  index: 3 Got: 640 Expected: 320  Please fix either the inputs/outputs or the model. ,62.6
+depth_anything_v2_small_252,439(HF onnx-community),depth,hf/depth_anything_v2_small.onnx,99.1,1x3x252x252,307.13,305.95,304.84,3.26,0.31,245.1,跑不動,ok,67.0
+depth_anything_v2_small_518,439(HF onnx-community),depth,hf/depth_anything_v2_small.onnx,99.1,1x3x518x518,1836.45,1836.39,1832.4,0.54,0.32,426.0,跑不動,ok,66.4
+mobileclip_s0_vision_256,HF Xenova,CLIP-img-enc,hf/mobileclip_s0_vision.onnx,45.5,1x3x256x256,96.13,95.97,95.56,10.4,0.1,141.2,勉強,ok,67.0
+clip_vitb32_vision_224,HF Xenova,CLIP-img-enc,hf/clip_vitb32_vision.onnx,351.7,1x3x224x224,107.1,106.99,106.54,9.34,0.7,621.1,勉強,ok,67.5
+clip_vitb32_vision_int8_224,HF Xenova,CLIP-img-enc,hf/clip_vitb32_vision_int8.onnx,89.1,1x3x224x224,40.03,39.98,39.85,24.98,0.3,226.6,跑得動,ok,67.5
+smolvlm256m_vision_enc_512,HF SmolVLM-256M,VLM-vision-enc,hf/smolvlm256m_vision_encoder.onnx,374.3,1x1x3x512x512;1x1x512x512,2912.24,2907.71,2896.78,0.34,0.77,797.9,跑不動,ok,68.1
+yolov9_n_wholebody25_480x640(fixed),459,det-wholebody25,459/yolov9_n_wholebody25_post_0100_1x3x480x640.onnx,2.7,1x3x480x640,58.48,58.41,58.12,17.1,0.08,94.7,跑得動,ok,57.6
+peopleseg_192x320,466,person-seg,466/peopleseg_Nx3xHxW.onnx,50.2,1x3x192x320,137.51,137.32,136.74,7.27,0.09,166.0,勉強,ok,60.4

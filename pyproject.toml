@@ -1,0 +1,67 @@
+[project]
+name = "groundedcoach"
+version = "0.1.0"
+description = "說話有根據的 AI 健身教練（輔大 AI語言模型系統整合 期中專案）"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "onnxruntime>=1.20",
+    "opencv-python-headless>=4.9",
+    "numpy>=1.26",
+    "openai>=1.50",
+    "python-dotenv>=1.0",
+    "fastmcp==4.0.3",
+    "mcp==2.2.0",  # 課程要求的版本，不放寬
+    # 之後的票會用到，先宣告
+    "python-multipart>=0.0.9",
+    "jsonschema>=4.0",
+    "uvicorn>=0.30",
+    "httpx>=0.27",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+    "pandas>=2.2",
+]
+live = [
+    "aiortc==1.17.2; python_version >= '3.11'",  # aiortc 1.17.2 要 Python 3.11 以上
+]
+
+[project.scripts]
+gc = "groundedcoach.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/groundedcoach"]
+
+[tool.uv]
+default-groups = ["dev"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+    "pandas>=2.2",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "slow: 需要真影片或真模型的冒煙測試（檔案不存在時 skip）",
+    "pi: 只在 Raspberry Pi 上有意義",
+]
+addopts = "-ra --import-mode=importlib"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+exclude = [".venv", "runs", "data"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "B", "UP"]
+ignore = ["E501"]

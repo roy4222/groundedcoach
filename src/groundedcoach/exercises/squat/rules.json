@@ -1,0 +1,78 @@
+{
+  "exercise": "squat",
+  "rules_version": "0.1.0",
+  "counter": {
+    "mode": "hysteresis",
+    "feature": "knee_angle",
+    "side_policy": "best",
+    "enter_threshold": 130,
+    "exit_threshold": 150,
+    "single_threshold": null,
+    "direction": "down_then_up",
+    "min_frames_in_state": 3,
+    "min_rep_sec": 0.5,
+    "max_rep_sec": 8.0,
+    "conf_min": 0.3,
+    "max_invisible_ratio": 0.3,
+    "pause_sec": 1.5
+  },
+  "form_checks": [
+    {
+      "id": "depth_shallow",
+      "feature": "min_knee",
+      "op": ">",
+      "value": 100,
+      "message": {"zh": "蹲得不夠深，試著蹲到大腿接近平行地面", "en": "Squat deeper; aim for thighs about parallel to the floor"},
+      "required_joints": ["hip", "knee", "ankle"],
+      "required_view": ["side", "34"],
+      "source": "https://www.acefitness.org/resources/everyone/exercise-library/135/bodyweight-squat/",
+      "value_status": "proposed"
+    },
+    {
+      "id": "trunk_lean",
+      "feature": "max_trunk_tilt",
+      "op": ">",
+      "value": 50,
+      "message": {"zh": "上身前傾太多，挺胸", "en": "Your torso leans too far forward; keep your chest up"},
+      "required_joints": ["shoulder", "hip"],
+      "required_view": ["side", "34"],
+      "source": "https://www.acefitness.org/resources/everyone/exercise-library/135/bodyweight-squat/",
+      "value_status": "proposed"
+    },
+    {
+      "id": "trunk_shin_parallel",
+      "feature": "trunk_shin_diff_deg",
+      "op": ">",
+      "value": 15,
+      "message": {"zh": "最低點時軀幹和小腿盡量保持平行", "en": "At the bottom, keep your torso roughly parallel to your shins"},
+      "required_joints": ["shoulder", "hip", "knee", "ankle"],
+      "required_view": ["side", "34"],
+      "source": "https://www.acefitness.org/resources/everyone/exercise-library/135/bodyweight-squat/",
+      "value_status": "proposed"
+    },
+    {
+      "id": "hip_rise_first",
+      "feature": "hip_shoulder_rise_ratio",
+      "op": ">",
+      "value": 1.5,
+      "min_duration_sec": 0.2,
+      "message": {"zh": "起身時髖和胸口一起上升，不要臀部先抬", "en": "Rise with hips and chest together; don't lead with your hips"},
+      "required_joints": ["shoulder", "hip"],
+      "required_view": ["side", "34"],
+      "source": "https://www.acefitness.org/resources/everyone/exercise-library/135/bodyweight-squat/",
+      "value_status": "proposed"
+    },
+    {
+      "id": "knee_valgus",
+      "feature": "knee_ankle_ratio_min",
+      "op": "<",
+      "value": 0.8,
+      "message": {"zh": "膝蓋對準腳尖（僅提醒，正面 2D 量測不精確）", "en": "Keep your knees in line with your toes (reminder only; 2D front view is imprecise)"},
+      "required_joints": ["knee", "ankle"],
+      "required_view": ["front"],
+      "source": "https://pubmed.ncbi.nlm.nih.gov/29895235/",
+      "value_status": "proposed"
+    }
+  ],
+  "unobservable": ["spine_flexion", "lower_back_rounding", "heel_lift", "toe_alignment", "knee_valgus_from_side"]
+}

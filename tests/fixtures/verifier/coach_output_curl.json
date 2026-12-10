@@ -1,0 +1,12 @@
+{
+  "summary": "Two curls counted, one partial rep rejected.",
+  "claims": [
+    {"id": "c1", "text": "You did 5 reps", "type": "count", "evidence": [], "rule_id": null, "joint": null, "required_view": null},
+    {"id": "c2", "text": "Bend your elbow to 30 degrees", "type": "form", "evidence": [{"rep": 1, "field": "min_elbow", "value": 52}], "rule_id": "elbow_bend_30deg", "joint": "elbow", "required_view": null},
+    {"id": "c3", "text": "Rep 1 elbow closed to 54 degrees", "type": "form", "evidence": [{"rep": 1, "field": "min_elbow", "value": 54}], "rule_id": "upper_arm_swing", "joint": "elbow", "required_view": ["side", "34"]},
+    {"id": "c4", "text": "Perfect form on every rep!", "type": "encouragement", "evidence": [], "rule_id": null, "joint": null, "required_view": null}
+  ],
+  "cannot_judge": [{"topic": "grip_type", "reason": "MoveNet has no finger points"}],
+  "next_set_tip": "Keep your torso still.",
+  "lang": "en"
+}

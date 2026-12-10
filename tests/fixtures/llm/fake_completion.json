@@ -1,0 +1,6 @@
+{
+  "id": "gen-fake-0001",
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "Nice set! Keep your elbows tucked."}}],
+  "usage": {"prompt_tokens": 1000, "completion_tokens": 500, "total_tokens": 1500, "cost": 0.00046}
+}
