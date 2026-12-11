@@ -2,10 +2,11 @@
 
 信令（`api/routes/live_rtc.py`）把手機的整份連線提案交給 `accept()`，拿回整份回覆；不做
 trickle（aiortc 不支援，瀏覽器等候選位址收集完再送）。手機建資料通道 `gc-events`，格式照 C1f：
-  下行  總機的事件一則一個 JSON 字串。送出前才蓋 `seq`（這一場從 1 起、續接後接著編）和 `t`
-        （從這一場起算的秒數，monotonic）；總機（ROY-619）還沒蓋這兩個欄位，所以由傳輸蓋。
-  上行  `ping{t_client}` 由傳輸直接回 `pong{t_client}`；`end_set` 交給引擎（`handle.control`）；
-        不合格的回 `error{code: bad_message}`，連線不斷。
+  下行  總機的事件一則一個 JSON 字串，原樣轉送。`seq`、`t` 由總機（ROY-619）統一蓋（PM 12/11），
+        WebSocket、WebRTC 切換時不重編。
+  上行  `ping{t_client}` 回 `pong{t_client}`；`end_set` 交給引擎（`handle.control`）；不合格的回
+        `error{code: bad_message}`，連線不斷。pong 和 error 是傳輸產生的，交給 `handle.emit`
+        讓總機蓋號，和其他事件同一個順序送出。
 
 每條連線三個工作，收流迴圈不做運算：
   收流  `track.recv()` 加逾時，只把畫面放進這條連線自己的「最新一張」，蓋掉的記 dropped。
@@ -14,7 +15,8 @@ trickle（aiortc 不支援，瀏覽器等候選位址收集完再送）。手機
   事件  把 `handle.events()` 送進資料通道。
 
 什麼時候關連線：
-  - 新的提案進來（同一個 live_id 換手機，或總機換了一場）：舊的先收到 closed（superseded）再關。
+  - 新的提案進來（同一個 live_id 換手機，或總機換了一場）：總機給舊的 closed（superseded），
+    送完再關。
   - 斷供：有過畫面之後，總機發 stalled，或 `recv()` 超過 GC_LIVE_STALL_SEC＋1 秒沒畫面 → 關連線，
     但不 detach：總機留在 stalled，手機用同一個 live_id 再送一次提案就接回（hello 的 resumed 是
     true）。第一張畫面之前還在建連線，stalled 只轉給手機，等到 CONNECT_TIMEOUT_SEC 才算斷。
@@ -33,7 +35,6 @@ import json
 import math
 import sys
 import time
-import weakref
 
 import numpy as np
 
@@ -95,21 +96,6 @@ def rtc_ice_servers(entries: list[dict]) -> list:
     return [RTCIceServer(**{k: e[k] for k in ICE_SERVER_KEYS if k in e}) for e in entries]
 
 
-class EventClock:
-    """一場的事件編號與時間（C1f）：seq 從 1 起、每則加 1，續接後接著編；t 不倒退。
-
-    總機沒給建立場次的時間，起點用這個傳輸第一次看到這一場的時候（手機建好場次就送提案）。
-    """
-
-    def __init__(self) -> None:
-        self.t0 = time.monotonic()
-        self.seq = 0
-
-    def stamp(self, ev: dict) -> dict:
-        self.seq += 1
-        return {**ev, "seq": self.seq, "t": round(time.monotonic() - self.t0, 3)}
-
-
 def parse_control(raw) -> dict:
     """上行訊息 → C1f 的 LiveControl（ping、end_set）。不合格丟 ValueError（訊息不帶原文）。"""
     if not isinstance(raw, str) or len(raw.encode()) > MAX_CONTROL_BYTES:
@@ -137,11 +123,10 @@ def parse_control(raw) -> dict:
 class Connection:
     """一支手機的一條連線。`received`、`dropped` 算的是傳輸這一層（還沒進總機）。"""
 
-    def __init__(self, live_id: str, pc, rotate: int, clock: EventClock | None = None) -> None:
+    def __init__(self, live_id: str, pc, rotate: int) -> None:
         self.live_id = live_id
         self.pc = pc
         self.rotate = rotate
-        self.clock = clock or EventClock()
         self.handle = None  # 總機給的 LiveHandle；attach 之後才有
         self.channel = None
         self.reason: str | None = None  # 為什麼關；None＝還開著
@@ -189,14 +174,12 @@ class Connection:
         self._tasks[name] = asyncio.get_running_loop().create_task(coro)
 
     def _send(self, ev: dict) -> bool:
-        """蓋 seq、t 後送出；送不出去的不佔號（seq 照送出的順序遞增）。"""
         ch = self.channel
         if ch is None or ch.readyState != "open":
             return False
         try:
-            ch.send(json.dumps(self.clock.stamp(ev), ensure_ascii=False))
+            ch.send(json.dumps(ev, ensure_ascii=False))
         except Exception:  # 通道剛好在關，或事件轉不成 JSON
-            self.clock.seq -= 1
             return False
         return True
 
@@ -220,7 +203,6 @@ class WebRTCTransport:
             print(f"[live] webrtc disabled: {e}", file=sys.stderr)
         self.jpeg_quality = jpeg_quality
         self.connections: list[Connection] = []  # 還開著的；一次只會有一條
-        self._clocks: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()  # 每一場一個
         self._accept_lock = asyncio.Lock()
 
     async def ice_servers(self) -> list[dict]:
@@ -245,13 +227,7 @@ class WebRTCTransport:
         async with self._accept_lock:
             servers = rtc_ice_servers(await self.ice_servers())
             pc = RTCPeerConnection(RTCConfiguration(iceServers=servers))
-            session = hub.get(live_id)  # 不存在的話下面 attach 會丟 LiveError
-            clock = (
-                self._clocks.setdefault(session, EventClock())
-                if session is not None
-                else EventClock()
-            )
-            conn = Connection(live_id, pc, rotate, clock)
+            conn = Connection(live_id, pc, rotate)
             self._wire(hub, conn)
             try:
                 await pc.setRemoteDescription(RTCSessionDescription(sdp=sdp, type=type_))
@@ -270,7 +246,7 @@ class WebRTCTransport:
             others, self.connections = self.connections, [conn]
             # 新連線進來先關舊的（同一個 live_id 換了一支手機；別場的總機已經關過）
             for old in others:
-                await self._end(old, "superseded", notify=event("closed", reason="superseded"))
+                await self._end(old, "superseded")  # 總機已把 closed（superseded）排給它
             self._start_if_ready(conn)
             try:
                 await pc.setLocalDescription(await pc.createAnswer())  # 等候選位址收集完
@@ -320,10 +296,10 @@ class WebRTCTransport:
                 try:
                     msg = parse_control(raw)
                 except ValueError as e:
-                    conn._send(event("error", code="bad_message", message=str(e)))
+                    conn.handle.emit(event("error", code="bad_message", message=str(e)))
                     return
-                if msg["type"] == "ping":  # 心跳：傳輸自己回，不進引擎
-                    conn._send({"type": "pong", "t_client": msg["t_client"]})
+                if msg["type"] == "ping":  # 心跳：傳輸回，不進引擎；總機蓋 seq、t
+                    conn.handle.emit({"type": "pong", "t_client": msg["t_client"]})
                 else:
                     conn.handle.control(msg)
 
@@ -394,9 +370,7 @@ class WebRTCTransport:
         session = getattr(conn.handle, "session", None)
         return getattr(session, "state", "stalled") == "stalled"
 
-    async def _end(
-        self, conn: Connection, reason: str, *, detach: bool = False, notify: dict | None = None
-    ) -> None:
+    async def _end(self, conn: Connection, reason: str, *, detach: bool = False) -> None:
         """關一條連線，可以重複呼叫（第一次算數）。`detach`＝讓總機進續接等待。"""
         if conn.reason is not None:
             return
@@ -407,8 +381,6 @@ class WebRTCTransport:
         fwd = conn._tasks.get("events")
         if fwd is not None and fwd is not me and conn.handle is not None and conn.handle.ended:
             await asyncio.wait({fwd}, timeout=FLUSH_SEC)  # 先把總機排好的事件（closed）送完
-        if notify is not None:
-            conn._send(notify)
         await self._flush(conn)
         others = [t for t in conn._tasks.values() if t is not me and not t.done()]
         for t in others:

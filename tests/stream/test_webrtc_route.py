@@ -349,15 +349,6 @@ def test_parse_control_follows_c1f():
             webrtc.parse_control(raw)
 
 
-def test_event_clock_numbers_events_and_never_goes_back():
-    clock = webrtc.EventClock()
-    out = [clock.stamp({"type": "stats", "n": i}) for i in range(5)]
-    assert [e["seq"] for e in out] == [1, 2, 3, 4, 5]
-    assert all(e["n"] == i and e["type"] == "stats" for i, e in enumerate(out))
-    ts = [e["t"] for e in out]
-    assert ts == sorted(ts) and ts[0] >= 0
-
-
 def test_control_parser_agrees_with_c1f_schema():
     """parse_control 收的和合約的 LiveControl 一樣（大小上限是傳輸自己加的，不在比對內）。"""
     import json
@@ -385,16 +376,35 @@ def test_control_parser_agrees_with_c1f_schema():
 
 
 def test_transport_made_events_match_c1f_schema():
-    """傳輸自己產生的事件（pong、bad_message、superseded 的 closed）蓋好 seq、t 後要過合約。"""
+    """傳輸產生的事件（pong、bad_message）經 handle.emit 由總機蓋 seq、t 後要過合約；
+    換掉舊連線時總機給舊的 closed（superseded）也一樣。"""
     from groundedcoach.stream.engine_api import event
 
     schema = c1f("LiveEvent")
-    clock = webrtc.EventClock()
-    for ev in (
-        {"type": "pong", "t_client": 1234.5},
-        event("error", code="bad_message", message="ping needs only t_client, a number >= 0"),
-        event("closed", reason="superseded"),
-    ):
-        stamped = clock.stamp(ev)
-        errors = [e.message for e in schema.iter_errors(stamped)]
-        assert not errors, (stamped, errors)
+
+    async def go():
+        hub = _hub()
+        live = await hub.create("bicep_curl", "route_test")
+        old = await hub.attach(live.live_id, "webrtc")
+        h = await hub.attach(live.live_id, "webrtc")  # 換一支手機
+        h.emit({"type": "pong", "t_client": 1234.5})
+        h.emit(event("error", code="bad_message", message="ping needs only t_client"))
+        got_old = [e async for e in old.events()]
+        got = []
+        async for e in h.events():
+            got.append(e)
+            if len(got) == 3:
+                break
+        await hub.aclose()
+        return got_old, got
+
+    got_old, got = asyncio.run(go())
+    assert [e["type"] for e in got_old] == ["hello", "closed"]
+    assert got_old[-1]["reason"] == "superseded"
+    assert [e["type"] for e in got] == ["hello", "pong", "error"]
+    assert got[0]["transport"] == "webrtc"
+    seqs = [e["seq"] for e in got_old + got]
+    assert seqs == sorted(seqs) and len(set(seqs)) == len(seqs)  # 換手機不重編
+    for e in [got_old[-1], *got[1:]]:
+        errors = [x.message for x in schema.iter_errors(e)]
+        assert not errors, (e, errors)

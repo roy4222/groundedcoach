@@ -242,7 +242,7 @@ async def _frames_in_events_out(capsys) -> None:
         assert engine.bg_ok >= 0.8 * engine.seen  # 解出來的是送出去的那張畫面
         assert phone.events[0]["type"] == "hello" and phone.events[0]["resumed"] is False
         assert "stats" in phone.types()  # 引擎的事件從資料通道回來
-        # 每則都有 seq（從 1 起、每則加 1）和 t（秒、不倒退）
+        # 每則都有總機蓋的 seq（這一支手機看到的從 1 起連號）和 t（秒、不倒退）
         assert [e["seq"] for e in phone.events] == list(range(1, len(phone.events) + 1))
         ts = [e["t"] for e in phone.events]
         assert ts == sorted(ts) and ts[0] >= 0 and ts[-1] >= SEND_SEC
@@ -297,9 +297,10 @@ async def _stall(capsys) -> None:
         assert await wait_until(lambda: conn2.received >= 15, 15), conn2.public()
         assert await wait_until(lambda: again.types()[:1] == ["hello"], 5)
         assert again.events[0]["resumed"] is True
-        # 續接後 seq 接著編、t 不倒退（同一場同一個時鐘）
-        assert again.events[0]["seq"] == phone.events[-1]["seq"] + 1
+        # 續接後 seq 接著編（總機統一蓋；被關掉的舊連線收不到的也佔號，所以只驗遞增）、t 不倒退
+        assert again.events[0]["seq"] > phone.events[-1]["seq"]
         assert again.events[0]["t"] >= phone.events[-1]["t"]
+        assert again.events[0]["transport"] == "webrtc"
         assert session.state == "live"
     finally:
         await rig.aclose()
