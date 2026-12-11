@@ -14,7 +14,7 @@ Real users will have only a handful of sets by 12/18, so the weekly analysis pag
 | code | ROY-667 commit `bcd4f8c`, stacked locally on the unmerged ROY-650 (C1c), ROY-675 (D5a), ROY-682 (D1e), ROY-618 step 2 (Report) branches |
 | date | 2026-12-11 10:19 +08:00 |
 | command | `uv run python experiments/X13_mock_longterm/run.py --seed 7 --weeks 4 --n 50` |
-| data | `python -m groundedcoach.store.mockgen --users 3 --weeks 4 --seed 7 --end 2026-12-11`; tree sha256 `da781d41…d5b9dad514` (identical on two runs) |
+| data | `python -m groundedcoach.store.mockgen --users 3 --weeks 4 --seed 7 --end 2026-12-11`; tree sha256 `cf83f601…bddb9b392` (identical on two runs; the report wording was polished after the timing run, which changed the bytes but not the counts) |
 | API | `python -m groundedcoach.api` on 127.0.0.1, `GC_DATA_DIR` = `GC_RUNS_DIR` = the mock folder, `GC_API_OPEN=1` |
 
 ## Data format
