@@ -274,6 +274,14 @@
       "json_schema_blocks": true
     },
     {
+      "fixture": "fixtures/policy/invalid/max_to_fix_over_report.json",
+      "schema_file": "schema/policy.schema.json",
+      "def": "Policy",
+      "valid": false,
+      "expect": "$.max_to_fix: Too big",
+      "json_schema_blocks": true
+    },
+    {
       "fixture": "fixtures/questions/bicep_curl.json",
       "schema_file": "schema/questions.schema.json",
       "def": "Questions",
@@ -878,6 +886,14 @@
       "valid": false,
       "expect": "週 2026-11-30 重複",
       "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/weekly_stats/invalid/ticket_metric_names.json",
+      "schema_file": "schema/weekly_stats.schema.json",
+      "def": "WeeklyStats",
+      "valid": false,
+      "expect": "$.weeks[0].metrics: Unrecognized keys: \"avg_eccentric_sec\", \"symmetry\"",
+      "json_schema_blocks": true
     }
   ]
 }

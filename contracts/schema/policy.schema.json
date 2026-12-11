@@ -42,7 +42,7 @@
         "max_to_fix": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 5
+          "maximum": 3
         },
         "tone": {
           "type": "string",
