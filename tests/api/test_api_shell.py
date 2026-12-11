@@ -42,7 +42,7 @@ def test_upload_returns_202_then_done_and_report_passes_contract(api_settings, t
         body = r.json()
         job_id = body["job_id"]
         assert r.headers["location"] == f"/api/jobs/{job_id}"
-        assert contract_errors("job_status", body) == []
+        assert contract_errors("job_created", body) == []  # 合約 JobCreated：只有 job_id
         # 上傳檔串流落在 uploads/<job_id>/source.mp4，內容和原檔一樣
         stored = api_settings.runs_dir / "uploads" / job_id / "source.mp4"
         assert stored.read_bytes() == tiny_mp4.read_bytes()
@@ -94,6 +94,7 @@ def test_bad_fields_get_400_with_one_line(api_settings, tiny_mp4, fields, needle
     with LiveServer(create_app(api_settings)) as srv:
         r = post_job(srv.url, tiny_mp4, **fields)
     assert r.status_code == 400
+    assert contract_errors("error", r.json()) == []
     err = r.json()["error"]
     assert err["code"] == "bad_request"
     assert needle in err["message"] and "\n" not in err["message"]
@@ -113,6 +114,7 @@ def test_unknown_job_404(api_settings):
             r = httpx.get(srv.url + path)
             assert r.status_code == 404, path
             assert r.json()["error"]["code"] == "not_found"
+            assert contract_errors("error", r.json()) == []
 
 
 def test_traversal_job_id_404_without_reading_files(api_settings, monkeypatch):
@@ -175,9 +177,10 @@ def test_broken_security_module_refuses_start(api_settings, monkeypatch):
 # ---- 4：重啟後報告不變、還在跑的 job 變 failed（interrupted）----
 
 
-def test_restart_keeps_report_and_interrupts_running_job(tmp_path, tiny_mp4):
+def test_restart_keeps_report_and_interrupts_running_job(tmp_path, tiny_mp4, contracts_dir):
     runs = tmp_path / "runs"
-    a = ApiProcess(runs, tmp_path / "a.log").start()
+    fx = {"GC_CONTRACTS_DIR": str(contracts_dir)}
+    a = ApiProcess(runs, tmp_path / "a.log", **fx).start()
     try:
         job1 = post_job(a.url, tiny_mp4).json()["job_id"]
         sid = poll_job(a.url, job1)[-1]["session_id"]
@@ -187,7 +190,7 @@ def test_restart_keeps_report_and_interrupts_running_job(tmp_path, tiny_mp4):
         a.stop()
 
     # 第二個程序：每則事件慢 300 ms，job 停在 running 時直接 SIGKILL（模擬當機）
-    b = ApiProcess(runs, tmp_path / "b.log", GC_API_FIXTURE_DELAY_MS="300").start()
+    b = ApiProcess(runs, tmp_path / "b.log", GC_API_FIXTURE_DELAY_MS="300", **fx).start()
     try:
         job2 = post_job(b.url, tiny_mp4).json()["job_id"]
         deadline = time.monotonic() + 10
@@ -198,7 +201,7 @@ def test_restart_keeps_report_and_interrupts_running_job(tmp_path, tiny_mp4):
         b.stop(signal.SIGKILL)
     assert JobStore(runs).get(job2)["state"] == "running"  # 檔案裡還是 running
 
-    c = ApiProcess(runs, tmp_path / "c.log").start()
+    c = ApiProcess(runs, tmp_path / "c.log", **fx).start()
     try:
         after = httpx.get(f"{c.url}/api/sessions/{sid}/report").content
         st2 = httpx.get(f"{c.url}/api/jobs/{job2}").json()

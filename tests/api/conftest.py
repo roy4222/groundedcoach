@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import signal
 import socket
 import subprocess
@@ -27,33 +28,46 @@ from groundedcoach.api.settings import ApiSettings
 from groundedcoach.config import EXERCISES_DIR, REPO_ROOT
 from tests.fixtures.llm.synth_video import write_synth_mp4
 
-# C1（ROY-618）合併前 contracts/ 不存在，先用臨時合約；合併後刪掉 _provisional_contract。
-_REAL_CONTRACTS = REPO_ROOT / "contracts"
-CONTRACTS_DIR = (
-    _REAL_CONTRACTS
-    if (_REAL_CONTRACTS / "schema" / "job.schema.json").is_file()
-    else Path(__file__).parent / "_provisional_contract"
-)
-# --schema 名 → (匯出檔, 檔裡的 schema)，照 C1 的對照表
+# 合約正本在 contracts/；還沒合併的（C1 步驟 2 的 Report）用 _provisional_contract，合併後刪掉。
+REAL_CONTRACTS = REPO_ROOT / "contracts"
+PROVISIONAL = Path(__file__).parent / "_provisional_contract"
+# --schema 名 → (匯出檔, 檔裡的 schema)，照 contracts/README.md 的對照表
 SCHEMAS = {
     "job_status": ("job.schema.json", "JobStatus"),
     "event": ("job.schema.json", "ProgressEvent"),
+    "event_list": ("job.schema.json", "ProgressEventList"),
+    "job_created": ("job.schema.json", "JobCreated"),
+    "error": ("job.schema.json", "ErrorResponse"),
     "report": ("report.schema.json", "Report"),
 }
 
 
+def schema_path(fname: str) -> Path:
+    real = REAL_CONTRACTS / "schema" / fname
+    return real if real.is_file() else PROVISIONAL / "schema" / fname
+
+
 def _registry() -> Registry:
-    resources = []
-    for p in sorted((CONTRACTS_DIR / "schema").glob("*.schema.json")):
-        doc = json.loads(p.read_text(encoding="utf-8"))
-        resources.append((p.name, Resource.from_contents(doc, default_specification=DRAFT202012)))
-    return Registry().with_resources(resources)
+    names = {p.name for d in (REAL_CONTRACTS, PROVISIONAL) for p in (d / "schema").glob("*.json")}
+    pairs = []
+    for name in sorted(names):
+        res = Resource.from_contents(
+            json.loads(schema_path(name).read_text(encoding="utf-8")),
+            default_specification=DRAFT202012,
+        )
+        pairs.append((name, res))
+        if res.id():  # 正本帶 $id，檔內的 #/$defs/… 照 $id 解析
+            pairs.append((res.id(), res))
+    return Registry().with_resources(pairs)
 
 
 def contract_errors(name: str, obj) -> list[str]:
-    """回不合約的地方（空＝合法）。D1c 的 scripts/contract_check.py 合併前用 jsonschema 直接驗。"""
+    """回不合約的地方（空＝合法）。只驗 JSON Schema（形狀）；跨欄位規則要用 npm validate。
+
+    D1c 的 scripts/contract_check.py 合併前用 jsonschema 直接驗同一份匯出檔。
+    """
     fname, defname = SCHEMAS[name]
-    doc = json.loads((CONTRACTS_DIR / "schema" / fname).read_text(encoding="utf-8"))
+    doc = json.loads(schema_path(fname).read_text(encoding="utf-8"))
     ref = f"{fname}#/$defs/{defname}" if defname in doc.get("$defs", {}) else fname
     validator = Draft202012Validator({"$ref": ref}, registry=_registry())
     return [
@@ -62,19 +76,32 @@ def contract_errors(name: str, obj) -> list[str]:
     ]
 
 
+@pytest.fixture(scope="session")
+def contracts_dir(tmp_path_factory) -> Path:
+    """fixture runner 讀的範例檔：真的 session 範例＋臨時的 report 範例（C1 步驟 2 前）。"""
+    d = tmp_path_factory.mktemp("contracts")
+    for src in (REAL_CONTRACTS / "fixtures", PROVISIONAL / "fixtures"):
+        for f in src.glob("*/*.json"):
+            dest = d / "fixtures" / f.parent.name / f.name
+            if not dest.exists():
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(f, dest)
+    return d
+
+
 @pytest.fixture(autouse=True)
 def _api_open(monkeypatch):
     monkeypatch.setenv("GC_API_OPEN", "1")
 
 
 @pytest.fixture
-def api_settings(tmp_path) -> ApiSettings:
+def api_settings(tmp_path, contracts_dir) -> ApiSettings:
     return ApiSettings(
         runs_dir=tmp_path / "runs",
         exercises_dir=EXERCISES_DIR,
         port=8080,
         open=True,
-        contracts_dir=CONTRACTS_DIR,
+        contracts_dir=contracts_dir,
     )
 
 
@@ -125,7 +152,6 @@ class ApiProcess:
             **os.environ,
             "GC_RUNS_DIR": str(runs_dir),
             "GC_API_PORT": str(self.port),
-            "GC_CONTRACTS_DIR": str(CONTRACTS_DIR),
             "GC_API_LOG_LEVEL": "warning",
             "GC_ENV_FILE": os.devnull,
             **env,

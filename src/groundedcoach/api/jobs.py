@@ -105,7 +105,8 @@ def normalize_event(event: dict) -> dict:
     """總管的事件對齊合約（C1 審查 Q3），不改名、不刪鍵：
 
     (a) 沒帶 kind、name、ok 的補 null；
-    (c) state=timeout → state=failed＋error.code=timeout（原本的 message 留著）。
+    (c) state=timeout → state=failed＋error.code=timeout（原本的 message 留著）；
+    合約 job.ts：只有 failed 有 error。跳過的站（D1d 的 upstream_failed）error 清成 null。
     """
     ev = dict(event)
     for k in MCP_CALL_KEYS:
@@ -114,6 +115,10 @@ def normalize_event(event: dict) -> dict:
         msg = (ev.get("error") or {}).get("message") or TIMEOUT_MESSAGE
         ev["state"] = "failed"
         ev["error"] = {"code": "timeout", "message": msg}
+    if ev.get("state") == "failed" and not ev.get("error"):
+        ev["error"] = {"code": "failed", "message": "step failed"}
+    elif ev.get("state") != "failed":
+        ev["error"] = None
     return ev
 
 
@@ -147,7 +152,7 @@ def _new_stage(event: dict) -> dict:
     return {
         "id": event["step_id"],
         "name": {"en": event.get("step_name") or event["step_id"]},
-        "state": "pending",
+        "state": "running",  # 第一則就是 end 時下面會改掉
         "started_at": _started_at(event),
         "ms": None,
         "progress": None,
@@ -172,8 +177,6 @@ def apply_event(stages: list[dict], event: dict, *, stub: bool = False) -> None:
         stage["started_at"] = event.get("ts") or stage["started_at"]
     elif phase == "progress":
         stage["progress"] = event.get("progress")
-        if stage["state"] == "pending":
-            stage["state"] = "running"
     elif phase == "mcp_call":
         call = {
             "kind": event.get("kind"),
@@ -279,7 +282,9 @@ class JobStore:
             status = data["status"]
             if ev.get("step_id") != "done":
                 apply_event(status["stages"], ev, stub=stub)
-                if status["state"] == "queued" and ev.get("step_id") != "upload":
+                if (
+                    status["state"] == "queued"
+                ):  # 上傳完成就算開始跑（合約：queued 時每站都 pending）
                     status["state"] = "running"
                 self._save(job_id, data)
         return ev
@@ -307,7 +312,9 @@ class JobStore:
             if state == "failed":  # Q3(d)：job failed 時不能還有 running／pending 的站
                 for st in status["stages"]:
                     if st["state"] in ("pending", "running"):
-                        st["state"] = "failed"
+                        st["state"] = "failed"  # 合約：failed 的站要有 started_at、ms、error
+                        st["started_at"] = st["started_at"] or end_ts
+                        st["ms"] = ms_between(st["started_at"], end_ts)
                         st["error"] = error
             status.update(state=state, total_ms=total_ms, error=error)
             if state == "done" and report is not None:

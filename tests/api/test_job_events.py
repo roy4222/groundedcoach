@@ -65,8 +65,7 @@ def test_events_in_order_and_after_returns_only_new(api_settings, tiny_mp4):
     assert [e["seq"] for e in mid] == list(range(6, last + 1))
     assert bad.status_code == 400
     assert [e["seq"] for e in events] == list(range(1, len(events) + 1))
-    for e in events:
-        assert contract_errors("event", e) == [], e
+    assert contract_errors("event_list", events) == []
 
     first, final = events[0], events[-1]
     assert (first["step_id"], first["phase"], first["state"]) == ("upload", "end", "done")
@@ -301,7 +300,11 @@ def test_required_station_failure_fails_job_without_running_stages(api_settings,
     states = {s["id"]: s["state"] for s in final["stages"]}
     assert states == {"upload": "done", "pose": "failed", "profile": "done", "judge": "skipped"}
     judge = next(s for s in final["stages"] if s["id"] == "judge")
-    assert judge["error"]["code"] == "upstream_failed"
+    assert judge["error"] is None  # 合約：只有 failed 有 error；D1d 給的 upstream_failed 不落
+    judge_end = next(e for e in events if e["step_id"] == "judge")
+    assert (judge_end["phase"], judge_end["state"], judge_end["error"]) == ("end", "skipped", None)
+    pose = next(s for s in final["stages"] if s["id"] == "pose")
+    assert pose["ms"] is not None and pose["started_at"]  # failed 的站要有 ms、started_at
     assert contract_errors("job_status", final) == []
     assert events[-1]["step_id"] == "done" and events[-1]["state"] == "failed"
     assert events[-1]["error"] == final["error"]
