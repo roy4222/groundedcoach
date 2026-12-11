@@ -349,7 +349,8 @@ def test_trunk_lean_uses_one_side_when_a_hip_is_hidden():
     f = frame_features(
         FramePose(0, 0.0, kp, frame_w=W, frame_h=H), EX, 0.3, exercises_dir=EXERCISES_DIR
     )
-    assert f["nose_dx"] > 0.08  # 斜側面還分得出面向右邊
+    nose_dx = f["nose_dx"]
+    assert nose_dx is not None and nose_dx > 0.08  # 斜側面還分得出面向右邊
     assert f["trunk_lean"] is not None and abs(f["trunk_lean"]) < 5
 
 
