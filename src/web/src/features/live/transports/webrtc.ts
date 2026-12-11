@@ -1,3 +1,5 @@
+import { DATA_CHANNEL_LABEL, RtcAnswer, type LiveControl, type RtcOffer } from '@contracts/live'
+import type { z } from 'zod'
 import { ensureUserId } from '@/app/user'
 import { ApiError } from '@/lib/api/errors'
 import { currentSource } from '@/lib/api/source'
@@ -9,14 +11,15 @@ import type { LiveTransport, TransportDef, TransportOptions, TransportStats } fr
  * 1. `POST /api/live/sessions {exercise, user_id}`（示範碼）→ `live_id`
  * 2. `GET /api/live/rtc/ice`（示範碼）→ `iceServers`，原樣交給 RTCPeerConnection
  * 3. 先建資料通道 `gc-events`，再加鏡頭軌（只送、不收音），建 offer，**等 ICE 收集完**（不 trickle）
- * 4. `POST /api/live/rtc/offer {live_id, type, sdp, rotate}` → answer
+ * 4. `POST /api/live/rtc/offer {live_id, type, sdp, rotate}` → answer（rotate 填 null：瀏覽器送出的畫面已經轉正；
+ *    offer、answer、ping 的形狀都用 `contracts/src/live.ts` 的型別與 schema）
  * 5. 事件一則一個 JSON 從 `gc-events` 進來；每 10 秒送 `ping`；30 秒什麼都沒收到算斷線
  * 6. 斷線（連線 failed、disconnected 超過 DISCONNECT_GRACE_MS、資料通道關了、沒回話）：送 `link_lost`，
  *    用同一個 `live_id` 重送 offer 續接（後端 hello 的 resumed 是 true，次數延續）
  * 7. 停止：關連線並 `DELETE /api/live/sessions/{live_id}`；切到背景（`stop('suspend')`）只關連線、場次留著
  * 影像：640×480、每秒 15 張、碼率上限約 1.5 Mbps。
  */
-export const DATA_CHANNEL_LABEL = 'gc-events'
+export { DATA_CHANNEL_LABEL }
 export const PING_MS = 10_000
 export const SILENCE_LIMIT_MS = 30_000
 /** 等 ICE 收集完最多等多久；到了就送已經收集到的（至少要有一個候選位址） */
@@ -408,21 +411,20 @@ export function createWebRtc(opts: WebRtcOptions): LiveTransport {
       if (stale()) return
       const sdp = conn.localDescription?.sdp ?? ''
       if (!hasCandidate(sdp)) throw new ApiError('no_candidates', 'ICE gathered no candidates')
-      const answer = await request(opts.api, 'POST', '/api/live/rtc/offer', {
-        body: { live_id: liveId, type: 'offer', sdp, rotate: 0 },
-        signal: ctrl.signal,
-      })
+      const offer: z.input<typeof RtcOffer> = { live_id: liveId, type: 'offer', sdp, rotate: null }
+      const reply = await request(opts.api, 'POST', '/api/live/rtc/offer', { body: offer, signal: ctrl.signal })
       if (stale()) return
-      const { type, sdp: answerSdp } = (answer ?? {}) as { type?: unknown; sdp?: unknown }
-      if (type !== 'answer' || typeof answerSdp !== 'string') throw new ApiError('bad_response', 'offer reply is not an answer')
-      await conn.setRemoteDescription({ type: 'answer', sdp: answerSdp })
+      const answer = RtcAnswer.safeParse(reply)
+      if (!answer.success) throw new ApiError('bad_response', `offer reply is not an answer: ${answer.error.issues[0]?.message ?? ''}`)
+      await conn.setRemoteDescription(answer.data)
     } catch (error) {
       if (!stale()) fail(error)
     }
   }
 
   function heartbeat() {
-    if (channel?.readyState === 'open') channel.send(JSON.stringify({ type: 'ping', t_client: Math.max(0, Math.round(now())) }))
+    const ping: LiveControl = { type: 'ping', t_client: Math.max(0, Math.round(now())) }
+    if (channel?.readyState === 'open') channel.send(JSON.stringify(ping))
   }
 
   function watchdog() {
