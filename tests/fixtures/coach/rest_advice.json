@@ -1,0 +1,13 @@
+{
+  "seconds": 90,
+  "basis": {
+    "level": "beginner",
+    "velocity_loss_pct": 20.3,
+    "value_status": "proposed",
+    "source": "test fixture (not a real source)"
+  },
+  "reason": {
+    "en": "Beginner, 20% velocity loss: 90 s (proposed value).",
+    "zh": "新手、速度掉 20%：休息 90 秒（提案值）。"
+  }
+}

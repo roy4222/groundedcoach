@@ -157,7 +157,11 @@ export const CheckRow = z
         question_text: Str,
         choice: Choice.nullable(),
         probabilities: Probabilities.nullable(),
-        /** 裁定用的機率：「是」那個答案的機率（noul 題就是 probabilities["true"]）；不用 confidence。 */
+        /**
+         * 裁定用的機率：「有這個錯」的機率；不用 confidence。是非題（noul）就是 probabilities["true"]；
+         * 單選題（choice、score 題）是題庫標成「有」的選項機率加總（哪些選項算有、算沒有由題庫定；
+         * cannot_tell 兩邊都不算）。選項有 large 時只有 large 算「有」（C8），就是 probabilities["large"]。
+         */
         probability: Ratio01.nullable(),
         threshold_yes: Ratio01,
         threshold_no: Ratio01,
@@ -191,10 +195,25 @@ export const CheckRow = z
       checkModelAnswer(m, issue);
       const pTrue = m.probabilities?.true;
       if (pTrue !== undefined && m.probability !== pTrue) issue(["probability"], `probability 要等於 probabilities.true（${pTrue}）`);
+      // C8（PM 12/11）：單選題的選項有 large（none／slight／large／cannot_tell 這一型）時，只有 large 算「有」，slight 算「沒有」
+      const pLarge = pTrue === undefined ? m.probabilities?.large : undefined;
+      if (pLarge !== undefined && m.probability !== pLarge)
+        issue(["probability"], `只有 large 算「有」（slight 算沒有）：probability 要等於 probabilities.large（${pLarge}）`);
       const p = m.probability;
       if (m.judgeable && p !== null && m.verdict !== null) {
-        const want = p >= m.threshold_yes ? "yes" : p <= m.threshold_no ? "no" : "uncertain";
-        if (m.verdict !== want) issue(["verdict"], `probability ${p} 照門檻 ${m.threshold_no}／${m.threshold_yes} 應該是 ${want}`);
+        if (pTrue !== undefined) {
+          // 是非題：≥ threshold_yes 是 yes、≤ threshold_no 是 no、中間 uncertain
+          const want = p >= m.threshold_yes ? "yes" : p <= m.threshold_no ? "no" : "uncertain";
+          if (m.verdict !== want) issue(["verdict"], `probability ${p} 照門檻 ${m.threshold_no}／${m.threshold_yes} 應該是 ${want}`);
+        } else {
+          // 單選題（choice、score 題；Form Judge 在 #20 提的）：probability＝題庫標成「有」的選項加總。
+          // yes ⇔ probability ≥ threshold_yes；寫 no 時 probability 要 ≤ threshold_no。cannot_tell 很高時兩邊都不到
+          // 門檻，是 uncertain。機率加總容許差 0.02，四捨五入後可能「沒有」≥ 0.7、「有」卻 > 0.3，這時也填 uncertain
+          if ((m.verdict === "yes") !== p >= m.threshold_yes)
+            issue(["verdict"], `單選題「有」的機率加總 ${p}：≥ ${m.threshold_yes} 才是 yes，反過來也一樣`);
+          if (m.verdict === "no" && p > m.threshold_no)
+            issue(["verdict"], `單選題「有」的機率加總 ${p} 超過 ${m.threshold_no}，不能是 no`);
+        }
       }
     }
     if (c.check_id !== `r${c.rep}:${c.rule_id}`)
