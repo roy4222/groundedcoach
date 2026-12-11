@@ -26,6 +26,9 @@
   - 不在各程序啟動時校正：校正時剛好排到效能核或節能核，各程序的量就不同，結果就比不了。
   - 不用「忙到時間到為止」：fastmcp 4.0.3 把同步工具丟到 thread pool，那樣平行會假的變快。
   - 表上「Tool time per call」是工具自己量到的時間：這台有 4 個效能核、6 個節能核，負載高時會排到節能核，同樣的圈數會變慢。
+- 表上其他兩欄：
+  - 「Overhead per call」（依序列）：整批時間減掉 4 次工具時間，再除以 4。就是連線、協定、稽核的成本。
+  - 「Concurrency」（平行列）：4 次工具時間加總 ÷ 整批時間。接近 4＝真的同時在跑；接近 1＝其實一個接一個跑。
 - `wait` 用 `asyncio.sleep`，不用 `time.sleep`。
 - 主 server 的稽核檔寫到暫存資料夾，量完連同子程序一起清掉（只停自己開的 PID）。
 
@@ -49,6 +52,7 @@ echo "exit=$?"
 | 0 | 量完（量不到的格子寫 not measured） |
 | 1 | 有呼叫或工作失敗、本機 HTTP 主 server 起不來、或超過 `--max-seconds` |
 | 2 | 參數錯誤；或給了 `--remote` 卻沒設 token 的環境變數 |
+| 130 | 被中斷（Ctrl-C、SIGTERM、SIGHUP）；自己開的本機 HTTP 子程序會先收掉 |
 
 常用參數：`--targets`（逗號分隔）、`--calls`、`--wait-ms`、`--cpu-iters`、`--pipeline-jobs`（0＝不跑表二）、`--machine`、`--remote-machine`、`--network`、`--max-seconds`（預設 1800）。完整說明：`uv run python scripts/bench_mcp.py --help`。
 

@@ -18,7 +18,8 @@
 --remote 的 bearer token 從環境變數 GC_BENCH_TOKEN 讀（--token-env 可換名字），不印、不寫進 JSON；
 JSON 也不記 --remote 的網址（主機名不進 repo）。
 
-結束碼：0 量完；1 量測時有呼叫或工作失敗、或超過 --max-seconds；2 參數錯誤。
+結束碼：0 量完；1 量測時有呼叫或工作失敗、或超過 --max-seconds；2 參數錯誤；
+130 被中斷（Ctrl-C、SIGTERM、SIGHUP；自己開的子程序會先收掉）。
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ import os
 import platform
 import secrets
 import shutil
+import signal
 import socket
 import statistics
 import subprocess
@@ -66,6 +68,10 @@ READY_TIMEOUT_S = 30.0
 
 class UsageError(Exception):
     """參數有問題，還沒開始量（結束碼 2）。"""
+
+
+class DeadlineExceeded(Exception):
+    """整次量測超過 --max-seconds（和量測裡面某個呼叫自己逾時分開）。"""
 
 
 @dataclass
@@ -144,8 +150,14 @@ def commit_label() -> str:
 
 def machine_label() -> str:
     if sys.platform == "darwin":
-        r = subprocess.run(["sysctl", "-n", "hw.model"], capture_output=True, text=True)
-        return f"{r.stdout.strip()} macOS {platform.mac_ver()[0]} {platform.machine()}".strip()
+        try:
+            r = subprocess.run(
+                ["sysctl", "-n", "hw.model"], capture_output=True, text=True, timeout=10
+            )
+            model = r.stdout.strip() if r.returncode == 0 else ""
+        except (OSError, subprocess.SubprocessError):
+            model = ""
+        return f"{model} macOS {platform.mac_ver()[0]} {platform.machine()}".strip()
     return f"{platform.system()} {platform.release()} {platform.machine()}"
 
 
@@ -236,6 +248,11 @@ def proxy_main(ws: Workspace, remote: str, token: str) -> Any:
     return main
 
 
+async def _probe(url: str, token: str) -> None:
+    async with _client(url, token) as c:
+        await c.list_tools()
+
+
 async def _wait_ready(proc: subprocess.Popen, url: str, token: str, log: Path) -> None:
     deadline = time.monotonic() + READY_TIMEOUT_S
     last: Exception | None = None
@@ -244,8 +261,8 @@ async def _wait_ready(proc: subprocess.Popen, url: str, token: str, log: Path) -
             tail = log.read_text(errors="replace")[-2000:]
             raise RuntimeError(f"本機 HTTP 主 server 提早結束（rc={proc.returncode}）：\n{tail}")
         try:
-            async with _client(url, token) as c:
-                await c.list_tools()
+            remaining = max(0.1, deadline - time.monotonic())
+            await asyncio.wait_for(_probe(url, token), timeout=remaining)
             return
         except Exception as e:  # noqa: BLE001 — 還沒起來，繼續等
             last = e
@@ -323,7 +340,9 @@ async def _call(client: Any, tool: str, args: dict[str, Any]) -> dict[str, float
     result = await client.call_tool(tool, args, timeout=CALL_TIMEOUT_S)
     call_ms = (time.perf_counter() - t0) * 1000
     data = result.structured_content or {}
-    return {"call_ms": round(call_ms, 3), "tool_ms": float(data.get("ms", float("nan")))}
+    if not isinstance(data.get("ms"), (int, float)):
+        raise RuntimeError(f"{tool} 的回傳沒有 ms（structured_content={data!r}）")
+    return {"call_ms": round(call_ms, 3), "tool_ms": float(data["ms"])}
 
 
 async def run_batch(target: Target, tool: str, mode: str, calls: int, args: dict) -> dict:
@@ -402,9 +421,18 @@ def summarize_table1(samples: list[dict], opts: Options, skipped: dict[str, str]
                     row["overhead_per_call_p50_ms"] = round(
                         statistics.median(overhead_per_call(b) for b in batches), 2
                     )
+                else:
+                    row["concurrency_p50"] = round(
+                        statistics.median(concurrency(b) for b in batches), 2
+                    )
                 rows.append(row)
             rows[-1]["speedup"] = round(p50["sequential"] / p50["parallel"], 2)
     return rows
+
+
+def concurrency(batch: dict) -> float:
+    """平行的一批：工具時間總和 ÷ 整批時間。接近呼叫數＝真的同時在跑；接近 1＝其實一個接一個。"""
+    return sum(batch["tool_ms"]) / batch["wall_ms"]
 
 
 def overhead_per_call(batch: dict) -> float:
@@ -486,19 +514,16 @@ def summarize_table2(jobs: list[dict]) -> list[dict]:
         row: dict[str, Any] = {"mode": mode, "jobs_ok": len(ok), "jobs": len(measured)}
         if ok:
             row["wall"] = describe([j["wall_ms"] for j in ok])
-            names = [s["name"] for s in ok[0]["stations"]]
-            row["stations"] = {
-                name: describe(
-                    [
-                        s["ms"]
-                        for j in ok
-                        for s in j["stations"]
-                        if s["name"] == name and s["ms"] is not None
-                    ]
-                    or [0.0]
-                )
-                for name in names
-            }
+            names = list(dict.fromkeys(s["name"] for j in ok for s in j["stations"]))
+            row["stations"] = {}
+            for name in names:
+                values = [
+                    s["ms"]
+                    for j in ok
+                    for s in j["stations"]
+                    if s["name"] == name and s["ms"] is not None and s["status"] == "done"
+                ]
+                row["stations"][name] = describe(values) if values else {"n": 0}
         rows.append(row)
     return rows
 
@@ -512,24 +537,26 @@ def format_table1(rows: list[dict], opts: Options) -> str:
         f"cpu={opts.cpu_iters:,} iterations per call; batch wall time",
         "",
         "| Target | Tool | Mode | n | p50 (ms) | p95 (ms) | Tool time per call, p50 (ms) "
-        "| Overhead per call, p50 (ms) | Speed-up (seq p50 / par p50) |",
-        "|---|---|---|---|---|---|---|---|---|",
+        "| Overhead per call, p50 (ms) | Concurrency (sum of tool times / batch), p50 "
+        "| Speed-up (seq p50 / par p50) |",
+        "|---|---|---|---|---|---|---|---|---|---|",
     ]
     for row in rows:
         if "not_measured" in row:
             lines.append(
                 f"| {row['target']} | — | — | 0 | not measured | not measured | not measured | "
-                f"not measured | {row['not_measured']} |"
+                f"not measured | not measured | {row['not_measured']} |"
             )
             continue
         overhead = (
             f"{row['overhead_per_call_p50_ms']:.1f}" if "overhead_per_call_p50_ms" in row else ""
         )
+        conc = f"{row['concurrency_p50']:.2f}" if "concurrency_p50" in row else ""
         speedup = f"{row['speedup']:.2f}×" if "speedup" in row else ""
         lines.append(
             f"| {row['target']} | {row['tool']} | {row['mode']} | {row['n']} | "
             f"{row['p50_ms']:.1f} | {row['p95_ms']:.1f} | {row['tool_ms_p50']:.1f} | {overhead} | "
-            f"{speedup} |"
+            f"{conc} | {speedup} |"
         )
     return "\n".join(lines)
 
@@ -547,7 +574,10 @@ def format_table2(result: dict) -> str:
         if "wall" not in row:
             lines.append(f"| {row['mode']} | {row['jobs_ok']}/{row['jobs']} | — | — | — |")
             continue
-        per_station = ", ".join(f"{name} {s['p50_ms']:.0f}" for name, s in row["stations"].items())
+        per_station = ", ".join(
+            f"{name} {s['p50_ms']:.0f} (n={s['n']})" if s["n"] else f"{name} not run"
+            for name, s in row["stations"].items()
+        )
         lines.append(
             f"| {row['mode']} | {row['jobs_ok']}/{row['jobs']} | {row['wall']['p50_ms']:.1f} | "
             f"{row['wall']['p95_ms']:.1f} | {per_station} |"
@@ -556,6 +586,43 @@ def format_table2(result: dict) -> str:
 
 
 # ---- 主流程 ---------------------------------------------------------------------------
+
+
+def stop_children(procs: list[subprocess.Popen]) -> None:
+    """只停自己開的子程序；一個停不掉也繼續收下一個，不蓋掉原本的錯誤。"""
+    for proc in procs:
+        if proc.poll() is not None:
+            continue
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                print(f"bench_mcp: 子程序 pid={proc.pid} 停不下來", file=sys.stderr)
+
+
+async def run_with_deadline(opts: Options) -> dict:
+    """整次量測的時間上限：到了就取消（bench 的 finally 照樣收子程序），丟 DeadlineExceeded。
+
+    不用 asyncio.wait_for：Python 3.11 起它的逾時就是內建 TimeoutError，量測裡某個呼叫自己
+    逾時也是 TimeoutError，兩種會被當成同一件事。
+    """
+    task = asyncio.ensure_future(bench(opts))
+    done, _ = await asyncio.wait({task}, timeout=opts.max_seconds)
+    if task in done:
+        return task.result()
+    task.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    raise DeadlineExceeded(f"超過 --max-seconds {opts.max_seconds:g} 秒，停止")
+
+
+def _interrupt(signum: int, _frame: Any) -> None:
+    # SIGTERM 的預設處理不跑 finally：改成丟 KeyboardInterrupt，asyncio.run 會取消工作、收子程序
+    raise KeyboardInterrupt(f"signal {signum}")
 
 
 async def bench(opts: Options) -> dict:
@@ -570,14 +637,7 @@ async def bench(opts: Options) -> dict:
             samples = await bench_targets(targets, opts)
         pipeline = await bench_pipeline(ws, opts)
     finally:
-        for proc in ws.procs:  # 只停自己開的子程序
-            if proc.poll() is None:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait(timeout=5)
+        stop_children(ws.procs)
         shutil.rmtree(ws.root, ignore_errors=True)
     env["load_avg_end"] = [round(x, 2) for x in os.getloadavg()]
     return {
@@ -674,19 +734,27 @@ def main(argv: list[str] | None = None) -> int:
     except UsageError as e:
         print(f"bench_mcp: {e}", file=sys.stderr)
         return 2
+    sigs = [x for x in (signal.SIGTERM, getattr(signal, "SIGHUP", None)) if x is not None]
+    previous = {sig: signal.signal(sig, _interrupt) for sig in sigs}
     try:
-        result = asyncio.run(asyncio.wait_for(bench(opts), timeout=opts.max_seconds))
+        result = asyncio.run(run_with_deadline(opts))
     except UsageError as e:
         print(f"bench_mcp: {e}", file=sys.stderr)
         return 2
-    except asyncio.TimeoutError:
-        print(f"bench_mcp: 超過 --max-seconds {opts.max_seconds:g} 秒，停止", file=sys.stderr)
+    except DeadlineExceeded as e:
+        print(f"bench_mcp: {e}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt as e:
+        print(f"bench_mcp: 中斷（{e}），已收掉自己開的子程序", file=sys.stderr)
+        return 130
     except Exception as e:  # noqa: BLE001 — CLI 邊界：一行訊息
         if os.environ.get("GC_DEBUG") == "1":
             raise
         print(f"bench_mcp: FAIL {type(e).__name__}: {e}", file=sys.stderr)
         return 1
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
     if out is not None:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

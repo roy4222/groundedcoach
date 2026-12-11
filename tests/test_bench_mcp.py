@@ -150,11 +150,48 @@ def test_cli_measures_local_targets_and_marks_remote_not_measured(tmp_path, caps
     assert "| proxy | — | — | 0 | not measured |" in printed
     seq = next(r for r in measured if r["mode"] == "sequential")
     assert "overhead_per_call_p50_ms" in seq and seq["tool_ms_p50"] > 0
+    par = next(r for r in measured if r["mode"] == "parallel")
+    assert par["concurrency_p50"] > 0 and "overhead_per_call_p50_ms" not in par
 
 
 def test_overhead_per_call_subtracts_tool_time():
     batch = {"wall_ms": 230.0, "tool_ms": [50.0, 50.0, 50.0, 50.0]}
     assert bench_mcp.overhead_per_call(batch) == pytest.approx(7.5)
+
+
+def test_concurrency_is_sum_of_tool_time_over_wall():
+    together = {"wall_ms": 55.0, "tool_ms": [50.0, 50.0, 50.0, 50.0]}
+    one_by_one = {"wall_ms": 205.0, "tool_ms": [50.0, 50.0, 50.0, 50.0]}
+    assert bench_mcp.concurrency(together) == pytest.approx(200 / 55)
+    assert bench_mcp.concurrency(one_by_one) == pytest.approx(200 / 205)
+
+
+def test_missing_tool_ms_fails_loudly():
+    class _Result:
+        structured_content = None
+
+    class _Client:
+        async def call_tool(self, *_a, **_k):
+            return _Result()
+
+    with pytest.raises(RuntimeError, match="沒有 ms"):
+        asyncio.run(bench_mcp._call(_Client(), "bench_wait", {"ms": 1}))
+
+
+def test_deadline_is_reported_as_deadline(capsys):
+    argv = ["--targets", "inproc", "--rounds", "100000", "--max-seconds", "1", *SMALL]
+    assert bench_mcp.main(argv) == 1
+    assert "超過 --max-seconds 1 秒" in capsys.readouterr().err
+
+
+def test_internal_timeout_is_not_reported_as_deadline(monkeypatch, capsys):
+    async def boom(*_a, **_k):
+        raise TimeoutError("one call timed out")
+
+    monkeypatch.setattr(bench_mcp, "bench_targets", boom)
+    assert bench_mcp.main(["--targets", "inproc", "--rounds", "1", *SMALL]) == 1
+    err = capsys.readouterr().err
+    assert "FAIL TimeoutError: one call timed out" in err and "max-seconds" not in err
 
 
 def test_bad_targets_is_usage_error(capsys):
@@ -228,6 +265,7 @@ def test_proxy_and_direct_targets(remote_server, tmp_path, monkeypatch):
     measured = {(r["target"], r["tool"], r["mode"]) for r in result["table1"]}
     assert ("proxy", "wait", "parallel") in measured
     assert ("direct", "cpu", "sequential") in measured
+    assert all(0 < r["tool_ms_p50"] < 10_000 for r in result["table1"])  # proxy 也帶回工具時間
     assert result["env"]["remote_given"] is True
     assert token not in text and url not in text  # token 與網址都不進 JSON
 
@@ -255,6 +293,10 @@ def test_pipeline_runs_both_modes_and_reports_station_ms(tmp_path):
     stations.mkdir()
     for name in ("alpha", "beta"):  # 同一段號：parallel 時一起跑
         (stations / f"10_{name}.py").write_text(textwrap.dedent(STATION.format(name=name)))
+    skipped = STATION.format(name="gamma").replace(
+        "    async def run", "    def skip_if(self, ctx):\n        return True\n\n    async def run"
+    )
+    (stations / "20_gamma.py").write_text(skipped)  # 每次都跳過：不能報成 0 毫秒
     servers = tmp_path / "servers"
     servers.mkdir()
     (servers / "bench.py").write_text(SERVER.read_text())
@@ -274,11 +316,14 @@ def test_pipeline_runs_both_modes_and_reports_station_ms(tmp_path):
     rows = {r["mode"]: r for r in t2["rows"]}
     assert rows["sequential"]["jobs_ok"] == rows["sequential"]["jobs"] == 2
     assert rows["parallel"]["jobs_ok"] == rows["parallel"]["jobs"] == 2
-    assert set(rows["parallel"]["stations"]) == {"alpha", "beta"}
+    assert set(rows["parallel"]["stations"]) == {"alpha", "beta", "gamma"}
+    assert rows["parallel"]["stations"]["gamma"] == {"n": 0}
+    assert rows["parallel"]["stations"]["alpha"]["n"] == 2
     assert rows["parallel"]["wall"]["p50_ms"] < rows["sequential"]["wall"]["p50_ms"]
     jobs = result["raw"]["table2_jobs"]
     assert len(jobs) == 2 * 3 and sum(j["warmup"] for j in jobs) == 2
-    assert "| parallel | 2/2 |" in bench_mcp.format_table2(t2)
+    printed = bench_mcp.format_table2(t2)
+    assert "| parallel | 2/2 |" in printed and "gamma not run" in printed
 
 
 def test_pipeline_without_stations_is_not_measured(tmp_path):
@@ -289,3 +334,52 @@ def test_pipeline_without_stations_is_not_measured(tmp_path):
     )
     result = asyncio.run(bench_mcp.bench(opts))
     assert "ROY-633" in result["table2"]["not_measured"]
+
+
+# ---- 被停掉時不留下子程序 ----------------------------------------------------------------
+
+
+def _children(pid: int) -> list[int]:
+    r = subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True)
+    return [int(x) for x in r.stdout.split()]
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def test_sigterm_stops_the_local_http_child(tmp_path):
+    """量測被 SIGTERM（例 timeout 指令）停掉時，本機 HTTP 主 server 的子程序也要跟著停。"""
+    err = tmp_path / "err.txt"
+    with err.open("wb") as fh:
+        proc = subprocess.Popen(
+            [sys.executable, str(SCRIPT), "--targets", "http", "--rounds", "100000", *SMALL],
+            cwd=ROOT,
+            env={**os.environ, "GC_RUNS_DIR": str(tmp_path / "runs")},
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=fh,
+        )
+    children: list[int] = []
+    try:
+        deadline = time.monotonic() + 60
+        while "round 0/" not in err.read_text() and time.monotonic() < deadline:
+            assert proc.poll() is None, err.read_text()
+            time.sleep(0.2)
+        children = _children(proc.pid)
+        assert children, "本機 HTTP 主 server 應該是這個程序的子程序"
+        proc.terminate()
+        proc.wait(timeout=20)
+        time.sleep(0.5)
+        assert [c for c in children if _alive(c)] == []
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=10)
+        for c in children:  # 父程序結束後子程序會轉給 init，只能用先記下的 PID 收
+            if _alive(c):
+                os.kill(c, 15)
