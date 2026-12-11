@@ -250,6 +250,8 @@ def test_broken_security_module_refuses_start(api_settings, monkeypatch):
     def boom(name):
         raise ImportError("broken security module")
 
+    # 前面的測試已把真的守門模組 import 進 sys.modules（_find_hook 先查它）：拿掉才走得到 import_module
+    monkeypatch.delitem(sys.modules, app_mod.SECURITY_HOOK, raising=False)
     monkeypatch.setattr(app_mod.importlib.util, "find_spec", lambda name: object())
     monkeypatch.setattr(app_mod.importlib, "import_module", boom)
     with pytest.raises(ImportError):
