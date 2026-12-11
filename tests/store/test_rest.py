@@ -256,8 +256,9 @@ def test_round_to_is_half_up() -> None:
 
 GRID_LEVELS = (*policy.LEVELS, "god", None)
 GRID_VL = (None, -10, -0.1, 0, 5, 10, 19.9, 20, 29.9, 30, 40, 75, 100, 100.1, 250, math.nan,
-           math.inf, "30", True)  # fmt: skip
-GRID_MULT = (0.1, 0.5, 0.9, 1.0, 1.2, 2.0, 5.0, 100.0, 0, -1, math.nan, None, "1.2")
+           math.inf, "30", True, 1e308, 10**400, -(10**400))  # fmt: skip
+GRID_MULT = (0.1, 0.5, 0.9, 1.0, 1.2, 2.0, 5.0, 100.0, 0, -1, math.nan, None, "1.2", 1e308,
+             10**400, -1e308)  # fmt: skip
 
 
 def test_seconds_stay_within_30_to_300_for_every_input() -> None:
@@ -344,7 +345,9 @@ def test_rest_endpoint_returns_the_same_advice_as_mcp(store, tmp_path: Path) -> 
     assert missing.status_code == 404
     assert missing.json() == {"error": {"code": "not_found", "message": "session not found"}}
     bad = client.get("/api/sessions/bad.id/rest")
-    assert bad.status_code == 400 and bad.json()["error"]["code"] == "bad_request"
+    assert bad.status_code == 400
+    # 合約 errors.ts：message 一行英文、不回顯輸入
+    assert bad.json() == {"error": {"code": "bad_request", "message": "invalid session_id"}}
 
 
 def test_rest_endpoint_reports_a_broken_table_as_a_server_error(
@@ -357,6 +360,61 @@ def test_rest_endpoint_reports_a_broken_table_as_a_server_error(
     monkeypatch.setattr(rest, "TABLE_PATH", broken)
     r = TestClient(Starlette(routes=rest_routes.routes)).get("/api/sessions/s-novice-curl/rest")
     assert r.status_code == 500 and r.json()["error"]["code"] == "internal"
+
+
+# ── 審查第 1 輪 S1、S2：極端數值不丟例外；請求的錯和存的資料壞掉分開 ─────────────────
+
+
+@pytest.mark.parametrize(
+    ("vl", "mult"),
+    [(None, 1e308), (10**400, 1.0), (-(10**400), 1.2), (1e308, 1e308), (None, 10**400)],
+    ids=["huge-mult", "huge-int-vl", "huge-negative-vl", "both-huge", "huge-int-mult"],
+)
+def test_extreme_numbers_do_not_raise(vl: Any, mult: Any) -> None:
+    out = rest.compute_rest_advice("bicep_curl", "beginner", vl, mult)
+    assert 30 <= out["seconds"] <= 300 and out["seconds"] % 5 == 0
+    assert out["basis"]["velocity_loss_pct"] is None
+    json.dumps(out, allow_nan=False)  # 輸出是合法 JSON（沒有 inf、nan）
+
+
+def write_session_text(store: dict[str, Path], sid: str, text: str) -> None:
+    (store["runs"] / "sessions" / f"{sid}.json").write_text(text, encoding="utf-8")
+
+
+def test_huge_velocity_loss_in_the_session_file_is_no_data(store) -> None:
+    doc = session_doc("bicep_curl", "demo_novice")
+    text = json.dumps(doc).replace(
+        '"set_metrics": {}', '"set_metrics": {"velocity_loss_pct": ' + "9" * 400 + "}"
+    )
+    write_session_text(store, "s-huge", text)
+    r = TestClient(Starlette(routes=rest_routes.routes)).get("/api/sessions/s-huge/rest")
+    assert r.status_code == 200
+    assert r.json()["basis"]["velocity_loss_pct"] is None
+    assert "treated as no fatigue data" in r.json()["reason"]["en"]
+
+
+@pytest.mark.parametrize(
+    ("sid", "text"),
+    [
+        ("s-corrupt", "{not json"),
+        ("s-list", "[1, 2]"),
+        ("s-noex", json.dumps({"session_id": "s-noex", "user_id": "demo_novice"})),
+        ("s-badex", json.dumps({"session_id": "s-badex", "exercise": "../x"})),
+    ],
+    ids=["corrupt-json", "not-an-object", "no-exercise", "bad-exercise"],
+)
+def test_broken_stored_session_is_a_server_error(store, sid: str, text: str) -> None:
+    write_session_text(store, sid, text)
+    r = TestClient(Starlette(routes=rest_routes.routes)).get(f"/api/sessions/{sid}/rest")
+    assert r.status_code == 500
+    assert r.json() == {"error": {"code": "internal", "message": "stored session is invalid"}}
+    with pytest.raises(rest.StoredDataError):
+        rest.rest_advice_for_session(sid)
+
+
+def test_bad_session_id_is_a_request_error(store) -> None:
+    with pytest.raises(rest.InvalidRequest):
+        rest.rest_advice_for_session("../x")
 
 
 # ── 合約（ROY-650）合併後才跑的 schema 比對 ──────────────────────────────────────────

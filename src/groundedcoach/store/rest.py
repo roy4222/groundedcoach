@@ -44,7 +44,6 @@ from groundedcoach.store import policy
 
 TABLE_PATH = Path(__file__).with_name("rest_table.json")
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")  # 同 ROY-675：拿來當檔名
-_HTTP_URL_RE = re.compile(r"^https?://[^\s/]+\.\S+$")
 
 LEVELS = policy.LEVELS
 LEVEL_ZH = {"beginner": "新手", "intermediate": "中階", "advanced": "老手"}
@@ -57,7 +56,6 @@ BASIS_FIELDS = ("level", "velocity_loss_pct", "value_status", "source")
 _TOP_KEYS = {
     "$comment", "sources", "round_to_sec", "bounds_sec", "velocity_loss", "generic", "exercises",
 }  # fmt: skip
-_SOURCE_KEYS = {"url", "pubmed", "title", "quote", "accessed", "read_from"}
 _STATUS_KEYS = {"value_status", "source", "why"}
 _BOUNDS_KEYS = {"min", "max"} | _STATUS_KEYS
 _VL_KEYS = {"valid_pct", "steps"} | _STATUS_KEYS
@@ -70,6 +68,14 @@ class RestTableError(GCError):
 
 class SessionNotFound(GCError):
     """session 不存在。"""
+
+
+class InvalidRequest(GCError):
+    """呼叫端給的參數不對（session_id、user_id 的格式）。HTTP 回 400。"""
+
+
+class StoredDataError(GCError):
+    """存著的 session 讀不出來或內容不合法（後端的錯，不是請求的錯）。HTTP 回 500。"""
 
 
 # ---- 表 -------------------------------------------------------------------------------
@@ -88,7 +94,13 @@ def _keys(obj: Any, allowed: set[str], required: set[str], where: str) -> dict:
 
 
 def _number(value: Any) -> bool:
-    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
+    """有限的數字（不含 bool）。大到轉不成 float 的整數（例 10**400）也算不是。"""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def _int(value: Any, where: str, lo: int, hi: int) -> int:
@@ -99,6 +111,7 @@ def _int(value: Any, where: str, lo: int, hi: int) -> int:
 
 def _status(entry: dict, where: str, urls: set[str]) -> None:
     """每條都要有依據：value_status；是 source 時一定要有網址；網址都要列在 sources。"""
+    policy.check_text(entry, "why", where, RestTableError)
     status = entry.get("value_status")
     if status not in policy.VALUE_STATUSES:
         raise RestTableError(
@@ -126,18 +139,10 @@ def _entry(entry: Any, where: str, urls: set[str]) -> None:
 def check_table(raw: Any) -> dict:
     """檢查整張表；合格就原樣回傳，不合格丟 RestTableError。"""
     table = _keys(raw, _TOP_KEYS, _TOP_KEYS - {"$comment"}, "$")
-    if not isinstance(table["sources"], list) or not table["sources"]:
-        raise RestTableError("$.sources: 要是非空陣列")
-    urls: set[str] = set()
-    for i, src in enumerate(table["sources"]):
-        at = f"$.sources[{i}]"
-        _keys(src, _SOURCE_KEYS, {"url", "title", "quote", "accessed"}, at)
-        if not isinstance(src["url"], str) or not _HTTP_URL_RE.match(src["url"]):
-            raise RestTableError(f"{at}.url: 要是 http(s) 網址")
-        quote = src["quote"]
-        if not (isinstance(quote, list) and quote and all(isinstance(q, str) and q for q in quote)):
-            raise RestTableError(f"{at}.quote: 要附原文（非空字串陣列）")
-        urls.add(src["url"])
+    policy.check_text(table, "$comment", "$", RestTableError)
+    urls = policy.check_sources(table["sources"], "$.sources", RestTableError)
+    if not urls:
+        raise RestTableError("$.sources: 秒數表一定要有出處（非空陣列）")
 
     _int(table["round_to_sec"], "$.round_to_sec", 1, 60)
     bounds = _keys(table["bounds_sec"], _BOUNDS_KEYS, _BOUNDS_KEYS - {"why"}, "$.bounds_sec")
@@ -272,7 +277,8 @@ def compute_rest_advice(
         zh.append(f"依你的程度（{LEVEL_ZH[level]}）乘 {mult:g}。")
 
     lo, hi = table["bounds_sec"]["min"], table["bounds_sec"]["max"]
-    rounded = round_to((base + add) * mult, table["round_to_sec"])
+    # 倍率極大時乘積會是 inf：先截在上限再多一格，四捨五入後再夾，不會溢位
+    rounded = round_to(min((base + add) * mult, hi + table["round_to_sec"]), table["round_to_sec"])
     seconds = min(max(rounded, lo), hi)
     if seconds != rounded:
         en.append(f"Kept within {lo}–{hi} s.")
@@ -306,7 +312,9 @@ def compute_rest_advice(
 
 def check_session_id(session_id: Any) -> str:
     if not isinstance(session_id, str) or not SESSION_ID_RE.match(session_id):
-        raise GCError(f"invalid session_id {session_id!r}（只收英數、底線、連字號，1–64 字）")
+        raise InvalidRequest(
+            f"invalid session_id {session_id!r}（只收英數、底線、連字號，1–64 字）"
+        )
     return session_id
 
 
@@ -318,9 +326,9 @@ def _provisional_session(session_id: str) -> dict:
     except FileNotFoundError:
         raise SessionNotFound(f"session not found: {session_id}") from None
     except (OSError, ValueError) as e:
-        raise GCError(f"session {session_id} 讀不出來：{type(e).__name__}") from None
+        raise StoredDataError(f"session {session_id} 讀不出來：{type(e).__name__}") from None
     if not isinstance(session, dict):
-        raise GCError(f"session {session_id} 壞掉（不是物件）")
+        raise StoredDataError(f"session {session_id} 壞掉（不是物件）")
     return session
 
 
@@ -337,6 +345,8 @@ def load_session(session_id: str) -> dict:
         return SessionStore().get_session(session_id)
     except NotFound as e:
         raise SessionNotFound(str(e)) from None
+    except GCError as e:  # 讀檔、影像檢查之類：存的資料有問題
+        raise StoredDataError(str(e)) from None
 
 
 def velocity_loss_of(session: dict) -> Any:
@@ -348,16 +358,16 @@ def velocity_loss_of(session: dict) -> Any:
 def rest_advice_for_session(
     session_id: str, user_id: str | None = None, *, table: dict | None = None
 ) -> dict:
-    """合約 C1c 的 RestAdvice。擋（GCError）：session_id、user_id 格式不對；session 不存在
-    （SessionNotFound）；session 沒有合法的動作 id。"""
+    """合約 C1c 的 RestAdvice。擋：session_id、user_id 格式不對（InvalidRequest）；session
+    不存在（SessionNotFound）；存的 session 讀不出來或沒有合法的動作 id（StoredDataError）。"""
     check_session_id(session_id)
-    if user_id is not None:
-        policy.check_user_id(user_id)
+    if user_id is not None and not policy.is_user_id(user_id):
+        raise InvalidRequest(f"invalid user_id {user_id!r}（格式 {policy.USER_ID_PATTERN}）")
     session = load_session(session_id)
     try:
         exercise = policy.check_exercise(session.get("exercise"))
     except GCError:
-        raise GCError(f"session {session_id} 沒有合法的動作 id") from None
+        raise StoredDataError(f"session {session_id} 沒有合法的動作 id") from None
     if user_id is None:  # HTTP 端點只有 session_id：用 session 記的使用者
         owner = session.get("user_id")
         user_id = owner if policy.is_user_id(owner) else None
