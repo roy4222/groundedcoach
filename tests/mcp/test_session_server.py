@@ -87,8 +87,9 @@ def test_list_shows_real_session_tools_with_read_only_marks(dirs):
     for name, read_only in SESSION_TOOLS.items():
         assert tools[name]["meta"]["stub"] is False, name  # 假站讓位＝真的
         assert tools[name]["annotations"]["readOnlyHint"] is read_only, name
-    # 還沒做的加掛工具由 D1c 的假站頂著（D5b1、D5a3）
-    assert tools["session_weekly_stats"]["meta"]["stub"] is True
+    # 加掛工具：D5b1（ROY-667）的 weekly_stats 已是真的；D5a3 還沒做，由 D1c 的假站頂著
+    assert tools["session_weekly_stats"]["meta"]["stub"] is False
+    assert tools["session_weekly_stats"]["annotations"]["readOnlyHint"] is True
     assert tools["session_rest_advice"]["meta"]["stub"] is True
 
 
@@ -366,4 +367,5 @@ def test_session_components_through_list_components(dirs):
     tools = {t["name"]: t for t in comp["tools"]}
     for name, read_only in SESSION_TOOLS.items():
         assert tools[name]["annotations"]["readOnlyHint"] is read_only
-    assert "session_weekly_stats" not in tools  # 假站關著（tests/mcp/conftest.py）：缺的就是缺
+    assert tools["session_weekly_stats"]["annotations"]["readOnlyHint"] is True  # ROY-667 的真工具
+    assert "session_rest_advice" not in tools  # 假站關著（tests/mcp/conftest.py）：缺的就是缺
