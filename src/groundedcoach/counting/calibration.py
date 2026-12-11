@@ -20,7 +20,8 @@ PM 12/11：校正值只寫 calibration.json，rules.json 不動（value＝提案
       ]
     }
 
-- `by_backend` 的鍵是後端名（GC_POSE_BACKEND 的值，例 mediapipe、movenet）。分析時用
+- `by_backend` 的鍵是後端名（GC_POSE_BACKEND 的值，例 mediapipe、movenet）或完整的 pose 名
+  （例 mediapipe_heavy），要對得到 vision.backends.pose_names()，打錯字會報錯。分析時用
   session.model.pose（例 mediapipe_full）找：先找完全相同的鍵，再找「鍵_」開頭最長的那個。
   找不到（例：假後端）就用 rules.json 的門檻。
 - 每個後端一筆：`value`（主條件門檻）、`value_status`（proposed／calibrated）、
@@ -28,9 +29,9 @@ PM 12/11：校正值只寫 calibration.json，rules.json 不動（value＝提案
   對真值算命中的下數，至少 MIN_CALIBRATED_N（PM 12/11：分母不到 20 門檻可改，但維持
   proposed）。rules.json 的規則有 `or` 條件時，
   這筆也要有 `or`：`[{"feature": …, "value": …}]`，特徵和順序都要和 rules.json 一樣。
-- 同一條規則 `by_backend` 和 `calibrated` 只能擇一，免得不知道哪個算數。
 - rules.json 的門檻是出處給的（value_status: source）就不分後端。
-- 只有 `by_backend` 會在分析時換門檻；`calibrated`（不分後端）目前只是紀錄。
+- 只有 `by_backend` 會在分析時換門檻；`calibrated`（不分後端，X2 寫的）目前只是紀錄。
+  兩者可以並存（X2 只換 `calibrated`、其他鍵照留），分析時以 `by_backend` 為準。
 """
 
 from __future__ import annotations
@@ -42,7 +43,7 @@ import math
 import re
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 from groundedcoach.counting.rules import ExerciseRules
 from groundedcoach.errors import GCError
@@ -57,15 +58,30 @@ def calibration_path(name: str, exercises_dir: Path) -> Path:
     return Path(exercises_dir) / name / CALIBRATION_FILE
 
 
-def _is_num(x: Any) -> bool:
+def is_num(x: Any) -> TypeGuard[float]:
+    """有限的數字（bool 不算）。vision/calibration.py 也用。"""
     return isinstance(x, int | float) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def check_backend_key(tag: str, key: Any) -> list[str]:
+    """後端鍵要合格式，而且對得到真的後端（vision.backends.pose_names），打錯才不會被默默忽略。"""
+    from groundedcoach.vision.backends import unknown_backend_key  # 函式內 import：避免循環
+
+    if not isinstance(key, str) or not BACKEND_RE.match(key):
+        return [f"{tag}: key {key!r} must match {BACKEND_RE.pattern} (a backend name)"]
+    if unknown_backend_key(key):
+        return [
+            f"{tag}: key {key!r} is not a known pose backend (use a session.model.pose name "
+            "such as mediapipe_full, or its prefix such as mediapipe)"
+        ]
+    return []
 
 
 def _check_backend(tag: str, fc: dict, entry: Any) -> list[str]:
     if not isinstance(entry, dict):
         return [f"{tag} must be an object"]
     problems: list[str] = []
-    if not _is_num(entry.get("value")):
+    if not is_num(entry.get("value")):
         problems.append(f"{tag}.value must be a finite number")
     status = entry.get("value_status")
     if status not in BACKEND_STATUS:
@@ -98,7 +114,7 @@ def _check_backend(tag: str, fc: dict, entry: Any) -> list[str]:
     for i, (alt, feature) in enumerate(zip(alts, want, strict=True)):
         if not isinstance(alt, dict) or alt.get("feature") != feature:
             problems.append(f"{tag}.or[{i}].feature must be {feature!r} (same order as rules.json)")
-        elif not _is_num(alt.get("value")):
+        elif not is_num(alt.get("value")):
             problems.append(f"{tag}.or[{i}].value must be a finite number")
     return problems
 
@@ -135,7 +151,7 @@ def validate_calibration(data: Any, rules: ExerciseRules, where: str) -> list[st
                 f"{fc['value']!r} (calibrated values go in calibration.json, not rules.json)"
             )
         cal = rec.get("calibrated")
-        if cal is not None and not (isinstance(cal, dict) and _is_num(cal.get("value"))):
+        if cal is not None and not (isinstance(cal, dict) and is_num(cal.get("value"))):
             problems.append(f"{tag}.calibrated must be null or an object with a numeric value")
         if "by_backend" not in rec:
             continue
@@ -143,13 +159,10 @@ def validate_calibration(data: Any, rules: ExerciseRules, where: str) -> list[st
         if not isinstance(by_backend, dict) or not by_backend:
             problems.append(f"{tag}.by_backend must be a non-empty object")
             continue
-        if cal is not None:
-            problems.append(f"{tag}: use either calibrated or by_backend, not both")
         if fc.get("value_status") == "source":
             problems.append(f"{tag}.by_backend not allowed: rules.json value comes from the source")
         for name, entry in by_backend.items():
-            if not BACKEND_RE.match(name):
-                problems.append(f"{tag}.by_backend key {name!r} must match {BACKEND_RE.pattern}")
+            problems += check_backend_key(f"{tag}.by_backend", name)
             problems += _check_backend(f"{tag}.by_backend.{name}", fc, entry)
     return problems
 

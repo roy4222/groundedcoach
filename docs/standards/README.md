@@ -106,13 +106,14 @@ PM 12/11：**校正值只寫 `calibration.json`，`rules.json` 不動**（`value
 ```
 
 - `rules`：`rules.json` 的每條規則一筆，順序一樣；`proposed_value` 要等於 `rules.json` 的 `value`。
-- `calibrated`：不分後端的校正值，`null` 或 `{"value": 數字, …}`。目前只是紀錄，分析時不換門檻。
+- `calibrated`：不分後端的校正值（X2 寫的），`null` 或 `{"value": 數字, …}`。目前只是紀錄，分析時不換門檻。
 - `by_backend`（ROY-714，可沒有）：每個姿勢後端自己的門檻，**分析時會換**。
-  - 鍵是後端名（`GC_POSE_BACKEND` 的值）。用 session 的 `model.pose` 找：先找完全相同的鍵，再找「鍵_」開頭的（`mediapipe_full` → `mediapipe`）。找不到（例：假後端）就用 `rules.json`。
+  - 鍵是後端名（`GC_POSE_BACKEND` 的值）或完整的 pose 名（例 `mediapipe_heavy`），要對得到 `vision.backends.pose_names()`，打錯字會報錯。用 session 的 `model.pose` 找：先找完全相同的鍵，再找「鍵_」開頭的（`mediapipe_full` → `mediapipe`）。找不到（例：假後端）就用 `rules.json`。
   - 每筆：`value`、`value_status`（`proposed` 或 `calibrated`）、`evidence`（`calibrated` 時必填：結果頁、commit、日期）。
   - `calibrated` 時還要有 `n`：對真值算命中的下數，至少 20。不到 20 門檻可以改，但維持 `proposed`（PM 12/11，ROY-714）。
   - 規則有 `or` 條件時，每筆也要有 `or`：`[{"feature": …, "value": …}]`，特徵和順序和 `rules.json` 一樣。
-  - 同一條規則 `calibrated` 和 `by_backend` 只能擇一；`rules.json` 的門檻是出處給的（`value_status: source`）就不能分後端。
+  - 同一條規則可以同時有 `calibrated` 和 `by_backend`（X2 只換 `calibrated`，其他鍵照留），分析時以 `by_backend` 為準；`rules.json` 的門檻是出處給的（`value_status: source`）就不能分後端。
+  - 換門檻的地方：計次標旗標（`FrameProcessor`，上傳和即時共用）和上傳流程的查核（`agents/stations/60_verify.py`），兩邊用同一組。
 - 檢查在 `src/groundedcoach/counting/calibration.py`：版本、規則順序、提案值對不上，或格式不對，分析時就報錯（結束碼 2）。
   `uv run pytest tests/counting/test_calibration.py -q` 會檢查 repo 裡每個 `calibration.json`。
 

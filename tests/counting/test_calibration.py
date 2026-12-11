@@ -242,9 +242,17 @@ def _trunk(**over) -> dict:
         # 校正值寫進 rules.json（proposed_value 對不上）
         (lambda c: c["rules"][2].update(proposed_value=0.30), "proposed_value"),
         (lambda c: c["rules"][0].update(calibrated={"value": "35"}), "calibrated must be null"),
-        (lambda c: c["rules"][2].update(calibrated={"value": 0.3}), "either calibrated or"),
         (lambda c: c["rules"][2].update(by_backend={}), "non-empty object"),
         (lambda c: c["rules"][2].update(by_backend={"MediaPipe": _mp()}), "must match"),
+        # 審查建議 a：鍵打錯字（對不到任何後端）要報錯，不能默默用回 rules.json 的門檻
+        (
+            lambda c: c["rules"][2].update(by_backend={"mediapip": _mp(value=0.5)}),
+            "not a known pose backend",
+        ),
+        (
+            lambda c: c["rules"][2].update(by_backend={"mediapipe_ful": _mp(value=0.5)}),
+            "not a known pose backend",
+        ),
         (lambda c: c["rules"][2].update(by_backend={"mediapipe": 0.3}), "must be an object"),
         (lambda c: c["rules"][2].update(by_backend={"mediapipe": _mp(value="0.3")}), "finite"),
         (lambda c: c["rules"][2].update(by_backend={"mediapipe": _mp(value=True)}), "finite"),
@@ -476,3 +484,115 @@ def test_frame_processor_uses_the_backends_thresholds(tmp_path):
         backend.close()
     assert _fc(proc.rules, "elbow_flare")["value"] == 0.2
     assert _fc(rules, "elbow_flare")["value"] == 0.35  # 傳進來的那份不動
+
+
+# ---- 審查第 1 輪必修 1：X2（已合併）寫回的檔要讀得進來 ----
+
+
+def test_calibrated_and_by_backend_can_coexist_and_by_backend_wins(rules):
+    """X2 只換 calibrated、保留 by_backend；兩者並存合法，分析時以 by_backend 為準。"""
+    cal = _repo_cal()
+    cal["rules"][2]["calibrated"] = {"value": 0.4, "value_status": "calibrated", "method": "X2"}
+    assert not _problems(cal, rules)
+    eff = apply_backend(rules, cal, "mediapipe_full")
+    assert _fc(eff, "elbow_flare")["value"] == 0.35  # by_backend 的值，不是 calibrated 的 0.4
+    assert apply_backend(rules, cal, "fake_sine") is rules  # 沒有這個後端 ⇒ rules.json，不吃 0.4
+
+
+def _x2_run():
+    """已合併的 X2 腳本（experiments/X2_rule_baseline/run.py），和它自己的測試一樣用路徑載入。"""
+    import importlib.util
+
+    name = "x2_run_for_calibration_test"
+    if name in sys.modules:
+        return sys.modules[name]
+    spec = importlib.util.spec_from_file_location(
+        name, REPO_ROOT / "experiments" / "X2_rule_baseline" / "run.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod  # dataclass 要從 sys.modules 找得到模組
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_x2_write_calibration_output_still_loads(tmp_path):
+    """彎舉資料夾的副本上跑 X2 的 write_calibration（elbow_flare、trunk_swing 都校到），
+    再用 load_calibration 讀：不能拋錯，分析時仍用 by_backend 的門檻。"""
+    run = _x2_run()
+    root = _copy_exercise(tmp_path, _repo_cal())
+    rules = load_exercise(EX, root)
+    knobs = [
+        {"key": "elbow_flare", "after": 0.4, "calibrated": True, "n_train_reps": 12},
+        {"key": "trunk_swing", "after": 12, "calibrated": True, "n_train_reps": 14},
+        {
+            "key": "trunk_swing.or[0]",
+            "after": 0.1,
+            "calibrated": False,
+            "n_train_reps": 3,
+            "skipped": "only 3 train reps have this feature (< 10)",
+        },
+    ]
+    path = root / EX / CALIBRATION_FILE
+    run.write_calibration(path, EX, rules, run.calibration_records(rules, knobs))
+    written = json.loads(path.read_text(encoding="utf-8"))
+    by_id = {r["rule_id"]: r for r in written["rules"]}
+    for rule_id in PER_BACKEND:  # 前提：X2 真的寫了 calibrated，也保留了 by_backend
+        assert by_id[rule_id]["calibrated"] is not None and "by_backend" in by_id[rule_id]
+    loaded = load_calibration(rules, root)  # 不拋錯
+    assert loaded == written
+    eff = rules_for_backend(rules, "mediapipe_full", root)
+    assert _fc(eff, "elbow_flare")["value"] == 0.35
+    assert _fc(eff, "trunk_swing")["value"] == 10
+
+
+# ---- 審查第 1 輪必修 2：上傳流程的查核（60 Verify）用同一個後端的門檻 ----
+
+
+def _verify_rules(monkeypatch, root: Path, session: dict):
+    import importlib
+    from types import SimpleNamespace
+
+    monkeypatch.setenv("GC_EXERCISES_DIR", str(root))
+    station = importlib.import_module("groundedcoach.agents.stations.60_verify")
+    return station._rules(SimpleNamespace(data={}, exercise=EX), session)
+
+
+def test_verify_station_uses_the_sessions_backend_thresholds(tmp_path, monkeypatch):
+    """mediapipe 的 trunk_swing 改 15（proposed 可改值）；某一下 12 度沒觸發、句子放 did_well。
+    查核用 rules.json 的 10 會判 contradicted；用後端的 15 才和計次的旗標一致。"""
+    from groundedcoach.verifier.checks import CheckContext
+    from groundedcoach.verifier.checks import c7_threshold as c7
+
+    cal = _repo_cal()
+    cal["rules"][1]["by_backend"]["mediapipe"]["value"] = 15
+    root = _copy_exercise(tmp_path, cal)
+    session = {
+        "exercise": EX,
+        "model": {"pose": "mediapipe_full", "onnx": None, "threads": 1},
+        "reps": [{"rep": 1, "trunk_swing_deg": 12.0, "shoulder_shift_norm": 0.02, "flags": []}],
+    }
+    claim = {
+        "type": "form",
+        "rule_id": "trunk_swing",
+        "section": "did_well",
+        "evidence": [{"rep": 1, "field": "trunk_swing_deg", "value": 12.0}],
+    }
+    rules = _verify_rules(monkeypatch, root, session)
+    assert _fc(rules, "trunk_swing")["value"] == 15
+    assert c7.run(claim, CheckContext(session=session, rules=rules)) is None
+    plain = load_exercise(EX, root)  # 修之前 60 Verify 用的
+    got = c7.run(claim, CheckContext(session=session, rules=plain))
+    assert got is not None and got[0] == "contradicted"
+    # session 沒有 model（舊資料）或後端沒列：用 rules.json
+    assert _fc(_verify_rules(monkeypatch, root, {"exercise": EX}), "trunk_swing")["value"] == 10
+
+
+def test_verify_station_bad_calibration_file_fails_with_fixed_message(tmp_path, monkeypatch):
+    from groundedcoach.agents.base import StationError
+
+    cal = _repo_cal()
+    cal["rules"][1]["by_backend"]["movenet"]["value_status"] = "calibrated"  # 沒附 evidence
+    root = _copy_exercise(tmp_path, cal)
+    with pytest.raises(StationError) as e:
+        _verify_rules(monkeypatch, root, {"exercise": EX, "model": {"pose": "movenet_thunder"}})
+    assert e.value.code == "unknown_exercise" and str(tmp_path) not in str(e.value)

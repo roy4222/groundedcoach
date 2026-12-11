@@ -15,7 +15,7 @@ ROY-714 留言 21645c53 的回覆）。ROY-684 之後分析用後端的 `conf_mi
       }
     }
 
-- 鍵和動作的 by_backend 一樣找：先找和後端 name（例 mediapipe_heavy）完全相同的，再找
+- 鍵要對得到 vision.backends.pose_names()（打錯字會報錯）；和動作的 by_backend 一樣找：先找和後端 name（例 mediapipe_heavy）完全相同的，再找
   「鍵_」開頭最長的。沒列的模型（例 mediapipe_lite、movenet_thunder）用後端程式裡的預設值。
 - 每筆的規則和動作的 by_backend 相同：calibrated 要有 evidence 和 n ≥ 20（PM 12/11）。
 - value 要在 (0, 1]：可信度是 0 到 1。
@@ -24,19 +24,19 @@ ROY-714 留言 21645c53 的回覆）。ROY-684 之後分析用後端的 `conf_mi
 from __future__ import annotations
 
 import json
-import math
 from pathlib import Path
-from typing import Any, TypeGuard
+from typing import Any
 
-from groundedcoach.counting.calibration import BACKEND_RE, backend_key, check_backend_entry
+from groundedcoach.counting.calibration import (
+    backend_key,
+    check_backend_entry,
+    check_backend_key,
+    is_num,
+)
 from groundedcoach.errors import GCError
 
 BACKEND_CALIBRATION = Path(__file__).parent / "backends" / "calibration.json"
 SETTINGS = ("conf_min",)
-
-
-def _is_num(x: Any) -> TypeGuard[float]:
-    return isinstance(x, int | float) and not isinstance(x, bool) and math.isfinite(x)
 
 
 def validate_backend_calibration(data: Any, where: str) -> list[str]:
@@ -60,11 +60,10 @@ def validate_backend_calibration(data: Any, where: str) -> list[str]:
             continue
         for key, entry in by_backend.items():
             sub = f"{tag}.by_backend.{key}"
-            if not BACKEND_RE.match(key):
-                problems.append(f"{sub}: key must match {BACKEND_RE.pattern} (a backend name)")
+            problems += check_backend_key(f"{tag}.by_backend", key)
             problems += check_backend_entry(sub, entry)
             value = entry.get("value") if isinstance(entry, dict) else None
-            if _is_num(value) and not 0 < value <= 1:
+            if is_num(value) and not 0 < value <= 1:
                 problems.append(f"{sub}.value must be in (0, 1]")
     return problems
 

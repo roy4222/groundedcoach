@@ -92,8 +92,11 @@ def _heavy(**over) -> dict:
         ({"conf_min": 0.3}, "conf_min must be an object"),
         ({"conf_min": {}}, "by_backend must be a non-empty object"),
         ({"conf_min": {"by_backend": []}}, "by_backend must be a non-empty object"),
-        ({"conf_min": {"by_backend": {"MediaPipe_heavy": _entry()}}}, "key must match"),
-        ({"conf_min": {"by_backend": {"mediapipe-heavy": _entry()}}}, "key must match"),
+        ({"conf_min": {"by_backend": {"MediaPipe_heavy": _entry()}}}, "must match"),
+        ({"conf_min": {"by_backend": {"mediapipe-heavy": _entry()}}}, "must match"),
+        # 審查建議 a：打錯字（對不到任何後端）要報錯，不能默默用回預設值
+        ({"conf_min": {"by_backend": {"mediapipe_ful": _entry()}}}, "not a known pose backend"),
+        ({"conf_min": {"by_backend": {"mediapip": _entry()}}}, "not a known pose backend"),
         ({"conf_min": {"by_backend": {"mediapipe_heavy": 0.2}}}, "must be an object"),
         # PM 12/11：分母不到 20 不標 calibrated（固定測試片只有 6 下）
         (_heavy(value=0.2, value_status="calibrated", evidence="fixed clip", n=6), ">= 20"),
@@ -244,3 +247,14 @@ def test_mediapipe_bad_file_is_caught_before_the_model(tmp_path, monkeypatch):
     monkeypatch.delenv("GC_MEDIAPIPE_MODEL", raising=False)
     with pytest.raises(GCError, match="invalid backend calibration file"):  # 不是 model not found
         mpb.MediaPipeBackend(_mp_settings(tmp_path, None))
+
+
+def test_every_backend_has_pose_names():
+    """加後端時要一起加到 pose_names()，不然它的校正鍵會被當成打錯字。"""
+    from groundedcoach.vision.backends import available_backends, pose_names, unknown_backend_key
+
+    for backend in available_backends():
+        assert not unknown_backend_key(backend), backend
+    for name in pose_names():
+        assert not unknown_backend_key(name)
+    assert {"mediapipe_full", "mediapipe_heavy", "movenet_thunder", "fake_sine"} <= pose_names()
