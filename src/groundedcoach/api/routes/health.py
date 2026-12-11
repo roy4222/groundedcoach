@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import functools
-import importlib
 import importlib.metadata
-import inspect
 import os
 import socket
 import subprocess
@@ -43,48 +41,22 @@ def commit() -> str:
     return out.stdout.strip() if out.returncode == 0 and out.stdout.strip() else "unknown"
 
 
-def _tool_name(t) -> str:
-    return t if isinstance(t, str) else (t.get("name") if isinstance(t, dict) else t.name)
-
-
 async def namespace_tool_counts() -> dict[str, int]:
-    """照 D1a 的介面數：servers/<ns>.py 的 NAMESPACE＋list_components(main) 的 tools。
+    """每個掛載 namespace 的工具數：照 D1a 的 build_main()＋list_components()["namespaces"]。
 
-    主 MCP server（groundedcoach.mcp.main）還不存在時回 {}：沒有掛載任何 namespace。
+    不寫死模組清單：掛了哪些 namespace 全由 D1a 掃 servers/ 與各安裝點決定。
+    主 MCP server（groundedcoach.mcp.main）不存在時回 {}。
     """
     try:
-        main_mod = importlib.import_module("groundedcoach.mcp.main")
-        servers = importlib.import_module("groundedcoach.mcp.servers")
+        from groundedcoach.mcp.main import build_main, list_components
     except ImportError:
         return {}
     try:
-        main = main_mod.build_main()
-        comps = main_mod.list_components(main)
-        if inspect.isawaitable(comps):
-            comps = await comps
-        namespaces = sorted(_namespaces(servers), key=len, reverse=True)
-        counts = {ns: 0 for ns in sorted(namespaces)}
-        for t in comps.get("tools", []):
-            name = _tool_name(t)
-            ns = next((n for n in namespaces if name.startswith(n + "_")), None)
-            if ns is not None:
-                counts[ns] += 1
-        return counts
+        comps = await list_components(build_main())
     except Exception as e:  # 健康檢查本身不能因為 MCP 壞掉而 500
         print(f"[api] health: cannot list MCP namespaces: {e}", file=sys.stderr)
         return {}
-
-
-def _namespaces(servers_pkg) -> list[str]:
-    import pkgutil
-
-    out = []
-    for info in pkgutil.iter_modules(servers_pkg.__path__):
-        mod = importlib.import_module(f"{servers_pkg.__name__}.{info.name}")
-        ns = getattr(mod, "NAMESPACE", None)
-        if isinstance(ns, str):
-            out.append(ns)
-    return out
+    return {ns: info["tools"] for ns, info in sorted(comps["namespaces"].items())}
 
 
 async def health(request: Request):
