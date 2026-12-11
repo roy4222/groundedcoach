@@ -1,0 +1,88 @@
+{
+ "task": "rewrite",
+ "config": "qwen_json",
+ "case": "unobservable_load",
+ "i": 3,
+ "messages_sha256": "872b4dac3cbc26800a256219aac4b5f841bff5f3690aefb326d4ee646cbafcd6",
+ "request": {
+  "model": "qwen/qwen4-35b-a3b",
+  "response_format": {
+   "type": "json_schema",
+   "json_schema": {
+    "name": "rewrite",
+    "strict": true,
+    "schema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "text"
+     ],
+     "properties": {
+      "text": {
+       "type": "string"
+      }
+     }
+    }
+   }
+  },
+  "reasoning": {
+   "enabled": false
+  },
+  "provider": {
+   "require_parameters": true,
+   "data_collection": "deny"
+  },
+  "max_tokens": 300,
+  "temperature": 0.2
+ },
+ "started_at": "2026-12-11T01:13:01+00:00",
+ "latency_s": 0.441,
+ "http_status": 200,
+ "response": {
+  "id": "gen-1796951581-72kYmmgzt20ssR5jDkg1",
+  "object": "chat.completion",
+  "created": 1796951581,
+  "model": "qwen/qwen4-35b-a3b",
+  "provider": "PrimeIntellect",
+  "system_fingerprint": "vllm-0.1.dev26393+gf247de72b-ed2441c0",
+  "service_tier": null,
+  "choices": [
+   {
+    "index": 0,
+    "logprobs": null,
+    "finish_reason": "stop",
+    "native_finish_reason": "stop",
+    "message": {
+     "role": "assistant",
+     "content": "{\n \"text\": \"Lower the weight slowly and under control during the bicep curl.\"\n}",
+     "refusal": null,
+     "reasoning": null
+    }
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 246,
+   "completion_tokens": 23,
+   "total_tokens": 269,
+   "cost": 2.304e-05,
+   "is_byok": false,
+   "prompt_tokens_details": {
+    "cached_tokens": 0,
+    "cache_write_tokens": 0,
+    "audio_tokens": 0,
+    "video_tokens": 0
+   },
+   "cost_details": {
+    "upstream_inference_cost": 2.304e-05,
+    "upstream_inference_prompt_cost": 1.476e-05,
+    "upstream_inference_completions_cost": 8.28e-06
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 0,
+    "image_tokens": 0,
+    "audio_tokens": 0
+   }
+  }
+ },
+ "error": null
+}

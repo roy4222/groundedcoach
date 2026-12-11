@@ -1,0 +1,159 @@
+{
+ "task": "report",
+ "config": "deepseek_json_lock",
+ "case": "squat",
+ "i": 11,
+ "messages_sha256": "b10e799ea851c6e35aeeff2a8c2def1f84867fc87959c3719d4a4c6836447937",
+ "request": {
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "response_format": {
+   "type": "json_schema",
+   "json_schema": {
+    "name": "report",
+    "strict": true,
+    "schema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "overview",
+      "fix",
+      "good",
+      "next_set"
+     ],
+     "properties": {
+      "overview": {
+       "type": "string"
+      },
+      "fix": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "rule_id",
+         "reps",
+         "text"
+        ],
+        "properties": {
+         "rule_id": {
+          "type": "string"
+         },
+         "reps": {
+          "type": "array",
+          "items": {
+           "type": "integer"
+          }
+         },
+         "text": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "good": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "rule_id",
+        "text"
+       ],
+       "properties": {
+        "rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      },
+      "next_set": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "focus_rule_id",
+        "text"
+       ],
+       "properties": {
+        "focus_rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "reasoning": {
+   "enabled": false
+  },
+  "provider": {
+   "require_parameters": true,
+   "data_collection": "deny",
+   "order": [
+    "deepinfra/fp8"
+   ],
+   "allow_fallbacks": false
+  },
+  "max_tokens": 1500,
+  "temperature": 0.2
+ },
+ "started_at": "2026-12-11T01:10:10+00:00",
+ "latency_s": 2.722,
+ "http_status": 200,
+ "response": {
+  "id": "gen-1796951410-jiBZ7NqORCLmOnbMGcHr",
+  "object": "chat.completion",
+  "created": 1796951410,
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "provider": "DeepInfra",
+  "system_fingerprint": null,
+  "service_tier": "default",
+  "choices": [
+   {
+    "index": 0,
+    "logprobs": null,
+    "finish_reason": "stop",
+    "native_finish_reason": "stop",
+    "message": {
+     "role": "assistant",
+     "content": "{\n  \"overview\": \"This set logged 3 counted reps with 1 rejected, but the rep data appears to be from a bicep curl rather than a squat, so squat-specific form rules could not be evaluated.\",\n  \"fix\": [\n    {\n      \"rule_id\": \"depth_shallow\",\n      \"reps\": [1, 2, 3],\n      \"text\": \"Squat deeper; aim for thighs about parallel to the floor. Knee depth was not measurable in this set, so this is a reminder for the next set.\"\n    },\n    {\n      \"rule_id\": \"trunk_lean\",\n      \"reps\": [1, 2, 3],\n      \"text\": \"Your torso leans too far forward; keep your chest up. Trunk tilt was not measurable in this set, so this is a reminder for the next set.\"\n    },\n    {\n      \"rule_id\": \"trunk_shin_parallel\",\n      \"reps\": [1, 2, 3],\n      \"text\": \"At the bottom, keep your torso roughly parallel to your shins. This could not be checked because the set data did not include squat angles.\"\n    }\n  ],\n  \"good\": {\n    \"rule_id\": null,\n    \"text\": \"All 3 counted reps were completed with a consistent side/34 view and mean keypoint confidence of 0.71.\"\n  },\n  \"next_set\": {\n    \"focus_rule_id\": \"depth_shallow\",\n    \"text\": \"Record a squat set from the side or 34 view so knee depth and trunk angle can be measured, then aim for thighs about parallel to the floor.\"\n  }\n}",
+     "refusal": null,
+     "reasoning": null
+    }
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 1431,
+   "completion_tokens": 353,
+   "total_tokens": 1784,
+   "cost": 0.00011017552,
+   "is_byok": false,
+   "prompt_tokens_details": {
+    "cached_tokens": 1408,
+    "cache_write_tokens": 0,
+    "audio_tokens": 0,
+    "video_tokens": 0
+   },
+   "cost_details": {
+    "upstream_inference_cost": 0.00011017552,
+    "upstream_inference_prompt_cost": 6.39352e-06,
+    "upstream_inference_completions_cost": 0.000103782
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 0,
+    "image_tokens": 0,
+    "audio_tokens": 0
+   }
+  }
+ },
+ "error": null
+}
