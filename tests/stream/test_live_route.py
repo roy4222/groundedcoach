@@ -23,7 +23,7 @@ BODY = {"exercise": "bicep_curl", "user_id": "demo"}
 
 
 class FakeTransport:
-    name = "fake"
+    name = "ws"
 
     async def close(self, live_id: str) -> None:
         pass
@@ -39,7 +39,7 @@ class SlowEngine:
 
 
 def make_hub(**kw) -> LiveHub:
-    return LiveHub(LiveSettings(), transports={"fake": FakeTransport()}, **kw)
+    return LiveHub(LiveSettings(), transports={"ws": FakeTransport()}, **kw)
 
 
 def run(scenario, hub: LiveHub | None = None, app: Starlette | None = None):
@@ -70,7 +70,7 @@ async def _events_until_closed(h) -> list[dict]:
 def test_creating_twice_closes_the_first_with_superseded():
     async def scenario(c, hub):
         r1 = await c.post("/api/live/sessions", json=BODY)
-        h1 = await hub.attach(r1.json()["live_id"], "fake")
+        h1 = await hub.attach(r1.json()["live_id"], "ws")
         r2 = await c.post("/api/live/sessions", json=BODY)
         evs = await _events_until_closed(h1)
         g1 = await c.get(f"/api/live/sessions/{r1.json()['live_id']}")
@@ -80,15 +80,15 @@ def test_creating_twice_closes_the_first_with_superseded():
     r1, r2, evs, g1, g2 = run(scenario)
     assert r1.status_code == r2.status_code == 201
     assert r1.json()["live_id"] != r2.json()["live_id"]
-    assert evs[-1] == {"type": "closed", "reason": "superseded"}
-    assert g1.json()["state"] == "closed" and g1.json()["close_reason"] == "superseded"
-    assert g2.json()["state"] == "waiting"
+    assert (evs[-1]["type"], evs[-1]["reason"]) == ("closed", "superseded")
+    assert g1.status_code == 404  # C1f：那一場已結束就是 404
+    assert g2.json()["state"] == "waiting" and g2.json()["closed_reason"] is None
 
 
 def test_get_reports_frames_fps_dropped_and_state():
     async def scenario(c, hub):
         lid = (await c.post("/api/live/sessions", json=BODY)).json()["live_id"]
-        h = await hub.attach(lid, "fake")
+        h = await hub.attach(lid, "ws")
         t0 = time.monotonic()
         for i in range(30):  # 每秒 30 幀送 1 秒，引擎每秒只吃 5 幀
             await asyncio.sleep(max(0.0, t0 + i / 30 - time.monotonic()))
@@ -97,29 +97,32 @@ def test_get_reports_frames_fps_dropped_and_state():
         return got, hub.current.slot.dropped, hub.current.slot.taken
 
     got, dropped, taken = run(scenario, hub=make_hub(engine_factory=SlowEngine))
-    assert got["frames_received"] == 30
-    assert 25 <= got["fps"] <= 31
-    assert got["frames_dropped"] == dropped and 20 <= dropped <= 27
+    assert got["stats"]["received"] == 30
+    assert 25 <= got["stats"]["fps"] <= 31
+    assert got["stats"]["dropped"] == dropped and 20 <= dropped <= 27
     assert 3 <= taken <= 7
-    assert got["state"] == "live" and got["transport"] == "fake" and got["exercise"] == "bicep_curl"
+    assert got["state"] == "live" and got["transport"] == "ws" and got["exercise"] == "bicep_curl"
+    assert (got["set"], got["count"]) == (1, 0)
+    assert got["expires_at"] > got["created_at"]
 
 
-def test_delete_closes_with_reason_deleted_and_unknown_ids_are_404():
+def test_delete_closes_with_reason_stopped_and_closed_or_unknown_ids_are_404():
     async def scenario(c, hub):
         lid = (await c.post("/api/live/sessions", json=BODY)).json()["live_id"]
-        h = await hub.attach(lid, "fake")
+        h = await hub.attach(lid, "ws")
         d1 = await c.delete(f"/api/live/sessions/{lid}")
         evs = await _events_until_closed(h)
         d2 = await c.delete(f"/api/live/sessions/{lid}")
+        g2 = await c.get(f"/api/live/sessions/{lid}")
         g404 = await c.get("/api/live/sessions/not-a-live-id")
         d404 = await c.delete("/api/live/sessions/not-a-live-id")
-        return d1, evs, d2, g404, d404
+        return d1, evs, d2, g2, g404, d404
 
-    d1, evs, d2, g404, d404 = run(scenario)
-    assert d1.status_code == 200 and d1.json()["close_reason"] == "deleted"
-    assert evs[-1] == {"type": "closed", "reason": "deleted"}
-    assert d2.status_code == 200 and d2.json()["state"] == "closed"  # 再刪一次不變
-    for r in (g404, d404):
+    d1, evs, d2, g2, g404, d404 = run(scenario)
+    assert d1.status_code == 200
+    assert (d1.json()["state"], d1.json()["closed_reason"]) == ("closed", "stopped")
+    assert (evs[-1]["type"], evs[-1]["reason"]) == ("closed", "stopped")
+    for r in (d2, g2, g404, d404):  # C1f：已結束、不存在都是 404
         assert r.status_code == 404 and r.json()["error"]["code"] == "not_found"
 
 
@@ -134,6 +137,7 @@ def test_delete_closes_with_reason_deleted_and_unknown_ids_are_404():
         {"json": {"exercise": "bicep_curl"}},
         {"json": {"exercise": "bicep_curl", "user_id": "../etc"}},
         {"json": {"exercise": "bicep_curl", "user_id": "demo\n"}},
+        {"json": {"exercise": "bicep_curl", "user_id": "demo", "extra": 1}},
     ],
 )
 def test_bad_create_requests_are_400_and_create_nothing(kwargs):

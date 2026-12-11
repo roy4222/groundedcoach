@@ -1,8 +1,10 @@
 """即時場次（ROY-619 D7b1）。
 
 POST   /api/live/sessions            body {"exercise", "user_id"} → 201 與場次狀態（含 live_id）
-GET    /api/live/sessions/{live_id}  收到幀數、每秒幀數、丟幀數、狀態
-DELETE /api/live/sessions/{live_id}  結束這一場（closed，原因 deleted）；已結束的照樣回狀態
+GET    /api/live/sessions/{live_id}  狀態、這一組幾下、stats（收到幀數、丟幀數、每秒幀數）
+DELETE /api/live/sessions/{live_id}  結束這一場（closed，原因 stopped），回結束後的狀態
+
+格式照 C1f（ROY-623）的 LiveSessionCreate、LiveSession。live_id 不存在、過期或那一場已結束都回 404。
 
 守門（D7a1）讀端點函式的 `gc_auth`：建立要示範碼（code）；之後的端點靠 live_id 本身驗證
 （live_id，瀏覽器的 WebSocket 帶不了標頭）。一次一場：再建立一場，舊的那一場收到 closed（superseded）。
@@ -52,6 +54,8 @@ async def create_session(request: Request) -> JSONResponse:
         return _error(400, "bad_request", "body must be JSON")
     if not isinstance(body, dict):
         return _error(400, "bad_request", "body must be a JSON object")
+    if set(body) - {"exercise", "user_id"}:
+        return _error(400, "bad_request", "body accepts only exercise and user_id")
     exercise, user_id = body.get("exercise"), body.get("user_id")
     allowed = list_exercises(_exercises_dir(request.app))
     if exercise not in allowed:
@@ -75,18 +79,20 @@ async def get_session(request: Request) -> JSONResponse:
         session = get_hub(request.app).get(request.path_params["live_id"])
     except GCError as e:
         return _misconfigured(e)
-    if session is None:
+    if session is None or session.state == "closed":
         return _error(404, "not_found", "live session not found")
     return JSONResponse(session.public())
 
 
 async def delete_session(request: Request) -> JSONResponse:
     try:
-        session = await get_hub(request.app).close(request.path_params["live_id"], "deleted")
+        hub = get_hub(request.app)
     except GCError as e:
         return _misconfigured(e)
-    if session is None:
+    session = hub.get(request.path_params["live_id"])
+    if session is None or session.state == "closed":
         return _error(404, "not_found", "live session not found")
+    await hub.close(session.live_id, "stopped")
     return JSONResponse(session.public())
 
 

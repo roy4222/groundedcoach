@@ -5,38 +5,51 @@
     session = await hub.create(exercise, user_id)   # 建立端點呼叫（要示範碼）
     handle = await hub.attach(live_id, "ws")         # 接上只認 live_id；錯了丟 LiveError
     handle.push(frame)                               # 收流迴圈只做這件事：不等待、不運算
-    async for ev in handle.events(): ...             # 第一則 hello；收到 closed 或被換掉就結束
-    handle.control({"type": "set_end"})              # 手機送來的控制訊息，交給引擎
+    async for ev in handle.events(): send(ev)        # 原樣轉送；第一則 hello，closed 或被換掉就結束
+    handle.control(msg)                              # 手機的 LiveControl（解好的 dict），原樣交進來
+    handle.send(event("error", code="bad_frame", message=...))  # 傳輸自己的事件也交給總機
     await handle.detach()                            # 斷線；GC_LIVE_RESUME_SEC 內可再 attach
 
-- 一次一場：create 先把現在那一場關掉（closed，原因 superseded），並呼叫它的傳輸的 close。
-- 同一場再 attach（續接或換傳輸）：舊 handle 的事件流結束；新的拿到 hello（resumed=true）
-  和斷線期間的事件。引擎不重建，狀態延續。
+事件格式照 C1f（ROY-623）：
+- 每則事件的 `seq`、`t` 都由總機蓋，傳輸只轉送。seq 這一場從 1 起每則加 1，換傳輸、續接都接著編；
+  斷線期間的事件不補送（會跳號）。t 是從建立場次起算的秒數。
+- hello 帶 live_id、exercise、transport、resumed、set、count、schema_version。set、count 由總機
+  看引擎發的 rep_counted、set_end、set_discarded 記著，續接時帶目前的值。
+- 手機的 ping 由總機回 pong；end_set 交給引擎；其他控制訊息回 error（bad_message）。
+- 接著的時候每 STATS_EVERY_SEC 秒送一則 stats（received、dropped、fps），也當心跳。
+
+場次規則：
+- 一次一場：create 先把現在那一場關掉（closed，superseded），並呼叫它的傳輸的 close。
+- 同一場再 attach（續接或換傳輸）：舊 handle 的事件流結束；新的拿到 hello（resumed=true）。引擎不重建。
 - 接著卻 GC_LIVE_STALL_SEC 秒沒幀 → stalled；GC_LIVE_IDLE_CLOSE_SEC 秒沒幀 → closed（idle）。
-  從沒接上的場次也照 idle 算，所以 live_id 有時效。
-- 斷線超過 GC_LIVE_RESUME_SEC 沒接回 → closed（resume_timeout）。
-- 結束後影格全部丟掉，只留最近幾場的狀態給 GET 查原因。全部在同一個 event loop 裡呼叫。
+  從沒接上的場次過了同樣秒數 → closed（expired），所以 live_id 有時效。
+- 斷線（disconnected）超過 GC_LIVE_RESUME_SEC 沒接回 → closed（idle）。
+- 結束後影格全部丟掉。全部在同一個 event loop 裡呼叫。
 """
 
 from __future__ import annotations
 
 import asyncio
+import math
 import secrets
 import sys
 import time
 from collections import OrderedDict, deque
 from collections.abc import AsyncIterator, Callable, Coroutine
+from datetime import datetime, timedelta
 
 from groundedcoach.errors import GCError
-from groundedcoach.stream.engine_api import LiveContext, LiveEngine, event, resolve_engine
+from groundedcoach.stream.engine_api import LiveContext, LiveEngine, checked, event, resolve_engine
 from groundedcoach.stream.frames import Frame, FrameRing, LatestSlot
 from groundedcoach.stream.settings import LiveSettings, load_live_settings
 from groundedcoach.stream.transports import LiveTransport, load_transports
 
+SCHEMA_VERSION = "1.0"  # C1f 的 schema_version
+STATS_EVERY_SEC = 5.0  # C1f：後端至少每 15 秒送一則 stats
 FPS_WINDOW_SEC = 1.0
-EVENT_BACKLOG = 256  # 每個 handle、斷線期間最多留幾則事件；滿了丟最舊的
+EVENT_QUEUE = 256  # 每個 handle 最多積幾則沒送出的事件；滿了丟最舊的
 CONTROL_QUEUE = 64
-KEEP_CLOSED = 16  # 留幾場已結束的給 GET 查原因
+KEEP_CLOSED = 16  # 留幾場已結束的，attach 時才分得出「結束了」和「不存在」
 CLEANUP_SEC = 2.0  # 結束一場時，等引擎停下、等傳輸關連線各最多幾秒
 
 
@@ -54,7 +67,7 @@ class LiveHandle:
     def __init__(self, session: LiveSession) -> None:
         self.session = session
         self.ended = False
-        self._queue: deque[dict] = deque(maxlen=EVENT_BACKLOG)
+        self._queue: deque[dict] = deque(maxlen=EVENT_QUEUE)
         self._wake = asyncio.Event()
 
     def push(self, frame: Frame) -> bool:
@@ -65,6 +78,7 @@ class LiveHandle:
         return True
 
     async def events(self) -> AsyncIterator[dict]:
+        """已蓋好 seq、t 的事件，原樣轉送給手機。"""
         while True:
             while self._queue:
                 yield self._queue.popleft()
@@ -73,12 +87,27 @@ class LiveHandle:
             self._wake.clear()
             await self._wake.wait()
 
-    def control(self, msg: dict) -> None:
+    def control(self, msg: object) -> None:
+        """手機的控制訊息（C1f LiveControl）：ping → pong；end_set → 引擎；其他 → error（bad_message）。"""
+        if self.ended:
+            return
+        s = self.session
+        keys = set(msg) if isinstance(msg, dict) else set()
+        kind = msg.get("type") if isinstance(msg, dict) else None
+        t_client = msg.get("t_client") if isinstance(msg, dict) else None
+        if kind == "ping" and keys == {"type", "t_client"} and _is_seconds(t_client):
+            s.emit(event("pong", t_client=t_client))
+        elif kind == "end_set" and keys == {"type"}:
+            if s.controls.full():
+                s.controls.get_nowait()
+            s.controls.put_nowait({"type": "end_set"})
+        else:
+            s.emit(event("error", code="bad_message", message="control must be ping or end_set"))
+
+    def send(self, ev: dict) -> None:
+        """傳輸自己發的事件（例：error 的 bad_frame、bad_message）。總機蓋 seq、t，從 events() 出去。"""
         if not self.ended:
-            q = self.session.controls
-            if q.full():
-                q.get_nowait()
-            q.put_nowait(msg)
+            self.session.emit(checked(ev))
 
     async def detach(self) -> None:
         await self.session.hub._detach(self)
@@ -93,8 +122,12 @@ class LiveHandle:
         self._wake.set()
 
 
+def _is_seconds(v: object) -> bool:
+    return isinstance(v, int | float) and not isinstance(v, bool) and math.isfinite(v) and v >= 0
+
+
 class LiveSession:
-    """一場即時。state：waiting（還沒接上）→ live ⇄ stalled ⇄ detached → closed。"""
+    """一場即時。state 照 C1f：waiting（還沒接上）→ live ⇄ stalled ⇄ disconnected → closed。"""
 
     def __init__(self, hub: LiveHub, live_id: str, exercise: str, user_id: str) -> None:
         self.hub = hub
@@ -109,9 +142,15 @@ class LiveSession:
         self.ring = FrameRing(hub.settings.ring_sec)
         self.controls: asyncio.Queue[dict] = asyncio.Queue(maxsize=CONTROL_QUEUE)
         self.frames_received = 0
-        self.quiet_since = time.monotonic()  # 最後一幀、attach 或 detach 的時間
+        self.set = 1  # 正在收第幾組（看引擎的事件記）
+        self.count = 0  # 這一組幾下
+        self.seq = 0
+        self.t0 = time.monotonic()
+        self.created_at = datetime.now().astimezone()
+        self.quiet_since = self.t0  # 最後一幀、attach 或 detach 的時間
+        self.closed_mono: float | None = None
+        self.last_stats = self.t0
         self._recent: deque[float] = deque()
-        self._backlog: deque[dict] = deque(maxlen=EVENT_BACKLOG)
         self._attached_once = False
         self._tasks: list[asyncio.Task] = []
 
@@ -126,31 +165,54 @@ class LiveSession:
             self._recent.popleft()
 
     def counts(self) -> dict:
-        """收到幀數、每秒幀數、丟幀數（GET 與引擎的 ctx.stats() 用同一份）。"""
+        """C1f 的 stats：收到幾幀、被蓋掉幾幀、最近每秒幾幀（GET、stats 事件、ctx.stats() 同一份）。"""
         return {
-            "frames_received": self.frames_received,
+            "received": self.frames_received,
+            "dropped": self.slot.dropped,
             "fps": round(self.fps, 1),
-            "frames_dropped": self.slot.dropped,
         }
 
     def public(self) -> dict:
+        """C1f 的 LiveSession。"""
         return {
             "live_id": self.live_id,
             "exercise": self.exercise,
             "user_id": self.user_id,
             "state": self.state,
-            "close_reason": self.close_reason,
+            "closed_reason": self.close_reason,
             "transport": self.transport,
-            **self.counts(),
+            "created_at": self.created_at.isoformat(timespec="milliseconds"),
+            "expires_at": self._expires_at().isoformat(timespec="milliseconds"),
+            "set": self.set,
+            "count": self.count,
+            "stats": self.counts(),
         }
 
+    def _expires_at(self) -> datetime:
+        """過了就不能再用 live_id 接上：沒幀 idle 秒、斷線 resume 秒；結束了就是結束的時間。"""
+        st = self.hub.settings
+        if self.closed_mono is not None:
+            end = self.closed_mono
+        elif self.state == "disconnected":
+            end = self.quiet_since + st.resume_sec
+        else:
+            end = self.quiet_since + st.idle_close_sec
+        return self.created_at + timedelta(seconds=max(end - self.t0, 0.001))
+
     def emit(self, ev: dict) -> None:
+        """蓋 seq、t 後交給接著的傳輸。沒接著就丟掉，號碼照用（C1f：斷線期間的事件不補送）。"""
         if self.state == "closed":
             return
+        self.seq += 1
+        body = {k: v for k, v in ev.items() if k not in ("type", "seq", "t")}
+        stamped = {"type": ev["type"], "seq": self.seq, "t": round(time.monotonic() - self.t0, 3)}
+        stamped.update(body)
+        if stamped["type"] == "rep_counted":
+            self.set, self.count = stamped["set"], stamped["count"]
+        elif stamped["type"] in ("set_end", "set_discarded"):
+            self.set, self.count = stamped["set"] + 1, 0
         if self.handle is not None:
-            self.handle._deliver(ev)
-        else:
-            self._backlog.append(ev)
+            self.handle._deliver(stamped)
 
     def _on_frame(self, frame: Frame) -> None:
         now = time.monotonic()
@@ -185,6 +247,7 @@ class LiveHub:
         self._task_set = task_set
 
     def get(self, live_id: str) -> LiveSession | None:
+        """現在那一場或最近結束的；HTTP 端點對結束的回 404（C1f）。"""
         s = self.current
         if s is not None and secrets.compare_digest(s.live_id.encode(), live_id.encode()):
             return s
@@ -226,16 +289,24 @@ class LiveHub:
             raise LiveError("live_closed", f"live session is closed ({s.close_reason})")
         if s.handle is not None:
             s.handle._end()  # 新連線先關舊的
-        h = LiveHandle(s)
-        h._deliver(event("hello", live_id=s.live_id, exercise=s.exercise, resumed=s._attached_once))
-        while s._backlog:
-            h._deliver(s._backlog.popleft())
-        s.handle, s.transport, s.state = h, transport_name, "live"
-        s.quiet_since = time.monotonic()
+        s.handle, s.transport, s.state = LiveHandle(s), transport_name, "live"
+        s.quiet_since = s.last_stats = time.monotonic()
+        s.emit(
+            event(
+                "hello",
+                live_id=s.live_id,
+                exercise=s.exercise,
+                transport=transport_name,
+                resumed=s._attached_once,
+                set=s.set,
+                count=s.count,
+                schema_version=SCHEMA_VERSION,
+            )
+        )
         s._attached_once = True
-        return h
+        return s.handle
 
-    async def close(self, live_id: str, reason: str = "deleted") -> LiveSession | None:
+    async def close(self, live_id: str, reason: str = "stopped") -> LiveSession | None:
         """結束一場（已結束的不變）；找不到回 None。"""
         s = self.get(live_id)
         if s is not None:
@@ -250,7 +321,7 @@ class LiveHub:
         h._end()
         s = h.session
         if s.handle is h and s.state != "closed":
-            s.handle, s.state, s.quiet_since = None, "detached", time.monotonic()
+            s.handle, s.state, s.quiet_since = None, "disconnected", time.monotonic()
 
     async def _close(self, s: LiveSession, reason: str) -> None:
         if self._shut(s, reason):
@@ -261,7 +332,7 @@ class LiveHub:
         if s.state == "closed":
             return False
         s.emit(event("closed", reason=reason))
-        s.state, s.close_reason = "closed", reason
+        s.state, s.close_reason, s.closed_mono = "closed", reason, time.monotonic()
         if s.handle is not None:
             s.handle._end()
         for t in s._tasks:
@@ -269,7 +340,6 @@ class LiveHub:
                 t.cancel()
         s.slot.clear()
         s.ring.clear()
-        s._backlog.clear()
         if self.current is s:
             self.current = None
         self._closed[s.live_id] = s
@@ -301,28 +371,31 @@ class LiveHub:
     async def _run_engine(self, s: LiveSession, engine: LiveEngine, ctx: LiveContext) -> None:
         try:
             await engine.run(ctx)
-            reason = "engine_done"
+            msg = "engine stopped"
         except asyncio.CancelledError:
             raise
         except Exception as e:
             msg = " ".join(f"{type(e).__name__}: {e}".split())[:200]
-            s.emit(event("error", code="engine_error", message=msg))
-            reason = "engine_error"
-        await self._close(s, reason)
+        s.emit(event("error", code="engine_error", message=msg))
+        await self._close(s, "error")
 
     async def _watch(self, s: LiveSession) -> None:
         st = self.settings
-        tick = max(0.02, min(st.stall_sec, st.idle_close_sec, st.resume_sec) / 5)
+        tick = max(0.02, min(st.stall_sec, st.idle_close_sec, st.resume_sec, STATS_EVERY_SEC) / 5)
         while True:
             await asyncio.sleep(tick)
-            quiet = time.monotonic() - s.quiet_since  # 判斷到關掉之間不 await，不會被接回插隊
-            if s.state == "detached":
+            now = time.monotonic()
+            quiet = now - s.quiet_since  # 判斷到關掉之間不 await，不會被接回插隊
+            if s.state == "disconnected":
                 if quiet >= st.resume_sec:
-                    await self._close(s, "resume_timeout")
+                    await self._close(s, "idle")
                     return
             elif quiet >= st.idle_close_sec:
-                await self._close(s, "idle")
+                await self._close(s, "expired" if s.state == "waiting" else "idle")
                 return
             elif s.state == "live" and quiet >= st.stall_sec:
                 s.state = "stalled"
-                s.emit(event("stalled", quiet_sec=round(quiet, 1)))
+                s.emit(event("stalled", idle_sec=round(quiet, 1)))
+            if s.handle is not None and now - s.last_stats >= STATS_EVERY_SEC:
+                s.last_stats = now
+                s.emit(event("stats", **s.counts()))

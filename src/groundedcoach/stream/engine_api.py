@@ -3,11 +3,11 @@
 引擎是一個物件，有 `async run(ctx)`：用 `ctx.next_frame()` 拿最新一幀、`ctx.emit(event)` 發事件。
 `GC_LIVE_ENGINE` 填模組路徑，那個模組要有 `make_engine() -> LiveEngine`；每一場新建一個引擎，
 所以同一場斷線續接時引擎狀態（例：已經數到幾下）延續，換一場就從頭。
-`run` 正常結束＝這場結束（closed，原因 engine_done）；丟例外＝error 事件＋closed（engine_error）。
-這場被結束（superseded、idle、resume_timeout、deleted）時，引擎的工作被取消：`next_frame()`
+`run` 不該自己結束：正常回來或丟例外，總機都發 error（engine_error）再 closed（error）。
+這場被結束（superseded、idle、expired、stopped、shutdown）時，引擎的工作被取消：`next_frame()`
 那裡丟 CancelledError，要收尾就用 try/finally（最多等 2 秒）。
 
-事件一則一個 dict，`type` 照 C1f（ROY-623）草案；欄位以 C1f 合併後的合約為準。
+事件一則一個 dict，格式照 C1f（ROY-623）的 LiveEvent；`seq`、`t` 不用填，總機會蓋（填了也會被蓋掉）。
 """
 
 from __future__ import annotations
@@ -31,6 +31,7 @@ EVENT_TYPES = (
     "stalled",
     "closed",
     "stats",
+    "pong",
     "error",
 )
 
@@ -49,8 +50,9 @@ def checked(ev: dict) -> dict:
 class LiveContext:
     """引擎看得到的全部東西；引擎不碰總機與傳輸。
 
-    `controls` 是手機送來的控制訊息（dict，型別照 C1f）的 asyncio.Queue，滿了丟最舊的；總機不看內容。
-    `stats()` 回 {frames_received, fps, frames_dropped}，和 GET /api/live/sessions/{live_id} 同名。
+    `controls` 是手機送來的控制訊息的 asyncio.Queue，滿了丟最舊的。總機已經驗過格式、回過 ping，
+    進得來的只有 C1f 的 `{"type": "end_set"}`（重複送只算一次是引擎的事）。
+    `stats()` 回 C1f 的 {received, dropped, fps}，和 GET /api/live/sessions/{live_id} 的 stats 同一份。
     """
 
     def __init__(
