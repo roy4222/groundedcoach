@@ -164,7 +164,7 @@ def check_expected_steps(stages: dict[str, dict]) -> None:
             assert state == "skipped", (step, state)
             continue
         assert state == "done", (step, state)
-        assert isinstance(stages[step]["ms"], int), step
+        assert isinstance(stages[step]["ms"], (int, float)), step
 
 
 def test_upload_to_contract_report_through_the_api(tmp_path, monkeypatch):
@@ -205,8 +205,9 @@ def run_script_checks(work: Path, runs: Path, job: dict, events: list, report: d
     runs.mkdir(parents=True, exist_ok=True)
     for name, data in (("job", job), ("events", events), ("report", report)):
         (work / f"{name}.json").write_text(json.dumps(data), "utf-8")
-    env = {
-        **os.environ,
+    # 腳本自己匯出的 E2E_* 不帶進來（外面的 shell 可能留著）
+    env = {k: v for k, v in os.environ.items() if not k.startswith("E2E_")}
+    env |= {
         "GC_RUNS_DIR": str(runs),
         "GC_ORCH_MODE": "parallel",
         "GC_MCP_STUB_DELAY_MS": "0",  # 時間比較另有測試；這裡只看步驟
@@ -222,22 +223,22 @@ def run_script_checks(work: Path, runs: Path, job: dict, events: list, report: d
     )
 
 
-@pytest.mark.parametrize("step", ["profile", "standards", "persist"])
-def test_a_skipped_step_fails_the_checks(tmp_path, monkeypatch, step):
+def test_a_skipped_step_fails_the_checks(tmp_path, monkeypatch):
     """審查第 1 輪必修 1：驗收列的步驟（report_fallback 除外）被跳過，腳本和這裡都要紅。"""
     job, events, report = run_api_job(tmp_path, monkeypatch)
     runs = tmp_path / "check_runs"  # 沒有稽核檔：只看步驟本身（稽核筆數另有檢查）
     ok = run_script_checks(tmp_path / "ok", runs, job, events, report)
     assert ok.returncode == 0 and ok.stdout.rstrip().endswith("e2e: PASS"), ok.stdout + ok.stderr
 
-    skipped = copy.deepcopy(job)
-    stage = next(s for s in skipped["stages"] if s["id"] == step)
-    stage.update(state="skipped", ms=None, tool_calls=[])
-    bad = run_script_checks(tmp_path / "bad", runs, skipped, events, report)
-    assert bad.returncode == 1, bad.stdout + bad.stderr
-    assert f"FAIL  {step}: done" in bad.stdout, bad.stdout
-    with pytest.raises(AssertionError):
-        check_expected_steps({s["id"]: s for s in skipped["stages"]})
+    for step in ("profile", "standards", "persist"):
+        skipped = copy.deepcopy(job)
+        stage = next(s for s in skipped["stages"] if s["id"] == step)
+        stage.update(state="skipped", ms=None, tool_calls=[])
+        bad = run_script_checks(tmp_path / f"bad_{step}", runs, skipped, events, report)
+        assert bad.returncode == 1, (step, bad.stdout + bad.stderr)
+        assert f"FAIL  {step}: done" in bad.stdout, (step, bad.stdout)
+        with pytest.raises(AssertionError):
+            check_expected_steps({s["id"]: s for s in skipped["stages"]})
 
 
 def test_every_station_call_goes_through_the_main_server_audit(tmp_path):

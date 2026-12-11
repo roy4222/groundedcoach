@@ -24,7 +24,8 @@
 # 位置（只在 vision 是假站時做；--require-real 照樣把 vision 和這份放上去的 session 列成假的）。
 # session server（D5a）是真的：休息（45）、Coach（50）用工作自己的 session_id 讀 session 檔，所以
 # 拿到 202 之後馬上把同一份範例放到工作的 session_id（真的 vision 收到 session_id 就寫在那裡）。
-# 假站先等 GC_MCP_STUB_DELAY_MS 才回，後面還有 judge，來得及；沒來得及時 Coach 那條檢查會紅。
+# 假站先等 GC_MCP_STUB_DELAY_MS 才回，後面還有 judge，來得及；沒來得及時 Coach 那條檢查會紅
+# （GC_MCP_STUB_DELAY_MS=0 時餘裕最小）。
 # D2a4 之後這步自動不做。
 set -euo pipefail
 
@@ -35,7 +36,7 @@ REQUIRE_REAL=0
 for arg in "$@"; do
   case "$arg" in
     --require-real) REQUIRE_REAL=1 ;;
-    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,29p' "$0"; exit 0 ;;
     *) echo "e2e: unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
@@ -154,27 +155,30 @@ code="$(curl -sS -o "$WORK/created.json" -w '%{http_code}' \
   -F "video=@$WORK/synth.mp4;type=video/mp4" -F "exercise=$EXERCISE" -F "user_id=$USER_ID" \
   "$BASE/api/jobs")"
 [[ "$code" == "202" ]] || { echo "e2e: FAIL POST /api/jobs -> $code: $(cat "$WORK/created.json")" >&2; exit 1; }
-JOB_ID="$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1]))["job_id"])' "$WORK/created.json")"
-echo "e2e: POST /api/jobs -> 202 job_id=$JOB_ID"
-
-# 3b. vision 還是假站：同一份範例放到工作的 session_id（真的 vision 寫的位置），給 45、50 經 D5a 讀
-export E2E_SESSION_PLACED=0
-if [[ -f "$WORK/vision_stub_session.json" ]]; then
-  "$PY" - "$WORK/vision_stub_session.json" "$JOB_ID" "$USER_ID" "$EXERCISE" <<'PY'
+# 3b. 拿 job_id；vision 還是假站時，同一份範例馬上放到工作的 session_id（真的 vision 寫的位置），
+#     給 45、50 經 D5a 讀。工作已經在跑，所以和讀 job_id 同一個程序、只 import 標準庫（越快越好）；
+#     session_id 照 D1e 的 session_id_for，工作結束後第 7 段核對放的檔名等於 job 的 session_id
+export E2E_SESSION_PLACED=""
+JOB_ID="$("$PY" - "$WORK/created.json" "$WORK/vision_stub_session.json" "$USER_ID" <<'PY'
 import json
 import os
 import sys
 from pathlib import Path
 
-from groundedcoach.api.jobs import session_id_for  # D1e 給工作的 session_id 的規則
-
-template, job_id, user_id, exercise = sys.argv[1:5]
-sid = session_id_for(job_id)
-session = {**json.loads(Path(template).read_text("utf-8")), "session_id": sid, "user_id": user_id, "exercise": exercise}
-(Path(os.environ["GC_RUNS_DIR"]) / "sessions" / f"{sid}.json").write_text(json.dumps(session), "utf-8")
-print(f"e2e: vision is a stub: placed the example session as {sid} for rest (45) and Coach (50)")
+created, template, user_id = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+job_id = json.loads(created.read_text("utf-8"))["job_id"]
+if template.is_file():
+    sid = "s_" + job_id.removeprefix("job_")  # = groundedcoach.api.jobs.session_id_for
+    session = {**json.loads(template.read_text("utf-8")), "session_id": sid, "user_id": user_id}
+    (Path(os.environ["GC_RUNS_DIR"]) / "sessions" / f"{sid}.json").write_text(json.dumps(session), "utf-8")
+    (created.parent / "placed_session_id").write_text(sid, "utf-8")
+print(job_id)
 PY
-  E2E_SESSION_PLACED=1
+)"
+echo "e2e: POST /api/jobs -> 202 job_id=$JOB_ID"
+if [[ -f "$WORK/placed_session_id" ]]; then
+  E2E_SESSION_PLACED="$(cat "$WORK/placed_session_id")"
+  echo "e2e: vision is a stub: placed the example session as $E2E_SESSION_PLACED for rest (45) and Coach (50)"
 fi
 
 # 4. 輪詢到 done／failed
@@ -284,6 +288,11 @@ for step in EXPECTED:
         check(MCP_NAMES[step] <= set(names), f"{step}: called {sorted(MCP_NAMES[step])} via MCP")
         check(all(c["ok"] for c in calls), f"{step}: every MCP call ok")
 
+# vision 是假站時腳本放的 session 檔，檔名要是這個工作的 session_id（D1e 的規則改了這裡會紅）
+placed = os.environ.get("E2E_SESSION_PLACED")
+if placed:
+    check(placed == job["session_id"], f"placed session {placed} is this job's session_id {job['session_id']}")
+
 # 存的報告是這個工作的：session_id、user_id 以送出工作的為準（站回的報告可能帶範例的 user_id）
 check(
     report.get("session_id") == job["session_id"] and report.get("user_id") == user_id,
@@ -360,7 +369,7 @@ if require_real:
         fake.append(f"stub components called this run: {', '.join(fake_components)}")
     if (report.get("meta") or {}).get("source") == "fixture":
         fake.append("report meta.source is fixture (65_report_fallback filled the contract example)")
-    if os.environ.get("E2E_SESSION_PLACED") == "1":
+    if placed:
         fake.append("session file was placed by this script from the contract example (vision is a stub)")
     elif session_code != "200":
         fake.append(f"session file not found (GET /api/sessions/<id> -> {session_code}): pose did not run for real")
