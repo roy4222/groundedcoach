@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -53,19 +54,65 @@ export function nearestFrame(series: any, t: number) {
 /** 畫面上的數字格式（跟 format.ts 同規則：度數最多一位小數）。 */
 export const deg = (v: number) => `${Number(v.toFixed(1))}°`
 
-/** 測試影片：ffmpeg 產生的彩條（不進 repo：公開前掃描擋影片副檔名）；長度＝series 的長度。 */
-export function testVideo(durationSec: number): string {
+/**
+ * Playwright 自帶的 ffmpeg（`npx playwright install chromium` 會一起裝，CI 也有）。
+ * 這個版本只吃 JPEG（image2pipe＋mjpeg，從 pipe:0 讀）、只輸出 VP9 的 webm。
+ */
+function bundledFfmpeg(): string {
+  const { registry } = createRequire(import.meta.url)('playwright-core/lib/coreBundle')
+  const path: string | undefined = registry?.registry?.findExecutable?.('ffmpeg')?.executablePath?.()
+  if (!path || !existsSync(path)) throw new Error('找不到 Playwright 自帶的 ffmpeg：先跑 npx playwright install chromium')
+  return path
+}
+
+const VIDEO_FPS = 15
+
+/**
+ * 測試影片：合成的彩條＋走動的直條＋幀號（不進 repo：公開前掃描擋影片副檔名）；長度＝series 的長度。
+ * 每一幀在這個分頁的 canvas 畫好轉 JPEG，再給 Playwright 自帶的 ffmpeg 壓成 webm，不需要系統裝 ffmpeg。
+ * 先寫暫存檔再改名：兩個 worker 同時產生時，不會讀到寫一半的檔。
+ */
+export async function testVideo(page: Page, durationSec: number): Promise<string> {
   const dir = join(tmpdir(), 'gc-e2e')
   mkdirSync(dir, { recursive: true })
-  const out = join(dir, `analysis-${durationSec}s.mp4`)
+  const out = join(dir, `analysis-${durationSec}s-v2.webm`)
   if (existsSync(out)) return out
-  const r = spawnSync(
-    'ffmpeg',
-    ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', `testsrc=duration=${durationSec}:size=240x320:rate=15`,
-     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '15', '-movflags', '+faststart', out],
-    { stdio: 'inherit' },
+  const frames = await page.evaluate(
+    ({ count, fps }) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 240
+      canvas.height = 320
+      const g = canvas.getContext('2d')!
+      const bars = ['#c0c0c0', '#c0c000', '#00c0c0', '#00c000', '#c000c0', '#c00000', '#0000c0']
+      const urls: string[] = []
+      for (let i = 0; i < count; i++) {
+        bars.forEach((c, k) => {
+          g.fillStyle = c
+          g.fillRect((k * 240) / bars.length, 0, 240 / bars.length + 1, 320)
+        })
+        g.fillStyle = '#ffffff'
+        g.fillRect(((i * 4) % 240) - 4, 0, 8, 320)
+        g.fillStyle = '#000000'
+        g.fillRect(0, 280, 240, 40)
+        g.fillStyle = '#ffffff'
+        g.font = '24px monospace'
+        g.fillText(`${(i / fps).toFixed(2)}s #${i}`, 8, 308)
+        urls.push(canvas.toDataURL('image/jpeg', 0.8).slice('data:image/jpeg;base64,'.length))
+      }
+      return urls
+    },
+    { count: Math.ceil(durationSec * VIDEO_FPS), fps: VIDEO_FPS },
   )
-  if (r.error || r.status !== 0) throw new Error(`產生測試影片失敗（需要 ffmpeg）：${r.error?.message ?? `結束碼 ${r.status}`}`)
+  const tmp = join(dir, `analysis-${durationSec}s-${process.pid}-${Date.now()}.tmp.webm`)
+  const r = spawnSync(
+    bundledFfmpeg(),
+    ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(VIDEO_FPS), '-c:v', 'mjpeg', '-i', 'pipe:0',
+     '-an', '-c:v', 'libvpx-vp9', '-deadline', 'realtime', '-speed', '8', '-b:v', '300k', '-g', String(VIDEO_FPS),
+     '-f', 'webm', tmp],
+    { input: Buffer.concat(frames.map((b) => Buffer.from(b, 'base64'))), stdio: ['pipe', 'inherit', 'inherit'] },
+  )
+  if (r.error || r.status !== 0) throw new Error(`產生測試影片失敗：${r.error?.message ?? `ffmpeg 結束碼 ${r.status}`}`)
+  renameSync(tmp, out)
   return out
 }
 
@@ -74,7 +121,7 @@ const KEYFRAME_SVG =
 
 /** 把 /api/* 接到這份資料。video: true 時 session 帶 video_url，影片支援 Range。 */
 export async function mockApi(page: Page, data: Data, opts: { video?: boolean } = {}) {
-  const videoPath = opts.video ? testVideo(data.series.duration_sec) : null
+  const videoPath = opts.video ? await testVideo(page, data.series.duration_sec) : null
   const base = `/api/sessions/${SESSION_ID}`
   // 只接路徑以 /api/ 開頭的請求（`**/api/**` 會把 /src/lib/api/*.ts 這些模組也攔下來）
   await page.route((url) => url.pathname.startsWith('/api/'), async (route) => {
@@ -93,13 +140,13 @@ export async function mockApi(page: Page, data: Data, opts: { video?: boolean } 
         if (!videoPath) return json({ error: { code: 'not_found', message: 'no video' } }, 404)
         const buf = readFileSync(videoPath)
         const m = /bytes=(\d+)-(\d*)/.exec(route.request().headers().range ?? '')
-        if (!m) return route.fulfill({ status: 200, body: buf, headers: { 'content-type': 'video/mp4', 'accept-ranges': 'bytes' } })
+        if (!m) return route.fulfill({ status: 200, body: buf, headers: { 'content-type': 'video/webm', 'accept-ranges': 'bytes' } })
         const start = Number(m[1])
         const end = m[2] ? Math.min(Number(m[2]), buf.length - 1) : buf.length - 1
         return route.fulfill({
           status: 206,
           body: buf.subarray(start, end + 1),
-          headers: { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'content-range': `bytes ${start}-${end}/${buf.length}` },
+          headers: { 'content-type': 'video/webm', 'accept-ranges': 'bytes', 'content-range': `bytes ${start}-${end}/${buf.length}` },
         })
       }
     }
