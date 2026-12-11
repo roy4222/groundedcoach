@@ -155,14 +155,16 @@ def post_once(
         return status, time.perf_counter() - t0, text
 
 
+def _dict(x: object) -> dict:
+    return x if isinstance(x, dict) else {}
+
+
 def to_call(run: int, model: str, status: int, wall_s: float, text: str, raw: str) -> Call:
     try:
-        d = json.loads(text)
+        d = _dict(json.loads(text))
     except ValueError:
-        d = None
-    d = d if isinstance(d, dict) else {}
-    usage = d.get("usage") if isinstance(d.get("usage"), dict) else {}
-    answers = d.get("answers") if isinstance(d.get("answers"), dict) else {}
+        d = {}
+    usage, answers = _dict(d.get("usage")), _dict(d.get("answers"))
     cost = usage.get("cost")
     return Call(
         run=run,
