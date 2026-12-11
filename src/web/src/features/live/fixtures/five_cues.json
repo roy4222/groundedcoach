@@ -1,0 +1,18 @@
+{
+  "exercise": "bicep_curl",
+  "description": "故意超過上限：一組 5 則提示（C1f 會擋，這裡用來測前端自己的上限：只顯示 3 則）。",
+  "events": [
+    {"at_ms": 300, "event": {"type": "hello", "live_id": "live_demo_0002", "exercise": "bicep_curl"}},
+    {"at_ms": 800, "event": {"type": "rep_counted", "count": 1}},
+    {"at_ms": 900, "event": {"type": "cue", "severity": "major", "rule_id": "upper_arm_swing", "text": {"en": "Keep your upper arm still", "zh": "上臂不要前後晃"}, "value": 24.5}},
+    {"at_ms": 1600, "event": {"type": "rep_counted", "count": 2}},
+    {"at_ms": 1700, "event": {"type": "cue", "severity": "major", "rule_id": "trunk_swing", "text": {"en": "Don't swing your body", "zh": "身體不要借力擺動"}, "value": 13.0}},
+    {"at_ms": 2400, "event": {"type": "rep_counted", "count": 3}},
+    {"at_ms": 2500, "event": {"type": "cue", "severity": "major", "rule_id": "eccentric_fast", "text": {"en": "Lower the weight slower", "zh": "放下時慢一點"}, "value": 0.6}},
+    {"at_ms": 3200, "event": {"type": "rep_counted", "count": 4}},
+    {"at_ms": 3300, "event": {"type": "cue", "severity": "major", "rule_id": "elbow_flare", "text": {"en": "Keep your elbows in", "zh": "手肘不要往外開"}, "value": 18.0}},
+    {"at_ms": 4000, "event": {"type": "rep_counted", "count": 5}},
+    {"at_ms": 4100, "event": {"type": "cue", "severity": "major", "rule_id": "upper_arm_swing", "text": {"en": "Keep your upper arm still (again)", "zh": "上臂不要前後晃（又一次）"}, "value": 26.0}},
+    {"at_ms": 4800, "event": {"type": "set_end", "session_id": "sess_live_demo_0002"}}
+  ]
+}
