@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { History } from "../src/history.ts";
-import { CLOUDFLARE_MAX_BYTES, Limits } from "../src/limits.ts";
+import { CLOUDFLARE_MAX_BYTES, Limits, MULTIPART_MARGIN_BYTES } from "../src/limits.ts";
 import { RestAdvice } from "../src/rest_advice.ts";
 import { DEMO_USERS } from "../src/user_profile.ts";
 import { WeeklyStats } from "../src/weekly_stats.ts";
@@ -50,9 +50,11 @@ test("沒有資料的使用者：紀錄與每週都回空陣列（不是 404）"
 });
 
 // D13（ROY-671）的指標名：rep_metrics/tempo.py、rep_metrics/symmetry.py
-test("每週指標的鍵跟 D13 的指標名一致", () => {
+test("每週指標的鍵跟 D13 的指標名一致，也都是 Session metrics_meta 的鍵（審查 r1 必修 3）", () => {
   const keys = Object.keys(load("weekly_stats/demo_novice.json").weeks[0].metrics);
   assert.deepEqual(keys, ["tempo_eccentric_sec", "lr_diff_deg"]);
+  const sessionKeys = load("session/bicep_curl.json").metrics_meta.map((m: any) => m.key);
+  for (const k of keys) assert.ok(sessionKeys.includes(k), `${k} 不在 Session 的 metrics_meta`);
 });
 
 test("week_start 不是週一、同一週兩次、sets 少於 sessions 都擋", () => {
@@ -92,4 +94,7 @@ test("上傳限制：mock 回 95 MB、60 秒；超過 Cloudflare 的 100 MB 就�
   assert.deepEqual([l.max_bytes, l.max_duration_sec], [95_000_000, 60]);
   assert.ok(l.max_bytes < CLOUDFLARE_MAX_BYTES);
   assert.equal(parse(Limits, { ...l, max_bytes: CLOUDFLARE_MAX_BYTES }).success, false);
+  // 檔案剛好卡在上限時，multipart 的表頭還要佔位：留 1 MB，貼著 100 MB 的值也要擋。
+  assert.equal(parse(Limits, { ...l, max_bytes: CLOUDFLARE_MAX_BYTES - 1 }).success, false);
+  assert.equal(parse(Limits, { ...l, max_bytes: CLOUDFLARE_MAX_BYTES - MULTIPART_MARGIN_BYTES }).success, true);
 });
