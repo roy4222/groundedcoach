@@ -137,8 +137,9 @@ def _git(*args: str) -> str:
 
 
 def commit_label() -> str:
+    """短 SHA；已追蹤的檔有沒提交的改動時加 +dirty（新產生、還沒追蹤的結果檔不算）。"""
     sha = _git("rev-parse", "--short", "HEAD") or "unknown"
-    return sha + ("+dirty" if _git("status", "--porcelain") else "")
+    return sha + ("+dirty" if _git("status", "--porcelain", "--untracked-files=no") else "")
 
 
 def machine_label() -> str:
