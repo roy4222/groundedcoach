@@ -1,0 +1,14 @@
+{
+  "user_id": "demo_novice",
+  "nickname": "小新",
+  "level": "beginner",
+  "weekly_frequency": 1,
+  "sex": "female",
+  "height_cm": 160,
+  "weight_kg": 52,
+  "injuries": [],
+  "lang": "zh",
+  "updated_at": "2026-12-01T20:15:00+08:00",
+  "is_demo": true,
+  "is_default": false
+}

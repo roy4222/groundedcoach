@@ -29,6 +29,15 @@ Downloaded 2026-10-29 with yt-dlp 2026.10.26, <=720p; AV1 sources re-encoded to 
 | tabata/tabata_front_20min_fullbody_natifit_single_person_yt--AwQY9ACscw.mp4 | tabata | front | 1230.2 s | 1280x720 | https://www.youtube.com/watch?v=-AwQY9ACscw | NATIFIT (https://www.youtube.com/channel/UCU_LkOI6EqTEvznfAE6McKA) | CC BY (YouTube Creative Commons Attribution) | 20 MIN TABATA HIIT Workout | Full Body | No Repeat | No Equipment; single person, 20 min no-repeat Tabata, timer overlay |
 | tabata/tabata_front_6min_fullbody_hiitthebeat_group_yt-p9g7FmFSDxs.mp4 | tabata | front | 389.3 s | 1280x720 | https://www.youtube.com/watch?v=p9g7FmFSDxs | HIIT the Beat (https://www.youtube.com/channel/UCIWVvtXc_Q1GKC5u0aFHSBw) | CC BY (YouTube Creative Commons Attribution) | 6 Minute TABATA Home Workout #3 – Full Body, No Equipment | Can You Survive All Rounds?; 5 people on screen, 3 difficulty levels, music + overlays |
 
+## Goblet squat (goblet_squat/, ROY-612)
+
+No YouTube clips (PM for Boss, 2026-12-11: YouTube asked to sign in on both Mac mini and fenris). Real-video checks use two bodyweight-squat clips (not goblet) from the Mendeley Data dataset "A Multi-View Raw Video Dataset of Seven Fitness Exercises with Good/Bad Form Labels" (extracted folder `Dataset Exercise Quality-wise`, DOI `10.17632/kgbb3yn47p.3`). Not copied into `GC_VIDEO_DIR`; tests read them via `GC_MENDELEY_DIR`. Attribution under CC BY 4.0: credit the authors below and link the dataset page. Picks, human counts and calibration: `docs/standards/goblet_squat.md`.
+
+| File (in dataset) | Exercise | View | Duration | Resolution | Source URL | Author | License | How the license was verified |
+|---|---|---|---|---|---|---|---|---|
+| squat/good/side/subject_002_squat_good_side.mp4 | squat (bodyweight), good form | side | 31.1 s | 810x1440, 15 fps | https://data.mendeley.com/datasets/kgbb3yn47p/3 | Duddela Sai Prashanth, Priya Kamath, Rakshith Bhandary, S Ashlesh Pai, Pratham PN, Advith P, Abhishek Mashetty | CC BY 4.0 (Creative Commons Attribution 4.0 International) | 2026-12-11 on fenris-isaac, no login: `curl https://data.mendeley.com/public-api/datasets/kgbb3yn47p?version=3` → `data_licence.short_name` = "CC BY 4.0", `data_licence.url` = http://creativecommons.org/licenses/by/4.0; authors = the `contributors` list of the same response |
+| squat/bad/side/subject_001_squat_bad_side.mp4 | squat (bodyweight), bad form | side | 32.3 s | 810x1440, 15 fps | https://data.mendeley.com/datasets/kgbb3yn47p/3 | Duddela Sai Prashanth, Priya Kamath, Rakshith Bhandary, S Ashlesh Pai, Pratham PN, Advith P, Abhishek Mashetty | CC BY 4.0 (Creative Commons Attribution 4.0 International) | 2026-12-11 on fenris-isaac, no login: `curl https://data.mendeley.com/public-api/datasets/kgbb3yn47p?version=3` → `data_licence.short_name` = "CC BY 4.0", `data_licence.url` = http://creativecommons.org/licenses/by/4.0; authors = the `contributors` list of the same response |
+
 ## InfiniteRep sample (infiniterep/)
 
 Source: https://huggingface.co/datasets/FatimahEmadEldin/infiniterep-physiotherapy (archival mirror of Infinity AI's synthetic InfiniteRep dataset).
