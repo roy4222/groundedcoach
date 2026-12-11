@@ -95,6 +95,19 @@ jobs:
           name: playwright-report-mock
           path: src/web/playwright-report/
           retention-days: 7
+      # 主線全程截圖（ROY-638）：GC_SCREENSHOTS=1 再跑一次全程測試，每頁一張 PNG 存成產物，不進 repo。
+      # 全程測試的檔還沒進來時略過這兩步。
+      - if: hashFiles('src/web/e2e/slice.mock.spec.ts') != ''
+        run: npm run e2e -- --project=mock --output=test-results-slice e2e/slice.mock.spec.ts
+        env:
+          GC_SCREENSHOTS: "1"
+      - if: hashFiles('src/web/e2e/slice.mock.spec.ts') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: slice-screenshots
+          path: src/web/test-results-slice/**/*.png
+          if-no-files-found: error
+          retention-days: 14
 
   e2e-live:
     runs-on: ubuntu-latest
