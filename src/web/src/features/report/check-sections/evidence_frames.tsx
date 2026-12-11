@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
 import { ImageOff } from 'lucide-react'
+import { z } from 'zod'
+import { Keyframe as KeyframeSchema } from '@contracts/session'
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { api } from '@/lib/api/client'
+import { api, TIMEOUT_MS } from '@/lib/api/client'
+import { ContractError } from '@/lib/api/errors'
 import { currentSource } from '@/lib/api/source'
 import { useStrings } from '@/lib/i18n'
 import { fill } from '../panels/top.strings'
@@ -13,27 +16,50 @@ type Keyframe = Session['keyframes'][number]
 type Frame = { id: string; role: Keyframe['role'] | null }
 type Img = { state: 'loading' } | { state: 'ok'; url: string } | { state: 'expired' } | { state: 'failed'; why: string }
 
-const ROLES: Keyframe['role'][] = ['bottom', 'mid', 'top']
+const ROLES: (Keyframe['role'] | null)[] = ['bottom', 'mid', 'top', null]
+const Keyframes = z.array(KeyframeSchema)
 
-/** session 頂層的關鍵幀（一個 session 只讀一次）；讀不到時是 null，改用這一列自己的 keyframes。 */
+/**
+ * session 頂層的關鍵幀（角色、第幾下）。同一個模式＋session 只讀一次；讀不到是 null（下次展開再讀）。
+ * session 有合約不認得的單位時整份會被 client 擋下（畫面另有 dropUnknownUnits 接住），這裡改成只驗 keyframes 這一段。
+ */
 const sessionKeyframes = new Map<string, Promise<Keyframe[] | null>>()
+async function fetchKeyframes(sessionId: string): Promise<Keyframe[]> {
+  try {
+    return (await api.get<Session>('/api/sessions/{session_id}', { params: { session_id: sessionId } })).keyframes
+  } catch (err) {
+    if (!(err instanceof ContractError)) throw err
+    const source = currentSource()
+    const res = await (source.fetch ?? fetch)(`${source.base()}/api/sessions/${encodeURIComponent(sessionId)}`, {
+      headers: { Accept: 'application/json', ...source.headers() },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    })
+    return Keyframes.parse(((await res.json()) as { keyframes?: unknown }).keyframes)
+  }
+}
 function loadKeyframes(sessionId: string): Promise<Keyframe[] | null> {
-  let p = sessionKeyframes.get(sessionId)
+  let key: string
+  try {
+    key = `${currentSource().mode}:${sessionId}`
+  } catch {
+    return Promise.resolve(null)
+  }
+  let p = sessionKeyframes.get(key)
   if (!p) {
-    p = api.get<Session>('/api/sessions/{session_id}', { params: { session_id: sessionId } }).then(
-      (s) => s.keyframes,
-      () => {
-        sessionKeyframes.delete(sessionId)
-        return null
-      },
-    )
-    sessionKeyframes.set(sessionId, p)
+    p = fetchKeyframes(sessionId).catch(() => {
+      sessionKeyframes.delete(key)
+      return null
+    })
+    sessionKeyframes.set(key, p)
   }
   return p
 }
 
-/** 這一下的 3 張：session 的 keyframes 用 rep 篩，照最低點、上升中段、最高點排。 */
-function useFrames(sessionId: string, rep: number, fallback: readonly string[]): Frame[] | null {
+/**
+ * 這一列的證據幀：這一列 keyframes 指到的那幾張（通常是這一下的 3 張），角色從 session 頂層的關鍵幀查，
+ * 照最低點、上升中段、最高點排。session 讀不到時一樣是這幾張，只是不知道角色（寫第幾張）。
+ */
+function useFrames(sessionId: string, ids: readonly string[]): Frame[] | null {
   const [all, setAll] = useState<Keyframe[] | null | undefined>(undefined)
   useEffect(() => {
     let alive = true
@@ -43,25 +69,29 @@ function useFrames(sessionId: string, rep: number, fallback: readonly string[]):
     }
   }, [sessionId])
   if (all === undefined) return null
-  if (all === null) return fallback.map((id) => ({ id, role: null }))
-  return all.filter((k) => k.rep === rep).sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role))
+  const byId = new Map((all ?? []).map((k) => [k.id, k]))
+  return ids
+    .map((id) => ({ id, role: byId.get(id)?.role ?? null }))
+    .sort((a, b) => ROLES.indexOf(a.role) - ROLES.indexOf(b.role))
 }
 
 /**
  * 取一張關鍵幀：用 fetch 帶這個來源的標頭（live 有守門標頭，<img src> 帶不了），才分得出狀態碼。
- * 404 或 media_expired（410）＝到期被清掉；其他失敗另寫原因。圖只放在記憶體（object URL），不存。
+ * 404 或 media_expired（410）＝到期被清掉；其他失敗（含超過 TIMEOUT_MS 沒回）另寫原因。圖只放在記憶體（object URL），不存。
  */
 function useKeyframeImage(sessionId: string, id: string): Img {
   const [img, setImg] = useState<Img>({ state: 'loading' })
   useEffect(() => {
     let alive = true
     let url: string | null = null
-    const source = currentSource()
-    const href = `${source.base()}/api/sessions/${encodeURIComponent(sessionId)}/keyframes/${encodeURIComponent(id)}`
+    const ctl = new AbortController()
+    const timer = setTimeout(() => ctl.abort(new DOMException('timeout', 'TimeoutError')), TIMEOUT_MS)
     void (async () => {
       let next: Img
       try {
-        const res = await (source.fetch ?? fetch)(href, { headers: source.headers() })
+        const source = currentSource()
+        const href = `${source.base()}/api/sessions/${encodeURIComponent(sessionId)}/keyframes/${encodeURIComponent(id)}`
+        const res = await (source.fetch ?? fetch)(href, { headers: source.headers(), signal: ctl.signal })
         if (res.ok) {
           url = URL.createObjectURL(await res.blob())
           next = { state: 'ok', url }
@@ -73,13 +103,17 @@ function useKeyframeImage(sessionId: string, id: string): Img {
           next = res.status === 404 || res.status === 410 || code === 'media_expired' ? { state: 'expired' } : { state: 'failed', why: code ?? `HTTP ${res.status}` }
         }
       } catch (err) {
-        next = { state: 'failed', why: err instanceof Error ? err.message : String(err) }
+        next = { state: 'failed', why: ctl.signal.aborted ? 'timeout' : err instanceof Error ? err.message : String(err) }
+      } finally {
+        clearTimeout(timer)
       }
       if (alive) setImg(next)
       else if (url) URL.revokeObjectURL(url)
     })()
     return () => {
       alive = false
+      clearTimeout(timer)
+      ctl.abort()
       if (url) URL.revokeObjectURL(url)
     }
   }, [sessionId, id])
@@ -145,7 +179,7 @@ function FrameThumb({ sessionId, frame, index, label }: { sessionId: string; fra
 function EvidenceFrames(props: CheckSectionProps) {
   const t = useStrings(strings)
   const check = props.target === 'check' ? props.check : null
-  const frames = useFrames(props.report.session_id, check?.rep ?? 0, check?.keyframes ?? [])
+  const frames = useFrames(props.report.session_id, check?.keyframes ?? [])
   if (!check) return null
   return (
     <div data-section="evidence_frames" className="flex flex-col gap-(--gc-space-1)">

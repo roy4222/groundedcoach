@@ -1,6 +1,7 @@
 import { useId, useState, type ComponentType } from 'react'
 import { ChevronDown, Copy } from 'lucide-react'
 import { getTimings } from '@/lib/api/client'
+import { currentSource } from '@/lib/api/source'
 import { useLang, useStrings, type Lang } from '@/lib/i18n'
 import type { Report } from '../useAnalysisData'
 import type { PanelDef, PanelProps } from './index'
@@ -26,8 +27,31 @@ const ProgressLog = progressLogModule?.ProgressLog ?? progressLogModule?.default
 const fmtMs = (ms: number) => `${Number(ms.toFixed(1))} ms`
 const stageName = (s: Stage, lang: Lang) => (lang === 'zh' ? (s.name.zh ?? s.name.en) : s.name.en)
 
-/** 瀏覽器這端最近一次成功的上傳（D8a1 的 getTimings()；POST /api/jobs）。沒有就是 null，畫面寫 TBD。 */
-const lastUpload = () => getTimings().filter((x) => x.method === 'POST' && x.path === '/api/jobs' && x.ok).at(-1) ?? null
+/** 兩台機器（瀏覽器、後端）時鐘可能差一點：對時間時前後各放這麼多。 */
+const CLOCK_SLACK_MS = 120_000
+
+/**
+ * 瀏覽器這端這份報告的那次上傳（D8a1 的 getTimings()；POST /api/jobs）。getTimings() 沒記 job_id，
+ * 只能這樣對：同一個資料來源模式、上傳結束時間落在這個工作的時間範圍內（第一站開始到 +total_ms，前後各放 CLOCK_SLACK_MS）。
+ * 對不到（直接開舊報告、從別台上傳）就是 null，畫面寫 TBD，不拿別次上傳充數。
+ */
+function uploadFor(stages: Stage[], totalMs: number) {
+  const starts = stages.flatMap((s) => (s.started_at ? [Date.parse(s.started_at)] : [])).filter(Number.isFinite)
+  if (!starts.length) return null
+  let mode: string
+  try {
+    mode = currentSource().mode
+  } catch {
+    return null
+  }
+  const from = Math.min(...starts) - CLOCK_SLACK_MS
+  const to = Math.min(...starts) + totalMs + CLOCK_SLACK_MS
+  return (
+    getTimings()
+      .filter((x) => x.method === 'POST' && x.path === '/api/jobs' && x.ok && x.mode === mode && x.at >= from && x.at <= to)
+      .at(-1) ?? null
+  )
+}
 
 function McpCalls({ stages, t, lang }: { stages: Stage[]; t: T; lang: Lang }) {
   const [open, setOpen] = useState(false)
@@ -48,7 +72,9 @@ function McpCalls({ stages, t, lang }: { stages: Stage[]; t: T; lang: Lang }) {
       </button>
       {open &&
         (n === 0 ? (
-          <p className="text-(length:--gc-text-sm) text-(--gc-muted)">{t.noCalls}</p>
+          <p id={id} className="text-(length:--gc-text-sm) text-(--gc-muted)">
+            {t.noCalls}
+          </p>
         ) : (
           <ul id={id} data-mcp-calls className="flex flex-col gap-(--gc-space-1) text-(length:--gc-text-sm)">
             {stages
@@ -86,16 +112,17 @@ function Progress({ ctx }: PanelProps) {
   const report = ctx.report
   if (!report) return null
   const { job_id, total_ms: total, stages } = report.trace
-  const upload = open ? lastUpload() : null
+  const upload = open ? uploadFor(stages, total) : null
   const measured = stages.flatMap((s) => (s.ms === null ? [] : [s.ms]))
   const sum = measured.reduce((a, b) => a + b, 0)
   const doCopy = async () => {
+    const now = uploadFor(stages, total)
     const payload = {
       session_id: report.session_id,
       job_id,
       total_ms: total,
       stages,
-      browser: { upload_ms: upload?.ms ?? null, upload_status: upload?.status ?? null },
+      browser: { upload_ms: now?.ms ?? null, upload_status: now?.status ?? null },
     }
     try {
       await navigator.clipboard.writeText(JSON.stringify(payload, null, 2))
@@ -170,7 +197,7 @@ function Progress({ ctx }: PanelProps) {
               )
             })}
           </ol>
-          {sum !== total && (
+          {Math.abs(sum - total) >= 0.05 && (
             <p data-sum-note className="text-(length:--gc-text-xs) text-(--gc-muted)">
               {fill(t.sumNote, { ms: fmtMs(sum) })}
             </p>

@@ -35,8 +35,7 @@ export default defineStrings({
     expiredWhy: 'Videos and keyframes are kept for 24 hours only; this one has been deleted.',
     failed: 'Could not load',
     failedWhy: 'The frame could not be loaded ({why}).',
-    noFrames: 'No keyframes for this rep.',
-    close: 'Close',
+    noFrames: 'This row cites no keyframes.',
     originalTitle: 'Original sentence (before rewrite)',
   },
   zh: {
@@ -72,8 +71,7 @@ export default defineStrings({
     expiredWhy: '影片與關鍵幀只留 24 小時，這張已經清掉了。',
     failed: '載入失敗',
     failedWhy: '這張證據幀讀不到（{why}）。',
-    noFrames: '這一下沒有關鍵幀。',
-    close: '關閉',
+    noFrames: '這一列沒有指到關鍵幀。',
     originalTitle: '改寫前的原句',
   },
 })

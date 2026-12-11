@@ -27,6 +27,13 @@ const CopiedSchema = z.strictObject({
   browser: z.strictObject({ upload_ms: z.number().min(0).nullable(), upload_status: z.number().int().nullable() }),
 })
 
+/** 把 trace 的時間搬到「現在」（範例檔是固定日期）：這樣在這個分頁上傳的那筆，時間才落在這個工作的範圍內。 */
+function startAt(data: Data, t0: number) {
+  const stages = data.report.trace.stages.filter((s: any) => s.started_at)
+  const shift = t0 - Math.min(...stages.map((s: any) => Date.parse(s.started_at)))
+  for (const s of stages) s.started_at = new Date(Date.parse(s.started_at) + shift).toISOString()
+}
+
 async function open(page: Page, data: Data) {
   await page.addInitScript(() => localStorage.setItem('gc.settings.lang', JSON.stringify('zh')))
   await mockApi(page, data)
@@ -88,6 +95,7 @@ test.describe('每一步花多久（耗時面板）', () => {
   test('瀏覽器這端的上傳另列：沒上傳過寫 TBD；用畫面的 client 上傳一次後，顯示 getTimings() 記的那筆毫秒', async ({ page }) => {
     const errors = collectErrors(page)
     const data = makeData()
+    startAt(data, Date.now() - 5_000)
     await open(page, data)
     await expand(page)
     const row = panel(page).locator('[data-browser-upload]')
@@ -101,6 +109,22 @@ test.describe('每一步花多久（耗時面板）', () => {
     await expect(row).toContainText(fmtMs(ms))
     await expect(row).not.toContainText('TBD')
     expect(errors).toEqual([])
+  })
+
+  test('別次的上傳不算：上傳時間不在這個工作的範圍內（例：直接開昨天的報告），照樣寫 TBD、複製出來是 null', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    const data = makeData()
+    startAt(data, Date.now() - 24 * 3600_000)
+    await open(page, data)
+    await uploadInPage(page)
+    await expand(page)
+    const row = panel(page).locator('[data-browser-upload]')
+    await expect(row).toHaveAttribute('data-ms', '')
+    await expect(row).toContainText('TBD')
+    await panel(page).locator('[data-copy]').click()
+    await expect(panel(page).locator('[data-copy]')).toHaveAttribute('data-copy-state', 'copied')
+    const copied = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()))
+    expect(copied.browser).toEqual({ upload_ms: null, upload_status: null })
   })
 
   test('可展開看每次 MCP 呼叫：每一步的每一次都列出來，名字、種類、毫秒等於 tool_calls', async ({ page }) => {
@@ -128,6 +152,7 @@ test.describe('每一步花多久（耗時面板）', () => {
   test('「複製」出來的 JSON 過得了格式檢查，內容就是報告的 trace＋瀏覽器上傳毫秒', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write'])
     const data = makeData()
+    startAt(data, Date.now() - 5_000)
     await open(page, data)
     const ms = await uploadInPage(page)
     await expand(page)

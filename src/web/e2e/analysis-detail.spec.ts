@@ -193,6 +193,54 @@ test.describe('展開區：出處、模型機率、證據幀、原句', () => {
     expect(errors.filter((e) => !/status of (404|410)/.test(e))).toEqual([])
   })
 
+  test('證據幀照這一列指到的那幾張：只指最高點就只有一張（角色從 session 查）', async ({ page }) => {
+    const data = makeData()
+    const top = data.session.keyframes.find((k: any) => k.rep === 1 && k.role === 'top').id
+    checkOf(data, MODEL).keyframes = [top]
+    checkOf(data, PROPOSED).keyframes = []
+    await openZh(page, data)
+    const frames = (await expand(page, MODEL)).locator('[data-keyframe]')
+    await expect(frames).toHaveCount(1)
+    await expect(frames.first()).toHaveAttribute('data-keyframe', top)
+    await expect(frames.first()).toContainText('最高點')
+    const none = await expand(page, PROPOSED)
+    await expect(none.locator('[data-keyframe]')).toHaveCount(0)
+    await expect(none.locator('[data-no-frames]')).toBeVisible()
+  })
+
+  test('session 有合約不認得的單位（畫面照常顯示、另列警告）時，證據幀照樣查得到角色', async ({ page }) => {
+    const errors = collectErrors(page)
+    const data = makeData()
+    data.session.metrics_meta[0].unit = 'cm'
+    await openZh(page, data)
+    const frames = (await expand(page, MODEL)).locator('[data-keyframe]')
+    await expect(frames).toHaveCount(3)
+    for (const [i, role] of ['bottom', 'mid', 'top'].entries()) await expect(frames.nth(i)).toContainText(ROLE_ZH[role]!)
+    expect(errors).toEqual([])
+  })
+
+  test('其他讀不到的情況寫「載入失敗」和原因，也不是破圖：500、超過 10 秒沒回', async ({ page }) => {
+    test.setTimeout(45_000)
+    const data = makeData()
+    await openZh(page, data)
+    const [bottom, mid] = data.session.keyframes.filter((k: any) => k.rep === 1).map((k: any) => k.id)
+    await page.route(
+      (url) => url.pathname.endsWith(`/keyframes/${bottom}`),
+      (route) => route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'boom' } } }),
+    )
+    // 上升中段那張一直不回（後端卡住）
+    await page.route((url) => url.pathname.endsWith(`/keyframes/${mid}`), () => new Promise<void>(() => {}))
+    const frames = (await expand(page, MODEL)).locator('[data-keyframe]')
+    await expect(frames.nth(0)).toHaveAttribute('data-keyframe-state', 'failed')
+    await expect(frames.nth(0)).toContainText('載入失敗')
+    await expect(frames.nth(0).locator('[data-keyframe-why]')).toContainText('internal')
+    await expect(frames.nth(1)).toHaveAttribute('data-keyframe-state', 'loading')
+    await expect(frames.nth(1)).toHaveAttribute('data-keyframe-state', 'failed', { timeout: 15_000 })
+    await expect(frames.nth(1).locator('[data-keyframe-why]')).toContainText('timeout')
+    for (const i of [0, 1]) await expect(frames.nth(i).locator('img')).toHaveCount(0)
+    await expect(frames.nth(2)).toHaveAttribute('data-keyframe-state', 'ok')
+  })
+
   test('已改寫的句子展開看得到原句（逐字等於範例的 original_text）；沒改寫的句子沒有展開鈕', async ({ page }) => {
     const errors = collectErrors(page)
     const data = makeData()
