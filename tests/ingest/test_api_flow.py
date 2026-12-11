@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import importlib
+import json
 
+import httpx
 import pytest
 
 from groundedcoach.ingest import probe
 from tests.api.conftest import contract_errors, needs_zod, zod_errors
-from tests.ingest.conftest import finish, needs_ffmpeg, pose_saw
+from tests.ingest.conftest import UPLOAD_USER, finish, needs_ffmpeg, pose_saw
 
 normalize_mod = importlib.import_module("groundedcoach.ingest.normalize")
 
@@ -40,6 +42,12 @@ def test_iphone_like_upload_done_and_ingest_visible(api, clips):
     out = probe(up / "normalized.mp4")
     assert (out.codec, out.pix_fmt, out.width, out.height) == ("h264", "yuv420p", 720, 1280)
     assert out.rotation == 0 and not out.has_audio
+    # 報告經 D1e 的 ReportStore 存給送出工作的使用者（upload 送 user_id=demo），API 讀得回來
+    sid = final["session_id"]
+    saved = json.loads((api.data / "users" / UPLOAD_USER / "reports" / f"{sid}.json").read_text())
+    assert (saved["user_id"], saved["session_id"]) == (UPLOAD_USER, sid)
+    r = httpx.get(f"{api.url}/api/sessions/{sid}/report", timeout=5)
+    assert r.status_code == 200 and r.json()["user_id"] == UPLOAD_USER
 
 
 @needs_ffmpeg

@@ -27,6 +27,7 @@ from groundedcoach.api.jobs import OrchestratorRunner
 from groundedcoach.api.settings import ApiSettings
 from groundedcoach.config import EXERCISES_DIR, PACKAGE_DIR
 from tests.agents.conftest import station_source
+from tests.api import fake_report_store
 from tests.api.conftest import LiveServer, poll_job
 
 HAVE_FFMPEG = shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
@@ -338,29 +339,21 @@ def clips(tmp_path_factory) -> Clips:
 # ---- 經真的 HTTP 上傳（tests/api 的 LiveServer：uvicorn 綁 127.0.0.1 的真埠）----
 
 MIME = {".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm"}
-
-
-class MemoryReports:
-    """報告存檔層（ROY-675）的替身：這張票只看工作狀態，報告放記憶體就好。"""
-
-    def __init__(self) -> None:
-        self.saved: dict[str, dict] = {}
-
-    def available(self) -> bool:
-        return True
-
-    def save(self, user_id: str, session_id: str, report: dict) -> None:
-        self.saved[session_id] = report
-
-    def get(self, session_id: str) -> dict | None:
-        return self.saved.get(session_id)
+UPLOAD_USER = "demo"  # 送出工作的使用者；報告要存在這個人底下
 
 
 @pytest.fixture
 def api(tmp_path, monkeypatch):
-    """真的開埠的 API（orchestrator runner，站資料夾見模組說明），GC_RUNS_DIR 指到同一個 runs。"""
+    """真的開埠的 API（orchestrator runner，站資料夾見模組說明），GC_RUNS_DIR 指到同一個 runs。
+
+    報告走 D1e 真的 ReportStore；存檔層（ROY-675）還不在時才裝 tests/api 的落檔替身，在就用真的。
+    """
     runs = tmp_path / "runs"
+    data = tmp_path / "data"
     monkeypatch.setenv("GC_RUNS_DIR", str(runs))
+    monkeypatch.setenv("GC_DATA_DIR", str(data))
+    for name, mod in fake_report_store.modules().items():  # 真的存檔層在時是空的
+        monkeypatch.setitem(sys.modules, name, mod)
     monkeypatch.setenv("GC_API_OPEN", "1")
     for k in ("GC_UPLOAD_MAX_SEC", "GC_INGEST_MAX_SIDE", "GC_INGEST_TIMEOUT_SEC",
               "GC_INGEST_KEEP_ORIGINAL"):  # fmt: skip
@@ -373,9 +366,9 @@ def api(tmp_path, monkeypatch):
     app = create_app(
         ApiSettings(runs_dir=runs, exercises_dir=EXERCISES_DIR, open=True), runner=runner
     )
-    app.state.jobs.reports = MemoryReports()
     with LiveServer(app) as srv:
         srv.runs = runs
+        srv.data = data
         yield srv
 
 
@@ -383,7 +376,7 @@ def upload(base_url: str, video: Path) -> str:
     with open(video, "rb") as f:
         r = httpx.post(
             base_url + "/api/jobs",
-            data={"exercise": "bicep_curl", "user_id": "demo"},
+            data={"exercise": "bicep_curl", "user_id": UPLOAD_USER},
             files={"video": (f"clip{video.suffix}", f, MIME.get(video.suffix, "video/mp4"))},
             timeout=30,
         )
