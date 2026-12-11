@@ -1,0 +1,304 @@
+<!doctype html>
+<!-- Connection diagnostics (ROY-630 X6a). Measurement only; served at GET /api/live/probe when GC_LIVE_PROBE=1.
+     Draws a time code (same layout as stream/probe/clock.py) on every frame, sends the frames over WebRTC or
+     WebSocket, and reads probe_echo events back to compute round-trip latency on this device's own clock.
+     URL params: transport=webrtc|ws synthetic=1 facing=environment|user width height fps codec=h264|vp8 relay=1 exercise -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GroundedCoach live probe</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 12px; }
+  table { border-collapse: collapse; margin: 8px 0; }
+  td { border: 1px solid #ccc; padding: 2px 8px; }
+  td:first-child { color: #555; }
+  canvas, video { max-width: 100%; border: 1px solid #999; }
+  #log { white-space: pre-wrap; color: #a00; font-family: monospace; }
+</style>
+</head>
+<body>
+<h3>Live probe</h3>
+<div id="where"></div>
+<p>
+  Demo code <input id="code" type="password" size="16" autocomplete="off">
+  <button id="start">Start</button> <button id="stop" disabled>Stop</button>
+  <button id="upload" disabled>Upload result</button>
+</p>
+<table id="stats"></table>
+<canvas id="canvas"></canvas>
+<video id="cam" playsinline muted autoplay hidden></video>
+<div id="log"></div>
+<script>
+"use strict";
+// ---- time code: keep in sync with src/groundedcoach/stream/probe/clock.py
+const COLS = 25, ROWS = 2, MOD = 2 ** 32;
+function crc16(v) {
+  let crc = 0xffff;
+  for (const b of [v >>> 24, (v >>> 16) & 255, (v >>> 8) & 255, v & 255]) {
+    crc ^= b << 8;
+    for (let i = 0; i < 8; i++) crc = (crc & 0x8000 ? (crc << 1) ^ 0x1021 : crc << 1) & 0xffff;
+  }
+  return crc;
+}
+function drawClock(ctx, width, ms) {
+  const v = ms % MOD, crc = crc16(v), bits = [1, 0];
+  for (let i = 31; i >= 0; i--) bits.push(Math.floor(v / 2 ** i) % 2);
+  for (let i = 15; i >= 0; i--) bits.push((crc >> i) & 1);
+  const h = Math.round(ROWS * width / COLS);
+  const xs = [...Array(COLS + 1).keys()].map((i) => Math.round(i * width / COLS));
+  const ys = [...Array(ROWS + 1).keys()].map((i) => Math.round(i * h / ROWS));
+  bits.forEach((bit, i) => {
+    const r = Math.floor(i / COLS), c = i % COLS;
+    ctx.fillStyle = bit ? "#fff" : "#000";
+    ctx.fillRect(xs[c], ys[r], xs[c + 1] - xs[c], ys[r + 1] - ys[r]);
+  });
+}
+const nowMs = () => Math.round(performance.now()) % MOD;
+
+// ---- params
+const q = new URLSearchParams(location.search);
+const P = {
+  transport: q.get("transport") === "ws" ? "ws" : "webrtc",
+  synthetic: q.get("synthetic") === "1",
+  facing: q.get("facing") === "user" ? "user" : "environment",
+  width: +q.get("width") || 640, height: +q.get("height") || 480, fps: +q.get("fps") || 15,
+  codec: (q.get("codec") || "").toLowerCase(), relay: q.get("relay") === "1",
+  exercise: q.get("exercise") || "bicep_curl",
+};
+const MAX_BITRATE = 1_500_000, JPEG_QUALITY = 0.7;
+
+const $ = (id) => document.getElementById(id);
+const canvas = $("canvas"), g = canvas.getContext("2d"), cam = $("cam");
+canvas.width = P.width; canvas.height = P.height;
+$("code").value = localStorage.getItem("gc_demo_code") || "";
+const log = (m) => { $("log").textContent += `${new Date().toISOString()} ${m}\n`; };
+
+// ---- state
+let S = null;
+function fresh() {
+  return { liveId: null, state: "idle", startedAt: null, ticks: 0, sent: 0, skipped: 0, echoes: 0, unreadable: 0,
+           rtt: [], server: [], cpu: [], backend: {}, cand: null, codecUsed: null, size: null, lastSize: null,
+           timers: [], pc: null, dc: null, ws: null, stream: null };
+}
+
+function pct(a, p) {
+  if (!a.length) return null;
+  const s = [...a].sort((x, y) => x - y);
+  return s[Math.min(s.length - 1, Math.floor(p / 100 * s.length))];
+}
+const fmt = (x) => x == null ? "-" : (Math.round(x * 10) / 10).toString();
+function summary(a) {
+  if (!a.length) return { n: 0, p50: null, p95: null, min: null, max: null, mean: null };
+  return { n: a.length, p50: pct(a, 50), p95: pct(a, 95), min: Math.min(...a), max: Math.max(...a),
+           mean: a.reduce((x, y) => x + y, 0) / a.length };
+}
+function cpuPct() {  // backend process CPU between the first and the last echo, % of one core
+  const [a, b] = S.cpu;
+  return a && b && b.t_done > a.t_done ? (b.cpu_s - a.cpu_s) / (b.t_done - a.t_done) * 100 : null;
+}
+function render() {
+  $("where").textContent = `${location.href}  |  ${new Date().toISOString()}`;
+  if (!S) return;
+  const L = summary(S.rtt), B = S.backend;
+  const rows = [
+    ["transport", P.transport + (P.transport === "webrtc" ? ` (codec ${S.codecUsed || P.codec || "auto"}${P.relay ? ", relay only" : ""})` : "")],
+    ["source", `${P.synthetic ? "synthetic" : "camera " + P.facing} ${P.width}x${P.height} @ ${P.fps} fps`],
+    ["state", S.state + (S.liveId ? ` (live_id …${S.liveId.slice(-4)})` : "")],
+    ["frames sent", S.sent + (S.skipped ? ` (skipped ${S.skipped}: socket busy)` : "") + (S.size ? ` (encoder ${S.size})` : "")],
+    ["echoes", `${S.echoes} (time code unreadable: ${S.unreadable})`],
+    ["latency p50 / p95 (ms)", `${fmt(L.p50)} / ${fmt(L.p95)}  (n=${L.n}, min ${fmt(L.min)}, max ${fmt(L.max)})`],
+    ["server time p50 (ms)", fmt(pct(S.server, 50))],
+    ["backend received / fps / dropped", `${B.frames_received ?? "-"} / ${B.fps ?? "-"} / ${B.frames_dropped ?? "-"}`],
+    ["backend frame size", S.lastSize || "-"],
+    ["backend CPU (% of one core)", fmt(cpuPct())],
+  ];
+  if (P.transport === "webrtc") rows.push(["ICE candidates", S.cand ? `local ${S.cand.local}, remote ${S.cand.remote} → ${S.cand.path}` : "-"]);
+  $("stats").innerHTML = "";
+  for (const [k, v] of rows) $("stats").insertRow().append(...[k, v].map((t) => Object.assign(document.createElement("td"), { textContent: t })));
+}
+setInterval(render, 500);
+
+// ---- HTTP
+async function api(method, path, body, withCode = true) {
+  const headers = { "content-type": "application/json" };
+  if (withCode) headers.authorization = `Bearer ${$("code").value.trim()}`;
+  const r = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`${method} ${path} → ${r.status} ${data.error ? data.error.code + ": " + data.error.message : ""}`);
+  return data;
+}
+
+// ---- events (same handler for DataChannel and WebSocket)
+function onEvent(text) {
+  let ev; try { ev = JSON.parse(text); } catch { return; }
+  if (ev.type === "probe_echo") {
+    S.echoes++;
+    if (ev.width) S.lastSize = `${ev.width}x${ev.height}`;
+    if (ev.cpu_s != null) S.cpu = [S.cpu[0] || ev, ev];
+    if (ev.t_encoded == null) { S.unreadable++; return; }
+    S.rtt.push((nowMs() - ev.t_encoded + MOD) % MOD);
+    S.server.push((ev.t_done - ev.t_recv) * 1000);
+  } else if (ev.type === "hello") { S.state = "live"; }
+  else if (ev.type === "closed") { S.state = `closed (${ev.reason})`; teardown(false); }
+  else if (ev.type === "error") { log(`error event: ${ev.code} ${ev.message || ""}`); }
+}
+function sendControl(msg) {
+  const s = JSON.stringify(msg);
+  if (S.dc && S.dc.readyState === "open") S.dc.send(s);
+  if (S.ws && S.ws.readyState === WebSocket.OPEN) S.ws.send(s);
+}
+
+// ---- frame source: one canvas, time code on top of every frame
+function drawFrame() {
+  const t = performance.now();
+  if (P.synthetic || !cam.videoWidth) {
+    g.fillStyle = `hsl(${(t / 20) % 360} 40% 45%)`; g.fillRect(0, 0, P.width, P.height);
+    g.fillStyle = "#fff"; g.font = `${P.height / 8}px monospace`;
+    g.fillText(`#${S.ticks}`, P.width * 0.1 + (t / 10) % (P.width * 0.5), P.height * 0.6);
+  } else {
+    g.drawImage(cam, 0, 0, P.width, P.height);
+  }
+  drawClock(g, P.width, nowMs());
+}
+function tick() {
+  if (!S || S.state === "idle" || S.state.startsWith("closed")) return;
+  drawFrame();
+  S.ticks++;
+  if (P.transport === "ws") {
+    if (!S.ws || S.ws.readyState !== WebSocket.OPEN) return;
+    if (S.ws.bufferedAmount > 2 * P.width * P.height) { S.skipped++; return; }
+    canvas.toBlob((b) => { if (b && S.ws && S.ws.readyState === WebSocket.OPEN) { S.ws.send(b); S.sent++; } },
+                  "image/jpeg", JPEG_QUALITY);
+  }  // WebRTC: the browser encoder decides; frames sent come from getStats() (outbound-rtp framesSent)
+}
+
+async function openCamera() {
+  if (P.synthetic) return;
+  S.stream = await navigator.mediaDevices.getUserMedia({ audio: false,
+    video: { facingMode: P.facing, width: { ideal: P.width }, height: { ideal: P.height }, frameRate: { ideal: P.fps } } });
+  cam.srcObject = S.stream;
+  await cam.play();
+}
+
+async function startWs() {
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  S.ws = new WebSocket(`${proto}//${location.host}/api/live/ws?live_id=${encodeURIComponent(S.liveId)}`);
+  S.ws.onmessage = (m) => onEvent(m.data);
+  S.ws.onclose = (e) => { if (!S.state.startsWith("closed")) S.state = `socket closed (${e.code})`; };
+}
+
+async function startWebrtc() {
+  if (!canvas.captureStream) throw new Error("canvas.captureStream() is not supported here: use transport=ws");
+  const ice = await api("GET", "/api/live/rtc/ice");
+  const pc = S.pc = new RTCPeerConnection({ iceServers: ice.iceServers, iceTransportPolicy: P.relay ? "relay" : "all" });
+  S.dc = pc.createDataChannel("gc-events");
+  S.dc.onmessage = (m) => onEvent(m.data);
+  const track = canvas.captureStream(P.fps).getVideoTracks()[0];
+  const tr = pc.addTransceiver(track, { direction: "sendonly" });
+  if (P.codec && RTCRtpSender.getCapabilities && tr.setCodecPreferences) {
+    const want = `video/${P.codec === "h264" ? "H264" : P.codec.toUpperCase()}`;
+    const all = RTCRtpSender.getCapabilities("video").codecs;
+    const pick = all.filter((c) => c.mimeType === want);
+    if (!pick.length) throw new Error(`this browser cannot send ${want}`);
+    tr.setCodecPreferences([...pick, ...all.filter((c) => c.mimeType !== want)]);
+  }
+  await pc.setLocalDescription(await pc.createOffer());
+  await new Promise((ok) => {  // no trickle: wait for all candidates (max 5 s)
+    if (pc.iceGatheringState === "complete") return ok();
+    pc.addEventListener("icegatheringstatechange", () => pc.iceGatheringState === "complete" && ok());
+    setTimeout(ok, 5000);
+  });
+  const ans = await api("POST", "/api/live/rtc/offer",
+                        { live_id: S.liveId, type: "offer", sdp: pc.localDescription.sdp, rotate: 0 }, false);
+  await pc.setRemoteDescription(ans);
+  const params = tr.sender.getParameters();
+  if (params.encodings && params.encodings.length) {
+    params.encodings[0].maxBitrate = MAX_BITRATE;
+    await tr.sender.setParameters(params).catch((e) => log(`maxBitrate not set: ${e}`));
+  }
+  S.timers.push(setInterval(() => rtcStats(pc), 1000));
+}
+
+async function rtcStats(pc) {
+  const r = await pc.getStats(); let pairId = null;
+  r.forEach((s) => { if (s.type === "transport" && s.selectedCandidatePairId) pairId = s.selectedCandidatePairId; });
+  r.forEach((s) => { if (!pairId && s.type === "candidate-pair" && s.nominated && s.state === "succeeded") pairId = s.id; });
+  const pair = pairId && r.get(pairId);
+  if (pair) {
+    const l = r.get(pair.localCandidateId), rm = r.get(pair.remoteCandidateId);
+    const local = l ? l.candidateType : "?", remote = rm ? rm.candidateType : "?";
+    S.cand = { local, remote, path: local === "relay" || remote === "relay" ? "relay" : "direct" };
+  }
+  r.forEach((s) => {
+    if (s.type === "outbound-rtp" && s.kind === "video") {
+      S.sent = s.framesSent ?? s.framesEncoded ?? S.sent;
+      if (s.frameWidth) S.size = `${s.frameWidth}x${s.frameHeight}`;
+      const c = s.codecId && r.get(s.codecId);
+      if (c) S.codecUsed = c.mimeType.replace("video/", "").toLowerCase();
+    }
+  });
+}
+
+async function pollBackend() {
+  try {
+    const s = await api("GET", `/api/live/sessions/${encodeURIComponent(S.liveId)}`, null, false);
+    S.backend = s.stats ? { frames_received: s.stats.received, fps: s.stats.fps, frames_dropped: s.stats.dropped } : s;
+    if (s.state === "closed" && !S.state.startsWith("closed")) S.state = `closed (${s.closed_reason || s.close_reason})`;
+  } catch (e) { /* the session may be gone after stop */ }
+}
+
+async function start() {
+  localStorage.setItem("gc_demo_code", $("code").value.trim());
+  $("log").textContent = "";
+  S = fresh(); S.state = "starting"; S.startedAt = new Date().toISOString();
+  $("start").disabled = true; $("stop").disabled = false; $("upload").disabled = true;
+  try {
+    await openCamera();
+    const s = await api("POST", "/api/live/sessions", { exercise: P.exercise, user_id: "probe" });
+    S.liveId = s.live_id; S.state = "connecting";
+    S.timers.push(setInterval(tick, 1000 / P.fps), setInterval(pollBackend, 2000),
+                  setInterval(() => sendControl({ type: "ping", t_client: nowMs() }), 10000));
+    if (P.transport === "ws") await startWs(); else await startWebrtc();
+  } catch (e) {
+    log(String(e)); S.state = "failed"; teardown(true);
+  }
+}
+
+function teardown(deleteSession) {
+  S.timers.forEach(clearInterval); S.timers = [];
+  if (S.stream) S.stream.getTracks().forEach((t) => t.stop());
+  if (S.pc) S.pc.close();
+  if (S.ws && S.ws.readyState <= WebSocket.OPEN) S.ws.close(1000);
+  if (deleteSession && S.liveId) api("DELETE", `/api/live/sessions/${encodeURIComponent(S.liveId)}`, null, false).catch(() => {});
+  $("start").disabled = false; $("stop").disabled = true; $("upload").disabled = !S.rtt.length && !S.echoes;
+  S.endedAt = S.endedAt || new Date().toISOString();
+}
+
+async function stop() {
+  await pollBackend();
+  if (!S.state.startsWith("closed")) S.state = "stopped";
+  teardown(true);
+}
+
+async function upload() {
+  const body = {
+    device: navigator.userAgent, transport: P.transport, synthetic: P.synthetic, facing: P.synthetic ? null : P.facing,
+    width: P.width, height: P.height, fps_target: P.fps, codec_requested: P.codec || null, codec_used: S.codecUsed,
+    relay_only: P.relay, candidate: S.cand, max_bitrate: P.transport === "webrtc" ? MAX_BITRATE : null,
+    jpeg_quality: P.transport === "ws" ? JPEG_QUALITY : null, started_at: S.startedAt, ended_at: S.endedAt,
+    frames_sent: S.sent, frames_skipped: S.skipped, echoes: S.echoes, unreadable: S.unreadable,
+    backend: S.backend, backend_frame_size: S.lastSize, latency_ms: summary(S.rtt),
+    server_ms: summary(S.server), backend_cpu_pct: cpuPct(), latency_samples_ms: S.rtt.slice(-2000),
+  };
+  try {
+    const r = await api("POST", "/api/live/probe/results", body);
+    log(`saved ${r.file}`);
+  } catch (e) { log(String(e)); }
+}
+
+$("start").onclick = start; $("stop").onclick = stop; $("upload").onclick = upload;
+render();
+</script>
+</body>
+</html>
