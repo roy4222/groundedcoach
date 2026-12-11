@@ -1,7 +1,7 @@
-"""D13：rep row 多了第 19 欄 metrics（dict）之後，evidence 只認期中 18 欄。
+"""D13：rep row 多了第 19 欄 metrics（dict）之後，evidence 怎麼對。
 
-拿 metrics 整欄（或 metrics.<名>）當證據要正常判不通過，不能讓查核當掉；
-期中的 session 沒有 metrics 這一欄也一樣。
+拿 metrics 整欄當證據要正常判不通過，不能讓查核當掉；期中的 session 沒有 metrics 這一欄也一樣。
+metrics.<名> 由 C5 對那一下的 metrics[名]（D6b4 驗收 5）：值對得上就過，對不上 contradicted。
 """
 
 from __future__ import annotations
@@ -54,7 +54,6 @@ def _claim(field: str, value) -> dict:
     [
         ("d13_session", "metrics", 120.9),
         ("d13_session", "metrics", {"rom_deg": 120.9, "tempo_eccentric_sec": None}),
-        ("d13_session", "metrics.rom_deg", 120.9),
         ("midterm_session", "metrics", 120.9),  # 期中的 session 沒有這一欄
     ],
 )
@@ -66,6 +65,18 @@ def test_metrics_as_evidence_is_contradicted_not_a_crash(
     print(f"{session_name} field={field!r} value={value!r} -> {v.verdict} ({v.detail})")
     assert (v.verdict, v.check) == ("contradicted", "evidence")
     assert f"unknown field {field!r}" in v.detail
+
+
+def test_metric_by_name_is_compared_with_the_table(d13_session, midterm_session, curl_rules):
+    ok = verify_claim(_claim("metrics.rom_deg", 120.9), d13_session, curl_rules)
+    assert ok.verdict == "supported", ok.detail
+    bad = verify_claim(_claim("metrics.rom_deg", 90), d13_session, curl_rules)
+    assert (bad.verdict, bad.check) == ("contradicted", "evidence")
+    assert "claimed 90, table 120.9" in bad.detail
+    # 期中的 session 沒有 metrics：照樣判不通過、不當掉
+    old = verify_claim(_claim("metrics.rom_deg", 120.9), midterm_session, curl_rules)
+    assert (old.verdict, old.check) == ("contradicted", "evidence")
+    assert "unknown field 'metrics.rom_deg'" in old.detail
 
 
 def test_midterm_field_still_checked_with_metrics_present(d13_session, curl_rules):
