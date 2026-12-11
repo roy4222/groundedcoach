@@ -175,14 +175,15 @@
               "minimum": 1,
               "maximum": 9007199254740991
             },
-            "reps": {
-              "minItems": 2,
-              "type": "array",
-              "items": {
-                "type": "integer",
-                "minimum": 1,
-                "maximum": 9007199254740991
-              }
+            "rep": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "n_in_set": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3
             },
             "severity": {
               "type": "string",
@@ -203,40 +204,6 @@
                 }
               ]
             },
-            "feature": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 2000,
-              "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
-            },
-            "op": {
-              "type": "string",
-              "enum": [
-                ">",
-                "<",
-                ">=",
-                "<="
-              ]
-            },
-            "threshold": {
-              "type": "number"
-            },
-            "value": {
-              "type": "number"
-            },
-            "unit": {
-              "type": "string",
-              "enum": [
-                "deg",
-                "sec",
-                "deg_per_sec",
-                "pct",
-                "pct_of_first_rep",
-                "torso_len",
-                "count",
-                "ratio"
-              ]
-            },
             "text": {
               "type": "object",
               "properties": {
@@ -254,6 +221,62 @@
               "required": [
                 "en",
                 "zh"
+              ],
+              "additionalProperties": false
+            },
+            "evidence": {
+              "type": "object",
+              "properties": {
+                "feature": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000,
+                  "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                },
+                "op": {
+                  "type": "string",
+                  "enum": [
+                    ">",
+                    "<",
+                    ">=",
+                    "<="
+                  ]
+                },
+                "threshold": {
+                  "type": "number"
+                },
+                "value": {
+                  "type": "number"
+                },
+                "source": {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "allOf": [
+                    {
+                      "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                    },
+                    {
+                      "pattern": "^https?:\\/\\/[^\\s/]+\\.[^\\s]+$"
+                    }
+                  ]
+                },
+                "reps": {
+                  "minItems": 2,
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                }
+              },
+              "required": [
+                "feature",
+                "op",
+                "threshold",
+                "value",
+                "source",
+                "reps"
               ],
               "additionalProperties": false
             },
@@ -293,15 +316,12 @@
             "seq",
             "t",
             "set",
-            "reps",
+            "rep",
+            "n_in_set",
             "severity",
             "rule_id",
-            "feature",
-            "op",
-            "threshold",
-            "value",
-            "unit",
             "text",
+            "evidence",
             "timing"
           ],
           "additionalProperties": false
@@ -429,6 +449,49 @@
                 "end_set",
                 "closed"
               ]
+            },
+            "cues_suppressed": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "rule_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000,
+                    "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "set_limit",
+                      "below_min_hits",
+                      "not_major",
+                      "duplicate",
+                      "unknown_rule",
+                      "view_mismatch",
+                      "unobservable",
+                      "no_value",
+                      "stale"
+                    ]
+                  },
+                  "reps": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  }
+                },
+                "required": [
+                  "rule_id",
+                  "reason",
+                  "reps"
+                ],
+                "additionalProperties": false
+              }
             }
           },
           "required": [
@@ -438,7 +501,8 @@
             "set",
             "count",
             "session_id",
-            "reason"
+            "reason",
+            "cues_suppressed"
           ],
           "additionalProperties": false
         },

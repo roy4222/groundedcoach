@@ -63,12 +63,17 @@ test("先紅後綠：一組第 4 則提示被擋，3 則以內都過", () => {
     const out = structuredClone(tl);
     const end = out.findIndex((e: any) => e.type === "set_end");
     const t = out[end - 1].t;
-    out.splice(end, 0, ...Array.from({ length: extra }, (_, k) => ({ ...cue, t, reps: [8 + k, 9 + k] })));
+    const add = (k: number) => ({ ...cue, t, rep: 9 + k, n_in_set: 3 + k, evidence: { ...cue.evidence, reps: [8 + k, 9 + k] } });
+    out.splice(end, 0, ...Array.from({ length: extra }, (_, k) => add(k)));
     return out.map((e: any, i: number) => ({ ...e, seq: i + 1 }));
   };
   assert.deepEqual(reasons(LiveEventTimeline, withCues(1)), []); // 範例 2 則＋1＝3 則
   const r = reasons(LiveEventTimeline, withCues(2));
-  assert.ok(r.some((x) => x.includes(`第 1 組的重大錯誤提示超過 ${MAX_CUES_PER_SET} 則`)), r.join("\n"));
+  assert.ok(r.some((x) => x.includes(`一組最多 ${MAX_CUES_PER_SET} 則重大錯誤提示`)), r.join("\n"));
+  // n_in_set 寫錯（第 4 則還寫 3）也擋得下：時間軸自己數
+  const lying = withCues(2).map((e: any) => (e.type === "cue" ? { ...e, n_in_set: Math.min(e.n_in_set, 3) } : e));
+  const r2 = reasons(LiveEventTimeline, lying);
+  assert.ok(r2.some((x) => x.includes(`第 1 組的重大錯誤提示超過 ${MAX_CUES_PER_SET} 則`)), r2.join("\n"));
 });
 
 test("先紅後綠：未知的事件型別、關鍵點不是 17 點都被擋", () => {
@@ -135,7 +140,19 @@ test("cue 的 value 要真的觸發規則；set_discarded 的 reason 對得上 c
   const tl = load("bicep_curl_10reps.json");
   const cue = tl.find((e: any) => e.type === "cue");
   assert.deepEqual(reasons(LiveEvent, cue), []);
-  assert.ok(reasons(LiveEvent, { ...cue, value: cue.threshold }).some((x) => x.includes("value 要照 op 超過 threshold")));
+  assert.ok(
+    reasons(LiveEvent, { ...cue, evidence: { ...cue.evidence, value: cue.evidence.threshold } }).some((x) =>
+      x.includes("value 要照 op 超過 threshold"),
+    ),
+  );
+  assert.ok(reasons(LiveEvent, { ...cue, rep: cue.rep + 1 }).some((x) => x.includes("rep 要是 evidence.reps 的最後一下")));
+  assert.deepEqual(Object.keys(cue.evidence).sort(), ["feature", "op", "reps", "source", "threshold", "value"]);
+  // set_end 帶被擋下的提示；指到還沒算到的下就擋
+  const end = tl.find((e: any) => e.type === "set_end");
+  assert.ok(end.cues_suppressed.length > 0);
+  const late = structuredClone(tl);
+  late.find((e: any) => e.type === "set_end").cues_suppressed[0].reps = [11];
+  assert.ok(reasons(LiveEventTimeline, late).some((x) => x.includes("指到第 11 下")));
   const ws = load("ws_resume_discarded.json");
   const disc = ws.find((e: any) => e.type === "set_discarded");
   assert.ok(reasons(LiveEvent, { ...disc, reason: "no_reps" }).some((x) => x.includes("reason")));

@@ -22,7 +22,6 @@ import {
   SchemaVersion,
   Seconds,
   Str,
-  Unit,
 } from "./common.ts";
 
 export const concept = "live_event";
@@ -51,6 +50,8 @@ export const LiveId = Id.regex(/^[A-Za-z0-9_-]{16,64}$/, { error: "live_id 要�
 const Slug = Id.regex(/^[a-z][a-z0-9_]*$/, { error: "要是小寫英數與底線、英文開頭" });
 /** 和 C1c 的 UserId 同一條規則（C1c 合併後改 import）。 */
 const UserId = Str.regex(/^[a-z0-9_-]{3,64}$/, { error: "user_id 要是 3–64 個小寫英數、底線或減號" });
+/** 規則出處；和 C1c 的 HttpUrl 同一條規則（C1c 合併後改 import）。 */
+const HttpUrl = Str.regex(/^https?:\/\/[^\s/]+\.[^\s]+$/, { error: "要是 http(s) 網址" });
 
 export const Transport = z.enum(["webrtc", "ws"]);
 
@@ -204,32 +205,75 @@ const RepCounted = z.strictObject({ ...base("rep_counted"), set: RepNo, count: R
 const breaks = (v: number, op: z.infer<typeof Op>, t: number) =>
   op === ">" ? v > t : op === "<" ? v < t : op === ">=" ? v >= t : v <= t;
 
-/** 重大錯誤提示（規則算的）。reps：連續犯同一個錯的那幾下，最後一個是觸發的那一下。 */
-const Cue = z
+/**
+ * 提示的根據（每句建議有數據與出處）：觸發的那個條件（主條件或 or 條件）的特徵、比較、門檻、觸發那一下量到的值，
+ * 規則的出處網址，以及連續犯同一個錯的那幾下。欄位和每下資料的 rule_checks 同名。
+ */
+export const CueEvidence = z
   .strictObject({
-    ...base("cue"),
-    set: RepNo,
-    reps: z.array(RepNo).min(CUE_MIN_STREAK, { error: `同一個錯要連續 ${CUE_MIN_STREAK} 下才報：reps 至少 ${CUE_MIN_STREAK} 個` }),
-    /** 目前即時只報 major；要加等級開合約變更（只加不改）。 */
-    severity: z.enum(["major"]),
-    rule_id: Slug,
-    /** 量的是哪個特徵、怎麼比、門檻、觸發那一下量到的值、單位。 */
     feature: Id,
     op: Op,
     threshold: z.number(),
     value: z.number(),
-    unit: Unit,
-    /** 給人看的一句話；前端照介面語言選。 */
-    text: LocalizedText,
-    timing: Timing.nullable(),
+    source: HttpUrl,
+    reps: z.array(RepNo).min(CUE_MIN_STREAK, { error: `同一個錯要連續 ${CUE_MIN_STREAK} 下才報：reps 至少 ${CUE_MIN_STREAK} 個` }),
   })
-  .refine((c) => c.reps.every((r, i) => i === 0 || r === c.reps[i - 1]! + 1), {
+  .refine((e) => e.reps.every((r, i) => i === 0 || r === e.reps[i - 1]! + 1), {
     path: ["reps"],
     message: "reps 要是連續的幾下、由小到大",
   })
-  .refine((c) => breaks(c.value, c.op, c.threshold), {
+  .refine((e) => breaks(e.value, e.op, e.threshold), {
     path: ["value"],
     message: "value 要照 op 超過 threshold（規則真的觸發了才報）",
+  });
+
+/** 重大錯誤提示（規則算的，D14b 產生）。rep＝觸發的那一下；n_in_set＝這一組的第幾則（1 到 3）。 */
+const Cue = z
+  .strictObject({
+    ...base("cue"),
+    set: RepNo,
+    rep: RepNo,
+    n_in_set: z.int().min(1).max(MAX_CUES_PER_SET, {
+      error: `一組最多 ${MAX_CUES_PER_SET} 則重大錯誤提示：n_in_set 不能超過 ${MAX_CUES_PER_SET}`,
+    }),
+    /** 目前即時只報 major；要加等級開合約變更（只加不改）。 */
+    severity: z.enum(["major"]),
+    rule_id: Slug,
+    /** 給人看的一句話（規則檔的訊息原文，不經 LLM）；前端照介面語言選。 */
+    text: LocalizedText,
+    evidence: CueEvidence,
+    timing: Timing.nullable(),
+  })
+  .refine((c) => c.evidence.reps.at(-1) === c.rep, {
+    path: ["rep"],
+    message: "rep 要是 evidence.reps 的最後一下（觸發的那一下）",
+  });
+
+/**
+ * 被擋下沒報的提示（事後報告可以補講）。同一條規則、同一個原因合成一筆，reps 由小到大。
+ * reason：set_limit 這一組滿 3 則；below_min_hits 沒連續 2 下；not_major 不是重大的規則；duplicate 這一組報過了；
+ * unknown_rule 標準裡查不到；view_mismatch 這個視角不適用；unobservable 部位沒入鏡；no_value 沒量到數值；
+ * stale 偵測到時已超過 GC_LIVE_CUE_MAX_LAG_SEC。
+ */
+export const SuppressedCue = z
+  .strictObject({
+    rule_id: Id,
+    reason: z.enum([
+      "set_limit",
+      "below_min_hits",
+      "not_major",
+      "duplicate",
+      "unknown_rule",
+      "view_mismatch",
+      "unobservable",
+      "no_value",
+      "stale",
+    ]),
+    reps: z.array(RepNo).min(1),
+  })
+  .refine((s) => s.reps.every((r, i) => i === 0 || r > s.reps[i - 1]!), {
+    path: ["reps"],
+    message: "reps 要由小到大、不重複",
   });
 
 /**
@@ -242,13 +286,17 @@ const Keypoints = z.strictObject({
   timing: Timing.nullable(),
 });
 
-/** 一組結束並存成一場。reason：idle＝GC_LIVE_SET_END_SEC 秒沒有新的一下；end_set＝手機要求；closed＝場次結束時收尾。 */
+/**
+ * 一組結束並存成一場。reason：idle＝GC_LIVE_SET_END_SEC 秒沒有新的一下；end_set＝手機要求；closed＝場次結束時收尾。
+ * cues_suppressed：這一組被擋下的提示（沒有就是空陣列）。
+ */
 const SetEnd = z.strictObject({
   ...base("set_end"),
   set: RepNo,
   count: RepNo,
   session_id: Id,
   reason: z.enum(["idle", "end_set", "closed"]),
+  cues_suppressed: z.array(SuppressedCue),
 });
 
 /** 那一組的事後報告好了：用 GET /api/sessions/{session_id} 拿。 */
@@ -313,7 +361,7 @@ export type LiveControl = z.infer<typeof LiveControl>;
 /**
  * 一段事件時間軸（範例檔、前端假傳輸重播、後端測試錄下來的序列）。跨則的規則：
  * 第一則是 hello；seq 遞增、t 不倒退；closed 之後沒有事件；續接的 hello 是同一場（live_id、exercise 相同）；
- * 每一組的 count 從 1 起每則加 1，提示不超過 3 則、只指已算到的下；set_end、set_discarded 的 count 等於那一組算到的；
+ * 每一組的 count 從 1 起每則加 1，提示不超過 3 則、n_in_set 照順序、只指已算到的下；set_end、set_discarded 的 count 等於那一組算到的；
  * 一組結束後下一組的編號加 1；續接的 hello 帶目前的 set、count；report_ready 的 session_id 要是那一組 set_end 給的。
  */
 export const LiveEventTimeline = z
@@ -358,13 +406,20 @@ export const LiveEventTimeline = z
           sameSet(e.set);
           cues++;
           if (cues > MAX_CUES_PER_SET) issue(i, "type", `第 ${set} 組的重大錯誤提示超過 ${MAX_CUES_PER_SET} 則`);
-          if (e.reps.at(-1)! > count) issue(i, "reps", `提示指到第 ${e.reps.at(-1)} 下，這一組才算到 ${count} 下`);
+          if (e.n_in_set !== cues) issue(i, "n_in_set", `n_in_set 要是這一組的第幾則：應該是 ${cues}，這則寫 ${e.n_in_set}`);
+          if (e.rep > count) issue(i, "rep", `提示指到第 ${e.rep} 下，這一組才算到 ${count} 下`);
           break;
         case "set_end":
         case "set_discarded":
           sameSet(e.set);
           if (e.count !== count) issue(i, "count", `${e.type} 的 count 要等於這一組算到的 ${count} 下`);
-          if (e.type === "set_end") saved.set(e.set, e.session_id);
+          if (e.type === "set_end") {
+            saved.set(e.set, e.session_id);
+            e.cues_suppressed.forEach((x, k) => {
+              if (x.reps.at(-1)! > count)
+                ctx.addIssue({ code: "custom", path: [i, "cues_suppressed", k, "reps"], message: `指到第 ${x.reps.at(-1)} 下，這一組才算到 ${count} 下` });
+            });
+          }
           set = e.set + 1;
           count = 0;
           cues = 0;
@@ -492,10 +547,11 @@ export const fixtures: FixtureManifest = {
   "control_ping.json": "LiveControl",
   "control_end_set.json": "LiveControl",
   "invalid/unknown_event_type.json": { schema: "LiveEventTimeline", expect: "$[5].type: Invalid discriminator value" },
-  "invalid/cues_over_limit.json": { schema: "LiveEventTimeline", expect: "第 1 組的重大錯誤提示超過 3 則" },
+  "invalid/cues_over_limit.json": { schema: "LiveEventTimeline", expect: "$[9].n_in_set: 一組最多 3 則重大錯誤提示" },
   "invalid/keypoints_16_points.json": { schema: "LiveEvent", expect: "$.kp: kp 要剛好 17 點" },
   "invalid/cue_single_rep.json": { schema: "LiveEvent", expect: "同一個錯要連續 2 下才報" },
   "invalid/cue_with_probability.json": { schema: "LiveEvent", expect: 'Unrecognized key: "probability"' },
+  "invalid/suppressed_bad_reason.json": { schema: "LiveEvent", expect: "$.cues_suppressed[0].reason: Invalid option" },
   "invalid/rep_count_skips.json": { schema: "LiveEventTimeline", expect: "count 要接著上一則加 1" },
   "invalid/ice_turn_without_credential.json": { schema: "IceServers", expect: "TURN 要有 username 和 credential" },
   "invalid/offer_without_candidates.json": { schema: "RtcOffer", expect: "要等 ICE 收集完再送整份" },

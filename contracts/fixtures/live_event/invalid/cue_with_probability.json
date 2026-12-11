@@ -3,21 +3,25 @@
   "seq": 9,
   "t": 14.25,
   "set": 1,
-  "reps": [
-    4,
-    5
-  ],
+  "rep": 5,
+  "n_in_set": 1,
   "severity": "major",
   "rule_id": "trunk_swing",
-  "feature": "trunk_swing_deg",
-  "op": ">",
-  "threshold": 10,
-  "unit": "deg",
   "text": {
-    "en": "Keep your torso still; don't swing the weight up.",
-    "zh": "上半身不要晃，別用甩的把啞鈴帶上來。"
+    "en": "Keep your body still; move only at the elbow",
+    "zh": "身體不要擺，只動手肘"
   },
-  "value": 13.4,
+  "evidence": {
+    "feature": "trunk_swing_deg",
+    "op": ">",
+    "threshold": 10,
+    "value": 13.4,
+    "source": "https://arxiv.org/abs/2006.11718",
+    "reps": [
+      4,
+      5
+    ]
+  },
   "timing": null,
   "probability": 0.83
 }
