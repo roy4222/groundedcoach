@@ -1,0 +1,270 @@
+"""WebRTC 信令端點與連線伺服器插槽（ROY-640 D7b2）。
+
+第 4 步（先紅後綠）用真的 app（D1e 的 create_app＋D7a1 的守門）：不帶示範碼問伺服器清單回 401、
+不存在的 live_id 送提案回 404、都帶對才回 200。守門沒裝時那幾條 skip（不拿假的守門充數）。
+其他條件（400、410、503、STUN 設定、一項一檔的掃描）不需要守門，用只有這兩個端點的 app 測。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import importlib.util
+from pathlib import Path
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from starlette.applications import Starlette
+
+from groundedcoach.api.routes import live_rtc
+from groundedcoach.errors import GCError
+from groundedcoach.stream import ice_providers
+from groundedcoach.stream.hub import LiveHub
+from groundedcoach.stream.settings import LiveSettings
+from groundedcoach.stream.transports import load_transports, webrtc
+
+CODE = "test-code-640"
+HAS_AIORTC = importlib.util.find_spec("aiortc") is not None
+HAS_GUARD = importlib.util.find_spec("groundedcoach.api.security") is not None
+
+
+async def _offer_sdp(video: bool = True) -> tuple[object, str]:
+    """用 aiortc 產一份真的連線提案（手機送的那種，含影像軌和 gc-events 通道）。"""
+    from aiortc import RTCConfiguration, RTCPeerConnection, VideoStreamTrack
+
+    pc = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+    if video:
+        pc.addTrack(VideoStreamTrack())
+    pc.createDataChannel(webrtc.EVENTS_LABEL)
+    await pc.setLocalDescription(await pc.createOffer())
+    return pc, pc.localDescription.sdp
+
+
+def _bare_app(hub: LiveHub) -> Starlette:
+    app = Starlette(routes=live_rtc.routes)
+    app.state.live_hub = hub
+    return app
+
+
+def _client(app) -> httpx.AsyncClient:
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+
+
+def _hub(**kw) -> LiveHub:
+    return LiveHub(
+        LiveSettings(stall_sec=3.0, idle_close_sec=30.0, resume_sec=10.0),
+        transports={"webrtc": webrtc.WebRTCTransport(providers=kw.pop("providers", []))},
+        **kw,
+    )
+
+
+# ---- 端點標記（D7a1 的守門讀這個屬性）與自動註冊 ----
+
+
+def test_endpoints_are_marked_for_the_guard():
+    assert live_rtc.get_ice.gc_auth == "code"  # 問伺服器清單要示範碼
+    assert live_rtc.post_offer.gc_auth == "live_id"  # 送提案靠 live_id
+    paths = {(r.path, tuple(sorted(r.methods))) for r in live_rtc.routes}
+    assert ("/api/live/rtc/ice", ("GET", "HEAD")) in paths
+    assert ("/api/live/rtc/offer", ("POST",)) in paths
+
+
+def test_webrtc_transport_is_discovered_without_aiortc_import():
+    transports = load_transports()
+    assert isinstance(transports.get("webrtc"), webrtc.WebRTCTransport)
+
+
+# ---- 第 4 步：先紅後綠，用真的 app 和守門 ----
+
+
+@pytest.fixture
+def guarded_app(tmp_path, monkeypatch):
+    if not HAS_GUARD:
+        pytest.skip("D7a1 guard (groundedcoach.api.security) is not installed yet")
+    from groundedcoach.api.app import create_app
+    from groundedcoach.api.settings import ApiSettings
+    from groundedcoach.config import load_settings
+
+    monkeypatch.setenv("GC_API_KEYS", CODE)
+    monkeypatch.delenv("GC_API_OPEN", raising=False)
+    monkeypatch.setenv("GC_STUN_URLS", "none")  # 測試機可能沒有對外網路
+    settings = ApiSettings(
+        runs_dir=tmp_path / "runs", exercises_dir=load_settings().exercises_dir, open=False
+    )
+    return create_app(settings, runner=SimpleNamespace(kind="none"))  # 不跑上傳工作
+
+
+def test_red_then_green_through_guard(guarded_app):
+    asyncio.run(_red_then_green(guarded_app, real_offer=HAS_AIORTC))
+
+
+async def _red_then_green(app, real_offer: bool) -> None:
+    auth = {"Authorization": f"Bearer {CODE}"}
+    async with _client(app) as c:
+        r = await c.get(live_rtc.ICE_PATH)
+        assert r.status_code == 401, r.text  # 不帶示範碼
+        r = await c.get(live_rtc.ICE_PATH, headers={"Authorization": "Bearer wrong"})
+        assert r.status_code == 401, r.text
+        r = await c.get(live_rtc.ICE_PATH, headers=auth)
+        assert r.status_code == 200 and r.json() == {"iceServers": []}
+
+        r = await c.post(
+            live_rtc.OFFER_PATH, json={"live_id": "no-such-live-id", "sdp": "v=0", "type": "offer"}
+        )
+        assert r.status_code == 404 and r.json()["error"]["code"] == "not_found"
+
+        r = await c.post(
+            "/api/live/sessions",
+            json={"exercise": "bicep_curl", "user_id": "route_test"},
+            headers=auth,
+        )
+        assert r.status_code == 201, r.text
+        live_id = r.json()["live_id"]
+        if not real_offer:
+            return
+        pc, sdp = await _offer_sdp()
+        try:
+            r = await c.post(
+                live_rtc.OFFER_PATH, json={"live_id": live_id, "sdp": sdp, "type": "offer"}
+            )
+            assert r.status_code == 200, r.text  # 送提案不用示範碼，靠 live_id
+            ans = r.json()
+            assert ans["type"] == "answer" and ans["sdp"].startswith("v=0")
+            assert "a=recvonly" in ans["sdp"]  # 後端只收不送影像
+        finally:
+            await pc.close()
+            from groundedcoach.api.routes.live import get_hub
+
+            hub = get_hub(app)
+            await hub.transports["webrtc"].aclose()
+            await hub.aclose()
+
+
+# ---- 不需要守門的條件 ----
+
+
+def test_ice_lists_default_stun_and_scanned_providers(monkeypatch):
+    monkeypatch.delenv("GC_STUN_URLS", raising=False)
+    hub = _hub(providers=ice_providers.load_providers())
+
+    async def go():
+        async with _client(_bare_app(hub)) as c:
+            r = await c.get(live_rtc.ICE_PATH)
+        assert r.status_code == 200
+        assert r.json() == {"iceServers": [{"urls": ["stun:stun.cloudflare.com:3478"]}]}
+
+    asyncio.run(go())
+
+
+def test_stun_urls_setting():
+    f = ice_providers.stun_urls_from_env
+    assert f({}) == ice_providers.DEFAULT_STUN_URLS
+    assert f({"GC_STUN_URLS": "  "}) == ice_providers.DEFAULT_STUN_URLS
+    assert f({"GC_STUN_URLS": "none"}) == ()
+    assert f({"GC_STUN_URLS": "stun:a.example:3478, stuns:b.example:5349"}) == (
+        "stun:a.example:3478",
+        "stuns:b.example:5349",
+    )
+    with pytest.raises(GCError, match="GC_STUN_URLS"):
+        f({"GC_STUN_URLS": "turn:a.example:3478"})
+
+
+def test_provider_scan_adds_one_file_one_source(tmp_path: Path, capsys):
+    """加來源只加檔（D7b4 的 TURN 會這樣加）；壞掉的來源跳過，STUN 照樣回。"""
+    (tmp_path / "turn.py").write_text(
+        "class P:\n"
+        "    async def ice_servers(self):\n"
+        "        return [{'urls': ['turn:t.example:3478'], 'username': 'u', 'credential': 'c'}]\n"
+        "def make_provider():\n"
+        "    return P()\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "unset.py").write_text("def make_provider():\n    return None\n", encoding="utf-8")
+    (tmp_path / "zbroken.py").write_text(
+        "class P:\n"
+        "    async def ice_servers(self):\n"
+        "        raise RuntimeError('secret-should-not-print')\n"
+        "def make_provider():\n"
+        "    return P()\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "_private.py").write_text("raise SystemExit('must not be imported')\n")
+    providers = ice_providers.load_providers(tmp_path, env={"GC_STUN_URLS": "stun:s.example:3478"})
+    assert len(providers) == 3  # STUN、turn、zbroken；unset 回 None 不算
+    servers = asyncio.run(ice_providers.gather_ice_servers(providers))
+    assert servers == [
+        {"urls": ["stun:s.example:3478"]},
+        {"urls": ["turn:t.example:3478"], "username": "u", "credential": "c"},
+    ]
+    err = capsys.readouterr().err
+    assert "P failed: RuntimeError" in err and "secret-should-not-print" not in err
+
+
+def test_provider_file_without_factory_is_rejected(tmp_path: Path):
+    (tmp_path / "bad.py").write_text("x = 1\n", encoding="utf-8")
+    with pytest.raises(GCError, match="make_provider"):
+        ice_providers.load_providers(tmp_path, env={})
+
+
+def test_offer_validation_errors():
+    async def go():
+        hub = _hub()
+        live = await hub.create("bicep_curl", "route_test")
+        base = {"live_id": live.live_id, "sdp": "v=0", "type": "offer"}
+        async with _client(_bare_app(hub)) as c:
+            cases = [
+                (b"not json", 400, "bad_request"),
+                ([1, 2], 400, "bad_request"),
+                ({**base, "live_id": None}, 400, "bad_request"),
+                ({**base, "type": "answer"}, 400, "bad_request"),
+                ({**base, "sdp": ""}, 400, "bad_request"),
+                ({**base, "sdp": "x" * (live_rtc.MAX_SDP_CHARS + 1)}, 400, "bad_request"),
+                ({**base, "rotate": 45}, 400, "bad_request"),
+                ({**base, "rotate": True}, 400, "bad_request"),
+            ]
+            for body, status, code in cases:
+                kw = {"content": body} if isinstance(body, bytes) else {"json": body}
+                r = await c.post(live_rtc.OFFER_PATH, **kw)
+                assert (r.status_code, r.json()["error"]["code"]) == (status, code), body
+            await hub.close(live.live_id, "deleted")
+            r = await c.post(live_rtc.OFFER_PATH, json=base)
+            assert r.status_code == 410 and r.json()["error"]["code"] == "live_closed"
+        await hub.aclose()
+
+    asyncio.run(go())
+
+
+def test_offer_without_aiortc_is_503(monkeypatch):
+    monkeypatch.setattr(webrtc, "available", lambda: False)
+
+    async def go():
+        hub = _hub()
+        live = await hub.create("bicep_curl", "route_test")
+        async with _client(_bare_app(hub)) as c:
+            r = await c.post(
+                live_rtc.OFFER_PATH, json={"live_id": live.live_id, "sdp": "v=0", "type": "offer"}
+            )
+        assert r.status_code == 503 and r.json()["error"]["code"] == "webrtc_unavailable"
+        assert live.state == "waiting"  # 沒接上總機
+        await hub.aclose()
+
+    asyncio.run(go())
+
+
+@pytest.mark.skipif(not HAS_AIORTC, reason="needs the live extra: uv sync --extra live")
+def test_bad_offers_do_not_touch_the_hub():
+    async def go():
+        hub = _hub()
+        live = await hub.create("bicep_curl", "route_test")
+        pc, sdp_no_video = await _offer_sdp(video=False)
+        await pc.close()
+        async with _client(_bare_app(hub)) as c:
+            for sdp in ("v=0 garbage", sdp_no_video):
+                r = await c.post(
+                    live_rtc.OFFER_PATH, json={"live_id": live.live_id, "sdp": sdp, "type": "offer"}
+                )
+                assert r.status_code == 400 and r.json()["error"]["code"] == "bad_offer", r.text
+        assert live.state == "waiting" and hub.transports["webrtc"].connections == []
+        await hub.aclose()
+
+    asyncio.run(go())
