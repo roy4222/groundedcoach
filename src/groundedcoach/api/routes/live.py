@@ -1,0 +1,85 @@
+"""即時場次（ROY-619 D7b1）。
+
+POST   /api/live/sessions            body {"exercise", "user_id"} → 201 與場次狀態（含 live_id）
+GET    /api/live/sessions/{live_id}  收到幀數、每秒幀數、丟幀數、狀態
+DELETE /api/live/sessions/{live_id}  結束這一場（closed，原因 deleted）；已結束的照樣回狀態
+
+守門（D7a1）讀端點函式的 `gc_auth`：建立要示範碼（code）；之後的端點靠 live_id 本身驗證
+（live_id，瀏覽器的 WebSocket 帶不了標頭）。一次一場：再建立一場，舊的那一場收到 closed（superseded）。
+總機放在 app.state.live_hub，第一次用到才建；傳輸的端點檔也用 `get_hub(app)` 拿同一個。
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+from starlette.routing import Route
+
+from groundedcoach.config import load_settings
+from groundedcoach.counting.rules import list_exercises
+from groundedcoach.stream.hub import LiveHub
+
+USER_ID_RE = re.compile(r"^[a-z0-9_-]{3,64}$")  # C1c 的 UserProfile.user_id
+
+
+def get_hub(app: Starlette) -> LiveHub:
+    hub = getattr(app.state, "live_hub", None)
+    if hub is None:
+        hub = app.state.live_hub = LiveHub(task_set=getattr(app.state, "tasks", None))
+    return hub
+
+
+def _error(status: int, code: str, message: str) -> JSONResponse:
+    """合約 C1c 的錯誤格式 {error:{code,message}}。"""
+    return JSONResponse({"error": {"code": code, "message": message}}, status_code=status)
+
+
+def _exercises_dir(app: Starlette) -> Path:
+    api_settings = getattr(app.state, "settings", None)  # D1e 的 ApiSettings
+    return getattr(api_settings, "exercises_dir", None) or load_settings().exercises_dir
+
+
+async def create_session(request: Request) -> JSONResponse:
+    try:
+        body = await request.json()
+    except ValueError:
+        return _error(400, "bad_request", "body must be JSON")
+    if not isinstance(body, dict):
+        return _error(400, "bad_request", "body must be a JSON object")
+    exercise, user_id = body.get("exercise"), body.get("user_id")
+    allowed = list_exercises(_exercises_dir(request.app))
+    if exercise not in allowed:
+        return _error(400, "bad_request", f"exercise must be one of: {', '.join(allowed)}")
+    if not isinstance(user_id, str) or not USER_ID_RE.match(user_id):
+        return _error(400, "bad_request", "user_id must match ^[a-z0-9_-]{3,64}$")
+    session = await get_hub(request.app).create(exercise, user_id)
+    return JSONResponse(session.public(), status_code=201)
+
+
+async def get_session(request: Request) -> JSONResponse:
+    session = get_hub(request.app).get(request.path_params["live_id"])
+    if session is None:
+        return _error(404, "not_found", "live session not found")
+    return JSONResponse(session.public())
+
+
+async def delete_session(request: Request) -> JSONResponse:
+    session = await get_hub(request.app).close(request.path_params["live_id"], "deleted")
+    if session is None:
+        return _error(404, "not_found", "live session not found")
+    return JSONResponse(session.public())
+
+
+create_session.gc_auth = "code"  # type: ignore[attr-defined]
+get_session.gc_auth = "live_id"  # type: ignore[attr-defined]
+delete_session.gc_auth = "live_id"  # type: ignore[attr-defined]
+
+routes = [
+    Route("/api/live/sessions", create_session, methods=["POST"]),
+    Route("/api/live/sessions/{live_id}", get_session, methods=["GET"]),
+    Route("/api/live/sessions/{live_id}", delete_session, methods=["DELETE"]),
+]
