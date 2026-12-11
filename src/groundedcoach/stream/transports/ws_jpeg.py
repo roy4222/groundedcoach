@@ -8,11 +8,14 @@
   其他 → error 事件（bad_message）。
 - 下行文字：總機的即時事件，加上每 HEARTBEAT_SEC 秒一則 stats 當心跳（經 Cloudflare 的
   WebSocket 閒置會被關）。stats：received＝總機收到幾幀；dropped＝沒進引擎的幀
-  （被新的蓋掉＋超過 GC_WS_MAX_FPS 被丟）。
+  （被新的蓋掉＋超過 GC_WS_MAX_FPS 被丟；GET 場次的 frames_dropped 只算前者）。
 - 關閉碼：4404 live_id 沒帶、不存在或已結束；1009 單則超過 GC_WS_MAX_BYTES；
   4408 超過 GC_WS_IDLE_SEC 沒收到任何訊息；4409 同一個 live_id 有新連線接上；
   1000 這一場結束（closed 事件先送出，關閉原因是結束原因）。
 - 連線斷了（含 4408、1009）只是 detach：GC_LIVE_RESUME_SEC 內用同一個 live_id 再連，接著算。
+
+GC_WS_MAX_BYTES 是收完一則才比的：伺服器實際最多讀多少由 uvicorn 的 ws_max_size 決定
+（預設 16 MiB），啟動伺服器的地方要把它設成一樣的值才真的省記憶體。
 """
 
 from __future__ import annotations
@@ -122,7 +125,7 @@ class _Conn:
     def __init__(self, ws: WebSocket, handle: LiveHandle, link: _Link, t: WsJpegTransport):
         self.ws, self.handle, self.link = ws, handle, link
         self.settings, self.heartbeat_sec = t.settings, t.heartbeat_sec
-        self.finished = asyncio.Event()
+        self.settled = asyncio.Event()  # 要送的都送了、關閉碼定了；之後只剩關閉握手
         self._send_lock = asyncio.Lock()
         self._tasks: list[asyncio.Task] = []
         self._forced = False
@@ -130,6 +133,7 @@ class _Conn:
     async def run(self) -> None:
         loop = asyncio.get_running_loop()
         self._tasks = [loop.create_task(c) for c in (self._pump(), self._receive(), self._beat())]
+        outcome: Outcome = None
         try:
             try:
                 done, _ = await asyncio.wait(self._tasks, return_when=asyncio.FIRST_COMPLETED)
@@ -138,13 +142,13 @@ class _Conn:
                     t.cancel()
                 await asyncio.gather(*self._tasks, return_exceptions=True)
             outcome = self._outcome(done)
-            if outcome is not None:
-                try:
-                    await self.ws.close(*outcome)
-                except Exception:  # 手機剛好也斷了
-                    pass
         finally:
-            self.finished.set()
+            self.settled.set()
+        if outcome is not None:
+            try:  # 手機沒回應時關閉握手會等很久，所以總機只等 settled、不等這裡
+                await self.ws.close(*outcome)
+            except Exception:  # 手機剛好也斷了
+                pass
 
     def _outcome(self, done: set[asyncio.Task]) -> Outcome:
         for t in self._tasks:  # 優先序：場次結束 > 收的那邊 > 心跳
@@ -164,7 +168,7 @@ class _Conn:
     async def shutdown(self, grace: float) -> None:
         """總機結束這一場時呼叫：closed 送出去就關；grace 秒內送不完就硬關。"""
         try:
-            await asyncio.wait_for(self.finished.wait(), grace)
+            await asyncio.wait_for(self.settled.wait(), grace)
         except asyncio.TimeoutError:
             self._forced = True
             for t in self._tasks:
@@ -184,9 +188,9 @@ class _Conn:
         async for ev in self.handle.events():
             await self.send(ev)
         s = self.handle.session
-        if s.state == "closed":
-            return (CLOSE_NORMAL, s.close_reason or "closed")
-        return (CLOSE_REPLACED, "replaced")
+        if s.handle is not self.handle:  # 同一個 live_id 有新連線接上（之後這場才結束也一樣）
+            return (CLOSE_REPLACED, "replaced")
+        return (CLOSE_NORMAL, s.close_reason or "closed")
 
     async def _beat(self) -> Outcome:
         while True:
@@ -224,9 +228,10 @@ class _Conn:
     async def _on_text(self, text: str) -> None:
         try:
             msg = json.loads(text)
-        except ValueError:
+        except (ValueError, RecursionError):  # 巢狀太深的 JSON 是 RecursionError
             msg = None
         kind = msg.get("type") if isinstance(msg, dict) else None
+        kind = kind if isinstance(kind, str) else None
         if kind == "ping":
             await self.send(self.stats())
         elif kind in CONTROL_TYPES:
@@ -256,8 +261,7 @@ class WsJpegTransport:
             await ws.close(code, e.code)
             return
         live_id = handle.session.live_id
-        for k in [k for k, v in self._links.items() if v.session.state == "closed"]:
-            del self._links[k]
+        self._prune()
         link = self._links.get(live_id)
         if link is None:
             link = self._links[live_id] = _Link(handle.session, self.settings.max_fps)
@@ -269,11 +273,18 @@ class WsJpegTransport:
                 link.conn = None
             if not handle.ended:
                 await handle.detach()
+            if handle.session.transport != self.name:  # 改走別的傳輸了
+                self._links.pop(live_id, None)
 
     async def close(self, live_id: str) -> None:
         link = self._links.pop(live_id, None)
+        self._prune()
         if link is not None and link.conn is not None:
             await link.conn.shutdown(CLOSE_GRACE_SEC)
+
+    def _prune(self) -> None:
+        for k in [k for k, v in self._links.items() if v.session.state == "closed"]:
+            del self._links[k]
 
 
 def make_transport() -> WsJpegTransport:
