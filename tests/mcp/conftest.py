@@ -54,3 +54,9 @@ def servers_dir(tmp_path) -> Path:
 def make_server():
     """用法：make_server(servers_dir, "alpha.py", "alpha")。"""
     return write_server
+
+
+# ROY-677（D1c）：假站預設開；這個資料夾的測試多半在比「掛了哪些元件」，所以預設關掉。
+@pytest.fixture(autouse=True)
+def _stubs_off_by_default(monkeypatch):
+    monkeypatch.setenv("GC_MCP_STUBS", "off")

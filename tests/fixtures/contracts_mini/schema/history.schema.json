@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "History",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["session_id", "exercise"],
+    "properties": { "session_id": { "type": "string" }, "exercise": { "type": "string" } }
+  }
+}

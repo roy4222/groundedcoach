@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Session",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["session_id", "exercise", "reps", "keyframes"],
+  "properties": {
+    "session_id": { "type": "string" },
+    "exercise": { "type": "string" },
+    "reps": { "type": "array", "items": { "$ref": "#/$defs/RepRow" } },
+    "keyframes": { "type": "array", "items": { "$ref": "#/$defs/Keyframe" } }
+  },
+  "$defs": {
+    "RepRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rep", "min_elbow"],
+      "properties": { "rep": { "type": "integer" }, "min_elbow": { "type": ["number", "null"] } }
+    },
+    "Keyframe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "rep", "role"],
+      "properties": {
+        "id": { "type": "string" },
+        "rep": { "type": "integer" },
+        "role": { "enum": ["bottom", "mid", "top"] }
+      }
+    }
+  }
+}

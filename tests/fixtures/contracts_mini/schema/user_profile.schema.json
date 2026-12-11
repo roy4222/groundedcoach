@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "UserProfile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["user_id", "level", "is_default"],
+  "properties": {
+    "user_id": { "type": "string", "pattern": "^[a-z0-9_-]{3,64}$" },
+    "level": { "enum": ["beginner", "intermediate", "advanced"] },
+    "is_default": { "type": "boolean" }
+  }
+}
