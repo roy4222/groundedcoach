@@ -95,6 +95,7 @@ def test_output_much_shorter_than_source_is_decode_failed():
             "unsupported_codec",
         ),
         ("Unknown encoder 'libx264'", "internal"),
+        ("av_interleaved_write_frame(): No space left on device", "internal"),
         ("corrupt input packet in stream 0\nError while filtering: Invalid data", "decode_failed"),
         ("", "decode_failed"),
     ],

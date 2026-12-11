@@ -64,6 +64,7 @@ _UNSUPPORTED_RE = re.compile(
     re.IGNORECASE,
 )
 _ENCODER_MISSING_RE = re.compile(r"Unknown encoder|Encoder not found|encoder .* not found", re.I)
+_DISK_FULL_RE = re.compile(r"No space left on device", re.I)
 
 Mode = Literal["passthrough", "transcode"]
 ProgressFn = Callable[[int, int], None]
@@ -263,6 +264,8 @@ async def run_ffmpeg(
 def _ffmpeg_failure(rc: int, stderr: str, facts: VideoFacts) -> IngestError:
     if _ENCODER_MISSING_RE.search(stderr):
         return IngestError("internal", "the libx264 encoder is missing on this machine")
+    if _DISK_FULL_RE.search(stderr):
+        return IngestError("internal", "the server ran out of disk space while converting")
     if _UNSUPPORTED_RE.search(stderr):
         return IngestError("unsupported_codec", f"this server cannot decode {facts.codec} video")
     return IngestError("decode_failed", f"the video could not be decoded (ffmpeg exit {rc})")
@@ -311,8 +314,8 @@ async def normalize_async(
     check_duration(facts, max_duration_sec)
     reasons = transcode_reasons(facts, max_side)
     mode: Mode = "transcode" if reasons else "passthrough"
-    if mode == "transcode":
-        check_decodable(facts, ffmpeg=ffmpeg)
+    if mode == "transcode":  # 第一次要跑 ffmpeg -codecs，丟到執行緒，不卡住 API 的 event loop
+        await asyncio.to_thread(check_decodable, facts, ffmpeg=ffmpeg)
 
     # 檔頭沒寫秒數：只轉到上限再多 1 秒，轉完再量
     cap = None
