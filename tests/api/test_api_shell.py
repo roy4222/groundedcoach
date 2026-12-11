@@ -210,6 +210,8 @@ def test_restart_keeps_report_and_interrupts_running_job(tmp_path, tiny_mp4):
     assert hashlib.sha256(after).hexdigest() == hashlib.sha256(before).hexdigest()
     assert st2["state"] == "failed"
     assert st2["error"]["code"] == "interrupted"
+    assert st2["stages"] and all(s["state"] in ("done", "failed") for s in st2["stages"])
+    assert any(s["error"] == st2["error"] for s in st2["stages"])  # 當機時在跑的那站
     assert contract_errors("job_status", st2) == []
     assert ev2[-1]["step_id"] == "done" and ev2[-1]["state"] == "failed"
     assert [e["seq"] for e in ev2] == list(range(1, len(ev2) + 1))

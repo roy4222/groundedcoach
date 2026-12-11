@@ -81,6 +81,9 @@ def test_events_in_order_and_after_returns_only_new(api_settings, tiny_mp4):
             assert e["ms"] is None
     assert any(e["phase"] == "mcp_call" for e in middle)
     assert any(e["phase"] == "progress" for e in middle)
+    for e in events:  # C1 審查 Q3(a)：非 mcp_call 的 kind、name、ok 填 null，鍵一定在
+        if e["phase"] != "mcp_call":
+            assert (e["kind"], e["name"], e["ok"]) == (None, None, None), e
 
 
 # ---- 8：run log 行數＝API 事件數；10 的後半：正常流程 grep 不到 data:image ----
@@ -253,7 +256,17 @@ def test_fake_orchestrator_events_become_contract_stages(api_settings, tiny_mp4)
     assert events[0]["step_id"] == "upload" and events[-1]["step_id"] == "done"
     for e in events:
         assert contract_errors("event", e) == [], e
-    assert any(e["state"] == "timeout" for e in events)  # 事件原樣落檔，timeout 不改
+    # Q3(a)：總管沒帶 kind、name、ok 的事件補 null；其他欄位原樣
+    assert all({"kind", "name", "ok"} <= set(e) for e in events)
+    # Q3(b)：跳過的站只有一則 end＋skipped，沒有 start
+    assert [(e["phase"], e["state"]) for e in events if e["step_id"] == "ingest"] == [
+        ("end", "skipped")
+    ]
+    # Q3(c)：逾時記 failed＋error.code=timeout（事件和步驟都一樣）
+    assert not any(e["state"] == "timeout" for e in events)
+    coach_end = next(e for e in events if e["step_id"] == "coach" and e["phase"] == "end")
+    assert coach_end["state"] == "failed" and coach_end["ms"] == 9000
+    assert coach_end["error"] == {"code": "timeout", "message": "station timed out"}
 
     assert contract_errors("job_status", final) == []
     by_id = {s["id"]: s for s in final["stages"]}
@@ -271,3 +284,58 @@ def test_fake_orchestrator_events_become_contract_stages(api_settings, tiny_mp4)
     assert by_id["verify"]["error"]["code"] == "verifier_down"
     assert final["state"] == "done"  # 總管有交出報告（65 報告保底）就算完成
     assert rep["trace"]["stages"] == final["stages"]
+
+
+# ---- C1 審查 Q3(d)：job failed 時不能還有 running 的站 ----
+
+
+def test_failed_job_has_no_running_stage_and_drops_late_events(api_settings, tiny_mp4):
+    class Boom(Exception):
+        code, message = "pose_failed", "no person found"
+
+    async def run_stations(ctx, *, mode, on_event=None):
+        def ev(step_id, phase, state):
+            return {"seq": 1, "ts": _ts(), "job_id": ctx.job_id, "step_id": step_id,
+                    "step_name": step_id.title(), "phase": phase, "state": state, "ms": None,
+                    "progress": None, "error": None}  # fmt: skip
+
+        async def straggler():  # 總管丟錯後還沒收掉的站，晚一點才發事件
+            await asyncio.sleep(0.2)
+            on_event(ev("late", "start", "running"))
+
+        on_event(ev("standards", "start", "running"))
+        on_event(ev("pose", "start", "running"))
+        ctx.straggler = asyncio.create_task(straggler())
+        raise Boom()
+
+    def make_context(job):
+        return types.SimpleNamespace(job_id=job.job_id, report=None)
+
+    runner = OrchestratorRunner(run_stations=run_stations, make_context=make_context)
+    with LiveServer(create_app(api_settings, runner=runner)) as srv:
+        job_id = post_job(srv.url, tiny_mp4).json()["job_id"]
+        final = poll_job(srv.url, job_id)[-1]
+        time.sleep(0.4)  # 等晚到的事件
+        again = httpx.get(f"{srv.url}/api/jobs/{job_id}").json()
+        events = httpx.get(f"{srv.url}/api/jobs/{job_id}/events").json()
+
+    assert final["state"] == "failed"
+    assert final["error"] == {"code": "pose_failed", "message": "no person found"}
+    assert again == final  # 晚到的事件沒有改到快照
+    states = {s["id"]: s["state"] for s in final["stages"]}
+    assert states == {"upload": "done", "standards": "failed", "pose": "failed"}
+    assert "running" not in states.values() and "pending" not in states.values()
+    assert all(s["error"] == final["error"] for s in final["stages"] if s["id"] != "upload")
+    assert events[-1]["step_id"] == "done" and events[-1]["state"] == "failed"
+    assert "late" not in {e["step_id"] for e in events}
+    assert contract_errors("job_status", final) == []
+
+
+def test_finish_twice_writes_one_done(tmp_path):
+    store = JobStore(tmp_path)
+    store.create(JobRequest("job_y", "s_y", "demo", "bicep_curl", "en", "uploads/job_y/source",
+                            now_iso()))  # fmt: skip
+    first = store.finish("job_y", "failed", error={"code": "interrupted", "message": "x"})
+    second = store.finish("job_y", "failed", error={"code": "other", "message": "y"})
+    assert second == first
+    assert [e["step_id"] for e in store.events("job_y")] == ["done"]

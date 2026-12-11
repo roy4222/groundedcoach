@@ -32,14 +32,9 @@ from groundedcoach.errors import GCError
 ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")  # job_id、session_id：拿來當檔名，不能有 / 或 .
 
 JOB_STATES = ("queued", "running", "done", "failed")
-# 總管事件的 state → 合約步驟的 state（合約沒有 timeout：轉成 failed＋error.code=timeout）
-_STAGE_STATE = {
-    "running": "running",
-    "done": "done",
-    "failed": "failed",
-    "timeout": "failed",
-    "skipped": "skipped",
-}
+_STAGE_STATE = {"running": "running", "done": "done", "failed": "failed", "skipped": "skipped"}
+MCP_CALL_KEYS = ("kind", "name", "ok")
+TIMEOUT_MESSAGE = "station timed out"
 INTERRUPTED = {"code": "interrupted", "message": "server restarted while the job was running"}
 
 
@@ -78,9 +73,14 @@ def make_event(
     ms: int | None = None,
     progress: dict | None = None,
     error: dict | None = None,
-    **mcp_call: Any,
+    kind: str | None = None,
+    name: str | None = None,
+    ok: bool | None = None,
 ) -> dict:
-    """一則事件（欄位同 D1d／合約 ProgressEvent）；seq 由 JobStore.on_event 填。"""
+    """一則事件（欄位同 D1d／合約 ProgressEvent）；seq 由 JobStore.on_event 填。
+
+    kind、name、ok 只有 mcp_call 有值，其他事件填 null（C1 審查 Q3(a)）。
+    """
     ev = {
         "seq": None,
         "ts": now_iso(),
@@ -92,8 +92,26 @@ def make_event(
         "ms": ms,
         "progress": progress,
         "error": error,
+        "kind": kind,
+        "name": name,
+        "ok": ok,
     }
-    ev.update(mcp_call)  # 只有 mcp_call：kind、name、ok
+    return ev
+
+
+def normalize_event(event: dict) -> dict:
+    """總管的事件對齊合約（C1 審查 Q3），不改名、不刪鍵：
+
+    (a) 沒帶 kind、name、ok 的補 null；
+    (c) state=timeout → state=failed＋error.code=timeout（原本的 message 留著）。
+    """
+    ev = dict(event)
+    for k in MCP_CALL_KEYS:
+        ev.setdefault(k, None)
+    if ev.get("state") == "timeout":
+        msg = (ev.get("error") or {}).get("message") or TIMEOUT_MESSAGE
+        ev["state"] = "failed"
+        ev["error"] = {"code": "timeout", "message": msg}
     return ev
 
 
@@ -171,11 +189,7 @@ def apply_event(stages: list[dict], event: dict, *, stub: bool = False) -> None:
         stage["ms"] = event.get("ms")
         if event.get("progress") is not None:
             stage["progress"] = event["progress"]
-        error = event.get("error")
-        if raw == "timeout":
-            msg = (error or {}).get("message") or "station timed out"
-            error = {"code": "timeout", "message": msg}
-        stage["error"] = error
+        stage["error"] = event.get("error")
 
 
 # ---- JobStore ----
@@ -230,8 +244,13 @@ class JobStore:
         return copy.deepcopy(status)
 
     def on_event(self, job_id: str, event: dict, *, stub: bool = False) -> dict | None:
-        """落一則事件並更新快照；回落檔的那則（帶影像被拒時回 None，不中斷流程）。"""
+        """落一則事件並更新快照；回落檔的那則。
+
+        不落檔、回 None（不中斷流程）：帶影像的事件；job 已結束後才到的事件
+        （C1 審查 Q3(d)：failed 的 job 不能再冒出 running 的站，done 一定是最後一則）。
+        """
         try:
+            event = normalize_event(event)
             check_event(event)
         except EventRejected as e:
             print(f"[api] event rejected for {job_id}: {e}", file=sys.stderr)
@@ -240,6 +259,13 @@ class JobStore:
             data = self._load(job_id)
             if data is None:
                 raise GCError(f"job not found: {job_id}")
+            if data["status"]["state"] in ("done", "failed") and event.get("step_id") != "done":
+                print(
+                    f"[api] late event dropped for finished job {job_id}: "
+                    f"{event.get('step_id')}/{event.get('phase')}",
+                    file=sys.stderr,
+                )
+                return None
             seq = self._seq.get(job_id)
             if seq is None:
                 seq = self.run_log.last_seq(job_id)
@@ -272,9 +298,11 @@ class JobStore:
             if data is None:
                 raise GCError(f"job not found: {job_id}")
             status, req = data["status"], data["request"]
+            if status["state"] in ("done", "failed"):  # 已經收尾過：不再寫第二則 done
+                return copy.deepcopy(status)
             end_ts = now_iso()
             total_ms = ms_between(status["created_at"], end_ts)
-            if state == "failed":
+            if state == "failed":  # Q3(d)：job failed 時不能還有 running／pending 的站
                 for st in status["stages"]:
                     if st["state"] in ("pending", "running"):
                         st["state"] = "failed"
