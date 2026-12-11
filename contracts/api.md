@@ -10,6 +10,11 @@ Cloudflare 代理層單一請求上限 100 MB、回應逾時 125 秒（<https://
 2. 輪詢 `GET /api/jobs/{job_id}`（建議每 1 秒）看 `state` 與每一站；或用 `GET /api/jobs/{job_id}/events?after=<上次最後的 seq>` 只拿新事件。
 3. `state` 是 done 時用 `session_id` 拿 `GET /api/sessions/{session_id}`；failed 時看 `error.code`。
 
+工作結束時各站怎麼記（`src/job.ts` 的 `JobStatus` 會擋）：
+
+- **done**（必要站都沒失敗）：不能有 running 或 pending 的站。完成的記 done、跳過的記 skipped、失敗的非必要站記 failed 並帶 `error`；job 仍是 done，照樣有報告，前端在那一站標失敗。範例：`job/done_optional_failed.json`。
+- **failed**（有必要站失敗）：不能還有 running 的站。
+
 進度的建議站名（`stages[].id`、事件的 `step_id`）：`upload`、`ingest`、`pose`、`count`、`standards`、`judge`、`coach`、`verify`、`persist`；API 自己另外發 `done`（整個工作結束）。站名不寫死，前端照回應畫。
 
 ## 2. 上傳限制
