@@ -91,7 +91,7 @@ angle range seen from the side is over 35°; the correct version stays under 5°
 | `sample(motion, phase)` | `sampler.ts` | Each joint's rotation (quaternion). `phase` wraps, so 1 equals 0 |
 | `poseToJointPositions(motion, phase)` | `pose.ts` | Each joint's 3D position in figure space (feet at `y = 0`, about 2.2 units tall). No screen needed |
 | `applyPose(rig, rotations)` | `pose.ts` | Sets the figure's joints (unlisted joints go back to rest), then keeps the feet on the ground |
-| `plantFeet(rig)`, `footContacts(rig)` | `planting.ts` | Moves the figure so the lower foot is on the ground; each foot's sole height, ankle position and direction |
+| `plantFeet(rig)`, `footContacts(rig)` | `planting.ts` | Moves the figure so the lower foot is on the ground where it stood; each foot's sole height, ankle position and direction. The lower foot is picked again every frame, so a motion where the feet take turns (a lunge) would jump when they swap |
 | `setProp(rig, prop)` | `rig.ts` | Shows the dumbbells the motion's `prop` lists (the engine calls it in `setMotion`) |
 | `sampleError(motion, error, phase)` | `sampler.ts` | Like `sample`, for a common-mistake version |
 | `checkErrorRules(motion, ruleIds)` | `motion-format.ts` | Throws `MotionFormatError` if an error's `rule_id` is not in `ruleIds` |
@@ -162,7 +162,7 @@ Common mistake `lean_back` (rule `lean_back`): the torso (`spine`) leans back 30
 
 Source: ACE, *Single-arm Row* (read 2026-12-11): the back is flat, the upper arm is pulled backwards close to
 the body without rotating the torso. The backend's `bent_over_row` is this single-arm row
-(`docs/standards/bent_over_row.md`). ACE rests the other knee and hand on a bench; the figure has no bench, so it
+(`docs/standards/bent_over_row.md`, added by ROY-614). ACE rests the other knee and hand on a bench; the figure has no bench, so it
 stands with the knees slightly bent (the standing variant in the standards doc) and rests its free hand on its
 thigh. ACE's example rows with the right hand; the figure rows with the **left** (`hands: left`) because the
 default camera sees the figure's left side, so the pull is not hidden behind the body.
@@ -188,9 +188,10 @@ the dumbbells out to the sides "until your arms are level with your shoulders". 
 | 0 | Arms at the sides, dumbbells next to the thighs |
 | 0.5 | Arms out to the sides at shoulder height (`shoulder z ±90`) |
 
-Common mistake `raise_too_high`: the arms go 40° above shoulder height and the upper arms are red. The backend
-rules for this exercise (ROY-615) did not exist yet when this was written; the id is the one proposed on
-ROY-641 and must match ROY-615's `rules.json` before the test passes.
+Common mistake `raise_too_high` (rule `raise_too_high` in `src/groundedcoach/exercises/lateral_raise/rules.json`,
+added by ROY-615): the arms go 40° above shoulder height and the upper arms are red. `motions_b.test.ts` checks
+the elbow height (front view, as ROY-615's `features.py` measures it) against the rule and the rep counter, and
+that the correct version does not break `elbow_bend_changes` or `momentum`.
 
 ## Changing the format
 

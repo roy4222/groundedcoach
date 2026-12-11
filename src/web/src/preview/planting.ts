@@ -3,17 +3,20 @@ import { FOOT, REST_OFFSET, type Rig } from './rig';
 
 /**
  * 腳貼地（ROY-641）：姿勢算完後平移整個人偶（pelvis 相對根節點的位置），讓比較低的那隻腳的腳底回到 y = 0、
- * 腳踝回到站姿時的前後位置（不會前後滑）。不做通用的反向運動學：關節角度照動作檔，只移整個身體。
+ * 腳踝回到站姿時的前後左右位置（不會滑）。不做通用的反向運動學：關節角度照動作檔，只移整個身體。
  *
  * 站姿時兩隻腳本來就在原位，平移是 0，所以腿沒動的動作（彎舉、肩推、側平舉）跟以前一樣。
  * 深蹲、划船這種彎髖彎膝的動作，骨盆會往下、往後，看起來像真的蹲下去。
+ * 限制：每一張都重新挑「比較低的那隻腳」；弓步、走路這種兩腳輪流著地的動作，換腳那一刻身體會跳一下（目前的動作都兩腳對稱）。
  */
 export function plantFeet(rig: Rig): void {
   const pelvis = rig.joints.pelvis;
   pelvis.position.copy(REST_OFFSET.pelvis);
   const lowest = footContacts(rig).reduce((a, b) => (b.sole < a.sole ? b : a));
+  const rest = restAnkle(lowest.side);
+  pelvis.position.x -= lowest.ankle.x - rest.x;
   pelvis.position.y -= lowest.sole;
-  pelvis.position.z -= lowest.ankle.z - restAnkleZ(lowest.side);
+  pelvis.position.z -= lowest.ankle.z - rest.z;
   pelvis.updateMatrix();
 }
 
@@ -51,7 +54,10 @@ export function footContacts(rig: Rig): FootContact[] {
   });
 }
 
-/** 站姿時腳踝的前後位置（人偶座標 z）：一路往上加各關節的位移。 */
-function restAnkleZ(side: 'left' | 'right'): number {
-  return (['pelvis', `${side}_hip`, `${side}_knee`, `${side}_ankle`] as const).reduce((z, name) => z + REST_OFFSET[name].z, 0);
+/** 站姿時腳踝的位置（人偶座標）：一路往上加各關節的位移。 */
+function restAnkle(side: 'left' | 'right'): Vector3 {
+  return (['pelvis', `${side}_hip`, `${side}_knee`, `${side}_ankle`] as const).reduce(
+    (sum, name) => sum.add(REST_OFFSET[name]),
+    new Vector3(),
+  );
 }

@@ -130,6 +130,7 @@ function addHead({ part }: Builder, head: Object3D) {
 
 /**
  * 一個啞鈴：握把沿 `rotation` 轉過的 y 軸（不給＝沿 y），兩片黃色片子在握把兩端。回傳握把與片子的網格。
+ * 片子照它在握把哪一端命名：`<name>_plate_negx`、`_plate_posx`（沿 y 的就是 negy／posy），描邊殼跟著同名。
  */
 function addDumbbell({ part }: Builder, holder: Object3D, name: string, center: Vector3, rotation?: Euler): Mesh[] {
   const axis = new Vector3(0, 1, 0).applyEuler(rotation ?? new Euler());
@@ -140,9 +141,10 @@ function addDumbbell({ part }: Builder, holder: Object3D, name: string, center: 
     }),
   ];
   for (const t of [-0.09, 0.09]) {
+    const offset = axis.clone().multiplyScalar(t);
     meshes.push(
-      part(holder, `${name}_plate_${t < 0 ? 'neg' : 'pos'}`, { kind: 'cylinder', radius: 0.11, height: 0.05 }, 'plate', {
-        position: center.clone().addScaledVector(axis, t),
+      part(holder, `${name}_plate_${axisLabel(offset)}`, { kind: 'cylinder', radius: 0.11, height: 0.05 }, 'plate', {
+        position: center.clone().add(offset),
         rotation,
       }),
     );
@@ -150,16 +152,23 @@ function addDumbbell({ part }: Builder, holder: Object3D, name: string, center: 
   return meshes;
 }
 
+/** 位移主要沿哪個軸、哪個方向：(-0.09, 0, 0) → negx。 */
+function axisLabel(offset: Vector3): string {
+  const components = [
+    ['x', offset.x],
+    ['y', offset.y],
+    ['z', offset.z],
+  ] as const;
+  const [axis, value] = components.reduce((a, b) => (Math.abs(b[1]) > Math.abs(a[1]) ? b : a));
+  return `${value < 0 ? 'neg' : 'pos'}${axis}`;
+}
+
 /** 手掌與啞鈴：掌心朝前握住，握把沿左右方向。回傳啞鈴的網格（手掌不算道具）。 */
 function addHandWithDumbbell(builder: Builder, wrist: Object3D, prefix: SidePrefix): Mesh[] {
   const grip = new Vector3(0, -0.05, 0);
   builder.part(wrist, `${prefix}_hand`, { kind: 'sphere', radius: 0.075 }, 'limb', { position: grip });
   // 名稱沿用 ROY-661 的 <side>_dumbbell_handle／_plate_negx／_plate_posx。
-  const meshes = addDumbbell(builder, wrist, `${prefix}_dumbbell`, grip, ALONG_X);
-  for (const mesh of meshes) {
-    if (mesh.name.includes('_plate_')) mesh.name = `${prefix}_dumbbell_plate_${mesh.position.x < 0 ? 'neg' : 'pos'}x`;
-  }
-  return meshes;
+  return addDumbbell(builder, wrist, `${prefix}_dumbbell`, grip, ALONG_X);
 }
 
 /** 高腳杯拿法的啞鈴：直立掛在 chest 前面（一個群組），預設藏起來。 */

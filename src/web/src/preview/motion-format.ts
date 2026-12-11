@@ -55,6 +55,18 @@ const motionError = z
   })
   .describe('Joints listed anywhere in overrides follow the overrides for the whole loop; other joints follow the correct keyframes.');
 
+/** 拿什麼、怎麼拿。goblet（ROY-641）：雙手在胸前捧一個直立啞鈴（高腳杯深蹲），hands 要是 both。 */
+const propSchema = z
+  .strictObject({
+    kind: z.literal('dumbbell'),
+    hands: z.enum(['both', 'left', 'right']),
+    grip: z.enum(['supinated', 'neutral', 'pronated', 'goblet']),
+  })
+  .refine((prop) => prop.grip !== 'goblet' || prop.hands === 'both', {
+    message: 'grip goblet holds one dumbbell with both hands: hands must be both',
+    path: ['hands'],
+  });
+
 export const motionSchema = z
   .strictObject({
     $schema: z.string().optional(),
@@ -64,17 +76,7 @@ export const motionSchema = z
       .strictObject({ url: z.url({ protocol: /^https?$/ }), read_at: z.iso.date() })
       .describe('Where the form comes from; same {url, read_at} shape as the standards sources.'),
     loop_sec: z.number().positive().max(60).describe('Seconds for one rep (phase 0 to 1).'),
-    prop: z
-      .strictObject({
-        kind: z.literal('dumbbell'),
-        hands: z.enum(['both', 'left', 'right']),
-        // goblet（ROY-641）：雙手在胸前捧一個直立啞鈴（高腳杯深蹲），hands 要是 both。
-        grip: z.enum(['supinated', 'neutral', 'pronated', 'goblet']),
-      })
-      .refine((prop) => prop.grip !== 'goblet' || prop.hands === 'both', {
-        message: 'grip goblet holds one dumbbell with both hands: hands must be both',
-        path: ['hands'],
-      })
+    prop: propSchema
       .nullable()
       .describe('What the figure holds and how; null = nothing. grip goblet = one upright dumbbell held at the chest with both hands.'),
     keyframes,
@@ -134,5 +136,14 @@ export function checkErrorRules(motion: Pick<Motion, 'id' | 'errors'>, ruleIds: 
 
 /** 格式匯出成 JSON Schema（motions/motion.schema.json 的內容）。 */
 export function motionJsonSchema(): Record<string, unknown> {
-  return z.toJSONSchema(motionSchema, { target: 'draft-2020-12' });
+  return z.toJSONSchema(motionSchema, {
+    target: 'draft-2020-12',
+    override: ({ zodSchema, jsonSchema }) => {
+      // refine 匯不出來：「goblet 只能配 hands both」另外寫成 if／then，編輯器才會標錯。
+      if (zodSchema === propSchema) {
+        jsonSchema.if = { properties: { grip: { const: 'goblet' } }, required: ['grip'] };
+        jsonSchema.then = { properties: { hands: { const: 'both' } } };
+      }
+    },
+  });
 }

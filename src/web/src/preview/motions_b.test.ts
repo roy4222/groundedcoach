@@ -13,9 +13,10 @@ import {
   readRules,
   ruleOf,
   side,
+  torsoLength,
   trunkTilt,
   violates,
-} from './figure-measures';
+} from './figure-measures.test-helpers';
 import { checkErrorRules, MAX_MOTION_BYTES, MotionFormatError } from './motion-format';
 import { footContacts } from './planting';
 import { createRig, setProp } from './rig';
@@ -166,6 +167,37 @@ describe('側平舉', () => {
       const top = topOf(tooHigh);
       expect(top.p[`${s}_wrist`].y - top.p[`${s}_shoulder`].y).toBeGreaterThan(0.3);
     }
+  });
+
+  /** 手肘比肩膀高多少（正面，軀幹長為單位），跟 ROY-615 lateral_raise/features.py 的 elbow_height 一樣。 */
+  const elbowHeight = (f: Frame, s: 'left' | 'right') => (f.p[`${s}_elbow`].y - f.p[`${s}_shoulder`].y) / torsoLength(f.p);
+  const rules = () => readRules('lateral_raise', 'ROY-615');
+
+  it('舉過肩（raise_too_high）：示範版最高時手肘高度不到門檻，錯誤版超過', () => {
+    const rule = ruleOf(rules(), 'raise_too_high');
+    expect(rule.feature).toBe('max_elbow_height');
+    const maxOf = (frames: Frame[]) => Math.max(...frames.flatMap((f) => [elbowHeight(f, 'left'), elbowHeight(f, 'right')]));
+    expect(violates(rule, maxOf(demo))).toBe(false);
+    expect(violates(rule, maxOf(tooHigh))).toBe(true);
+  });
+
+  it('兩個版本都數得到一下（先上後下）：手肘高度最大高於 enter、最小低於 exit', () => {
+    const { counter } = rules();
+    expect(counter).toMatchObject({ feature: 'elbow_height', direction: 'up_then_down' });
+    for (const frames of [demo, tooHigh]) {
+      const heights = frames.map((f) => elbowHeight(f, 'left'));
+      expect(Math.max(...heights)).toBeGreaterThan(counter.enter_threshold);
+      expect(Math.min(...heights)).toBeLessThan(counter.exit_threshold);
+    }
+  });
+
+  it('示範版不觸發手肘角度一直變（elbow_bend_changes，正面 2D 肘角）與借力（momentum，軀幹不動）', () => {
+    const r = rules();
+    for (const s of ['left', 'right'] as const) {
+      const elbows = demo.map((f) => angle(f.p[`${s}_shoulder`], f.p[`${s}_elbow`], f.p[`${s}_wrist`], front));
+      expect(violates(ruleOf(r, 'elbow_bend_changes'), range(elbows))).toBe(false);
+    }
+    expect(violates(ruleOf(r, 'momentum'), range(demo.map((f) => trunkTilt(f.p))))).toBe(false);
   });
 
   it('手肘微彎、整下角度不變（立體肘角 150–178°，變動小於 3°；微彎朝前，正面看不出來）', () => {

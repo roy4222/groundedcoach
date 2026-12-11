@@ -18,11 +18,11 @@ import {
   torsoLength,
   trunkTilt,
   violates,
-} from './figure-measures';
+} from './figure-measures.test-helpers';
 import { checkErrorRules, MAX_MOTION_BYTES, MotionFormatError, parseMotion } from './motion-format';
 import { footContacts } from './planting';
 import { createRig, GOBLET_CENTER, REST_OFFSET, setProp } from './rig';
-import { sample, sampleError } from './sampler';
+import { sample, sampleError, toQuaternion } from './sampler';
 import { applyPose } from './pose';
 
 const squat = readMotion('goblet_squat');
@@ -72,14 +72,24 @@ describe('高腳杯深蹲：腳貼地', () => {
     { name: '錯誤版', frames: errorFrames(motion, motion.errors[0]) },
   ];
 
-  it.each(cases)('$name：整個循環兩隻腳的腳底都在 y = 0、腳掌平踩、腳踝不前後滑', ({ frames }) => {
+  it.each(cases)('$name：整個循環兩隻腳的腳底都在 y = 0、腳掌平踩、腳踝不前後左右滑', ({ frames }) => {
     for (const f of frames) {
       for (const foot of footContacts(f.rig)) {
         expect(foot.sole, `${foot.side} 腳底，進度 ${f.phase}`).toBeCloseTo(0, 6);
         expect(Math.abs(foot.toe.y), `${foot.side} 腳掌平，進度 ${f.phase}`).toBeLessThan(1e-6);
         expect(foot.ankle.z, `${foot.side} 腳踝前後，進度 ${f.phase}`).toBeCloseTo(0, 6);
+        expect(Math.abs(foot.ankle.x), `${foot.side} 腳踝左右，進度 ${f.phase}`).toBeCloseTo(0.11, 6);
       }
     }
+  });
+
+  it('骨盆側傾（pelvis 繞 z 轉）時，著地那隻腳也不左右滑，回到站姿的位置', () => {
+    const rig = createRig();
+    applyPose(rig, { pelvis: toQuaternion([0, 0, 10]) });
+    const planted = footContacts(rig).reduce((a, b) => (b.sole < a.sole ? b : a));
+    expect(planted.sole).toBeCloseTo(0, 6);
+    expect(planted.ankle.x).toBeCloseTo(planted.side === 'left' ? 0.11 : -0.11, 6);
+    expect(planted.ankle.z).toBeCloseTo(0, 6);
   });
 
   it('先紅後綠：同一個蹲到底的姿勢不貼地（骨盆留在站姿高度）時，腳底離地超過 0.3', () => {
@@ -141,6 +151,19 @@ describe('高腳杯深蹲：姿勢對到規則', () => {
 });
 
 describe('高腳杯深蹲：雙手在胸前捧一個啞鈴', () => {
+  it('手上啞鈴的名稱跟 ROY-661 一樣，描邊殼跟著同名（左邊 x 負的那片叫 negx）', () => {
+    const rig = createRig();
+    for (const s of ['left', 'right'] as const) {
+      const names = rig.props[s].map((o) => o.name).sort();
+      expect(names).toEqual([`${s}_dumbbell_handle`, `${s}_dumbbell_plate_negx`, `${s}_dumbbell_plate_posx`]);
+      for (const mesh of rig.props[s]) {
+        expect(mesh.children.map((c) => c.name)).toEqual([`${mesh.name}_outline`]);
+        if (mesh.name.endsWith('_negx')) expect(mesh.position.x).toBeLessThan(0);
+        if (mesh.name.endsWith('_posx')) expect(mesh.position.x).toBeGreaterThan(0);
+      }
+    }
+  });
+
   it('setProp：goblet 只顯示胸前的啞鈴，手上的藏起來；換回 both 又是兩手各一個', () => {
     const rig = createRig();
     setProp(rig, squat.motion.prop);

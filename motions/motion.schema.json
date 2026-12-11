@@ -71,7 +71,24 @@
             "hands",
             "grip"
           ],
-          "additionalProperties": false
+          "additionalProperties": false,
+          "if": {
+            "properties": {
+              "grip": {
+                "const": "goblet"
+              }
+            },
+            "required": [
+              "grip"
+            ]
+          },
+          "then": {
+            "properties": {
+              "hands": {
+                "const": "both"
+              }
+            }
+          }
         },
         {
           "type": "null"
