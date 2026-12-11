@@ -14,6 +14,7 @@ import pytest
 
 from groundedcoach import contracts
 from groundedcoach.config import REPO_ROOT
+from groundedcoach.counting import rep_metrics, set_metrics
 from groundedcoach.schema.profile import DEMO_USER_IDS
 from groundedcoach.store import mockgen
 from groundedcoach.store.profiles import ProfileStore
@@ -177,6 +178,36 @@ def test_error_pattern_looks_real_novice_many_and_falling(generated):
     assert sum(w["sessions"] for w in weeks["demo_advanced"]) > sum(
         w["sessions"] for w in weeks["demo_novice"]
     )
+
+
+def test_metrics_follow_d13_and_agree_with_the_rep_row(generated):
+    """D13 的指標：鍵和 metrics_meta 照註冊表；和同一下的其他欄對得上；側拍沒有左右差。"""
+    assert set(mockgen.MOCK_REP_METRICS) == {m.name for m in rep_metrics.registry()}
+    assert set(mockgen.MOCK_SET_METRICS) == {m.name for m in set_metrics.registry()}
+    for path in sorted((generated / "sessions").glob("*.json")):
+        s = json.loads(path.read_text(encoding="utf-8"))
+        meta = {m["key"]: m for m in s["metrics_meta"]}
+        assert set(meta) == set(mockgen.MOCK_REP_METRICS) | set(mockgen.MOCK_SET_METRICS)
+        assert meta["lr_diff_deg"]["null_reason"] == "view_not_front"
+        for row in s["reps"]:
+            m = row["metrics"]
+            ecc = next(c["value"] for c in row["rule_checks"] if c["feature"] == "eccentric_sec")
+            assert m["tempo_eccentric_sec"] == ecc  # 被標 eccentric_fast 的那下離心就是短
+            assert (
+                m["tempo_eccentric_sec"] + m["tempo_concentric_sec"] < row["t_end"] - row["t_start"]
+            )
+            assert m["rom_deg"] == round(row["max_elbow"] - row["min_elbow"], 1)
+            assert m["lr_diff_deg"] is None
+        assert s["reps"][0]["metrics"]["rom_pct_of_first"] == 100.0
+        assert s["set_metrics"]["velocity_loss_pct"] > 0  # 速度在一組裡往下掉
+
+
+def test_weekly_metrics_are_filled_from_mock_sessions(generated):
+    """每週的 tempo_eccentric_sec 有值（D13 已合併）；左右差要正面拍，mock 是側拍所以是 null。"""
+    for u in DEMO_USER_IDS:
+        weeks = session_weekly_stats(u, 4, today=END, settings=_settings(generated))["weeks"]
+        assert all(isinstance(w["metrics"]["tempo_eccentric_sec"], float) for w in weeks)
+        assert all(w["metrics"]["lr_diff_deg"] is None for w in weeks)
 
 
 def test_refuses_non_empty_folder_and_bad_counts(tmp_path):

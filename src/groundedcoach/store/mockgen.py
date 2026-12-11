@@ -27,6 +27,7 @@ import argparse
 import hashlib
 import json
 import random
+import statistics
 import sys
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -34,6 +35,8 @@ from pathlib import Path
 from typing import Any
 
 from groundedcoach.config import EXERCISES_DIR
+from groundedcoach.counting import rep_metrics as d13_rep
+from groundedcoach.counting import set_metrics as d13_set
 from groundedcoach.counting.rules import ExerciseRules, load_exercise
 from groundedcoach.errors import GCError
 from groundedcoach.schema.profile import DEMO_USER_IDS
@@ -133,6 +136,70 @@ def _observable(rules: ExerciseRules) -> list[dict]:
     return [fc for fc in rules.form_checks if VIEW in fc["required_view"]]
 
 
+# ---- D13 的指標（數字是編的） --------------------------------------------------------------
+
+MIN_CONCENTRIC = 0.6
+FRONT_ONLY = {"lr_diff_deg": d13_rep.VIEW_NOT_FRONT}  # 正面才算（D13 symmetry.py）；mock 是側拍
+MOCK_REP_METRICS = (
+    "rom_deg",
+    "rom_pct_of_first",
+    "lr_diff_deg",
+    "tempo_concentric_sec",
+    "tempo_eccentric_sec",
+    "peak_velocity_deg_s",
+    "peak_velocity_pct_of_first",
+)
+MOCK_SET_METRICS = ("velocity_loss_pct", "mean_rep_sec")
+
+
+def _add_metrics(session_id: str, rows: list[dict[str, Any]]) -> tuple[dict, list[dict]]:
+    """每一下的 metrics、這組的 set_metrics 與 metrics_meta，鍵和說明照 D13 的註冊表。
+
+    和同一下的其他欄一致：rom_deg＝max_elbow−min_elbow；tempo_eccentric_sec＝規則檢查的
+    eccentric_sec（被標 eccentric_fast 的那下離心就是短）；兩段節奏加起來比這一下短；
+    速度在一組裡往下掉。用另一個亂數源，不動到計次與錯誤：同 seed 的次數、錯誤和沒加指標時一樣。
+    """
+    rng = random.Random(f"{session_id}:metrics")
+    n = len(rows)
+    base_v = rng.uniform(260.0, 380.0)
+    fatigue = rng.uniform(0.08, 0.3)
+    first_rom = first_v = None
+    for i, row in enumerate(rows):
+        dur = row["t_end"] - row["t_start"]
+        ecc = next(
+            (c["value"] for c in row["rule_checks"] if c["feature"] == "eccentric_sec"), None
+        )
+        rom = round(row["max_elbow"] - row["min_elbow"], 1)
+        conc = None
+        if ecc is not None:
+            conc = round(rng.uniform(MIN_CONCENTRIC, max(MIN_CONCENTRIC, dur - ecc - 0.3)), 2)
+        v = round(base_v * (1 - fatigue * i / max(1, n - 1)) * rng.uniform(0.96, 1.04), 1)
+        first_rom = first_rom or rom
+        first_v = first_v or v
+        values = {
+            "rom_deg": rom,
+            "rom_pct_of_first": round(rom / first_rom * 100, 1),
+            "lr_diff_deg": None,
+            "tempo_concentric_sec": conc,
+            "tempo_eccentric_sec": ecc,
+            "peak_velocity_deg_s": v,
+            "peak_velocity_pct_of_first": round(v / first_v * 100, 1),
+        }
+        row["metrics"] = {m.name: values.get(m.name) for m in d13_rep.registry()}
+    vs = [r["metrics"].get("peak_velocity_deg_s") for r in rows]
+    set_values = {
+        "velocity_loss_pct": round((vs[0] - vs[-1]) / vs[0] * 100, 1) if n >= 3 else None,
+        "mean_rep_sec": round(statistics.mean(r["t_end"] - r["t_start"] for r in rows), 2),
+    }
+    set_metrics = {m.name: set_values.get(m.name) for m in d13_set.registry()}
+    meta = [m.meta(FRONT_ONLY.get(m.name)) for m in d13_rep.registry()]
+    meta += [
+        m.meta(d13_rep.TOO_FEW_REPS if set_metrics[m.name] is None else None)
+        for m in d13_set.registry()
+    ]
+    return set_metrics, meta
+
+
 def make_session(
     rng: random.Random,
     rules: ExerciseRules,
@@ -167,7 +234,11 @@ def make_session(
                     "triggered_by": "primary" if status == "flagged" else None,
                 }
             )
-        t_end = round(t + rng.uniform(2.0, 3.2), 2)
+        dur = rng.uniform(2.0, 3.2)
+        ecc = by_feature.get("eccentric_sec")
+        if ecc is not None:  # 這一下要放得下離心段＋向心段（D13 的節奏指標）
+            dur = max(dur, ecc + MIN_CONCENTRIC + 0.3)
+        t_end = round(t + dur, 2)
         rows.append(
             {
                 "rep": i,
@@ -188,11 +259,12 @@ def make_session(
                 "view_confidence": round(rng.uniform(0.8, 0.95), 2),
                 "visible_joints": list(VISIBLE_JOINTS),
                 "flags": flags,
-                "metrics": {},  # D13 的指標還沒合併：mock 不編
+                "metrics": {},  # 下面 _add_metrics 填（D13 的鍵）
                 "rule_checks": checks,
             }
         )
         t = round(t_end + rng.uniform(0.1, 0.5), 2)
+    set_metrics, metrics_meta = _add_metrics(session_id, rows)
     conf = [r["keypoint_conf"] for r in rows]
     return {
         "session_id": session_id,
@@ -215,8 +287,8 @@ def make_session(
         "user_id": user_id,
         "created_at": created_at,
         "keyframes": [],
-        "set_metrics": {},
-        "metrics_meta": [],
+        "set_metrics": set_metrics,
+        "metrics_meta": metrics_meta,
         "framing": None,
         "set_bounds": None,
         "series_ref": None,

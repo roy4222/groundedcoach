@@ -165,14 +165,19 @@ def main() -> int:
 
         for u in DEMO_USER_IDS:
             print(f"### {u} (mock)\n")
-            print("| week_start | sessions | sets | reps | flags / rep | top_errors |")
-            print("|---|---|---|---|---|---|")
+            print(
+                "| week_start | sessions | sets | reps | flags / rep | eccentric s | lr diff ° "
+                "| top_errors |"
+            )
+            print("|---|---|---|---|---|---|---|---|")
             for w in results[u]["weekly"][1]["weeks"]:
                 flagged = sum(e["count"] for e in w["top_errors"])
                 rate = f"{flagged / w['reps']:.2f}" if w["reps"] else "–"
                 top = ", ".join(f"{e['rule_id']} {e['count']}" for e in w["top_errors"]) or "–"
+                ecc, lr = (w["metrics"][k] for k in ("tempo_eccentric_sec", "lr_diff_deg"))
                 print(
-                    f"| {w['week_start']} | {w['sessions']} | {w['sets']} | {w['reps']} | {rate} | {top} |"
+                    f"| {w['week_start']} | {w['sessions']} | {w['sets']} | {w['reps']} | {rate} "
+                    f"| {'–' if ecc is None else ecc} | {'null' if lr is None else lr} | {top} |"
                 )
             print()
 
