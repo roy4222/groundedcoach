@@ -42,11 +42,20 @@ def error_response(status: int, code: str, message: str) -> JSONResponse:
     return JSONResponse({"error": {"code": code, "message": line}}, status_code=status)
 
 
-_HTTP_CODES = {400: "bad_request", 404: "not_found", 405: "method_not_allowed", 413: "too_large"}
+# 代碼表正本是 contracts/src/errors.ts；表裡沒有的狀態：4xx 記 bad_request、5xx 記 internal
+_HTTP_CODES = {
+    400: "bad_request",
+    401: "unauthorized",
+    404: "not_found",
+    405: "method_not_allowed",
+    413: "too_large",
+    429: "rate_limited",
+}
 
 
 async def _http_error(request: Request, exc: HTTPException) -> JSONResponse:
-    code = _HTTP_CODES.get(exc.status_code, "http_error")
+    fallback = "internal" if exc.status_code >= 500 else "bad_request"
+    code = _HTTP_CODES.get(exc.status_code, fallback)
     return error_response(exc.status_code, code, exc.detail or code)
 
 

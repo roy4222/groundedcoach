@@ -410,11 +410,6 @@ def test_required_failure_passes_zod_contract(api_settings, tiny_mp4, stations, 
 
 
 @needs_zod
-@pytest.mark.xfail(
-    strict=True,
-    reason="C1c（ROY-650）的合約變更合併前，合約還規定 done 時每站都要是 done 或 skipped；"
-    "PM 12/11 已決定放寬成 done 時不能有 running／pending。合併後這條會 XPASS，拿掉 xfail",
-)
 def test_optional_failure_done_job_passes_zod_contract(api_settings, tiny_mp4, stations, tmp_path):
     report = json.loads(
         (api_settings.contracts_dir / "fixtures/report/all_verified.json").read_text("utf-8")
@@ -431,5 +426,5 @@ def test_optional_failure_done_job_passes_zod_contract(api_settings, tiny_mp4, s
     assert final["state"] == "done"
     assert {s["id"]: s["state"] for s in final["stages"]}["persist"] == "failed"
     assert not {s["state"] for s in final["stages"]} & {"running", "pending"}
-    # 合約正本（Zod）還沒跟上 → 這裡現在會紅，所以整條標 xfail
+    # 合約（contracts/api.md §1）：done 時失敗的非必要站記 failed，Zod 要過
     assert zod_errors("job_status", final, tmp_path / "zod") == []
