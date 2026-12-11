@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { Limits as LimitsSchema } from '@contracts/limits'
 import { ApiError, ContractError } from '@/lib/api/errors'
-import { DEFAULT_LIMITS, checkClip, fill, formatMB, formatSec, formatSize, typeLabel, uploadFailure } from './checks'
+import { UNREACHABLE_CODES as JOB_UNREACHABLE_CODES } from '@/features/job/status'
+import {
+  DEFAULT_LIMITS,
+  UNREACHABLE_CODES,
+  checkClip,
+  fill,
+  formatMB,
+  formatSec,
+  formatSize,
+  typeLabel,
+  uploadFailure,
+} from './checks'
 
 const limitsFixture = import.meta.glob<unknown>('../../../../../contracts/fixtures/limits/default.json', {
   eager: true,
@@ -63,8 +74,15 @@ describe('uploadFailure（後端回的錯 → 原因）', () => {
     ['video_too_long', 422, 'too_long'],
     ['unreachable', null, 'unreachable'],
     ['http_502', 502, 'unreachable'],
+    ['http_524', 524, 'unreachable'],
+    ['http_521', 521, 'unreachable'],
   ] as const)('%s（%s）→ %s', (code, status, kind) => {
     expect(uploadFailure(new ApiError(code, 'x', status)).kind).toBe(kind)
+  })
+
+  it('「連不上」的代碼表跟分析中畫面的同一張；每個代碼都顯示連不上', () => {
+    expect([...UNREACHABLE_CODES].sort()).toEqual([...JOB_UNREACHABLE_CODES].sort())
+    for (const code of UNREACHABLE_CODES) expect(uploadFailure(new ApiError(code, 'x', null)).kind).toBe('unreachable')
   })
 
   it('格式不合合約、其他錯誤：帶細節', () => {
@@ -82,6 +100,15 @@ describe('顯示用的小工具', () => {
     expect(formatSize(40_123)).toBe('40 KB')
     expect(formatSize(200)).toBe('1 KB')
     expect(formatSize(5_200_000)).toBe('5.2 MB')
+  })
+
+  it("超過上限的值用 'up' 無條件進位，不會顯示成跟上限一樣", () => {
+    expect(formatMB(95_020_000, 'up')).toBe('95.1')
+    expect(formatMB(95_100_000, 'up')).toBe('95.1')
+    expect(formatMB(96_000_000, 'up')).toBe('96')
+    expect(formatSec(60.03, 'up')).toBe('60.1')
+    expect(formatSec(60.95, 'up')).toBe('61.0')
+    expect(formatSec(65, 'up')).toBe('65')
   })
 
   it('fill 代入 {名字}，沒給的保留', () => {

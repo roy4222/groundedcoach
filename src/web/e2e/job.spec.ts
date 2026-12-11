@@ -70,8 +70,8 @@ type Trace = {
   progress: string[]
   /** 有沒有出現過錯誤 */
   error: boolean
-  /** 全部列都完成那一刻的毫秒字與總計（轉頁前） */
-  allDone: { ms: (string | null)[]; total: string | null } | null
+  /** 工作變成 done 那一刻（轉頁前）的每列狀態、毫秒字、完成標記數與總計 */
+  allDone: { states: (string | null)[]; ms: (string | null)[]; markers: number; total: string | null } | null
 }
 
 /** 在頁面裡用 MutationObserver 記下每次畫面變化（輪詢很快、完成後馬上轉頁，從測試端輪詢會漏）。 */
@@ -87,9 +87,11 @@ async function installTrace(page: Page) {
       const p = document.querySelector('[data-testid=stage-progress] span')?.textContent
       if (p && trace.progress.at(-1) !== p) trace.progress.push(p)
       if (document.querySelector('[data-testid=job-error]')) trace.error = true
-      if (n === lis.length && !trace.allDone)
+      if (document.querySelector('[data-testid=job-state][data-state=done]') && !trace.allDone)
         trace.allDone = {
+          states: lis.map((li) => li.getAttribute('data-state')),
           ms: lis.map((li) => li.querySelector('[data-testid=stage-ms]')?.textContent ?? null),
+          markers: n,
           total: document.querySelector('[data-testid=total-ms]')?.textContent ?? null,
         }
     }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true })
@@ -169,13 +171,17 @@ test('範例檔：列數與毫秒等於 job 回應；點開看得到每次 MCP �
   await page.screenshot({ path: testInfo.outputPath('job-running.png'), fullPage: true })
   expect(serve.polls).toBeGreaterThan(1)
 
-  // 全部完成：九列都有完成標記、毫秒等於範例檔（轉頁前那一刻的畫面），然後轉到分析畫面
+  // 全部完成（轉頁前那一刻的畫面）：每列狀態、毫秒等於範例檔；done 的站各一個完成標記（skipped 的沒有），然後轉到分析畫面
   serve.phase = done
   await expect.poll(() => urls).toContain(`/report/${done.session_id}`)
   const { allDone, markers } = await trace()
+  expect(allDone?.states).toEqual(done.stages.map((s) => s.state))
   expect(allDone?.ms).toEqual(done.stages.map((s) => msText(s.ms)))
+  expect(allDone?.markers).toBe(done.stages.filter((s) => s.state === 'done').length)
   expect(allDone?.total).toContain(msText(done.total_ms))
-  console.log(`[範例檔] done.json ${done.stages.length} 列，畫面毫秒：${allDone?.ms.join('、')}；完成標記：${markers.join('→')}`)
+  console.log(
+    `[範例檔] done.json ${done.stages.length} 列（${done.stages.map((s) => s.state).join('、')}），畫面毫秒：${allDone?.ms.join('、')}；完成標記：${markers.join('→')}`,
+  )
 })
 
 test('範例檔（中文）：步驟名照回應的 name.zh，沒有 zh 的顯示英文名', async ({ page }) => {
@@ -213,11 +219,13 @@ test('mock：每完成一步多一個完成標記，全程沒有錯誤，完成�
   await expect(rows(page)).toHaveCount(done.stages.length)
   await expect.poll(() => urls, { timeout: 20_000 }).toContain(`/report/${done.session_id}`)
 
-  const { markers, progress, error } = await trace()
+  const { markers, progress, error, allDone } = await trace()
   expect(error, '正常情境不能出現錯誤').toBe(false)
-  expect(markers.at(-1)).toBe(done.stages.length)
+  // 最後的完成標記數＝工作 done 那一刻狀態是 done 的列數（skipped 的沒有標記）
+  expect(allDone?.markers).toBe(allDone?.states.filter((s) => s === 'done').length)
+  expect(markers.at(-1)).toBe(allDone?.markers)
   expect(markers, '完成標記只增不減').toEqual([...markers].sort((a, b) => a - b))
-  // mock 約 10 秒跑完九步、每秒輪詢一次：照它的時間表至少看得到 4 種完成數（例：2→5→6→9）
+  // mock 約 10 秒跑完全部步驟、每秒輪詢一次：照它的時間表至少看得到 4 種完成數（例：2→5→6→10）
   expect(new Set(markers).size, '一步一步變多，不是一次全亮').toBeGreaterThanOrEqual(4)
   expect(progress.some((p) => /^\d+ of 6$/.test(p)), `決策模型的進度：${progress.join('、')}`).toBe(true)
   console.log(`[mock] 完成標記：${markers.join('→')}；決策模型進度：${progress.join('、')}；出現錯誤：${error}`)
@@ -301,4 +309,22 @@ test('網路斷線（請求失敗）：10 秒內顯示連線錯誤；網路恢�
   await page.unroute(offline)
   await expect(page.getByTestId('job-error')).toBeHidden()
   await expect(rows(page)).toHaveCount(done.stages.length)
+})
+
+test('還在分析中時回上傳頁：不預選同一支影片（免得傳兩次），給看進度的連結', async ({ page }) => {
+  await page.goto('/upload')
+  await page.locator('input[type=file]').setInputFiles(assets.ok)
+  await page.getByRole('checkbox').check()
+  await page.getByRole('button', { name: 'Upload and analyze' }).click()
+  await expect(page).toHaveURL(/\/job\/mock-[0-9a-z]+$/)
+  const jobPath = new URL(page.url()).pathname
+  await expect(page.getByTestId('job-state')).toHaveAttribute('data-state', /queued|running/)
+
+  await page.goBack()
+  await expect(page).toHaveURL(/\/upload$/)
+  await expect(page.getByTestId('picked')).toBeHidden()
+  const link = page.getByTestId('running-job').getByRole('link', { name: 'See progress' })
+  await expect(link).toHaveAttribute('href', jobPath)
+  await link.click()
+  await expect(page).toHaveURL(new RegExp(`${jobPath}$`))
 })
