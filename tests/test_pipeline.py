@@ -198,11 +198,19 @@ def _real_video_skip_reason(s: Settings) -> str | None:
     [
         ({"GC_POSE_MODEL": "fake"}, True, "要 movenet 後端，現在是 fake"),
         ({"GC_POSE_BACKEND": "fake"}, True, "要 movenet 後端，現在是 fake"),
-        ({}, False, "115T/model_float32.onnx"),
+        ({}, True, "要 movenet 後端，現在是 mediapipe"),  # ROY-670：預設改成 mediapipe
+        ({"GC_POSE_BACKEND": "movenet"}, False, "115T/model_float32.onnx"),
         ({"GC_POSE_MODEL": "lightning"}, True, "115L/model_float32.onnx"),
-        ({}, True, None),
+        ({"GC_POSE_BACKEND": "movenet"}, True, None),
     ],
-    ids=["legacy-fake", "backend-fake", "no-115t", "lightning-missing", "thunder-present"],
+    ids=[
+        "legacy-fake",
+        "backend-fake",
+        "default-mediapipe",
+        "no-115t",
+        "lightning-missing",
+        "thunder-present",
+    ],
 )
 def test_real_video_smoke_skip_reason(monkeypatch, tmp_path, env, has_115t, want):
     """選了 fake 後端時，真影片冒煙要 skip，不能拿 fake 跑真影片再 fail。"""
@@ -226,7 +234,10 @@ def test_real_video_smoke_skip_reason(monkeypatch, tmp_path, env, has_115t, want
     [(KIMMERLE, "bicep_curl"), (COACHMISCH, "squat")],
     ids=["kimmerle", "coachmisch"],
 )
-def test_real_video_smoke(rel, exercise, video_path, settings, tmp_path):
+def test_real_video_smoke(rel, exercise, video_path, settings, tmp_path, monkeypatch):
+    # 這條驗期中的 MoveNet；預設已改成 mediapipe（ROY-670），所以明講後端。
+    # GC_POSE_MODEL 有設時照舊以它為準。MediaPipe 的真影片冒煙在 tests/vision/test_mediapipe_backend.py。
+    monkeypatch.setenv("GC_POSE_BACKEND", "movenet")
     s = dataclasses.replace(settings, runs_dir=tmp_path / "runs")
     reason = _real_video_skip_reason(s)
     if reason:
