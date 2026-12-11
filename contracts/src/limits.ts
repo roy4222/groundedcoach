@@ -7,12 +7,16 @@ import { type Endpoint, type FixtureManifest, Str } from "./common.ts";
 
 /** Cloudflare 代理層的單一請求上限（100 MB，十進位算，比 MiB 嚴）。 */
 export const CLOUDFLARE_MAX_BYTES = 100_000_000;
+/** 上傳是 multipart：檔案外面還有表頭與其他欄位，max_bytes 至少留這麼多給它們。 */
+export const MULTIPART_MARGIN_BYTES = 1_000_000;
 
 export const Limits = z.strictObject({
   max_bytes: z
     .int()
     .min(1)
-    .max(CLOUDFLARE_MAX_BYTES - 1, { error: `max_bytes 要小於 Cloudflare 的上限 ${CLOUDFLARE_MAX_BYTES}` }),
+    .max(CLOUDFLARE_MAX_BYTES - MULTIPART_MARGIN_BYTES, {
+      error: `max_bytes 要小於 Cloudflare 的上限 ${CLOUDFLARE_MAX_BYTES}，並留 ${MULTIPART_MARGIN_BYTES} 給 multipart 表頭`,
+    }),
   max_duration_sec: z.number().min(1).max(600),
   /** 收哪些 MIME 類型。 */
   accepted_types: z.array(Str.regex(/^video\/[a-z0-9.+-]+$/, { error: "要是 video/* 的 MIME 類型" })).min(1),

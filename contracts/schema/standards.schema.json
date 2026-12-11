@@ -7,7 +7,9 @@
     "__schema0": {
       "anyOf": [
         {
-          "type": "string"
+          "type": "string",
+          "maxLength": 2000,
+          "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
         },
         {
           "type": "number"
@@ -27,7 +29,10 @@
         {
           "type": "object",
           "propertyNames": {
-            "type": "string"
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
           },
           "additionalProperties": {
             "$ref": "#/$defs/__schema0"

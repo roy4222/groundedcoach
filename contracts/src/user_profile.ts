@@ -29,7 +29,7 @@ const editable = {
   weekly_frequency: z.int().min(0).max(14).nullable(),
   sex: z.enum(["female", "male", "other"]).nullable(),
   /** 自填；要大於 0（PM 12/11）。 */
-  height_cm: z.number().gt(0, { error: "height_cm 要大於 0" }).max(250).nullable(),
+  height_cm: z.number().min(50, { error: "height_cm 至少 50（公分）" }).max(250).nullable(),
   /** 自填；要大於 0（PM 12/11）。 */
   weight_kg: z.number().gt(0, { error: "weight_kg 要大於 0" }).max(300).nullable(),
   injuries: z.array(Injury),
