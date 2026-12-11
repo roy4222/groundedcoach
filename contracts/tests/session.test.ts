@@ -1,6 +1,6 @@
 /**
  * 步驟 1 的測試：期中欄位還在、範例檔過、守門有效、匯出的物件不收多餘的鍵。
- * 期望值抄自期中 `src/groundedcoach/schema.py`（獨立來源），不從合約推回來。
+ * 期望值抄自期中 `src/groundedcoach/schema/`（獨立來源），不從合約推回來。
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -14,12 +14,12 @@ import { buildSchemaFile, formatIssues, loadConcepts, parse } from "../scripts/l
 const FIX = join(import.meta.dirname, "..", "fixtures");
 const load = (rel: string): any => JSON.parse(readFileSync(join(FIX, rel), "utf8"));
 
-// schema.py:77-80 SESSION_FIELDS
+// schema/session.py:6-9 SESSION_FIELDS
 const MIDTERM_SESSION = [
   "session_id", "source", "exercise", "model", "rules_version", "counter_mode", "summary",
   "reps", "unobservable", "perf",
 ];
-// schema.py:42-46 REP_ROW_FIELDS
+// schema/rep.py:9-13 REP_ROW_FIELDS
 const MIDTERM_REP_ROW = [
   "rep", "exercise", "side", "t_start", "t_end", "counted", "reject_reason",
   "min_elbow", "max_elbow", "shoulder_rise", "trunk_swing_deg", "body_line_deg",

@@ -1,7 +1,7 @@
 /**
  * 各概念共用的小型別。這個檔不匯出 `schemas`，所以 check／export 不把它當成一個概念。
  *
- * 共同慣例（期中 `groundedcoach/schema.py:1`）：不適用填 null、不省略 key；
+ * 共同慣例（期中 `groundedcoach/schema/__init__.py:1`）：不適用填 null、不省略 key；
  * 物件不允許多餘的鍵（strictObject → `additionalProperties: false`），
  * 「名稱→值」的表（metrics、set_metrics、angles、probabilities）除外。
  */
@@ -56,11 +56,11 @@ export const Count = z.int().min(0);
 export const RepNo = z.int().min(1);
 export const Ms = z.number().min(0);
 
-/** 期中 `schema.py:22-23` 的視角與左右。 */
+/** 期中 `schema/pose.py:19-20` 的視角與左右。 */
 export const View = z.enum(["front", "side", "34", "unknown"]);
 export const Side = z.enum(["left", "right", "both"]);
 
-/** MoveNet 17 點，COCO 順序（期中 `schema.py:14-19`）。 */
+/** MoveNet 17 點，COCO 順序（期中 `schema/pose.py:11-16`）。 */
 export const KEYPOINT_NAMES = [
   "nose", "left_eye", "right_eye", "left_ear", "right_ear",
   "left_shoulder", "right_shoulder", "left_elbow", "right_elbow",
@@ -71,7 +71,7 @@ export const KeypointName = z.enum(KEYPOINT_NAMES);
 
 /** 規則的比較方式（期中 `counting/rep_table.py:15`）。 */
 export const Op = z.enum([">", "<", ">=", "<="]);
-/** 門檻值的來源：文獻、提案、校正過（期中 `schema.py` 的 VALUE_STATUS）。 */
+/** 門檻值的來源：文獻、提案、校正過（期中 `schema/exercise.py:38` 的 VALUE_STATUS）。 */
 export const ValueStatus = z.enum(["source", "proposed", "calibrated"]);
 
 /** 錯誤格式：`{error:{code,message}}`。 */

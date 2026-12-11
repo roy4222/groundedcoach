@@ -1,6 +1,6 @@
 /**
  * 一組訓練（session）：期中 10 鍵＋期末新鍵；每一下（RepRow）：期中 18 欄＋metrics、rule_checks。
- * 期中欄位只增不改（`schema.py:42-46`、`schema.py:77-90`）；新鍵一律接在期中鍵後面。
+ * 期中欄位只增不改（`schema/rep.py`、`schema/session.py`）；新鍵一律接在期中鍵後面。
  */
 import { z } from "zod";
 import {
