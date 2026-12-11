@@ -217,6 +217,8 @@ def test_mock_run_passes_and_writes_evidence(fake_api, tmp_path, capsys):
     assert (out / "video1" / "report.json").is_file()
     rows = (out / "result_rows.md").read_text()
     assert "upload 3, judge 40" in rows and "| PASS |" in rows and "network TBD" in rows
+    assert "Clip sources and licenses" in rows
+    assert summary["videos"][0]["credit"]  # mock 合成片：表上沒有，照實寫
     # MOCK：API 子程序拿掉金鑰、用假站
     assert all(
         e["GC_ENV_FILE"] == os.devnull and e["GC_JUDGE_PROVIDER"] == "fake" for e in fake_api
@@ -272,3 +274,11 @@ def test_real_mode_api_and_analyze_share_pose_backend(fake_api, tmp_path, monkey
     assert "FAIL  real_parts" in out
     assert fake_api[0]["GC_POSE_BACKEND"] == "mediapipe" == seen[0]["GC_POSE_BACKEND"]
     assert fake_api[0]["GC_POSE_MODEL"] == "" == seen[0]["GC_POSE_MODEL"]
+
+
+def test_default_clips_have_credit_lines():
+    from groundedcoach.eval.flaw_cases import NOT_LISTED, clip_credit
+
+    for v in e2e.read_videos(e2e.DEFAULT_VIDEOS, Path("vd")):
+        credit = clip_credit(v.name)
+        assert credit != NOT_LISTED and "CC BY" in credit and "youtube.com/watch" in credit

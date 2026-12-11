@@ -119,6 +119,26 @@ FLAW_CASES: dict[str, FlawCase] = {
 }  # fmt: skip
 
 
+SOURCES_MD = Path(__file__).resolve().parents[3] / "docs" / "standards" / "SOURCES.md"
+NOT_LISTED = "source not listed in docs/standards/SOURCES.md"
+
+
+def clip_credit(video: str, sources_md: Path = SOURCES_MD) -> str:
+    """CC BY 片的出處與授權（作者、網址、授權），照 SOURCES.md 的表；比檔名。
+
+    PM 代 Boss 12/11：報告和簡報要附授權與出處（ROY-681）。表上沒有就回 NOT_LISTED。
+    """
+    name = Path(video).name
+    if not name or not sources_md.is_file():
+        return NOT_LISTED
+    for line in sources_md.read_text(encoding="utf-8").splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) >= 8 and Path(cells[0]).name == name:
+            url, author, license_ = cells[5], cells[6], cells[7]
+            return f"{name}: {author}, {url}, {license_}"
+    return NOT_LISTED
+
+
 def f3_label(labels_csv: Path) -> dict | None:
     """manual_counts.csv 第一筆標註（stem 依檔案順序）；沒標註回 None。"""
     labels = load_labels(labels_csv)

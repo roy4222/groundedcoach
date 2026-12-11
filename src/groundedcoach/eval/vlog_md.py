@@ -81,6 +81,7 @@ class CaseView:
     machine: str
     rerun: str  # 一行重跑指令（相對 repo 根）
     needs: str = ""  # 重跑要先設的環境
+    credit: str = ""  # 輸入影片的出處與授權（CC BY 要附）
 
     @property
     def n_reproduced(self) -> int:
@@ -114,6 +115,7 @@ def render_case(v: CaseView) -> str:
         "|---|---|",
         f"| Category | {v.category} |",
         f"| Midterm case | {_cell(v.midterm) or 'none (new case)'} |",
+        f"| Input clip (source, license) | {_cell(v.credit) or 'TBD'} |",
         f"| Blocking check | {', '.join(v.checks)} (reason codes: {reasons}) |",
         f"| Reproduced | {v.n_reproduced} / {total} runs |",
         f"| Counts toward the 3-case minimum | {counted} |",
@@ -197,6 +199,7 @@ def case_fields(v: CaseView) -> dict[str, str]:
         "machine": v.machine,
         "rerun": v.rerun,
         "needs": v.needs,
+        "credit": v.credit,
     }
     for r in v.runs:
         p = f"run{r.n}."

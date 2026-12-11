@@ -30,8 +30,17 @@ scripts/e2e_real.sh --broken --out experiments/D1i_e2e_real/raw/<date>
 GC_POSE_BACKEND=mediapipe uv run gc analyze "$GC_VIDEO_DIR/<clip>" --exercise bicep_curl --json
 ```
 
-Inputs: three midterm CC BY bicep-curl clips listed in `videos.txt` (sources and licenses in
-`docs/standards/SOURCES.md`), read from `GC_VIDEO_DIR`. Optional fixed clip through `GC_FIXED_CLIP`
+Inputs: three midterm CC BY bicep-curl clips listed in `videos.txt`, read from `GC_VIDEO_DIR`
+(confirmed by the PM for Boss on 2026-12-11). They are YouTube CC BY clips, so the report and the
+slides must credit them with the author, the link and the license:
+
+| Clip | View | Author (channel) | Source | License |
+|---|---|---|---|---|
+| Bicep Curl Dumbbell | 3/4 side | David Kimmerle | https://www.youtube.com/watch?v=P8MNX2ocp2U | CC BY (YouTube Creative Commons Attribution) |
+| Bicep Hammer Curl | 3/4 side | David Kimmerle | https://www.youtube.com/watch?v=tAQBdzlCMyU | CC BY (YouTube Creative Commons Attribution) |
+| HOW TO DO: Alternating Dumbbell Bicep Curls | front | Amanda King | https://www.youtube.com/watch?v=owqeyGCYUlE | CC BY (YouTube Creative Commons Attribution) |
+
+Channel links and download notes are in `docs/standards/SOURCES.md`. Optional fixed clip through `GC_FIXED_CLIP`
 (private, never committed; expected 6 reps). The broken inputs: a decision model id that does not
 exist, no LLM key, and a clip without a person. Videos and model files are not in the repo.
 

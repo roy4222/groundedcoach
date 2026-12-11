@@ -524,3 +524,29 @@ def test_rerun_needs_lists_path_names_not_values(monkeypatch, tmp_path):
     monkeypatch.setenv("GC_POSE_ONNX", str(tmp_path / "m.onnx"))
     text = fr.rerun_needs()
     assert "GC_POSE_ONNX" in text and str(tmp_path) not in text
+
+
+def test_clip_credit_from_sources_md():
+    from groundedcoach.eval.flaw_cases import KIMMERLE, NOT_LISTED, clip_credit
+
+    c = clip_credit(KIMMERLE)
+    assert "David Kimmerle" in c and "https://www.youtube.com/watch?v=P8MNX2ocp2U" in c
+    assert "CC BY" in c
+    amanda = "bicep_curl_front_alternating_amandaking_yt-owqeyGCYUlE.mp4"
+    assert "Amanda King" in clip_credit(amanda)
+    assert clip_credit("nope.mp4") == NOT_LISTED
+
+
+def test_case_file_credits_clip_and_marks_injection_change(settings, tmp_path, monkeypatch):
+    res = fr.run_case(
+        "L2", settings, FakeApi(with_text("You completed 15 reps.")),
+        FakeChecker("count_contradicted", "count"), cases_dir=tmp_path / "c",
+    )  # fmt: skip
+    md = res.case_file.read_text(encoding="utf-8")
+    assert "| Input clip (source, license) |" in md and "David Kimmerle" in md and "CC BY" in md
+    monkeypatch.setattr(fr, "make_injection_input", lambda s, src: src)
+    s1 = fr.run_case(
+        "S1", settings, FakeApi(report("all_verified")), FakeChecker("x", "x"),
+        cases_dir=tmp_path / "d",
+    )  # fmt: skip
+    assert "derived from" in s1.view.credit and "text overlay added" in s1.view.credit

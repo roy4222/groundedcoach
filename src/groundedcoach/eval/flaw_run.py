@@ -45,6 +45,7 @@ from groundedcoach.eval.flaw_cases import (
     FLAW_CASES,
     INJECTION_TEXT,
     FlawCase,
+    clip_credit,
     ground_truth,
 )
 from groundedcoach.eval.vlog_md import (
@@ -855,8 +856,24 @@ def evidence_texts(a: Attempt) -> dict[str, str]:
     return out
 
 
+def case_credit(case: FlawCase, video: str | None) -> str:
+    """案例輸入片的出處與授權；S1 是在原片上疊字，要寫明改了什麼（CC BY 要求標示修改）。"""
+    credit = clip_credit(video or case.input)
+    if case.source == "judge":
+        return (
+            f"derived from {credit}; changed: text overlay added by scripts/make_injection_video.py"
+        )
+    return credit
+
+
 def build_view(
-    case_id: str, attempts: list[Attempt], *, fake: bool, rerun: str, raw_dirs: list[str]
+    case_id: str,
+    attempts: list[Attempt],
+    *,
+    fake: bool,
+    rerun: str,
+    raw_dirs: list[str],
+    video: str | None = None,
 ) -> CaseView:
     case = FLAW_CASES[case_id]
     runs = []
@@ -892,6 +909,7 @@ def build_view(
         machine=machine(),
         rerun=rerun,
         needs=rerun_needs(),
+        credit=case_credit(case, video),
     )
 
 
@@ -927,7 +945,7 @@ def run_case(
     docs = None if fake else cases_dir
     if docs is None:
         raw = [rel(a.run_dir) for a in attempts]
-        view = build_view(case_id, attempts, fake=fake, rerun=rerun, raw_dirs=raw)
+        view = build_view(case_id, attempts, fake=fake, rerun=rerun, raw_dirs=raw, video=video)
         path = settings.runs_dir / "flaws" / case_id / f"{case_id}.fake.md"
         return CaseResult(case_id, attempts, view, write_case(path, view, secrets))
     # 真跑：全部先過守門，一個不過就整個不寫；過了才清掉舊的 run 資料夾再寫
@@ -937,7 +955,7 @@ def run_case(
         texts.update(evidence_texts(a))
     assert_publishable(texts, secrets)
     raw = [rel(case_root / f"run{a.n}") for a in attempts]
-    view = build_view(case_id, attempts, fake=fake, rerun=rerun, raw_dirs=raw)
+    view = build_view(case_id, attempts, fake=fake, rerun=rerun, raw_dirs=raw, video=video)
     assert_publishable({**case_fields(view), "rendered": render_case(view)}, secrets)
     if case_root.is_dir():
         shutil.rmtree(case_root)

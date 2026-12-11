@@ -15,6 +15,13 @@ Source: ROY-681 (D1i).
 
 Model spending cap for this ticket: 10 USD in total (step 1 is expected under 0.1 USD, step 2 under 0.5 USD).
 
+Demo clips (confirmed by the PM for Boss on 2026-12-11): the three CC BY clips in
+`experiments/D1i_e2e_real/videos.txt`, two David Kimmerle clips (dumbbell and hammer curl, 3/4 side)
+and one Amanda King clip (alternating curl, front). They are CC BY, so the report and the slides must
+credit each clip with the author, the link and the license (`docs/standards/SOURCES.md`). Clips
+with injected text (case S1) must also say that text was added. `result_rows.md` and every case file
+print this credit line; copy it, do not retype it.
+
 ## 1. Tests and lint
 
 ```bash
