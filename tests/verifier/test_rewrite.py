@@ -193,3 +193,20 @@ def test_slow_prompt_counts_against_the_rewrite_timeout(tmp_path):
         _rewriter(client, Slow(), timeout_s=0.05)(_claim("s1"), _verdict("s1"), {})
     )
     assert (attempt.text, attempt.problem, client.json_calls) == (None, "prompt_unavailable", [])
+
+
+def test_prompt_and_llm_share_one_rewrite_timeout(tmp_path):
+    """GC_VERIFIER_REWRITE_TIMEOUT 是一句改寫的總時間（取提示詞＋語言模型），不是各算一次。"""
+
+    class SlowPrompts(FakePrompts):
+        async def get_prompt(self, name, arguments=None):
+            await asyncio.sleep(0.2)
+            return await super().get_prompt(name, arguments)
+
+    client = d6b3.fake_llm(
+        tmp_path, {d6b3.BAD_COUNT: "You completed 6 reps in this set."}, delay_s=0.2
+    )
+    attempt = asyncio.run(
+        _rewriter(client, SlowPrompts(), timeout_s=0.3)(_claim("s1"), _verdict("s1"), {})
+    )
+    assert (attempt.text, attempt.problem) == (None, "llm_timeout")

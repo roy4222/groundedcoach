@@ -154,6 +154,9 @@ class Rewriter:
         original = str(sentence.get("text") or "")
         if self.prompts is None:
             return RewriteAttempt(None, "prompt_unavailable", 0)
+        # timeout_s 是這一句改寫的總時間：取提示詞＋語言模型（含 X16 的主用與備援）共用一個截止時間
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self.timeout_s
         try:
             prompt = await asyncio.wait_for(
                 self.prompts.get_prompt(
@@ -180,6 +183,9 @@ class Rewriter:
                 "content": REQUEST_HEADER + "\n" + json.dumps(request, ensure_ascii=False),
             }
         ]
+        remaining = deadline - loop.time()
+        if remaining <= 0:
+            return RewriteAttempt(None, "llm_timeout", 0)
         try:
             res = await asyncio.wait_for(
                 self.client.achat_json(
@@ -190,7 +196,7 @@ class Rewriter:
                     prompt_ref=REWRITE_PROMPT,
                     lang=self.lang,
                 ),
-                timeout=self.timeout_s,
+                timeout=remaining,
             )
         except (TimeoutError, asyncio.TimeoutError):  # 3.10 的 wait_for 丟後者
             return RewriteAttempt(None, "llm_timeout", 1)

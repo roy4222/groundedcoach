@@ -5,7 +5,8 @@
     undecidable 改寫還不過（或沒有語言模型、逾時）：
                 - 一般句：整句移到 report.removed（text 不改，留原句備查），從 sections 拿掉，
                   cannot_judge（看不到的那一欄）加一列 {topic, 固定句}。
-                - 概況句（sections.overview 指到的那句，合約必填）：原地換成固定句、evidence 清空。
+                - 概況句（sections.overview 指到的那句，合約必填）：原句一樣移到 removed、固定句進
+                  cannot_judge；概況段改指一句新 id（<原 id>_undecidable）的固定句，evidence 清空。
 
 裁定永遠是規則式的（verifier/rules_verifier.verify_claim、outcome.to_status，D6b1）；語言模型只在
 改寫時被叫，每句最多一次，多句改寫用 asyncio 同時跑。每句的 verifier 欄照合約 C1 步驟 2：
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import math
 import os
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
@@ -23,6 +25,7 @@ from datetime import date
 from typing import Any, Literal
 
 from groundedcoach.counting.rules import ExerciseRules
+from groundedcoach.errors import GCError
 from groundedcoach.verifier.outcome import reason_code, to_status
 from groundedcoach.verifier.rewrite import RewriteAttempt, build_facts, unknown_numbers
 from groundedcoach.verifier.rules_verifier import ClaimVerdict, verify_claim
@@ -47,22 +50,39 @@ class VerifierSettings:
     rewrite_timeout_s: float = DEFAULT_REWRITE_TIMEOUT_S
 
 
-def _positive(raw: str | None) -> float | None:
-    """正數才收；沒設、空字串、寫錯（例 20s）、0 或負數都用預設值。"""
+class VerifierSettingsError(GCError):
+    """GC_VERIFIER_* 的值不合法（站把它包成固定說明的 StationError，值不進事件）。"""
+
+
+def _rewrite_switch(raw: str | None) -> bool:
+    value = (raw or "").strip().lower()
+    if not value:
+        return True
+    if value not in ("on", "off"):
+        raise VerifierSettingsError(f"GC_VERIFIER_REWRITE 只能是 on 或 off，收到 {raw!r}")
+    return value == "on"
+
+
+def _rewrite_timeout(raw: str | None) -> float:
+    if raw is None or not raw.strip():
+        return DEFAULT_REWRITE_TIMEOUT_S
     try:
-        value = float(raw) if raw and raw.strip() else None
+        value = float(raw)
     except ValueError:
-        return None
-    return value if value is not None and value > 0 else None
+        raise VerifierSettingsError(f"GC_VERIFIER_REWRITE_TIMEOUT 要是秒數，收到 {raw!r}") from None
+    if not (math.isfinite(value) and value > 0):
+        raise VerifierSettingsError(
+            f"GC_VERIFIER_REWRITE_TIMEOUT 要是大於 0 的有限秒數，收到 {raw!r}"
+        )
+    return value
 
 
 def load_verifier_settings(env: Mapping[str, str] | None = None) -> VerifierSettings:
+    """讀 env.d/D6b3.env 的兩個變數；沒設用預設，值不合法丟 VerifierSettingsError（不默默用預設）。"""
     env = os.environ if env is None else env
-    raw = (env.get("GC_VERIFIER_REWRITE") or "on").strip().lower()
-    timeout = _positive(env.get("GC_VERIFIER_REWRITE_TIMEOUT"))
     return VerifierSettings(
-        rewrite=raw not in ("off", "0", "false", "no"),
-        rewrite_timeout_s=DEFAULT_REWRITE_TIMEOUT_S if timeout is None else timeout,
+        rewrite=_rewrite_switch(env.get("GC_VERIFIER_REWRITE")),
+        rewrite_timeout_s=_rewrite_timeout(env.get("GC_VERIFIER_REWRITE_TIMEOUT")),
     )
 
 
@@ -179,6 +199,17 @@ async def _settle(
     )
 
 
+def _fixed_overview(claim: dict[str, Any], text: str, *, taken: set[str]) -> dict[str, Any]:
+    """概況句改不好時，概況段要指的新句：原句的欄位、新 id、固定句，證據清空。"""
+    base = f"{claim.get('id') or 'overview'}_undecidable"
+    new_id, n = base, 2
+    while new_id in taken:
+        new_id, n = f"{base}_{n}", n + 1
+    fixed = copy.deepcopy(claim)
+    fixed.update(id=new_id, text=text, evidence=[], check_ids=[], keyframes=[])
+    return fixed
+
+
 def _drop_refs(report: dict[str, Any], sections: dict[str, Any], sid: str, template: str) -> None:
     """句子拿掉後，sections 不再指到它；下一組建議被拿掉時，next_set_tip 換成固定句。"""
     if isinstance(sections.get("to_fix"), list):
@@ -218,6 +249,7 @@ async def verify_report(
     overview_id = (sections.get("overview") or {}).get("sentence_id")
     kept: list[dict] = []
     removed: list[dict] = list(out.get("removed") or [])
+    all_ids = {str(c.get("id")) for c in claims + removed}
     cannot_judge: list[dict] = list(out.get("cannot_judge") or [])
     for claim, o in zip(claims, outcomes, strict=True):
         claim["verifier"] = _verifier_field(o)
@@ -225,16 +257,18 @@ async def verify_report(
             claim["text"] = o.final_text
             kept.append(claim)
             continue
-        if o.sentence_id == overview_id:
-            # 概況段合約必填：原地換成固定句，不留錯的說法與證據
-            claim.update(text=o.final_text, evidence=[], check_ids=[], keyframes=[])
-            kept.append(claim)
-            continue
-        removed.append(claim)
-        _drop_refs(out, sections, o.sentence_id, o.final_text)
+        removed.append(claim)  # 原句整句留在 removed（text 不改），不顯示
         entry = {"topic": topic_id(claim, o.reason_code or ""), "reason": o.final_text}
         if entry not in cannot_judge:
             cannot_judge.append(entry)
+        if o.sentence_id == overview_id:
+            # 概況段合約必填：改指一句新 id 的固定句（removed 與 claims 的 id 不能重複）
+            fixed = _fixed_overview(claim, o.final_text, taken=all_ids)
+            all_ids.add(fixed["id"])
+            kept.append(fixed)
+            sections["overview"]["sentence_id"] = fixed["id"]
+            continue
+        _drop_refs(out, sections, o.sentence_id, o.final_text)
     out["claims"] = kept
     out["removed"] = removed
     out["cannot_judge"] = cannot_judge

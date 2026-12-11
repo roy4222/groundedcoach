@@ -24,6 +24,7 @@ from tests.fixtures.verifier import d6b3
 
 BAD = {"s1": d6b3.BAD_COUNT, "s3": d6b3.BAD_RULE, "s4": d6b3.BAD_PRAISE}
 FIXED_COUNT = "You completed 6 reps in this set."
+OVERVIEW_TEMPLATE = "I couldn't confirm the rep count for this set from the video."
 
 
 class Prompts:
@@ -100,8 +101,8 @@ def test_rewrite_that_still_fails_becomes_template_in_cannot_judge(tmp_path):
     assert len(client.json_calls) == 2  # s2、s5 是對的，不叫語言模型
     assert "not_fixable_by_text" in _by_id(out)["s3"]["verifier"]["reason"]
     removed = {c["id"]: c for c in out["removed"]}
-    assert set(removed) == {"s3", "s4"}
-    assert removed["s3"]["text"] == d6b3.BAD_RULE  # 原句整句留在 removed（不顯示）
+    assert set(removed) == {"s1", "s3", "s4"}  # 三句錯句的原句都整句留在 removed（不顯示）
+    assert {sid: removed[sid]["text"] for sid in removed} == BAD
     assert removed["s3"]["verifier"]["status"] == "undecidable"
     assert removed["s3"]["verifier"]["reason_code"] == "rule_exists_unsupported"
     assert removed["s4"]["verifier"]["reason_code"] == "praise_contradicted"
@@ -118,10 +119,11 @@ def test_rewrite_that_still_fails_becomes_template_in_cannot_judge(tmp_path):
     } in out["cannot_judge"]
     assert out["sections"]["to_fix"] == ["s2"]
     assert out["sections"]["did_well"] is None
-    # 概況句是合約必填的那一段：原地換成固定句，不留錯的次數
-    s1 = _by_id(out)["s1"]
-    assert s1["text"] == "I couldn't confirm the rep count for this set from the video."
-    assert s1["verifier"]["status"] == "undecidable" and s1["evidence"] == []
+    # 概況句也一樣：原句整句移到 removed；合約必填的概況段改指一句新的固定句
+    assert d6b3.BAD_COUNT in {c["text"] for c in out["removed"]}
+    overview = _by_id(out)[out["sections"]["overview"]["sentence_id"]]
+    assert overview["text"] == OVERVIEW_TEMPLATE
+    assert overview["verifier"]["status"] == "undecidable" and overview["evidence"] == []
     for text in BAD.values():
         assert text not in _shown_texts(out)
 
@@ -189,7 +191,7 @@ def test_summary_and_next_set_tip_follow_rewritten_sentences(tmp_path):
 def test_summary_follows_overview_template_when_undecidable(tmp_path):
     out = _verify(d6b3.fake_llm(tmp_path), _draft_with_copies()).report
     assert _by_id(out)["s1"]["verifier"]["status"] == "undecidable"
-    assert out["summary"] == "I couldn't confirm the rep count for this set from the video."
+    assert out["summary"] == OVERVIEW_TEMPLATE
     assert d6b3.BAD_COUNT not in out["summary"]
 
 
@@ -245,7 +247,7 @@ station = importlib.import_module("groundedcoach.agents.stations.60_verify").sta
 """
 
 
-def _mcp_server(prompt_text: str) -> FastMCP:
+def _mcp_server(prompt_text: str, session_delay_s: float = 0.0) -> FastMCP:
     main = FastMCP("main")
     verifier = FastMCP("verifier")
 
@@ -256,7 +258,8 @@ def _mcp_server(prompt_text: str) -> FastMCP:
     session = FastMCP("session")
 
     @session.tool(name="get_session", annotations={"readOnlyHint": True})
-    def get_session(session_id: str) -> dict:
+    async def get_session(session_id: str) -> dict:
+        await asyncio.sleep(session_delay_s)
         return d6b3.session()
 
     main.mount(verifier, namespace="verifier")
@@ -272,18 +275,24 @@ def job(tmp_path: Path, monkeypatch):
     (stations / "50_coach.py").write_text(textwrap.dedent(COACH_STATION), encoding="utf-8")
 
     def _run(
-        *, with_verify: bool, client=None, prompt_text: str = "PROMPT v1", job_id: str = "job-d6b3"
+        *,
+        with_verify: bool,
+        client=None,
+        prompt_text: str = "PROMPT v1",
+        job_id: str = "job-d6b3",
+        session_delay_s: float = 0.0,
+        exercise: str = "bicep_curl",
     ):
         if with_verify:
             (stations / "60_verify.py").write_text(VERIFY_STATION, encoding="utf-8")
 
         async def main():
-            async with Client(_mcp_server(prompt_text)) as mcp:
+            async with Client(_mcp_server(prompt_text, session_delay_s)) as mcp:
                 ctx = JobContext(
                     job_id=job_id,
                     user_id="demo-user",
                     session_id=d6b3.SESSION_ID,
-                    exercise="bicep_curl",
+                    exercise=exercise,
                     mcp=McpCaller(mcp, job_id=job_id),
                     data={"llm_client": client},
                 )
@@ -322,6 +331,8 @@ def test_verify_station_blocks_bad_sentences(job, tmp_path):
     for r in rows:
         assert all(r[k] != "" for k in VLOG_FIELDS), r
         assert r["mode"] == "system2"
+    # 裁定照的是這份 session 的表（counting/session.py 寫在 <runs>/sessions/<id>.json）
+    assert {r["evidence_file"] for r in rows} == {f"sessions/{d6b3.SESSION_ID}.json"}
     by_text = {r["llm_output_verbatim"]: r for r in rows}
     assert by_text[d6b3.BAD_COUNT]["status_after_fix"] == "rewritten"
     assert by_text[d6b3.BAD_COUNT]["error_type"] == "counting_error"
@@ -349,13 +360,16 @@ def test_no_llm_client_still_produces_report(job):
     statuses = {
         c["id"]: c["verifier"]["status"] for c in ctx.report["claims"] + ctx.report["removed"]
     }
+    overview_id = ctx.report["sections"]["overview"]["sentence_id"]
     assert statuses == {
         "s1": "undecidable",
+        overview_id: "undecidable",  # 概況段的固定句（新 id）
         "s2": "verified",
         "s3": "undecidable",
         "s4": "undecidable",
         "s5": "verified",
     }
+    assert overview_id != "s1"
 
 
 UNGROUNDED_COACH = COACH_STATION.replace(
@@ -398,8 +412,8 @@ def test_removed_next_set_sentence_takes_its_tip_with_it(tmp_path):
     assert out["next_set_tip"] == "I can't judge trunk swing from this video."
 
 
-@pytest.mark.parametrize("raw", ["20s", "0", "-3", "", None])
-def test_bad_rewrite_timeout_falls_back_to_default(raw):
+@pytest.mark.parametrize("raw", ["", None])
+def test_unset_rewrite_timeout_uses_default(raw):
     from groundedcoach.agents.verifier_agent import (
         DEFAULT_REWRITE_TIMEOUT_S,
         load_verifier_settings,
@@ -410,20 +424,94 @@ def test_bad_rewrite_timeout_falls_back_to_default(raw):
     assert load_verifier_settings({"GC_VERIFIER_REWRITE_TIMEOUT": "7.5"}).rewrite_timeout_s == 7.5
 
 
-# ---- 合約 C1 步驟 2（ROY-618 #20）：查核後的報告照合約 ----
+@pytest.mark.parametrize(
+    "env",
+    [
+        {"GC_VERIFIER_REWRITE_TIMEOUT": "20s"},
+        {"GC_VERIFIER_REWRITE_TIMEOUT": "0"},
+        {"GC_VERIFIER_REWRITE_TIMEOUT": "-3"},
+        {"GC_VERIFIER_REWRITE_TIMEOUT": "nan"},
+        {"GC_VERIFIER_REWRITE_TIMEOUT": "inf"},
+        {"GC_VERIFIER_REWRITE": "disable"},
+        {"GC_VERIFIER_REWRITE": "of"},
+    ],
+)
+def test_bad_verifier_setting_raises_instead_of_silently_using_default(env):
+    from groundedcoach.agents.verifier_agent import VerifierSettingsError, load_verifier_settings
 
-CONTRACTS = Path(__file__).resolve().parents[2] / "contracts"
+    with pytest.raises(VerifierSettingsError):
+        load_verifier_settings(env)
+
+
+@pytest.mark.parametrize(
+    ("raw", "on"), [("on", True), ("OFF", False), (" off ", False), ("", True)]
+)
+def test_rewrite_switch_accepts_only_on_off(raw, on):
+    from groundedcoach.agents.verifier_agent import load_verifier_settings
+
+    assert load_verifier_settings({"GC_VERIFIER_REWRITE": raw}).rewrite is on
+
+
+def _verify_station_module():
+    import importlib
+
+    return importlib.import_module("groundedcoach.agents.stations.60_verify")
+
+
+def test_slow_session_tool_times_out_instead_of_hanging(job, monkeypatch):
+    """session_get_session 帶逾時（agents/base.py：call_tool(..., timeout=秒)）：卡住就記 timeout。"""
+    monkeypatch.setattr(_verify_station_module(), "MCP_TIMEOUT_S", 0.2, raising=False)
+    ctx, records = job(with_verify=True, client=None, session_delay_s=3.0)
+    verify = next(r for r in records if r.name == "verify")
+    assert (verify.status, verify.error_code) == ("failed", "timeout")
+    (call,) = [
+        e
+        for e in ctx.events.events
+        if e["phase"] == "mcp_call" and e["name"] == "session_get_session"
+    ]
+    assert (call["ok"], call["error"]["code"]) == (False, "timeout")
+
+
+@pytest.mark.parametrize(
+    ("env", "value"),
+    [("GC_VERIFIER_REWRITE", "disable"), ("GC_VERIFIER_REWRITE_TIMEOUT", "20s")],
+)
+def test_bad_setting_fails_the_station_without_echoing_the_value(job, monkeypatch, env, value):
+    monkeypatch.setenv(env, value)
+    ctx, records = job(with_verify=True, client=None)
+    verify = next(r for r in records if r.name == "verify")
+    assert (verify.status, verify.error_code) == ("failed", "bad_verifier_setting")
+    assert value not in verify.error
+
+
+def test_unknown_exercise_fails_with_fixed_message_without_path(job):
+    ctx, records = job(with_verify=True, client=None, exercise="no_such_exercise")
+    verify = next(r for r in records if r.name == "verify")
+    assert (verify.status, verify.error_code) == ("failed", "unknown_exercise")
+    assert "/" not in verify.error and "no_such_exercise" not in verify.error
+
+
+def test_vlog_write_failure_fails_with_fixed_message_without_path(job, monkeypatch):
+    from groundedcoach.errors import GCError
+
+    def broken(path, row):
+        raise GCError(f"lock timeout on {path}")
+
+    monkeypatch.setattr(_verify_station_module(), "append_row", broken)
+    ctx, records = job(with_verify=True, client=None)
+    verify = next(r for r in records if r.name == "verify")
+    assert (verify.status, verify.error_code) == ("failed", "vlog_write_failed")
+    assert "/" not in verify.error
+
+
+# ---- 合約 C1 步驟 2（ROY-618 #20）：查核後的報告照合約 ----
 
 
 def _contract_errors(report: dict) -> list[str]:
     """JSON Schema（report.schema.json）＋合約 src/report.ts 裡 JSON Schema 驗不到的幾條跨欄位規則。"""
-    import json
+    from groundedcoach import contracts
 
-    import jsonschema
-
-    schema = json.loads((CONTRACTS / "schema" / "report.schema.json").read_text(encoding="utf-8"))
-    validator = jsonschema.validators.validator_for(schema)(schema)
-    errors = [f"{list(e.absolute_path)}: {e.message}" for e in validator.iter_errors(report)]
+    errors = contracts.validate("Report", report)  # D1c：用匯出的 JSON Schema 驗
     ids = {c["id"]: c for c in report["claims"]}
     for c in report["claims"] + report["removed"]:
         v = c["verifier"]
@@ -471,6 +559,26 @@ def test_verified_report_follows_contract(tmp_path):
     broken["total_score"] = 80
     errors = _contract_errors(broken)
     assert any("total_score" in e for e in errors) and any("s1: original_text" in e for e in errors)
+
+
+def test_undecidable_overview_keeps_original_in_removed_and_points_to_fixed_sentence():
+    """概況句改不好（這裡沒有語言模型）：原句整句移到 removed（text 不改），固定句放 cannot_judge；
+    合約必填的概況段改指一句新 id 的固定句，summary 跟著換。"""
+    case = d6b3.contract_case()
+    out = asyncio.run(verify_report(case.draft, case.session, d6b3.rules(), rewriter=None)).report
+    removed = {c["id"]: c for c in out["removed"]}
+    assert removed["s1"]["text"] == case.bad_count
+    assert removed["s1"]["verifier"]["status"] == "undecidable"
+    overview_id = out["sections"]["overview"]["sentence_id"]
+    claims = {c["id"]: c for c in out["claims"]}
+    assert overview_id != "s1" and overview_id in claims and "s1" not in claims
+    overview = claims[overview_id]
+    assert overview["section"] == "overview" and overview["text"] == OVERVIEW_TEMPLATE
+    assert overview["evidence"] == [] and overview["verifier"]["status"] == "undecidable"
+    assert out["summary"] == OVERVIEW_TEMPLATE
+    assert OVERVIEW_TEMPLATE in {e["reason"] for e in out["cannot_judge"]}
+    assert case.bad_count not in [c["text"] for c in out["claims"]] + [out["summary"]]
+    assert _contract_errors(out) == []
 
 
 # ---- 前置都接真的：D1a 主 server＋D1c 假站＋X16 FakeClient ----
