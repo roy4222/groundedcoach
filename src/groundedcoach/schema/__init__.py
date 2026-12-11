@@ -25,6 +25,7 @@ from groundedcoach.schema.rep import REP_ROW_FIELDS, RepRow
 from groundedcoach.schema.session import (
     SESSION_EXTRA_FIELDS,
     SESSION_FIELDS,
+    SESSION_MEDIA_FIELDS,
     SESSION_MODEL_FIELDS,
     SESSION_PERF_EXTRA_FIELDS,
     SESSION_PERF_FIELDS,
@@ -51,6 +52,7 @@ __all__ = [
     "SESSION_PERF_FIELDS",
     "SESSION_EXTRA_FIELDS",
     "SESSION_PERF_EXTRA_FIELDS",
+    "SESSION_MEDIA_FIELDS",
     # llm
     "LLM_CALL_FIELDS",
     # coach

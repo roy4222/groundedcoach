@@ -335,7 +335,11 @@ class FrameProcessor:
         session_id: str | None = None,
         user_id: str | None = None,
     ) -> AnalysisResult:
-        """組 session（不寫檔）。之後不能再 push。"""
+        """組 session（不寫檔）。之後不能再 push。
+
+        新鍵只有 user_id（有給才放）與各觀察者 finish 回的鍵。這還不是完整的 Session：
+        C1 合約必填的其他鍵（schema_version、created_at、media 等）由存檔那一站補齊後再驗合約。
+        """
         if self._finished:
             raise GCError("FrameProcessor already finished")
         self._finished = True

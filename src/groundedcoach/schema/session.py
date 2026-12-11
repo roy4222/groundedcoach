@@ -27,3 +27,5 @@ SESSION_EXTRA_FIELDS: tuple[str, ...] = (
 )  # fmt: skip
 # perf 新欄（網頁「骨架」「計次」兩步的耗時，毫秒）：有給才輸出，期中 3 欄不變
 SESSION_PERF_EXTRA_FIELDS = ("pose_ms_total", "count_ms_total")
+# media 的兩欄（C1 合約必填）：分析核心不輸出，存檔那一站補齊（沒有影片網址就兩欄 None）
+SESSION_MEDIA_FIELDS = ("video_url", "expires_at")

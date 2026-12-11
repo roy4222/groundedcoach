@@ -24,6 +24,7 @@ from groundedcoach.pipeline import analyze_video
 from groundedcoach.schema import (
     SESSION_EXTRA_FIELDS,
     SESSION_FIELDS,
+    SESSION_MEDIA_FIELDS,
     SESSION_PERF_EXTRA_FIELDS,
     SESSION_PERF_FIELDS,
 )
@@ -267,6 +268,17 @@ def test_push_after_finish_is_an_error(fake_settings):
         proc.push(np.zeros((48, 64, 3), np.uint8), 1, 1 / 30)
 
 
+def test_core_output_is_not_a_complete_session_yet(video13, fake_settings):
+    """分析核心的輸出還不是完整的 Session（PM 12/11 回覆）：只有期中 10 鍵加觀察者給的鍵。
+
+    C1 合約必填的 schema_version、user_id、created_at、keyframes、media 等，
+    由存檔那一站補齊後再驗合約；這裡不補、也不拿合約驗。
+    """
+    s = analyze_video(video13, "bicep_curl", settings=fake_settings).session
+    assert tuple(s) == SESSION_FIELDS
+    assert not set(s) & set(SESSION_EXTRA_FIELDS)  # 合約要的新鍵一個都還沒有
+
+
 def test_analyze_video_perf_has_pose_and_count_totals(video13, fake_settings):
     s = analyze_video(video13, "bicep_curl", settings=fake_settings).session
     assert tuple(s) == SESSION_FIELDS  # 沒有觀察者、沒給 user_id ⇒ 和期中一樣 10 鍵
@@ -311,6 +323,14 @@ def test_observer_gets_every_frame_every_rep_and_finish_keys(video13, fake_setti
 def test_user_id_goes_into_session(video13, fake_settings):
     s = analyze_video(video13, "bicep_curl", settings=fake_settings, user_id="u-001").session
     assert tuple(s)[10:] == ("user_id",) and s["user_id"] == "u-001"
+
+
+def test_observer_can_set_media(fake_settings):
+    media = {"video_url": "https://example.invalid/v.mp4", "expires_at": "2026-12-12T00:00:00Z"}
+    proc = _processor(fake_settings, observers=[RecordingObserver({"media": media})])
+    _run_live(proc)
+    s = proc.finish(SOURCE, 2.0, session_id="x").session
+    assert tuple(s)[10:] == ("media",) and s["media"] == media
 
 
 def _run_live(proc, n=60):
@@ -486,3 +506,5 @@ def test_allowed_keys_match_contract_session_schema():
     assert set(props) - set(SESSION_FIELDS) == set(SESSION_EXTRA_FIELDS)
     perf = _resolve(props["perf"], root)
     assert set(SESSION_PERF_FIELDS) | set(SESSION_PERF_EXTRA_FIELDS) <= set(perf["properties"])
+    media = _resolve(props["media"], root)
+    assert tuple(media["properties"]) == SESSION_MEDIA_FIELDS  # 存檔那一站照這兩欄補
