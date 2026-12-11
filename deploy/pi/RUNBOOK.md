@@ -17,6 +17,17 @@ ssh "$GC_PI_SSH" 'bash ~/fitness_coach/gc-final/app/deploy/pi/stop.sh'     # sto
 | `stop.sh` | 0 stopped or not running; 2 the pidfile's pid is another program now (nothing sent) |
 | `scripts/health` | 0 every expected namespace has tools (and the commit matches); 1 missing or wrong commit; 2 unreachable or bad response |
 
+## Host prerequisites
+
+These are system packages; the scripts never install them (no `sudo`, no `apt`). On a new host,
+ask the owner to install what is missing.
+
+| Package | Why | Pi 5 |
+|---|---|---|
+| `python3.13`, `python3-venv` | `install.sh` builds the venvs with it | installed |
+| `libegl1`, `libgles2` | the MediaPipe pose backend (ROY-670) loads `libEGL.so.1` and `libGLESv2.so.2` | installed, 1.7.0-1+b2 (checked 2026-12-11 with `dpkg -s`) |
+| `curl` (optional) | `status.sh` and `start.sh` probe `/api/health`; without it they fall back to `python3` | installed |
+
 ## What start.sh sets up
 
 - Runs `<root>/.venv/bin/python -m groundedcoach.api` from `<root>/app` with `nohup` in its own
