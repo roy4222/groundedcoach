@@ -2,8 +2,8 @@
 # Is the backend on THIS host running? Read-only: never starts, stops or cleans anything.
 #   bash deploy/pi/status.sh
 # Prints "running pid=<n> url=http://127.0.0.1:<port> health=<http code> ..." or "not running".
-# The port is the one start.sh used (from run/gc-backend.state). Under systemd (unit active, no
-# pidfile) it prints "managed by systemd" and the health code.
+# The port is the one start.sh used (from run/gc-backend.state). Under systemd (unit active) it
+# prints "managed by systemd", the pid and the health code.
 # Env: GC_DEPLOY_ROOT, GC_API_PORT (only when there is no state file), GC_SYSTEMD_UNIT,
 #   GC_BACKEND_MODULE.
 # Exit: 0 running and /api/health is 200; 1 running but health is not 200; 2 bad root;
@@ -30,12 +30,12 @@ port="$(gc_state port)"
 port="${port:-${GC_API_PORT:-8080}}"
 url="http://127.0.0.1:$port"
 
+if gc_systemd_active "$UNIT"; then
+  code="$(gc_http_code "$url/api/health")"
+  echo "managed by systemd ($UNIT is active) pid=$(head -n 1 "$PIDFILE" 2>/dev/null) url=$url health=$code"
+  [ "$code" = 200 ] && exit 0 || exit 1
+fi
 if [ ! -f "$PIDFILE" ]; then
-  if gc_systemd_active "$UNIT"; then
-    code="$(gc_http_code "$url/api/health")"
-    echo "managed by systemd ($UNIT is active) url=$url health=$code"
-    [ "$code" = 200 ] && exit 0 || exit 1
-  fi
   echo "not running"
   exit 3
 fi
@@ -52,6 +52,6 @@ case $? in
     ;;
 esac
 code="$(gc_http_code "$url/api/health")"
-echo "running pid=$pid url=$url health=$code commit=$(gc_state commit) since=\"$(gc_state started)\""
+echo "running pid=$pid url=$url health=$code commit=$(gc_state commit) since=\"$(gc_state since)\""
 gc_tilde "log: $LOGFILE"
 [ "$code" = 200 ] && exit 0 || exit 1

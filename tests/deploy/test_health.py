@@ -270,6 +270,120 @@ def test_systemd_active_refuses_start(env):
     assert "managed by systemd" in s.stdout
 
 
+def test_stop_under_systemd_refuses(env):
+    """systemd 在管：stop.sh 不能說「沒在跑」然後結束碼 0（自查第 1 條）。"""
+    r = sh("stop.sh", {**env, "FAKE_SYSTEMCTL_RC": "0"})
+    assert r.returncode == 3, r.stdout + r.stderr
+    assert "managed by systemd" in r.stderr and "not running" not in r.stdout
+
+
+def test_bad_timeouts_are_refused_before_anything_happens(env):
+    """逾時不是整數：先拒絕（結束碼 2），不啟動、不送訊號（自查第 6 條）。"""
+    r = sh("start.sh", {**env, "GC_START_TIMEOUT": "abc"})
+    assert r.returncode == 2 and "GC_START_TIMEOUT" in r.stderr, r.stdout + r.stderr
+    assert not (_root(env) / "run" / "gc-backend.pid").exists()
+    first = sh("start.sh", env)
+    assert first.returncode == 0, first.stderr
+    pid = _pid(first.stdout)
+    r = sh("stop.sh", {**env, "GC_STOP_TIMEOUT": "20s"})
+    assert r.returncode == 2 and "GC_STOP_TIMEOUT" in r.stderr, r.stdout + r.stderr
+    assert _alive(pid)
+
+
+def test_start_and_stop_agree_across_time_zones(env):
+    """start 與 stop 的時區不同，照樣認得自己的後端（自查第 3 條）。"""
+    r = sh("start.sh", {**env, "TZ": "America/New_York"})
+    assert r.returncode == 0, r.stderr
+    pid = _pid(r.stdout)
+    s = sh("status.sh", {**env, "TZ": "Asia/Taipei"})
+    assert s.returncode == 0 and f"running pid={pid}" in s.stdout, s.stdout
+    t = sh("stop.sh", {**env, "TZ": "UTC"})
+    assert t.returncode == 0, t.stdout + t.stderr
+    assert not _alive(pid)
+
+
+def test_spawned_command_line_names_the_module_from_the_start(env, tmp_path):
+    """後端剛 fork、還沒 exec 成 -m <module> 的那一刻，指令列就要有 -m <module>，
+    status／stop 才不會把它當成別的程式（自查第 9 條）。用包一層的 python 記下第一次的參數。"""
+    py = _root(env) / ".venv" / "bin" / "python"
+    py.unlink()
+    argv_log = tmp_path / "argv.log"
+    py.write_text(
+        f'#!/bin/bash\nprintf "%s\\n" "$*" >> "{argv_log}"\nexec "{sys.executable}" "$@"\n'
+    )
+    py.chmod(0o755)
+    r = sh("start.sh", env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    first = argv_log.read_text().replace("\n", " ")
+    assert " -m fake_gc_backend" in f" {first} ", first
+
+
+def test_a_second_start_waits_for_the_lock(env):
+    """兩個 start.sh 同時跑：後到的那個不動前一個的 pidfile（自查第 5 條）。"""
+    lock = _root(env) / "run" / "start.lock"
+    lock.mkdir(parents=True)
+    holder = subprocess.Popen(["sleep", "60"])
+    try:
+        (lock / "pid").write_text(f"{holder.pid}\n")
+        r = sh("start.sh", env)
+        assert r.returncode == 1 and f"another start.sh (pid {holder.pid})" in r.stderr, r.stderr
+        assert not (_root(env) / "run" / "gc-backend.pid").exists()
+    finally:
+        holder.kill()
+        holder.wait()
+    r = sh("start.sh", env)  # 持有人已經不在：接手，跑完把鎖還掉
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "taking over" in r.stderr
+    assert not lock.exists()
+
+
+def test_env_file_path_is_made_absolute(env, tmp_path):
+    """GC_ENV_FILE 寫 ~ 或相對路徑：start.sh 檢查的和後端載入的是同一個檔（自查第 8 條）。"""
+    gc_env = _root(env) / "env" / "gc.env"
+    gc_env.parent.mkdir(parents=True)
+    gc_env.write_text("# placeholder\n")
+    r = sh("start.sh", {**env, "GC_ENV_FILE": "~/fitness_coach/gc-final/env/gc.env"})
+    assert r.returncode == 0, r.stderr
+    assert "api open" not in r.stdout
+    assert _backend_env(env)["GC_ENV_FILE"] == str(gc_env)
+    assert sh("stop.sh", env).returncode == 0
+    r = subprocess.run(
+        ["bash", str(DEPLOY / "start.sh")],
+        env={**env, "GC_ENV_FILE": "gc-final/env/gc.env"},
+        cwd=_root(env).parent,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert r.returncode == 0, r.stderr
+    assert "api open" not in r.stdout
+    assert _backend_env(env)["GC_ENV_FILE"] == str(gc_env)
+
+
+def test_foreground_writes_the_pidfile(env):
+    """--foreground（systemd 或 tmux 裡用）也寫 pidfile，status／stop 才看得到（自查第 2 條）。"""
+    p = subprocess.Popen(
+        ["bash", str(DEPLOY / "start.sh"), "--foreground"],
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        deadline = time.time() + 20
+        while health(env, "--expect", "judge").returncode != 0:
+            assert p.poll() is None and time.time() < deadline, "foreground backend did not come up"
+            time.sleep(0.3)
+        s = sh("status.sh", env)
+        assert s.returncode == 0 and f"running pid={p.pid}" in s.stdout, s.stdout
+        t = sh("stop.sh", env)
+        assert t.returncode == 0 and f"stopped pid={p.pid}" in t.stdout, t.stdout + t.stderr
+        p.wait(timeout=10)
+    finally:
+        if p.poll() is None:
+            p.kill()
+            p.wait()
+
+
 def test_backend_that_exits_at_start_is_reported(env):
     first = sh("start.sh", {**env, "FAKE_EXIT": "1"})
     assert first.returncode == 1
@@ -384,6 +498,44 @@ def test_health_default_expectation_ignores_how_many_tools(env, tmp_path):
     assert sh("start.sh", env).returncode == 0
     r = health(env, GC_MCP_SERVERS_DIR=str(servers))
     assert r.returncode == 0, r.stdout
+
+
+def test_health_empty_expectation_is_unusable(env, tmp_path):
+    """預期清單是空的（資料夾打錯、GC_HEALTH_EXPECT=","）：不能回 OK（自查第 4 條）。"""
+    assert sh("start.sh", env).returncode == 0
+    r = health(env, "--expect", "")
+    assert r.returncode == 2 and "nothing to check" in r.stderr, r.stdout + r.stderr
+    r = health(env, GC_HEALTH_EXPECT=",")
+    assert r.returncode == 2 and "nothing to check" in r.stderr, r.stdout + r.stderr
+    r = health(env, GC_MCP_SERVERS_DIR=str(tmp_path / "no_such_dir"))
+    assert r.returncode == 2 and "no_such_dir" in r.stderr, r.stdout + r.stderr
+    # 設了但是空字串（.env.example 裡就是這樣）＝沒設：照預設清單查
+    r = health(env, GC_HEALTH_EXPECT="", GC_MCP_SERVERS_DIR=str(tmp_path / "no_such_dir"))
+    assert r.returncode == 2 and "no_such_dir" in r.stderr, r.stdout + r.stderr
+
+
+def test_health_prints_the_servers_dir_with_a_tilde(env):
+    servers = Path(env["HOME"]) / "servers"
+    servers.mkdir()
+    (servers / "judge.py").write_text('NAMESPACE = "judge"\n')
+    assert sh("start.sh", env).returncode == 0
+    r = health(env, GC_MCP_SERVERS_DIR=str(servers))
+    assert r.returncode == 0, r.stdout
+    assert "(from NAMESPACE in ~/servers/*.py)" in r.stdout and env["HOME"] not in r.stdout
+
+
+def test_health_url_without_scheme_is_unusable(env):
+    """--url 少了 http://：結束碼 2，不是 traceback 加 1（自查第 7 條）。"""
+    for url in ("", "http://127.0.0.1:notaport", "127.0.0.1"):
+        r = subprocess.run(
+            [sys.executable, str(HEALTH), "--url", url],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert r.returncode == 2, (url, r.stdout + r.stderr)
+        assert "Traceback" not in r.stderr, url
 
 
 def test_health_unreachable_and_not_200(env):

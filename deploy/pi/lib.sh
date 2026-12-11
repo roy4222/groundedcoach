@@ -101,7 +101,8 @@ gc_probe_pins() {
 
 # ---- backend process (start.sh / stop.sh / status.sh) -----------------------------------------
 # Files under <root>/run: gc-backend.pid (the pid only), gc-backend.state (key=value: port,
-# started, module, commit), gc-backend.log (stdout+stderr, appended).
+# started, since, module, commit), gc-backend.log (stdout+stderr, appended), start.lock/ (only
+# while a start.sh runs).
 
 # gc_backend_paths <root>: set RUN_DIR PIDFILE STATEFILE LOGFILE MODULE UNIT.
 # shellcheck disable=SC2034 # these names are read by start.sh, stop.sh and status.sh
@@ -120,16 +121,80 @@ gc_state() {
   sed -n "s/^$1=//p" "$STATEFILE" | head -n 1
 }
 
-# gc_proc_started <pid>: the start time ps reports; fixed for the life of a process, so a reused
-# pid has a different one.
+# gc_proc_started <pid>: what identifies one run of a process, fixed for its whole life, so a
+# reused pid gives a different value. Linux: boot id plus the start tick in /proc/<pid>/stat
+# (field 22). Not the wall-clock start time: ps derives that from the current clock and TZ, and the
+# Pi 5 has no RTC battery, so its clock jumps when NTP syncs after boot. Elsewhere (macOS, no
+# /proc): the ps start time in UTC.
 gc_proc_started() {
-  LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null | tr -s ' ' | sed 's/^ //; s/ $//'
+  local stat boot
+  if [ -r "/proc/$1/stat" ]; then
+    stat="$(cat "/proc/$1/stat" 2>/dev/null)" || return 0
+    stat="${stat##*) }" # drop "pid (comm) "; comm may hold spaces. Field 3 (state) comes first.
+    boot="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"
+    # shellcheck disable=SC2086 # split the numeric fields on purpose
+    set -- $stat
+    printf 'linux:%s:%s\n' "$boot" "${20:-}"
+    return 0
+  fi
+  gc_proc_since "$1"
+}
+
+# gc_proc_since <pid>: the start time for people to read, in UTC.
+gc_proc_since() {
+  TZ=UTC LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null | tr -s ' ' | sed 's/^ //; s/ $//; s/$/ UTC/'
+}
+
+# gc_seconds <name> <value>: print <value> when it is a whole number of seconds, else complain on
+# stderr and return 2 (checked before anything is started or signalled).
+gc_seconds() {
+  case "$2" in
+    '' | *[!0-9]*)
+      echo "$1 must be a whole number of seconds, got '$2'" >&2
+      return 2
+      ;;
+  esac
+  printf '%s\n' "$2"
+}
+
+# gc_start_lock: one start.sh at a time per root (check, spawn and record are not atomic). The
+# lock is the directory RUN_DIR/start.lock holding the owner's pid; a lock whose owner is gone is
+# taken over. Return 1 when another start.sh holds it. gc_start_unlock releases it (only our own).
+gc_start_lock() {
+  local owner
+  LOCKDIR="$RUN_DIR/start.lock"
+  if mkdir "$LOCKDIR" 2>/dev/null; then
+    printf '%s\n' "$$" >"$LOCKDIR/pid"
+    return 0
+  fi
+  owner="$(head -n 1 "$LOCKDIR/pid" 2>/dev/null)"
+  if [ -z "$owner" ]; then # the owner may be between mkdir and writing its pid
+    sleep 1
+    owner="$(head -n 1 "$LOCKDIR/pid" 2>/dev/null)"
+  fi
+  case "$owner" in *[!0-9]*) owner="" ;; esac
+  if [ -n "$owner" ] && kill -0 "$owner" 2>/dev/null; then
+    echo "start: another start.sh (pid $owner) is starting the backend; wait for it, then run status.sh" >&2
+    return 1
+  fi
+  echo "start: taking over a lock left by a start.sh that is gone (pid ${owner:-unknown})" >&2
+  printf '%s\n' "$$" >"$LOCKDIR/pid"
+}
+gc_start_unlock() {
+  [ -n "${LOCKDIR:-}" ] || return 0
+  if [ "$(head -n 1 "$LOCKDIR/pid" 2>/dev/null)" = "$$" ]; then
+    rm -f "$LOCKDIR/pid"
+    rmdir "$LOCKDIR" 2>/dev/null
+  fi
+  return 0
 }
 
 # gc_backend_check <pid> <module> [started]: 0 = that pid is our backend (its command line has
-# "-m <module>" and, when recorded, the same start time); 1 = no such process; 2 = some other
-# process has that pid now. macOS shows the framework Python path in ps, not the venv path, so the
-# module and the start time are what identify the backend.
+# "-m <module>" and, when recorded, the same gc_proc_started value); 1 = no such process; 2 = some
+# other process has that pid now. macOS shows the framework Python path in ps, not the venv path,
+# so the module and the start identity are what identify the backend. start.sh spawns the backend
+# with "-m <module>" already on its first command line (before the exec), so there is no moment
+# when it looks like another program.
 gc_backend_check() {
   local pid="$1" module="$2" started="${3:-}" cmd
   case "$pid" in '' | *[!0-9]*) return 1 ;; esac

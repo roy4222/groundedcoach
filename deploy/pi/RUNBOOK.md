@@ -12,10 +12,10 @@ ssh "$GC_PI_SSH" 'bash ~/fitness_coach/gc-final/app/deploy/pi/stop.sh'     # sto
 
 | Script | Exit codes |
 |---|---|
-| `start.sh` | 0 started or already running; 1 failed (port taken, not installed, died, no health); 2 bad root; 3 managed by systemd |
-| `status.sh` | 0 running and health 200; 1 running, health not 200; 3 not running |
-| `stop.sh` | 0 stopped or not running; 2 the pidfile's pid is another program now (nothing sent) |
-| `scripts/health` | 0 every expected namespace is mounted (and the commit matches); 1 missing, too few tools, or wrong commit; 2 unreachable, bad response, or bad expect item |
+| `start.sh` | 0 started or already running; 1 failed (port taken, not installed, died, no health, another `start.sh` running); 2 bad root, bad argument or bad `GC_START_TIMEOUT`; 3 managed by systemd |
+| `status.sh` | 0 running and health 200 (also under systemd); 1 running, health not 200; 2 bad root or bad argument; 3 not running |
+| `stop.sh` | 0 stopped or not running; 1 still running after KILL (the pidfile stays); 2 the pidfile's pid is another program now (nothing sent), bad root, bad argument or bad `GC_STOP_TIMEOUT`; 3 managed by systemd (nothing sent) |
+| `scripts/health` | 0 every expected namespace is mounted (and the commit matches); 1 missing, too few tools, or wrong commit; 2 unreachable, bad response, bad `--url`, or nothing to check (bad expect item, empty list, missing sub-server folder) |
 
 ## Host prerequisites
 
@@ -32,8 +32,9 @@ ask the owner to install what is missing.
 
 - Runs `<root>/.venv/bin/python -m groundedcoach.api` from `<root>/app` with `nohup` in its own
   session (`setsid`), so it keeps running after the SSH session ends.
-- Writes `<root>/run/gc-backend.pid` (pid), `gc-backend.state` (port, start time, commit) and
-  appends output to `gc-backend.log`.
+- Writes `<root>/run/gc-backend.pid` (pid), `gc-backend.state` (port, start identity, start time,
+  commit) and appends output to `gc-backend.log`. Only one `start.sh` runs at a time per root
+  (`run/start.lock`; a lock left by a `start.sh` that died is taken over).
 - Waits until `GET /api/health` answers 200 (`GC_START_TIMEOUT`, default 60 s).
 - Exports, unless already set: `GC_API_PORT=8080`, `GC_ENV_FILE=<root>/env/gc.env`,
   `GC_RUNS_DIR=<root>/runs`, `GC_DATA_DIR=<root>/data`, `GC_MODEL_DIR=<root>/models`,
@@ -47,8 +48,11 @@ ask the owner to install what is missing.
 - Refuses when `127.0.0.1:<port>` is already taken, or when the systemd unit is active.
 
 `stop.sh` signals only the pid in the pidfile, and only after checking that it still is this
-backend: the command line has `-m groundedcoach.api` and the start time is the recorded one (a
-reused pid has a different start time). It never stops anything by name.
+backend: the command line has `-m groundedcoach.api` and the start identity is the recorded one (a
+reused pid has a different one). On Linux that identity is the boot id plus the start tick from
+`/proc/<pid>/stat`, not the wall-clock start time: the Pi 5 has no RTC battery, so its clock jumps
+when NTP syncs after boot, and `ps` would then show another start time. It never stops anything by
+name, and it does nothing while the systemd unit is active (exit 3).
 
 ## Health: why a list of names
 
@@ -87,14 +91,18 @@ with `start.sh` (the pidfile from before the reboot is recognised as stale).
 
 ## If the process dies when the SSH session ends
 
-`start.sh` detaches with `nohup` and `setsid`; on Debian that is enough. If a host kills user
-processes at logout (systemd-logind `KillUserProcesses=yes`), start it inside tmux instead and
-leave the tmux session running:
+`start.sh` detaches with `nohup` and `setsid`; on Debian that should be enough. To check: log
+out, log in, `status.sh` still shows the same pid. If it does not, start it in the foreground inside tmux
+and leave the tmux session running. `--foreground` writes the same pidfile, so `status.sh` and
+`stop.sh` work as usual:
 
 ```bash
 ssh -t "$GC_PI_SSH" tmux new -s gc
 bash ~/fitness_coach/gc-final/app/deploy/pi/start.sh --foreground   # Ctrl-b d to detach
 ```
+
+If the host kills every user process at logout (systemd-logind `KillUserProcesses=yes`), tmux dies
+too. Then only the owner can fix it: enable the systemd unit (next section).
 
 ## Enable start on boot (owner only)
 
@@ -108,8 +116,9 @@ Agents do not do this. It needs `sudo` and changes how the machine boots.
 5. Check: `systemctl status gc-backend`, `bash .../status.sh` (prints "managed by systemd"),
    `scripts/health --url http://127.0.0.1:8080`.
 
-From then on `start.sh` refuses (exit 3, `managed by systemd`) so two backends never fight over
-the port, and a new version needs `sudo systemctl restart gc-backend` after the push.
+From then on `start.sh` and `stop.sh` refuse (exit 3, `managed by systemd`) so two backends never
+fight over the port and systemd stays in charge; a new version needs
+`sudo systemctl restart gc-backend` after the push.
 
 ## Before a demo (rehearsal checklist)
 

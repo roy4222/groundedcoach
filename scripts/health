@@ -14,13 +14,15 @@ script). A "200" alone proves nothing, so every expected name is checked against
 --commit: the running commit must start with it (or it with the running one).
 
 Exit: 0 everything expected is there (and the commit matches); 1 something is missing, has too
-few tools, or the commit differs; 2 unreachable, not 200, not the expected JSON, or a bad expect
-item. Standard library only, so the host's python3 runs it without a venv.
+few tools, or the commit differs; 2 unreachable, not 200, not the expected JSON, a bad --url, or
+nothing to check (a bad expect item, an empty list, a missing sub-server folder). Standard library
+only, so the host's python3 runs it without a venv.
 """
 
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import re
@@ -51,6 +53,13 @@ def _split(text: str) -> list[str]:
     return [x.strip() for x in text.split(",") if x.strip()]
 
 
+def _tilde(path: Path) -> str:
+    """The path with the home directory as ~ (output may be pasted into a PR; no user names)."""
+    home = str(Path.home())
+    text = str(path)
+    return "~" + text[len(home) :] if text == home or text.startswith(home + os.sep) else text
+
+
 def parse_expect(items: list[str]) -> list[tuple[str, int]]:
     """`name` -> (name, 0); `name:N` -> (name, N). Raises ValueError naming the bad item."""
     out = []
@@ -63,12 +72,21 @@ def parse_expect(items: list[str]) -> list[tuple[str, int]]:
 
 
 def expected(args: argparse.Namespace) -> tuple[list[str], str]:
+    """The expected items and where they came from. ValueError when there is nothing to check:
+    then "health: OK" would prove nothing (an empty list, a mistyped sub-server folder)."""
     if args.expect is not None:
-        return _split(args.expect), "--expect"
-    if os.environ.get("GC_HEALTH_EXPECT"):
-        return _split(os.environ["GC_HEALTH_EXPECT"]), "GC_HEALTH_EXPECT"
-    servers = Path(os.environ.get("GC_MCP_SERVERS_DIR") or SERVERS_DIR).expanduser()
-    return declared_namespaces(servers), f"NAMESPACE in {servers.name}/*.py"
+        items, source = _split(args.expect), "--expect"
+    elif os.environ.get("GC_HEALTH_EXPECT"):  # set but empty = not set (.env.example has it so)
+        items, source = _split(os.environ["GC_HEALTH_EXPECT"]), "GC_HEALTH_EXPECT"
+    else:
+        servers = Path(os.environ.get("GC_MCP_SERVERS_DIR") or SERVERS_DIR).expanduser()
+        shown = _tilde(servers)
+        if not servers.is_dir():
+            raise ValueError(f"no sub-server folder {shown} (GC_MCP_SERVERS_DIR)")
+        items, source = declared_namespaces(servers), f"NAMESPACE in {shown}/*.py"
+    if not items:
+        raise ValueError(f"nothing to check: the expected list from {source} is empty")
+    return items, source
 
 
 class Unusable(Exception):
@@ -86,6 +104,9 @@ def fetch(url: str, timeout: float) -> dict:
     except (urllib.error.URLError, OSError) as e:
         reason = getattr(e, "reason", e)
         print(f"health: cannot reach {target}: {reason}")
+        raise Unusable from None
+    except (ValueError, http.client.HTTPException) as e:  # no scheme, bad port, broken reply
+        print(f"health: cannot use {target!r}: {type(e).__name__}: {e}")
         raise Unusable from None
     print(f"health: GET {target} -> {status}")
     if status != 200:
@@ -108,7 +129,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--commit", help="the commit the backend must run (prefix match)")
     p.add_argument("--timeout", type=float, default=10.0, help="seconds (default 10)")
     args = p.parse_args(argv)
-    items, source = expected(args)
+    try:
+        items, source = expected(args)
+    except ValueError as e:
+        print(f"health: {e}", file=sys.stderr)
+        return 2
     try:
         want = parse_expect(items)
     except ValueError as e:
@@ -133,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
     for ns in sorted(counts):
         print(f"namespace {ns}: {counts[ns]} tools")
 
-    print(f"expect: {', '.join(items) or '(none)'}  (from {source})")
+    print(f"expect: {', '.join(items)}  (from {source})")
     problems = 0
     for ns, least in want:
         n = counts.get(ns)
