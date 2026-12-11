@@ -1,7 +1,8 @@
 """假模型：不用金鑰、不連網，回固定的機率。其他票沒有金鑰時用它跑完整條流程。
 
-沒給腳本時每題的機率：
-  是非題       {"true": 0.9, "false": 0.1}
+沒給腳本時每題的機率（看得到、動作沒毛病）：
+  可見性題     {"true": 0.9, "false": 0.1}
+  其他是非題    {"true": 0.1, "false": 0.9}
   單選、等級題  第一個選項 0.8，其餘平分 0.2
 
 腳本（GC_JUDGE_FAKE_SCRIPT 指到一個 JSON 檔，或測試直接傳 dict）可以改每題的機率、模擬慢和出錯：
@@ -21,7 +22,13 @@ from collections.abc import Sequence
 from typing import Any
 
 from groundedcoach.errors import GCError
-from groundedcoach.judge.models import FrameRef, ProviderAnswer, ProviderReply, options
+from groundedcoach.judge.models import (
+    FrameRef,
+    ProviderAnswer,
+    ProviderReply,
+    is_visibility,
+    options,
+)
 from groundedcoach.judge.providers import JudgeProvider
 from groundedcoach.judge.settings import JudgeSettings
 from groundedcoach.standards.models import Question
@@ -31,8 +38,8 @@ SCRIPT_KEYS = {"answers", "delay_s", "error"}
 
 
 def default_probabilities(q: Question) -> dict[str, float]:
-    if q.type == "noul":
-        return {"true": 0.9, "false": 0.1}
+    if q.type == "noul":  # 看得到、沒有毛病
+        return {"true": 0.9, "false": 0.1} if is_visibility(q) else {"true": 0.1, "false": 0.9}
     opts = options(q)
     rest = 0.2 / (len(opts) - 1)
     return {o: (0.8 if i == 0 else rest) for i, o in enumerate(opts)}

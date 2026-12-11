@@ -103,6 +103,8 @@ def test_normal_every_question_has_all_fields(judge_env, ask):
         "cannot_tell",
     }
     assert got["upper_arm_swing"]["choice"] == got["upper_arm_swing"]["verdict"] == "none"
+    assert got["trunk_swing"]["probabilities"] == {"true": 0.1, "false": 0.9}  # 假模型預設沒毛病
+    assert got["trunk_swing"]["verdict"] == "false"
     assert got["control"]["choice"] == "uncontrolled"  # 等級題：選項是 criteria 的等級
 
     # 呼叫紀錄多一行
