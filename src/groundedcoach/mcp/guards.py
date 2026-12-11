@@ -1,6 +1,6 @@
 """啟動守門（D1a 步驟 2）：每個工具都要明確標 readOnlyHint=True 或 False，否則不啟動。
 
-不看名字開頭（期中 mcp_server/audit.py 的做法）：掛載後 `profile_save` 這種名字會被默默放行。
+不看名字開頭（期中單一 server 的做法）：掛載後 `profile_save` 這種名字會被默默放行。
 安裝順序排在最後（main.INSTALLERS），別台的子 server、假站上的工具也一起檢查。
 檢查的是沒去重的全部工具：被同名真元件蓋住的假站工具沒標，一樣擋（比 client 看到的更嚴）。
 """

@@ -10,7 +10,6 @@ def test_packages_import():
     import groundedcoach.counting  # noqa: F401
     import groundedcoach.eval  # noqa: F401
     import groundedcoach.llm  # noqa: F401
-    import groundedcoach.mcp_server  # noqa: F401
     import groundedcoach.verifier  # noqa: F401
     import groundedcoach.vision  # noqa: F401
 

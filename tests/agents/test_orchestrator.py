@@ -560,7 +560,6 @@ BACKDOORS = (
     "groundedcoach.mcp.servers",
     "groundedcoach.store",
     "groundedcoach.vision",
-    "groundedcoach.mcp_server",  # 期中的 server，同樣只能經 fastmcp.Client
 )
 LLM_MODULES = ("groundedcoach.llm", "openai")
 CORE_FILES = ("orchestrator.py", "base.py", "events.py", "settings.py", "__init__.py")
@@ -580,7 +579,7 @@ def test_agents_do_not_import_servers_store_or_vision():
         "from groundedcoach import store",
         "from ... import vision",
         "import groundedcoach.mcp.servers.vision as v",
-        "importlib.import_module('groundedcoach.mcp_server.server')",
+        "importlib.import_module('groundedcoach.mcp.servers.standards')",
     ],
 )
 def test_backdoor_check_catches_a_planted_import(tmp_path, line):

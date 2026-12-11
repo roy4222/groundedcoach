@@ -1,7 +1,7 @@
 """稽核（D1a 步驟 2）：經主 server 的每次 tool／resource／prompt 呼叫，寫一列到 runs/mcp_audit.jsonl。
 
 裝在主 server 上，掛載的子 server 也涵蓋（名稱是掛載後的名字）；子 server 不用自己記。
-欄位只增不改：期中 6 欄（mcp_server/audit.py:13）＋ namespace、job_id。
+欄位只增不改：期中 6 欄（ts、kind、name、args、ok、ms）＋ namespace、job_id。
   args：影像（data:image/…、base64）整個換成 <redacted:image>；
         工具 meta 帶 audit=redact_args 時只留參數鍵名。
   job_id：呼叫端用 call_tool(..., meta={"job_id": …}) 帶；沒帶就是 null。
