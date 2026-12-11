@@ -20,6 +20,7 @@ import pytest
 from fastmcp import Client, FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.server.context import Context
+from fastmcp.tools import ToolResult
 
 from groundedcoach.agents import JobContext, McpCaller, run_stations
 
@@ -101,13 +102,27 @@ def make_server(probe: ServerProbe) -> FastMCP:
             await ctx.report_progress(p, 1.0)
         return "done"
 
+    @srv.tool(annotations={"readOnlyHint": True})
+    async def stub_read(ctx: Context) -> ToolResult:
+        """像 D1c 假站：回應的 meta 標 stub（ROY-727）。"""
+        probe.hit("stub_read", ctx)
+        return ToolResult(structured_content={"stub": "example"}, meta={"stub": True})
+
     @srv.resource("rules://{exercise}")
     def rules(exercise: str) -> str:
+        return json.dumps({"exercise": exercise})
+
+    @srv.resource("stubbed://{exercise}", meta={"stub": True})
+    def stubbed_rules(exercise: str) -> str:
         return json.dumps({"exercise": exercise})
 
     @srv.prompt()
     def coach_prompt(lang: str = "en") -> str:
         return f"Coach in {lang}."
+
+    @srv.prompt(meta={"stub": True})
+    def stub_prompt() -> str:
+        return "[stub] prompt"
 
     return srv
 

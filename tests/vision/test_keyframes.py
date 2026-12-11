@@ -420,6 +420,12 @@ def run_analyze(video: Path, runs: Path, **env_extra: str) -> dict:
     return json.loads(r.stdout)
 
 
+# 合約 C1 目前的版號（ROY-727 起 1.1）：照匯出檔的 const，合約改版不用再改這裡
+SESSION_SCHEMA_VERSION = json.loads(
+    (REPO_ROOT / "contracts" / "schema" / "session.schema.json").read_text(encoding="utf-8")
+)["$defs"]["Session"]["properties"]["schema_version"]["const"]
+
+
 def completed_for_contract(session: dict) -> dict:
     """分析核心只出期中 10 鍵＋觀察者的鍵（ROY-684）；其他票負責的必填鍵
     （存檔站補的 schema_version、created_at、media，D13 的指標，D2d 的 rule_checks 等）
@@ -427,7 +433,7 @@ def completed_for_contract(session: dict) -> dict:
     """
     s = json.loads(json.dumps(session))
     for k, v in {
-        "schema_version": "1.0", "user_id": "demo", "created_at": "2026-12-11T00:00:00Z",
+        "schema_version": SESSION_SCHEMA_VERSION, "user_id": "demo", "created_at": "2026-12-11T00:00:00Z",
         "set_metrics": {}, "metrics_meta": [], "framing": None, "set_bounds": None,
         "series_ref": None, "media": {"video_url": None, "expires_at": None},
     }.items():  # fmt: skip

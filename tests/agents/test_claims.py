@@ -15,6 +15,7 @@ import pytest
 from groundedcoach import contracts
 from groundedcoach.agents.claims import (
     PENDING_VERIFIER,
+    SCHEMA_VERSION,
     ClaimsError,
     CoachDraft,
     build_candidates,
@@ -568,7 +569,8 @@ def test_report_without_llm_passes_the_contract(rules, judge, pol, make):
     report = d.to_report()
     assert_report_ok(report, d)
     assert report["meta"] == {
-        "source": "coach", "verified_by": None, "prompt_ref": None, "llm_fallback": True
+        "source": "coach", "verified_by": None, "prompt_ref": None, "llm_fallback": True,
+        "model": None,
     }  # fmt: skip
     assert report["policy"] == {
         "level": policy(pol)["level"],
@@ -784,3 +786,11 @@ def test_every_built_in_text_passes_the_sentence_checks(rules, judge, pol, lang)
 def test_numbers_in_reads_digits_and_number_words(text, want):
     got = [(h.text, h.value, h.unit) for h in numbers_in(text)]
     assert got == [(t, float(v), u) for t, v, u in want]
+
+
+def test_schema_version_follows_the_contract():
+    """合約 C1 升版（ROY-727：1.0 → 1.1）時，D6a 寫的 schema_version 要跟著改，不然報告整份驗不過。"""
+    schema = json.loads(
+        (contracts.contracts_dir() / "schema/report.schema.json").read_text("utf-8")
+    )
+    assert SCHEMA_VERSION == schema["$defs"]["Report"]["properties"]["schema_version"]["const"]

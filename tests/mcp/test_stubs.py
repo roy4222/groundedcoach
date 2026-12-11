@@ -141,9 +141,12 @@ def test_stubs_return_contract_examples(stubs_on, servers):
             prompt = await c.get_prompt(
                 "coach_report", {"session_id": "s1", "user_id": "demo_user"}
             )
-            return reps.data, keyframes.data, _json(claim), profile, prompt
+            metas = [reps.meta, keyframes.meta, claim.meta, profile[0].meta, prompt.meta]
+            return reps.data, keyframes.data, _json(claim), profile, prompt, metas
 
-    reps, keyframes, claim, profile, prompt = anyio.run(go)
+    reps, keyframes, claim, profile, prompt, metas = anyio.run(go)
+    # 回應本身也標 stub（D1d 從這裡填 mcp_call 事件的 stub；ROY-727）
+    assert [(m or {}).get("stub") for m in metas] == [True] * 5
     assert reps == contracts.load_example(_entry(table, "session_get_rep_table").example)
     assert keyframes == contracts.load_example(_entry(table, "vision_get_keyframes").example)
     assert claim == stub_payload(_entry(table, "verifier_check_claim")).data
@@ -236,10 +239,12 @@ def test_half_real_server_keeps_the_list_complete(stubs_on, servers):
         async with Client(main) as c:
             tools = {t.name: t for t in await c.list_tools()}
             real = await c.call_tool("profile_get", {"user_id": "demo_user"})
-            return tools, real.data
+            fake = await c.call_tool("profile_save", {"user_id": "demo_user", "profile": {}})
+            return tools, real.data, real.meta, fake.meta
 
-    tools, real = anyio.run(go)
+    tools, real, real_meta, fake_meta = anyio.run(go)
     assert real == {"user_id": "demo_user", "level": "advanced", "is_default": False}
+    assert "stub" not in (real_meta or {}) and fake_meta["stub"] is True  # 真的回應不標
     assert tools["profile_get"].meta["stub"] is False  # client 從 _meta 也看得到
     assert tools["profile_save"].meta["stub"] is True
 

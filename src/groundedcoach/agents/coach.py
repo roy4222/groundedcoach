@@ -19,7 +19,8 @@
 - 出現規則代號、特徵名、旗標、退件原因（清單由規則檔與退件原因組成），或其他底線代號
 - 有旗標或被退的下時，用了「完美」這類泛稱讚
 有傷病的提醒句（policy 的 cautions）由程式保證：模型寫的句子裡沒有，就補在句尾。
-語言模型壞掉（逾時、格式錯、沒金鑰）也有報告：全部用內建訊息，meta.llm_fallback 是 true。
+語言模型壞掉（逾時、格式錯、沒金鑰）也有報告：全部用內建訊息，meta.llm_fallback 是 true、meta.model 是 null。
+語言模型有回答時，meta.model 記實際回答的那顆（主用或備援的 id）。
 
 不放進給語言模型的訊息：使用者背景（身高、體重…）、user_id、session_id。
 """
@@ -129,6 +130,7 @@ class CoachResult:
     messages: list[dict[str, Any]] | None = None  # 送給語言模型的訊息
     prompt_ref: str | None = None
     llm_fallback: bool = True
+    model: str | None = None  # 實際回答的語言模型 id（主用或備援）；llm_fallback 時 None
     rejections: list[Rejection] = field(default_factory=list)
 
 
@@ -502,6 +504,7 @@ async def write_report(
             removed = applied.removed
             result.rejections = applied.rejections
             result.llm_fallback = False
+            result.model = reply.model
 
     result.report = draft.to_report(
         removed=removed,
@@ -511,6 +514,7 @@ async def write_report(
             "verified_by": None,
             "prompt_ref": prompt_ref,
             "llm_fallback": result.llm_fallback,
+            "model": result.model,
         },
         job_id=job_id,
     )
