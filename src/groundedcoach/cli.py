@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TypeVar
 
 from groundedcoach.config import Settings, load_settings
+from groundedcoach.counting.calibration import load_calibration
 from groundedcoach.counting.rules import exercise_rules_path, load_exercise
 from groundedcoach.counting.session import read_session
 from groundedcoach.errors import GCError
@@ -77,7 +78,8 @@ def cmd_analyze(args) -> int:
     settings = _settings(args)
     if args.print_ort_config:
         print(ort_config_line(settings), flush=True)  # 印完繼續
-    _usage(load_exercise, args.exercise, settings.exercises_dir)  # 固定順序：先規則檔
+    rules = _usage(load_exercise, args.exercise, settings.exercises_dir)  # 固定順序：先規則檔
+    _usage(load_calibration, rules, settings.exercises_dir)  # 和它的校正紀錄（ROY-714）
     info = _usage(probe, Path(args.video))  # 再影片
     pose_model = _usage(make_pose_model, settings, info.fps)
     res = analyze_video(

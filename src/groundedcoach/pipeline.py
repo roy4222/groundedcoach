@@ -19,6 +19,7 @@ from pathlib import Path
 import numpy as np
 
 from groundedcoach.config import Settings
+from groundedcoach.counting.calibration import apply_backend, load_calibration
 from groundedcoach.counting.features import counter_feature, frame_features
 from groundedcoach.counting.rep_table import build_rep_row, rows_to_csv
 from groundedcoach.counting.rules import ExerciseRules, load_exercise
@@ -92,10 +93,12 @@ def analyze_video(
     """pose_model 只用一次：一支影片一個後端（tracker 有狀態），用完就 close。"""
     video = Path(video)
     rules: ExerciseRules = load_exercise(exercise, settings.exercises_dir)  # 先規則檔，再影片
+    calibration = load_calibration(rules, settings.exercises_dir)
     info = probe(video)
     if pose_model is None:
         pose_model = make_pose_model(settings, info.fps)
     model_meta = pose_model.meta()
+    rules = apply_backend(rules, calibration, model_meta.get("pose"))  # 這個後端的門檻（ROY-714）
     counter = RepCounter(rules, counter_mode)
     conf_min = float(rules.counter["conf_min"])
     session_id = new_session_id(video)

@@ -6,8 +6,9 @@
 |---|---|---|
 | `rules.json` | 是 | 期中已有；新動作由 D12a–d 填 |
 | `questions.json` | 否（沒有＝題目清單是空的） | X5（彎舉）、D12a–d |
+| `calibration.json` | 否（沒有＝照 `rules.json` 的門檻） | 校正的票（X2、ROY-714） |
 
-這份文件定兩個檔的格式。其他票只填內容，不改格式。
+這份文件定這三個檔的格式（`calibration.json` 一節是 ROY-714 補的）。其他票只填內容，不改格式。
 檢查一律跑：
 
 ```bash
@@ -82,6 +83,37 @@ repo 裡每個動作資料夾都要過這個檢查（`tests/standards/test_loade
 | `noul`（是非） | `null`，或只有 `true`、`false` 兩個鍵的物件 | `{"true": "三個關節都看得到", "false": "有關節被擋住"}` |
 | `choice`（單選） | 至少 2 個選項的物件；鍵是選項代號（`^[a-z][a-z0-9_]*$`），值是說明或 `null` | `{"none": null, "slight": null, "large": null, "cannot_tell": null}` |
 | `score`（等級） | 至少 2 個非空字串的清單，由低到高 | `["沒控制", "部分控制", "完全控制"]` |
+
+## `calibration.json`（校正紀錄，可沒有）
+
+PM 12/11：**校正值只寫 `calibration.json`，`rules.json` 不動**（`value` 永遠是提案值，`value_status` 照舊）。
+
+```json
+{
+  "exercise": "bicep_curl",
+  "rules_version": "0.1.0",
+  "rules": [
+    {"rule_id": "upper_arm_swing", "proposed_value": 35, "calibrated": null},
+    {
+      "rule_id": "elbow_flare", "proposed_value": 0.35, "calibrated": null,
+      "by_backend": {
+        "mediapipe": {"value": 0.35, "value_status": "proposed", "evidence": null},
+        "movenet":   {"value": 0.35, "value_status": "proposed", "evidence": null}
+      }
+    }
+  ]
+}
+```
+
+- `rules`：`rules.json` 的每條規則一筆，順序一樣；`proposed_value` 要等於 `rules.json` 的 `value`。
+- `calibrated`：不分後端的校正值，`null` 或 `{"value": 數字, …}`。目前只是紀錄，分析時不換門檻。
+- `by_backend`（ROY-714，可沒有）：每個姿勢後端自己的門檻，**分析時會換**。
+  - 鍵是後端名（`GC_POSE_BACKEND` 的值）。用 session 的 `model.pose` 找：先找完全相同的鍵，再找「鍵_」開頭的（`mediapipe_full` → `mediapipe`）。找不到（例：假後端）就用 `rules.json`。
+  - 每筆：`value`、`value_status`（`proposed` 或 `calibrated`）、`evidence`（`calibrated` 時必填：結果頁、commit、日期）。
+  - 規則有 `or` 條件時，每筆也要有 `or`：`[{"feature": …, "value": …}]`，特徵和順序和 `rules.json` 一樣。
+  - 同一條規則 `calibrated` 和 `by_backend` 只能擇一；`rules.json` 的門檻是出處給的（`value_status: source`）就不能分後端。
+- 檢查在 `src/groundedcoach/counting/calibration.py`：版本、規則順序、提案值對不上，或格式不對，分析時就報錯（結束碼 2）。
+  `uv run pytest tests/counting/test_calibration.py -q` 會檢查 repo 裡每個 `calibration.json`。
 
 ## 經 MCP 讀
 
