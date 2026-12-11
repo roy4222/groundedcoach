@@ -200,7 +200,8 @@ def test_cli_missing_model_one_line_exit_2(tmp_path):
                        GC_RUNS_DIR=str(tmp_path / "runs")),
     )  # fmt: skip
     assert r.returncode == 2, r.stderr
-    lines = r.stderr.strip().splitlines()
+    # 去掉 onnxruntime 自己啟動時印的警告（CI 的 Linux runner 會印 GetPciBusId；同 tests/test_cli.py 的 _err_lines）
+    lines = [ln for ln in r.stderr.splitlines() if ln.strip() and "onnxruntime" not in ln]
     assert len(lines) == 1, r.stderr
     assert lines[0].startswith("GCError: mediapipe model not found: ")
     assert "scripts/fetch_pose_models.sh" in lines[0]
