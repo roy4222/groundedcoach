@@ -32,6 +32,15 @@ export function reasonText(t: T, code: string | null | undefined): string | null
   return key in t ? t[key as keyof T] : fill(t.reason_generic, { code })
 }
 
+/**
+ * 這一列被「或」條件觸發時回那個特徵（`or:<feature>` 的 feature），否則 null。
+ * 列上記的是主條件的值：沒過門檻也可能是要改，要寫明是哪個條件觸發的，不然看起來前後矛盾。
+ */
+export function orTriggerOf(c: Check): string | null {
+  const m = /^or:(.+)$/.exec(c.rule.triggered_by ?? '')
+  return m ? m[1]! : null
+}
+
 const OUTCOME: Record<Check['outcome'], StatusKind> = { ok: 'ok', fix: 'fix', undecidable: 'unknown' }
 const num = (v: number) => String(Number(v.toFixed(2)))
 
@@ -90,6 +99,7 @@ export function CheckRow({ check: c, report, highlighted }: { check: Check; repo
   const r = c.rule
   const tag = r.value_status === 'source' ? null : t[`status_${r.value_status}`]
   const reason = reasonText(t, c.cross_check.reason_code ?? r.null_reason)
+  const orFeature = orTriggerOf(c)
   return (
     <li
       ref={ref}
@@ -114,6 +124,11 @@ export function CheckRow({ check: c, report, highlighted }: { check: Check; repo
           {tag && (
             <span data-value-status={r.value_status} className="ml-(--gc-space-1) rounded-sm border border-dashed border-(--gc-muted) px-1 text-(length:--gc-text-xs) text-(--gc-muted)">
               {tag}
+            </span>
+          )}
+          {orFeature && (
+            <span data-or-trigger className="block text-(length:--gc-text-xs) text-(--gc-muted)">
+              {fill(t.triggeredByOr, { feature: orFeature })}
             </span>
           )}
         </dd>
