@@ -1,0 +1,686 @@
+{
+  "summary": "You completed 6 counted reps; 1 movement after the set was not counted.",
+  "claims": [
+    {
+      "id": "s1",
+      "text": "You completed 6 counted reps; 1 movement after the set was not counted.",
+      "type": "count",
+      "evidence": [{"rep": 7, "field": "reject_reason", "value": "outside_set"}],
+      "rule_id": null,
+      "joint": null,
+      "required_view": null,
+      "section": "overview",
+      "check_ids": [],
+      "basis": {"kind": "count", "rule": null, "model": null},
+      "keyframes": [],
+      "certainty": "firm",
+      "rank_reason": null,
+      "verifier": {"status": "verified", "inner_verdict": "supported", "check": "count", "reason": null, "reason_code": null, "original_text": null}
+    },
+    {
+      "id": "s2",
+      "text": "We could not confirm the torso swing on reps 4 to 6 from the video.",
+      "type": "form",
+      "evidence": [{"rep": 4, "field": "trunk_swing_deg", "value": 12.6}, {"rep": 5, "field": "trunk_swing_deg", "value": 14.2}],
+      "rule_id": "trunk_swing",
+      "joint": "trunk",
+      "required_view": ["side", "34"],
+      "section": "to_fix",
+      "check_ids": ["r4:trunk_swing", "r5:trunk_swing", "r6:trunk_swing"],
+      "basis": {
+        "kind": "both",
+        "rule": {"rule_id": "trunk_swing", "feature": "trunk_swing_deg", "op": ">", "threshold": 10, "value": 14.2, "triggered_by": "primary", "value_status": "proposed", "source_url": "https://arxiv.org/abs/2006.11718"},
+        "model": {
+          "provider": "openrouter",
+          "model": "typesafe/jev-1",
+          "question_id": "q_trunk_swing",
+          "question_text": "Is the torso swinging to help lift the weight?",
+          "choice": "true",
+          "probabilities": {"true": 0.55, "false": 0.45},
+          "confidence": 0.74,
+          "threshold": 0.7
+        }
+      },
+      "keyframes": ["rep5_mid"],
+      "certainty": "suggestion",
+      "rank_reason": {"severity": "medium", "n_reps": 3, "priority_joint": true},
+      "verifier": {"status": "undecidable", "inner_verdict": "unsupported", "check": "cross_model", "reason": "The decision model probability 0.55 is between 0.3 and 0.7.", "reason_code": "model_uncertain", "original_text": null}
+    },
+    {
+      "id": "s3",
+      "text": "Lower the weight more slowly: rep 5 came down in 0.74 seconds.",
+      "type": "tempo",
+      "evidence": [{"rep": 5, "field": "flags", "value": "eccentric_fast"}],
+      "rule_id": "eccentric_fast",
+      "joint": "elbow",
+      "required_view": null,
+      "section": "to_fix",
+      "check_ids": ["r5:eccentric_fast"],
+      "basis": {
+        "kind": "rule",
+        "rule": {"rule_id": "eccentric_fast", "feature": "eccentric_sec", "op": "<", "threshold": 0.8, "value": 0.74, "triggered_by": "primary", "value_status": "proposed", "source_url": "https://arxiv.org/abs/2006.11718"},
+        "model": null
+      },
+      "keyframes": ["rep5_top", "rep5_bottom"],
+      "certainty": "suggestion",
+      "rank_reason": {"severity": "low", "n_reps": 1, "priority_joint": false},
+      "verifier": {"status": "verified", "inner_verdict": "supported", "check": "rule_exists", "reason": null, "reason_code": null, "original_text": null}
+    },
+    {
+      "id": "s4",
+      "text": "You bent your elbow all the way up on the first four reps.",
+      "type": "encouragement",
+      "evidence": [{"rep": 1, "field": "min_elbow", "value": 48.0}, {"rep": 2, "field": "min_elbow", "value": 50.5}, {"rep": 3, "field": "min_elbow", "value": 52.0}, {"rep": 4, "field": "min_elbow", "value": 55.4}],
+      "rule_id": null,
+      "joint": "elbow",
+      "required_view": null,
+      "section": "did_well",
+      "check_ids": [],
+      "basis": {"kind": "none", "rule": null, "model": null},
+      "keyframes": [],
+      "certainty": "firm",
+      "rank_reason": null,
+      "verifier": {"status": "verified", "inner_verdict": "supported", "check": "count", "reason": null, "reason_code": null, "original_text": null}
+    },
+    {
+      "id": "s5",
+      "text": "Next set: keep your elbows pinned and your torso still. Rest 90 seconds first.",
+      "type": "form",
+      "evidence": [{"rep": 4, "field": "trunk_swing_deg", "value": 12.6}, {"rep": 5, "field": "trunk_swing_deg", "value": 14.2}],
+      "rule_id": "trunk_swing",
+      "joint": "trunk",
+      "required_view": ["side", "34"],
+      "section": "next_set",
+      "check_ids": [],
+      "basis": {
+        "kind": "rule",
+        "rule": {"rule_id": "trunk_swing", "feature": "trunk_swing_deg", "op": ">", "threshold": 10, "value": 12.6, "triggered_by": "primary", "value_status": "proposed", "source_url": "https://arxiv.org/abs/2006.11718"},
+        "model": null
+      },
+      "keyframes": [],
+      "certainty": "suggestion",
+      "rank_reason": null,
+      "verifier": {"status": "verified", "inner_verdict": "supported", "check": "rule_exists", "reason": null, "reason_code": null, "original_text": null}
+    }
+  ],
+  "cannot_judge": [{"topic": "elbow_flare", "reason": "Elbow flare needs a front view; this video is a three-quarter view."}, {"topic": "grip_type", "reason": "The pose model has no finger points."}],
+  "next_set_tip": "Next set: keep your elbows pinned and your torso still. Rest 90 seconds first.",
+  "lang": "en",
+  "schema_version": "1.0",
+  "session_id": "demo-bicep-0001",
+  "user_id": "demo-user",
+  "exercise": "bicep_curl",
+  "trace": {
+    "job_id": "job-demo-0001",
+    "total_ms": 23975,
+    "stages": [
+      {"id": "upload", "name": {"en": "Upload", "zh": "上傳"}, "state": "done", "started_at": "2026-12-11T09:29:20.000+08:00", "ms": 820, "progress": null, "mcp_tool": null, "tool_calls": [], "error": null},
+      {"id": "ingest", "name": {"en": "Read video", "zh": "讀影片"}, "state": "done", "started_at": "2026-12-11T09:29:20.820+08:00", "ms": 310, "progress": null, "mcp_tool": null, "tool_calls": [], "error": null},
+      {
+        "id": "pose",
+        "name": {"en": "Pose", "zh": "骨架"},
+        "state": "done",
+        "started_at": "2026-12-11T09:29:21.130+08:00",
+        "ms": 8420,
+        "progress": null,
+        "mcp_tool": "vision_pose_video",
+        "tool_calls": [{"kind": "tool", "name": "vision_pose_video", "ms": 8300, "ok": true, "stub": false}],
+        "error": null
+      },
+      {"id": "count", "name": {"en": "Count reps", "zh": "計次"}, "state": "done", "started_at": "2026-12-11T09:29:29.550+08:00", "ms": 95, "progress": null, "mcp_tool": null, "tool_calls": [], "error": null},
+      {
+        "id": "standards",
+        "name": {"en": "Standards", "zh": "動作標準"},
+        "state": "done",
+        "started_at": "2026-12-11T09:29:29.645+08:00",
+        "ms": 140,
+        "progress": null,
+        "mcp_tool": "standards_get_rules",
+        "tool_calls": [{"kind": "resource", "name": "standards://bicep_curl/rules", "ms": 35, "ok": true, "stub": false}],
+        "error": null
+      },
+      {
+        "id": "judge",
+        "name": {"en": "Form judge", "zh": "決策模型"},
+        "state": "done",
+        "started_at": "2026-12-11T09:29:29.785+08:00",
+        "ms": 9650,
+        "progress": {"current": 6, "total": 6},
+        "mcp_tool": "judge_ask",
+        "tool_calls": [
+          {"kind": "tool", "name": "judge_ask", "ms": 1580, "ok": true, "stub": false},
+          {"kind": "tool", "name": "judge_ask", "ms": 1580, "ok": true, "stub": false},
+          {"kind": "tool", "name": "judge_ask", "ms": 1580, "ok": true, "stub": false},
+          {"kind": "tool", "name": "judge_ask", "ms": 1580, "ok": true, "stub": false},
+          {"kind": "tool", "name": "judge_ask", "ms": 1580, "ok": true, "stub": false},
+          {"kind": "tool", "name": "judge_ask", "ms": 1580, "ok": true, "stub": false}
+        ],
+        "error": null
+      },
+      {
+        "id": "coach",
+        "name": {"en": "Coach", "zh": "教練"},
+        "state": "done",
+        "started_at": "2026-12-11T09:29:39.435+08:00",
+        "ms": 4100,
+        "progress": null,
+        "mcp_tool": "coach_write_report",
+        "tool_calls": [{"kind": "prompt", "name": "coach_report_prompt", "ms": 12, "ok": true, "stub": false}, {"kind": "tool", "name": "coach_write_report", "ms": 4020, "ok": true, "stub": false}],
+        "error": null
+      },
+      {
+        "id": "verify",
+        "name": {"en": "Verify", "zh": "查核"},
+        "state": "done",
+        "started_at": "2026-12-11T09:29:43.535+08:00",
+        "ms": 380,
+        "progress": null,
+        "mcp_tool": "verifier_check_claims",
+        "tool_calls": [{"kind": "tool", "name": "verifier_check_claims", "ms": 340, "ok": true, "stub": false}],
+        "error": null
+      },
+      {"id": "system1", "name": {"en": "System 1 compare", "zh": "System 1 對照"}, "state": "skipped", "started_at": null, "ms": null, "progress": null, "mcp_tool": null, "tool_calls": [], "error": null},
+      {"id": "persist", "name": {"en": "Save"}, "state": "done", "started_at": "2026-12-11T09:29:43.915+08:00", "ms": 60, "progress": null, "mcp_tool": null, "tool_calls": [], "error": null}
+    ]
+  },
+  "system1": null,
+  "removed": [],
+  "omitted": [{"rule_id": "upper_arm_swing", "check_ids": ["r5:upper_arm_swing"], "reason": "over_quota"}],
+  "errors": [],
+  "meta": {"source": "coach", "verified_by": "verifier", "prompt_ref": "coach_report_v2", "llm_fallback": false},
+  "policy": {"level": "beginner", "max_to_fix": 2},
+  "sections": {
+    "overview": {"sentence_id": "s1", "reps_counted": 6, "reps_rejected": 1, "view": "34", "duration_sec": 21.0, "framing_ok": true},
+    "to_fix": ["s2", "s3"],
+    "did_well": "s4",
+    "next_set": {"sentence_id": "s5", "focus_rule_id": "eccentric_fast", "rest_sec": 90, "rest_basis": "Hypertrophy range, moderate load: 60-120 s (NSCA); proposed value."}
+  },
+  "reps": [
+    {
+      "rep": 1,
+      "status": "ok",
+      "n_issues": 0,
+      "checks": [
+        {
+          "check_id": "r1:upper_arm_swing",
+          "rep": 1,
+          "rule_id": "upper_arm_swing",
+          "label": "Upper arm swing",
+          "rule": {"feature": "upper_arm_range_deg", "op": ">", "threshold": 35, "value": 18.0, "unit": "deg", "value_status": "source", "flagged": false, "triggered_by": null, "null_reason": null},
+          "model": {
+            "provider": "openrouter",
+            "model": "typesafe/jev-1",
+            "question_id": "q_upper_arm_swing",
+            "question_text": "Does the upper arm move forward or back during the curl?",
+            "choice": "false",
+            "probabilities": {"true": 0.12, "false": 0.88},
+            "probability": 0.12,
+            "threshold_yes": 0.7,
+            "threshold_no": 0.3,
+            "verdict": "no",
+            "judgeable": true,
+            "used_frames": ["rep1_bottom", "rep1_mid", "rep1_top"]
+          },
+          "cross_check": {"status": "agree", "reason_code": null, "can_say": true},
+          "outcome": "ok",
+          "source": {"title": "Pose Trainer: Correcting Exercise Posture using Pose Estimation", "url": "https://arxiv.org/abs/2006.11718", "accessed": "2026-12-10"},
+          "keyframes": ["rep1_bottom", "rep1_mid", "rep1_top"]
+        },
+        {
+          "check_id": "r1:trunk_swing",
+          "rep": 1,
+          "rule_id": "trunk_swing",
+          "label": "Torso swing",
+          "rule": {"feature": "trunk_swing_deg", "op": ">", "threshold": 10, "value": 4.1, "unit": "deg", "value_status": "proposed", "flagged": false, "triggered_by": null, "null_reason": null},
+          "model": {
+            "provider": "openrouter",
+            "model": "typesafe/jev-1",
+            "question_id": "q_trunk_swing",
+            "question_text": "Is the torso swinging to help lift the weight?",
+            "choice": "false",
+            "probabilities": {"true": 0.12, "false": 0.88},
+            "probability": 0.12,
+            "threshold_yes": 0.7,
+            "threshold_no": 0.3,
+            "verdict": "no",
+            "judgeable": true,
+            "used_frames": ["rep1_bottom", "rep1_mid", "rep1_top"]
+          },
+          "cross_check": {"status": "agree", "reason_code": null, "can_say": true},
+          "outcome": "ok",
+          "source": {"title": "Pose Trainer: Correcting Exercise Posture using Pose Estimation", "url": "https://arxiv.org/abs/2006.11718", "accessed": "2026-12-10"},
+          "keyframes": ["rep1_bottom", "rep1_mid", "rep1_top"]
+        },
+        {
+          "check_id": "r1:elbow_flare",
+          "rep": 1,
+          "rule_id": "elbow_flare",
+          "label": "Elbow flare",
+          "rule": {"feature": "elbow_hip_dx_norm_max", "op": ">", "threshold": 0.35, "value": null, "unit": "torso_len", "value_status": "proposed", "flagged": null, "triggered_by": null, "null_reason": "view_not_supported"},
+          "model": null,
+          "cross_check": {"status": "not_visible", "reason_code": "view_not_supported", "can_say": false},
+          "outcome": "undecidable",
+          "source": {"title": "Pose Trainer: Correcting Exercise Posture using Pose Estimation", "url": "https://arxiv.org/abs/2006.11718", "accessed": "2026-12-10"},
+          "keyframes": ["rep1_bottom", "rep1_mid", "rep1_top"]
+        },
+        {
+          "check_id": "r1:eccentric_fast",
+          "rep": 1,
+          "rule_id": "eccentric_fast",
+          "label": "Lowering speed",
+          "rule": {"feature": "eccentric_sec", "op": "<", "threshold": 0.8, "value": 1.42, "unit": "sec", "value_status": "proposed", "flagged": false, "triggered_by": null, "null_reason": null},
+          "model": null,
+          "cross_check": {"status": "no_model_result", "reason_code": null, "can_say": true},
+          "outcome": "ok",
+          "source": {"title": "Pose Trainer: Correcting Exercise Posture using Pose Estimation", "url": "https://arxiv.org/abs/2006.11718", "accessed": "2026-12-10"},
+          "keyframes": ["rep1_bottom", "rep1_mid", "rep1_top"]
+        }
+      ]
+    },
+    {
+      "rep": 2,
+      "status": "ok",
+      "n_issues": 0,
+      "checks": [
+        {
+          "check_id": "r2:upper_arm_swing",
+          "rep": 2,
+          "rule_id": "upper_arm_swing",
+          "label": "Upper arm swing",
+          "rule": {"feature": "upper_arm_range_deg", "op": ">", "threshold": 35, "value": 21.5, "unit": "deg", "value_status": "source", "flagged": false, "triggered_by": null, "null_reason": null},
+          "model": {
+            "provider": "openrouter",
+            "model": "typesafe/jev-1",
+            "question_id": "q_upper_arm_swing",
+            "question_text": "Does the upper arm move forward or back during the curl?",
+            "choice": "false",
+            "probabilities": {"true": 0.12, "false": 0.88},
+            "probability": 0.12,
+            "threshold_yes": 0.7,
+            "threshold_no": 0.3,
+            "verdict": "no",
+            "judgeable": true,
+            "used_frames": ["rep2_bottom", "rep2_mid", "rep2_top"]
+          },
+          "cross_check": {"status": "agree", "reason_code": null, "can_say": true},
+          "outcome": "ok",
+          "source": {"title": "Pose Trainer: Correcting Exercise Posture using Pose Estimation", "url": "https://arxiv.org/abs/2006.11718", "accessed": "2026-12-10"},
+          "keyframes": ["rep2_bottom", "rep2_mid", "rep2_top"]
+        },
+        {
+          "check_id": "r2:trunk_swing",
+          "rep": 2,
+          "rule_id": "trunk_swing",
+          "label": "Torso swing",
+          "rule": {"feature": "trunk_swing_deg", "op": ">", "threshold": 10, "value": 5.0, "unit": "deg", "value_status": "proposed", "flagged": false, "triggered_by": null, "null_reason": null},
+          "model": {
+            "provider": "openrouter",
+            "model": "typesafe/jev-1",
+            "question_id": "q_trunk_swing",
+            "question_text": "Is the torso swinging to help lift the weight?",
+            "choice": "false",
+            "probabilities": {"true": 0.12, "false": 0.88},
+            "probability": 0.12,
+            "threshold_yes": 0.7,
+            "threshold_no": 0.3,
+            "verdict": "no",
+            "judgeable": true,
+            "used_frames": ["rep2_bottom", "rep2_mid", "rep2_top"]
+          },
+          "cross_check": {"status": "agree", "reason_code": null, "can_say": true},
+          "outcome": "ok",
+          "source": {"title": "Pose Trainer: Correcting Exercise Posture using Pose Estimation", "url": "https://arxiv.org/abs/2006.11718", "accessed": "2026-12-10"},
+          "keyframes": ["rep2_bottom", "rep2_mid", "rep2_top"]
+        },
+        {
+          "check_id": "r2:elbow_flare",
+          "rep": 2,
+          "rule_id": "elbow_flare",
+          "label": "Elbow flare",
+          "rule": {"feature": "elbow_hip_dx_norm_max", "op": ">", "threshold": 0.35, "value": null, "unit": "torso_len", "value_status": "proposed", "flagged": null, "triggered_by": null, "null_reason": "view_not_supported"},
+          "model": null,
+          "cross_check": {"status": "not_visible", "reason_code": "view_not_supported", "can_say": false},
+          "outcome": "undecidable",
+          "source": {"title": "Pose Trainer: Correcting Exercise Posture using Pose Estimation", "url": "https://arxiv.org/abs/2006.11718", "accessed": "2026-12-10"},
+          "keyframes": ["rep2_bottom", "rep2_mid", "rep2_top"]
+        },
+        {
+          "check_id": "r2:eccentric_fast",
+          "rep": 2,
+          "rule_id": "eccentric_fast",
+          "label": "Lowering speed",
+          "rule": {"feature": "eccentric_sec", "op": "<", "threshold": 0.8, "value": 1.35, "unit": "sec", "value_status": "proposed", "flagged": false, "triggered_by": null, "null_reason": null},
+          "model": null,
+          "cross_check": {"status": "no_model_result", "reason_code": null, "can_say": true},
+          "outcome": "ok",
+          "source": {"title": "Pose Trainer: Correcting Exercise Posture using Pose Estimation", "url": "https://arxiv.org/abs/2006.11718", "accessed": "2026-12-10"},
+          "keyframes": ["rep2_bottom", "rep2_mid", "rep2_top"]
+        }
+      ]
+    },
+    {
+      "rep": 3,
+      "status": "ok",
+      "n_issues": 0,
+      "checks": [
+        {
+          "check_id": "r3:upper_arm_swing",
+          "rep": 3,
+          "rule_id": "upper_arm_swing",
+          "label": "Upper arm swing",
+          "rule": {"feature": "upper_arm_range_deg", "op": ">", "threshold": 35, "value": 24.0, "unit": "deg", "value_status": "source", "flagged": false, "triggered_by": null, "null_reason": null},
+          "model": {
+            "provider": "openrouter",
+            "model": "typesafe/jev-1",
+            "question_id": "q_upper_arm_swing",
+            "question_text": "Does the upper arm move forward or back during the curl?",
+            "choice": "false",
+            "probabilities": {"true": 0.12, "false": 0.88},
+            "probability": 0.12,
+            "threshold_yes": 0.7,
+            "threshold_no": 0.3,
+            "verdict": "no",
+            "judgeable": true,
+            "used_frames": ["rep3_bottom", "rep3_mid", "rep3_top"]
+          },
+          "cross_check": {"status": "agree", "reason_code": null, "can_say": true},
+          "outcome": "ok",
+          "source": {"title": "Pose Trainer: Correcting Exercise Posture using Pose Estimation", "url": "https://arxiv.org/abs/2006.11718", "accessed": "2026-12-10"},
+          "keyframes": ["rep3_bottom", "rep3_mid", "rep3_top"]
+        },
+        {
+          "check_id": "r3:trunk_swing",
+          "rep": 3,
+          "rule_id": "trunk_swing",
+          "label": "Torso swing",
+          "rule": {"feature": "trunk_swing_deg", "op": ">", "threshold": 10, "value": 7.9, "unit": "deg", "value_status": "proposed", "flagged": false, "triggered_by": null, "null_reason": null},
+          "model": {
+            "provider": "openrouter",
+            "model": "typesafe/jev-1",
+            "question_id": "q_trunk_swing",
+            "question_text": "Is the torso swinging to help lift the weight?",
+            "choice": "false",
+            "probabilities": {"true": 0.12, "false": 0.88},
+            "probability": 0.12,
+            "threshold_yes": 0.7,
+            "threshold_no": 0.3,
+            "verdict": "no",
+            "judgeable": true,
+            "used_frames": ["rep3_bottom", "rep3_mid", "rep3_top"]
+          },
+          "cross_check": {"status": "agree", "reason_code": null, "can_say": true},
+          "outcome": "ok",
+          "source": {"title": "Pose Trainer: Correcting Exercise Posture using Pose Estimation", "url": "https://arxiv.org/abs/2006.11718", "accessed": "2026-12-10"},
+          "keyframes": ["rep3_bottom", "rep3_mid", "rep3_top"]
+        },
+        {
+          "check_id": "r3:elbow_flare",
+          "rep": 3,
+          "rule_id": "elbow_flare",
+          "label": "Elbow flare",
+          "rule": {"feature": "elbow_hip_dx_norm_max", "op": ">", "threshold": 0.35, "value": null, "unit": "torso_len", "value_status": "proposed", "flagged": null, "triggered_by": null, "null_reason": "view_not_supported"},
+          "model": null,
+          "cross_check": {"status": "not_visible", "reason_code": "view_not_supported", "can_say": false},
+          "outcome": "undecidable",
+          "source": {"title": "Pose Trainer: Correcting Exercise Posture using Pose Estimation", "url": "https://arxiv.org/abs/2006.11718", "accessed": "2026-12-10"},
+          "keyframes": ["rep3_bottom", "rep3_mid", "rep3_top"]
+        },
+        {
+          "check_id": "r3:eccentric_fast",
+          "rep": 3,
+          "rule_id": "eccentric_fast",
+          "label": "Lowering speed",
+          "rule": {"feature": "eccentric_sec", "op": "<", "threshold": 0.8, "value": 1.21, "unit": "sec", "value_status": "proposed", "flagged": false, "triggered_by": null, "null_reason": null},
+          "model": null,
+          "cross_check": {"status": "no_model_result", "reason_code": null, "can_say": true},
+          "outcome": "ok",
+          "source": {"title": "Pose Trainer: Correcting Exercise Posture using Pose Estimation", "url": "https://arxiv.org/abs/2006.11718", "accessed": "2026-12-10"},
+          "keyframes": ["rep3_bottom", "rep3_mid", "rep3_top"]
+        }
+      ]
+    },
+    {
+      "rep": 4,
+      "status": "undecidable",
+      "n_issues": 0,
+      "checks": [
+        {
+          "check_id": "r4:upper_arm_swing",
+          "rep": 4,
+          "rule_id": "upper_arm_swing",
+          "label": "Upper arm swing",
+          "rule": {"feature": "upper_arm_range_deg", "op": ">", "threshold": 35, "value": 31.0, "unit": "deg", "value_status": "source", "flagged": false, "triggered_by": null, "null_reason": null},
+          "model": {
+            "provider": "openrouter",
+            "model": "typesafe/jev-1",
+            "question_id": "q_upper_arm_swing",
+            "question_text": "Does the upper arm move forward or back during the curl?",
+            "choice": "false",
+            "probabilities": {"true": 0.12, "false": 0.88},
+            "probability": 0.12,
+            "threshold_yes": 0.7,
+            "threshold_no": 0.3,
+            "verdict": "no",
+            "judgeable": true,
+            "used_frames": ["rep4_bottom", "rep4_mid", "rep4_top"]
+          },
+          "cross_check": {"status": "agree", "reason_code": null, "can_say": true},
+          "outcome": "ok",
+          "source": {"title": "Pose Trainer: Correcting Exercise Posture using Pose Estimation", "url": "https://arxiv.org/abs/2006.11718", "accessed": "2026-12-10"},
+          "keyframes": ["rep4_bottom", "rep4_mid", "rep4_top"]
+        },
+        {
+          "check_id": "r4:trunk_swing",
+          "rep": 4,
+          "rule_id": "trunk_swing",
+          "label": "Torso swing",
+          "rule": {"feature": "trunk_swing_deg", "op": ">", "threshold": 10, "value": 12.6, "unit": "deg", "value_status": "proposed", "flagged": true, "triggered_by": "primary", "null_reason": null},
+          "model": {
+            "provider": "openrouter",
+            "model": "typesafe/jev-1",
+            "question_id": "q_trunk_swing",
+            "question_text": "Is the torso swinging to help lift the weight?",
+            "choice": "true",
+            "probabilities": {"true": 0.55, "false": 0.45},
+            "probability": 0.55,
+            "threshold_yes": 0.7,
+            "threshold_no": 0.3,
+            "verdict": "uncertain",
+            "judgeable": true,
+            "used_frames": ["rep4_bottom", "rep4_mid", "rep4_top"]
+          },
+          "cross_check": {"status": "rule_only", "reason_code": "model_uncertain", "can_say": false},
+          "outcome": "undecidable",
+          "source": {"title": "Pose Trainer: Correcting Exercise Posture using Pose Estimation", "url": "https://arxiv.org/abs/2006.11718", "accessed": "2026-12-10"},
+          "keyframes": ["rep4_bottom", "rep4_mid", "rep4_top"]
+        },
+        {
+          "check_id": "r4:elbow_flare",
+          "rep": 4,
+          "rule_id": "elbow_flare",
+          "label": "Elbow flare",
+          "rule": {"feature": "elbow_hip_dx_norm_max", "op": ">", "threshold": 0.35, "value": null, "unit": "torso_len", "value_status": "proposed", "flagged": null, "triggered_by": null, "null_reason": "view_not_supported"},
+          "model": null,
+          "cross_check": {"status": "not_visible", "reason_code": "view_not_supported", "can_say": false},
+          "outcome": "undecidable",
+          "source": {"title": "Pose Trainer: Correcting Exercise Posture using Pose Estimation", "url": "https://arxiv.org/abs/2006.11718", "accessed": "2026-12-10"},
+          "keyframes": ["rep4_bottom", "rep4_mid", "rep4_top"]
+        },
+        {
+          "check_id": "r4:eccentric_fast",
+          "rep": 4,
+          "rule_id": "eccentric_fast",
+          "label": "Lowering speed",
+          "rule": {"feature": "eccentric_sec", "op": "<", "threshold": 0.8, "value": 0.92, "unit": "sec", "value_status": "proposed", "flagged": false, "triggered_by": null, "null_reason": null},
+          "model": null,
+          "cross_check": {"status": "no_model_result", "reason_code": null, "can_say": true},
+          "outcome": "ok",
+          "source": {"title": "Pose Trainer: Correcting Exercise Posture using Pose Estimation", "url": "https://arxiv.org/abs/2006.11718", "accessed": "2026-12-10"},
+          "keyframes": ["rep4_bottom", "rep4_mid", "rep4_top"]
+        }
+      ]
+    },
+    {
+      "rep": 5,
+      "status": "fix",
+      "n_issues": 2,
+      "checks": [
+        {
+          "check_id": "r5:upper_arm_swing",
+          "rep": 5,
+          "rule_id": "upper_arm_swing",
+          "label": "Upper arm swing",
+          "rule": {"feature": "upper_arm_range_deg", "op": ">", "threshold": 35, "value": 38.5, "unit": "deg", "value_status": "source", "flagged": true, "triggered_by": "primary", "null_reason": null},
+          "model": {
+            "provider": "openrouter",
+            "model": "typesafe/jev-1",
+            "question_id": "q_upper_arm_swing",
+            "question_text": "Does the upper arm move forward or back during the curl?",
+            "choice": "true",
+            "probabilities": {"true": 0.86, "false": 0.14},
+            "probability": 0.86,
+            "threshold_yes": 0.7,
+            "threshold_no": 0.3,
+            "verdict": "yes",
+            "judgeable": true,
+            "used_frames": ["rep5_bottom", "rep5_mid", "rep5_top"]
+          },
+          "cross_check": {"status": "agree", "reason_code": null, "can_say": true},
+          "outcome": "fix",
+          "source": {"title": "Pose Trainer: Correcting Exercise Posture using Pose Estimation", "url": "https://arxiv.org/abs/2006.11718", "accessed": "2026-12-10"},
+          "keyframes": ["rep5_bottom", "rep5_mid", "rep5_top"]
+        },
+        {
+          "check_id": "r5:trunk_swing",
+          "rep": 5,
+          "rule_id": "trunk_swing",
+          "label": "Torso swing",
+          "rule": {"feature": "trunk_swing_deg", "op": ">", "threshold": 10, "value": 14.2, "unit": "deg", "value_status": "proposed", "flagged": true, "triggered_by": "primary", "null_reason": null},
+          "model": {
+            "provider": "openrouter",
+            "model": "typesafe/jev-1",
+            "question_id": "q_trunk_swing",
+            "question_text": "Is the torso swinging to help lift the weight?",
+            "choice": "true",
+            "probabilities": {"true": 0.55, "false": 0.45},
+            "probability": 0.55,
+            "threshold_yes": 0.7,
+            "threshold_no": 0.3,
+            "verdict": "uncertain",
+            "judgeable": true,
+            "used_frames": ["rep5_bottom", "rep5_mid", "rep5_top"]
+          },
+          "cross_check": {"status": "rule_only", "reason_code": "model_uncertain", "can_say": false},
+          "outcome": "undecidable",
+          "source": {"title": "Pose Trainer: Correcting Exercise Posture using Pose Estimation", "url": "https://arxiv.org/abs/2006.11718", "accessed": "2026-12-10"},
+          "keyframes": ["rep5_bottom", "rep5_mid", "rep5_top"]
+        },
+        {
+          "check_id": "r5:elbow_flare",
+          "rep": 5,
+          "rule_id": "elbow_flare",
+          "label": "Elbow flare",
+          "rule": {"feature": "elbow_hip_dx_norm_max", "op": ">", "threshold": 0.35, "value": null, "unit": "torso_len", "value_status": "proposed", "flagged": null, "triggered_by": null, "null_reason": "view_not_supported"},
+          "model": null,
+          "cross_check": {"status": "not_visible", "reason_code": "view_not_supported", "can_say": false},
+          "outcome": "undecidable",
+          "source": {"title": "Pose Trainer: Correcting Exercise Posture using Pose Estimation", "url": "https://arxiv.org/abs/2006.11718", "accessed": "2026-12-10"},
+          "keyframes": ["rep5_bottom", "rep5_mid", "rep5_top"]
+        },
+        {
+          "check_id": "r5:eccentric_fast",
+          "rep": 5,
+          "rule_id": "eccentric_fast",
+          "label": "Lowering speed",
+          "rule": {"feature": "eccentric_sec", "op": "<", "threshold": 0.8, "value": 0.74, "unit": "sec", "value_status": "proposed", "flagged": true, "triggered_by": "primary", "null_reason": null},
+          "model": null,
+          "cross_check": {"status": "no_model_result", "reason_code": null, "can_say": true},
+          "outcome": "fix",
+          "source": {"title": "Pose Trainer: Correcting Exercise Posture using Pose Estimation", "url": "https://arxiv.org/abs/2006.11718", "accessed": "2026-12-10"},
+          "keyframes": ["rep5_bottom", "rep5_mid", "rep5_top"]
+        }
+      ]
+    },
+    {
+      "rep": 6,
+      "status": "undecidable",
+      "n_issues": 0,
+      "checks": [
+        {
+          "check_id": "r6:upper_arm_swing",
+          "rep": 6,
+          "rule_id": "upper_arm_swing",
+          "label": "Upper arm swing",
+          "rule": {"feature": "upper_arm_range_deg", "op": ">", "threshold": 35, "value": 29.0, "unit": "deg", "value_status": "source", "flagged": false, "triggered_by": null, "null_reason": null},
+          "model": {
+            "provider": "openrouter",
+            "model": "typesafe/jev-1",
+            "question_id": "q_upper_arm_swing",
+            "question_text": "Does the upper arm move forward or back during the curl?",
+            "choice": "false",
+            "probabilities": {"true": 0.12, "false": 0.88},
+            "probability": 0.12,
+            "threshold_yes": 0.7,
+            "threshold_no": 0.3,
+            "verdict": "no",
+            "judgeable": true,
+            "used_frames": ["rep6_bottom", "rep6_mid", "rep6_top"]
+          },
+          "cross_check": {"status": "agree", "reason_code": null, "can_say": true},
+          "outcome": "ok",
+          "source": {"title": "Pose Trainer: Correcting Exercise Posture using Pose Estimation", "url": "https://arxiv.org/abs/2006.11718", "accessed": "2026-12-10"},
+          "keyframes": ["rep6_bottom", "rep6_mid", "rep6_top"]
+        },
+        {
+          "check_id": "r6:trunk_swing",
+          "rep": 6,
+          "rule_id": "trunk_swing",
+          "label": "Torso swing",
+          "rule": {"feature": "trunk_swing_deg", "op": ">", "threshold": 10, "value": 9.4, "unit": "deg", "value_status": "proposed", "flagged": true, "triggered_by": "or:shoulder_shift_norm", "null_reason": null},
+          "model": {
+            "provider": "openrouter",
+            "model": "typesafe/jev-1",
+            "question_id": "q_trunk_swing",
+            "question_text": "Is the torso swinging to help lift the weight?",
+            "choice": "true",
+            "probabilities": {"true": 0.55, "false": 0.45},
+            "probability": 0.55,
+            "threshold_yes": 0.7,
+            "threshold_no": 0.3,
+            "verdict": "uncertain",
+            "judgeable": true,
+            "used_frames": ["rep6_bottom", "rep6_mid", "rep6_top"]
+          },
+          "cross_check": {"status": "rule_only", "reason_code": "model_uncertain", "can_say": false},
+          "outcome": "undecidable",
+          "source": {"title": "Pose Trainer: Correcting Exercise Posture using Pose Estimation", "url": "https://arxiv.org/abs/2006.11718", "accessed": "2026-12-10"},
+          "keyframes": ["rep6_bottom", "rep6_mid", "rep6_top"]
+        },
+        {
+          "check_id": "r6:elbow_flare",
+          "rep": 6,
+          "rule_id": "elbow_flare",
+          "label": "Elbow flare",
+          "rule": {"feature": "elbow_hip_dx_norm_max", "op": ">", "threshold": 0.35, "value": null, "unit": "torso_len", "value_status": "proposed", "flagged": null, "triggered_by": null, "null_reason": "view_not_supported"},
+          "model": null,
+          "cross_check": {"status": "not_visible", "reason_code": "view_not_supported", "can_say": false},
+          "outcome": "undecidable",
+          "source": {"title": "Pose Trainer: Correcting Exercise Posture using Pose Estimation", "url": "https://arxiv.org/abs/2006.11718", "accessed": "2026-12-10"},
+          "keyframes": ["rep6_bottom", "rep6_mid", "rep6_top"]
+        },
+        {
+          "check_id": "r6:eccentric_fast",
+          "rep": 6,
+          "rule_id": "eccentric_fast",
+          "label": "Lowering speed",
+          "rule": {"feature": "eccentric_sec", "op": "<", "threshold": 0.8, "value": 0.95, "unit": "sec", "value_status": "proposed", "flagged": false, "triggered_by": null, "null_reason": null},
+          "model": null,
+          "cross_check": {"status": "no_model_result", "reason_code": null, "can_say": true},
+          "outcome": "ok",
+          "source": {"title": "Pose Trainer: Correcting Exercise Posture using Pose Estimation", "url": "https://arxiv.org/abs/2006.11718", "accessed": "2026-12-10"},
+          "keyframes": ["rep6_bottom", "rep6_mid", "rep6_top"]
+        }
+      ]
+    }
+  ]
+}

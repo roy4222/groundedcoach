@@ -16,7 +16,12 @@ from groundedcoach.config import POSE_MODEL_SUBDIR, REPO_ROOT, Settings
 from groundedcoach.counting.features import frame_features
 from groundedcoach.counting.session import assert_no_image
 from groundedcoach.pipeline import POSES_CSV_FIELDS, analyze_video, new_session_id
-from groundedcoach.schema import REP_ROW_FIELDS, SESSION_FIELDS, FramePose
+from groundedcoach.schema import (
+    REP_ROW_FIELDS,
+    SESSION_EXTRA_FIELDS,
+    SESSION_FIELDS,
+    FramePose,
+)
 from groundedcoach.vision.fake_pose import FakeSinePose, curl_keypoints
 from groundedcoach.vision.settings import load_pose_settings
 
@@ -72,14 +77,16 @@ def test_fake_pose_pipeline_counts_five(synthetic, fake_settings):
     res = analyze_video(synthetic, "bicep_curl", settings=fake_settings)
     s = json.loads(res.json_path.read_text())
     assert res.json_path == fake_settings.runs_dir / "sessions" / f"{s['session_id']}.json"
-    assert tuple(s) == SESSION_FIELDS
+    # 期中 10 鍵在前；別的模組掛上的觀察者多出的鍵只能是允許清單裡的（ROY-684）
+    assert tuple(s)[: len(SESSION_FIELDS)] == SESSION_FIELDS
+    assert set(tuple(s)[len(SESSION_FIELDS) :]) <= set(SESSION_EXTRA_FIELDS)
     assert s["summary"]["reps_counted"] == 5
     assert s["summary"]["reps_rejected"] == 0
     assert s["counter_mode"] == "hysteresis"
     assert all(isinstance(s["perf"][k], float) for k in ("e2e_fps", "pose_ms_p50", "pose_ms_p95"))
     assert s["perf"]["e2e_fps"] > 0
     assert s["model"]["pose"] == "fake_sine"
-    assert s["source"] == {"type": "file", "path_or_url": "synthetic.mp4", "license": None}
+    assert s["source"] == {"type": "upload", "path_or_url": "synthetic.mp4", "license": None}
     assert s["summary"]["dominant_view"] == "34"
     assert 0 <= s["summary"]["mean_keypoint_conf"] <= 1
     # 每一下的 view 來自 window 內 ratio 中位數；FakeSinePose 肩寬／軀幹長 0.5
@@ -87,7 +94,8 @@ def test_fake_pose_pipeline_counts_five(synthetic, fake_settings):
     with res.csv_path.open() as fh:
         rows = list(csv.reader(fh))
     assert res.csv_path.name == f"{s['session_id']}.csv"
-    assert tuple(rows[0]) == REP_ROW_FIELDS and len(rows) == 1 + 5
+    assert tuple(rows[0][:18]) == REP_ROW_FIELDS[:18] and len(rows) == 1 + 5
+    assert all(c.startswith("metrics.") for c in rows[0][18:])  # D13：metrics 展開成 metrics.<名>
     assert res.poses_csv is None
     assert [r.rep for r in res.rows] == [1, 2, 3, 4, 5]
 
@@ -190,11 +198,19 @@ def _real_video_skip_reason(s: Settings) -> str | None:
     [
         ({"GC_POSE_MODEL": "fake"}, True, "要 movenet 後端，現在是 fake"),
         ({"GC_POSE_BACKEND": "fake"}, True, "要 movenet 後端，現在是 fake"),
-        ({}, False, "115T/model_float32.onnx"),
+        ({}, True, "要 movenet 後端，現在是 mediapipe"),  # ROY-670：預設改成 mediapipe
+        ({"GC_POSE_BACKEND": "movenet"}, False, "115T/model_float32.onnx"),
         ({"GC_POSE_MODEL": "lightning"}, True, "115L/model_float32.onnx"),
-        ({}, True, None),
+        ({"GC_POSE_BACKEND": "movenet"}, True, None),
     ],
-    ids=["legacy-fake", "backend-fake", "no-115t", "lightning-missing", "thunder-present"],
+    ids=[
+        "legacy-fake",
+        "backend-fake",
+        "default-mediapipe",
+        "no-115t",
+        "lightning-missing",
+        "thunder-present",
+    ],
 )
 def test_real_video_smoke_skip_reason(monkeypatch, tmp_path, env, has_115t, want):
     """選了 fake 後端時，真影片冒煙要 skip，不能拿 fake 跑真影片再 fail。"""
@@ -218,7 +234,10 @@ def test_real_video_smoke_skip_reason(monkeypatch, tmp_path, env, has_115t, want
     [(KIMMERLE, "bicep_curl"), (COACHMISCH, "squat")],
     ids=["kimmerle", "coachmisch"],
 )
-def test_real_video_smoke(rel, exercise, video_path, settings, tmp_path):
+def test_real_video_smoke(rel, exercise, video_path, settings, tmp_path, monkeypatch):
+    # 這條驗期中的 MoveNet；預設已改成 mediapipe（ROY-670），所以明講後端。
+    # GC_POSE_MODEL 有設時照舊以它為準。MediaPipe 的真影片冒煙在 tests/vision/test_mediapipe_backend.py。
+    monkeypatch.setenv("GC_POSE_BACKEND", "movenet")
     s = dataclasses.replace(settings, runs_dir=tmp_path / "runs")
     reason = _real_video_skip_reason(s)
     if reason:
