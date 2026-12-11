@@ -238,6 +238,11 @@ def test_both_reports_pass_the_report_contract(compare, flow, run_job, save_prob
     assert problems == []
     s1_schema = schema["$defs"]["Report"]["properties"]["system1"]["anyOf"][0]
     assert s1_schema["required"] == CONTRACT_SYSTEM1_KEYS
+    # 站和合約的 system1.text 上限要一致（12/11 PM 定 8000，由 ROY-618 改合約）
+    text_max = next(
+        a["maxLength"] for a in s1_schema["properties"]["text"]["anyOf"] if "maxLength" in a
+    )
+    assert text_max == MOD.SYSTEM1_TEXT_MAX
     assert (saved["system1"] is None) is (not compare)
 
 
@@ -472,14 +477,14 @@ def test_reply_with_data_image_is_refused_by_the_call_log(flow, run_job, save_pr
     print("[system1.error]", s1["error"])
 
 
-# ── 合約字串上限：不截斷、不修，存 null＋原因，call_id 留著可查原文 ──────────────────
+# ── system1.text 上限 8000（12/11 PM 定）：不截斷、不修，存 null＋原因，call_id 留著可查原文 ──
 
 
 @pytest.mark.parametrize(
     ("reply", "why"),
     [
-        ("a" * 2001, "over the contract limit 2000"),
-        ("💪" * 1001, "over the contract limit 2000"),  # 1001 字但 UTF-16 是 2002 單位（Zod 算法）
+        ("a" * 8001, "over the contract limit 8000"),
+        ("💪" * 4001, "over the contract limit 8000"),  # 4001 字但 UTF-16 是 8002 單位（Zod 算法）
         ("encoded as base64,QUJD", "image or base64"),
     ],
 )
@@ -494,8 +499,14 @@ def test_reply_the_contract_cannot_hold_is_not_trimmed(reply, why, flow, run_job
     assert s1["call_id"] == rows[0]["call_id"] and rows[0]["text"] == reply
 
 
-def test_reply_at_the_limit_is_kept_whole(flow, run_job, monkeypatch):
-    reply = "b" * 1998 + "👍"  # UTF-16 剛好 2000
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "c" * 2001,  # 超過一般字串的 2000，但在 system1.text 的 8000 以內
+        "b" * 7998 + "👍",  # UTF-16 剛好 8000
+    ],
+)
+def test_reply_within_the_limit_is_kept_whole(reply, flow, run_job, monkeypatch):
     flow()
     fake_llm(monkeypatch, reply)
     run = run_job(mode="sequential", options={"compare": True})

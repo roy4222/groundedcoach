@@ -9,8 +9,8 @@
   只寫 `ctx.report["system1"]`，不寫 `ctx.data`，所以不會進 Coach、Verifier 的主流程。
 - 段號 80 排在存檔（70）之後：補上 system1 後由這一站自己再呼叫一次 `session_save_report`。
 - System 1 失敗、逾時、或被呼叫紀錄的守門擋下（回覆含金鑰或 `data:image`）→ `text` 是 null、
-  `error` 寫一行原因，主報告照出。原文超過合約字串上限或像影像資料 → 也不存原文，`call_id`
-  留著，可以到 runs/llm_calls.jsonl 找原文。
+  `error` 寫一行原因，主報告照出。原文超過 `system1.text` 的上限（8000，12/11 PM 定）或像影像
+  資料 → 不截斷、不存原文，`call_id` 留著，可以到 runs/llm_calls.jsonl 找原文。
 """
 
 from __future__ import annotations
@@ -31,8 +31,10 @@ from groundedcoach.llm.system1 import naive_coach
 PROMPT_REF = "system1_naive_v1"
 # 合約 C1 步驟 2 的 System1 物件（strictObject，不收多餘的鍵）
 SYSTEM1_KEYS: tuple[str, ...] = ("text", "model", "prompt_ref", "call_id", "lang", "error")
-# 合約 common.ts 的 Str：超過 2000 字、含 `base64,`、以 JPEG／PNG 的 base64 開頭就擋
+# 合約 common.ts 的 Str：超過 2000 字、含 `base64,`、以 JPEG／PNG 的 base64 開頭就擋（error 用這個）
 MAX_STR_LEN = 2000
+# system1.text 另放寬到 8000（12/11 PM 同意，ROY-618 改合約）；其他規則和 Str 一樣
+SYSTEM1_TEXT_MAX = 8000
 _IMAGE_LIKE = re.compile(r"^(?:/9j/|iVBOR)|base64,")
 
 # 模型呼叫自己的上限（秒）；站的 timeout_s 多留時間給重存報告，逾時也能把原因寫進報告
@@ -44,14 +46,14 @@ def _system1_client() -> LLMClient:
     return make_client(load_settings(), fake=False, role="system1")
 
 
-def _not_storable(text: str) -> str | None:
-    """原文不合合約字串規則時回原因；合的話回 None。不修改原文。
+def _not_storable(text: str, limit: int) -> str | None:
+    """字串不合合約規則時回原因；合的話回 None。不修改字串。
 
     長度照前端 Zod 的算法數 UTF-16 單位（emoji 算 2），比 JSON Schema 的字元數嚴。
     """
     units = len(text.encode("utf-16-le")) // 2
-    if units > MAX_STR_LEN:
-        return f"reply is {units} UTF-16 units, over the contract limit {MAX_STR_LEN}; not stored"
+    if units > limit:
+        return f"reply is {units} UTF-16 units, over the contract limit {limit}; not stored"
     if _IMAGE_LIKE.search(text):
         return "reply looks like image or base64 data; not stored"
     return None
@@ -71,7 +73,8 @@ def _safe_error(exc: BaseException) -> str:
     key = load_settings().api_key
     if key:
         line = line.replace(key, "***")
-    return line if _not_storable(line) is None else f"{type(exc).__name__}: message withheld"
+    ok = _not_storable(line, MAX_STR_LEN) is None
+    return line if ok else f"{type(exc).__name__}: message withheld"
 
 
 class System1Compare(Station):
@@ -105,7 +108,7 @@ class System1Compare(Station):
             )
         except Exception as exc:  # 失敗只記在 system1.error，主報告照出
             return self._block(model=model, lang=lang, error=_safe_error(exc))
-        problem = _not_storable(result.text)
+        problem = _not_storable(result.text, SYSTEM1_TEXT_MAX)
         if problem is not None:
             return self._block(model=result.model, lang=lang, call_id=result.call_id, error=problem)
         return self._block(model=result.model, lang=lang, call_id=result.call_id, text=result.text)
