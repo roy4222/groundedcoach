@@ -238,6 +238,13 @@ def test_model_only_question_with_null_maps_to_rule_is_not_an_error(rules):
     assert codes["top_range"] == "model_cannot_see" and "whole_body_in_frame" not in codes
 
 
+def test_empty_maps_to_rule_is_an_error_not_a_model_only_question(rules):
+    jr = real_judge(5, "torso_swing", "large", TORSO, maps_to_rule="")
+    d = build(contract_session(), rules, [jr], policy("advanced"), rest())
+    (err,) = unmapped(d)
+    assert "torso_swing" in err["message"]
+
+
 def test_maps_to_rule_naming_a_rule_not_in_the_file_is_an_error(rules):
     jr = real_judge(5, "elbow_drift", "true", YES, maps_to_rule="elbow_drift")
     d = build(contract_session(), rules, [jr], policy("advanced"), rest())
@@ -708,6 +715,16 @@ def test_every_built_in_text_passes_the_sentence_checks(rules, judge, pol, lang)
         ("一百零五", [("一百零五", 105, None)]),
         ("下一組：一下一下慢慢放，兩手一起推", []),
         ("先休息 90 秒。", [("90", 90, "sec")]),
+        # 自查：慣用語不是數字（十分＝很、千萬＝務必、每一分力、一度＝曾經）；百分之八十 讀 80
+        ("這組做得十分穩定，千萬不要聳肩，每一分力都用上，一度很快", []),
+        ("百分之八十", [("八十", 80, None)]),
+        ("休息十分鐘", [("十", 10, "min")]),
+        ("先休息一分三十秒", [("一", 1, "min"), ("三十", 30, "sec")]),
+        # 自查：單獨的 one 多半是代名詞；接單位或接在 rep 後面才算
+        ("No one rep was perfect; focus on one cue.", [("one", 1, None)]),
+        ("Focus on one cue and keep one arm still.", []),
+        ("Rest one minute.", [("one", 1, "min")]),
+        ("on rep one", [("one", 1, None)]),
     ],
 )
 def test_numbers_in_reads_digits_and_number_words(text, want):

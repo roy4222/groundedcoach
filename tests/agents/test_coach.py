@@ -504,6 +504,19 @@ def _draft(lang: str = "en", rules: dict | None = None, rest_advice: dict | None
         ("en", "to_fix", "Your torso swung 14.24 degrees.", "number_not_in_facts:14.24"),
         ("en", "to_fix", "The model was 0.9 sure.", "number_not_in_facts:0.9"),
         ("en", "to_fix", "The model was 86% sure; your torso swung 14.2 degrees.", None),
+        # 自查：沒寫數字的時間也不能繞過休息秒數；分＋秒合起來算
+        ("en", "next_set", "Next set: keep your body still. Rest a minute first.",
+         "rest_sec_mismatch:minute"),
+        ("zh", "next_set", "下一組：身體保持穩定。先休息幾秒。", "rest_sec_mismatch:秒"),
+        ("zh", "next_set", "下一組：身體保持穩定。先休息半分鐘。", "rest_sec_mismatch:分鐘"),
+        ("zh", "next_set", "下一組：身體保持穩定。先休息 1分30秒。", None),
+        ("zh", "next_set", "下一組：身體保持穩定。先休息一分三十秒。", None),
+        ("en", "next_set", "Next set: keep your body still. Rest 1 minute and 30 seconds.", None),
+        ("en", "next_set", "Next set: keep your body still. Rest 1 minute 20 seconds.",
+         "rest_sec_mismatch:1"),
+        # 自查：慣用語、代名詞的 one 不是數字
+        ("zh", "to_fix", "第 4、5、6 下身體晃動，這組做得十分吃力，千萬穩住。", None),
+        ("en", "to_fix", "Focus on one cue: keep your body still on reps 4, 5 and 6.", None),
     ],
 )  # fmt: skip
 def test_number_words_and_rounding(lang, section, text, reason):
@@ -614,3 +627,33 @@ def test_load_client_only_swallows_a_missing_key(monkeypatch):
     monkeypatch.setattr(config, "load_settings", bad_setting)
     with pytest.raises(GCError, match="GC_LLM_TIMEOUT_SEC"):
         load_client()
+
+
+def test_rest_seconds_allow_rounding_to_an_integer():
+    d = _draft(rest_advice=rest() | {"seconds": 67.5})
+    ns = d.next_set_sentence
+    assert check_text(ns, "Next set: keep your body still. Rest 68 seconds first.", d) is None
+    assert check_text(ns, "Next set: keep your body still. Rest 67.5 seconds first.", d) is None
+    bad = "Next set: keep your body still. Rest 67 seconds first."
+    assert check_text(ns, bad, d) == "rest_sec_mismatch:67"
+
+
+def test_caution_written_with_other_case_or_punctuation_is_not_added_again():
+    d = build_candidates(
+        contract_session(), load(RULES), judge_results(), policy("injured"), rest()
+    )
+    s = next(s for s in d.to_fix if s.facts["caution"])
+    data = {
+        "overview": d.overview_sentence.default_text,
+        "sentences": [
+            {
+                "id": s.id,
+                "rule_id": s.rule_id,
+                "reps": s.reps,
+                "text": "Keep your body still, and stop the set if your shoulder hurts!",
+            }
+        ],  # fmt: skip
+        "next_set": {"rule_id": d.next_set_sentence.rule_id, "text": "Next set: stay still."},
+    }
+    apply_llm_output(d, data)
+    assert s.text == "Keep your body still, and stop the set if your shoulder hurts!"

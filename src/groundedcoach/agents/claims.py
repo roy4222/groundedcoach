@@ -614,8 +614,10 @@ def _numbers(*groups: Iterable[Any]) -> tuple[float, ...]:
 # - 阿拉伯數字：負號只在前面不是數字時才算（「4-6 下」是 4 和 6，不是 -6）。
 # - 英文數字字 zero–thousand：twenty-five、one hundred and seventy 這種組合算一個數；
 #   「four and five」是兩個數（and 只接在 hundred、thousand 後面）。
+#   單獨的 one 多半是代名詞（one cue、no one）：接單位（seconds、degrees、reps…）或接在 rep 後面才算。
 # - 中文數字只認：含十百千的（六十、一百七十）、「第X」、或後面接秒、度、公斤、分的；
 #   所以「下一組」「一下」「兩手一起」不算。沒有十百千的連續數字照位數讀（九〇 是 90）。
+#   慣用語不算：十分（很）、十足、千萬（務必）、百分之（後面的數照算）、一度（曾經）、每一分力。
 # 數字後面緊接秒（seconds、sec、s、秒）或分鐘（minutes、min、分鐘、分）時記單位；「一分半」是 1.5 分鐘。
 
 NUMBER_RE = re.compile(r"(?:(?<![\d.])-)?\d+(?:\.\d+)?")
@@ -650,6 +652,21 @@ _ZH_SCALE = {"十": 10, "百": 100, "千": 1000}
 _ZH_CHARS = "".join(_ZH_DIGIT) + "".join(_ZH_SCALE)
 _ZH_RUN = re.compile(rf"[{_ZH_CHARS}]+(?:點[{''.join(_ZH_DIGIT)}]+)?")
 _ZH_UNIT_AFTER = re.compile(r"\s*(?:秒|度|公斤|分)")
+# 慣用語：這幾個字單獨成串、後面接這些字時不是數字（十分鐘、一分半、一分三十秒照算）
+_NOT_TIME = rf"(?!鐘|半|\s*[\d{_ZH_CHARS}]+\s*秒)"
+_ZH_IDIOM_AFTER = {
+    "十": re.compile(rf"分{_NOT_TIME}|足"),
+    "千": re.compile(r"萬"),
+    "百": re.compile(r"分之"),
+    "一": re.compile(rf"度|分{_NOT_TIME}"),
+}
+# 單獨的 one 什麼時候算數字：後面接單位，或前面是 rep／set
+_ONE_UNIT_AFTER = re.compile(
+    r"\s*-?\s*(?:(?:seconds?|secs?|minutes?|mins?|degrees?|kg|kilos?|kilograms?|pounds?|lbs?"
+    r"|percent|reps?|sets?|times?)\b|%)",
+    re.IGNORECASE,
+)
+_ONE_AFTER_WORD = re.compile(r"\b(?:reps?|sets?)\s+$", re.IGNORECASE)
 
 _UNIT_AFTER = re.compile(
     r"\s*-?\s*(?:(?P<sec>seconds?\b|secs?\b|s\b|秒)|(?P<min>minutes?\b|mins?\b|分鐘|分)(?P<half>半)?)",
@@ -664,6 +681,7 @@ class NumberHit:
     text: str
     value: float
     start: int
+    end: int  # 有單位時含單位（「90 seconds」整段）
     unit: str | None = None
 
     @property
@@ -730,7 +748,13 @@ def _en_numbers(text: str) -> list[tuple[int, int, float]]:
             (m.group(0).lower(), run.start() + m.start(), run.start() + m.end())
             for m in re.finditer(r"[A-Za-z]+", run.group(0))
         ]
-        out += _en_run(words)
+        for a, b, v in _en_run(words):
+            lone_one = text[a:b].lower() == "one"
+            if lone_one and not (
+                _ONE_UNIT_AFTER.match(text, b) or _ONE_AFTER_WORD.search(text, 0, a)
+            ):
+                continue
+            out.append((a, b, v))
     return out
 
 
@@ -757,6 +781,9 @@ def _zh_numbers(text: str) -> list[tuple[int, int, float]]:
     out = []
     for m in _ZH_RUN.finditer(text):
         whole = m.group(0).partition("點")[0]
+        idiom = _ZH_IDIOM_AFTER.get(m.group(0))
+        if idiom is not None and idiom.match(text, m.end()):
+            continue
         ok = (
             any(c in _ZH_SCALE for c in whole)
             or (m.start() > 0 and text[m.start() - 1] == "第")
@@ -773,14 +800,14 @@ def numbers_in(text: str) -> list[NumberHit]:
     spans += _en_numbers(text) + _zh_numbers(text)
     out = []
     for a, b, value in sorted(spans):
-        unit = None
+        unit, end = None, b
         m = _UNIT_AFTER.match(text, b)
         if m and m.group("sec"):
-            unit = "sec"
+            unit, end = "sec", m.end()
         elif m and m.group("min"):
-            unit = "min"
+            unit, end = "min", m.end()
             value += 0.5 if m.group("half") else 0
-        out.append(NumberHit(text[a:b], value, a, unit))
+        out.append(NumberHit(text[a:b], value, a, end, unit))
     return out
 
 
@@ -797,7 +824,7 @@ def _judge_rule(jr: Mapping[str, Any], rs: RuleSet) -> str | None:
     rid = jr.get("rule_id") or jr.get("maps_to_rule")
     if rid:
         return rid if rid in rs.rules else None
-    if "maps_to_rule" in jr:
+    if "maps_to_rule" in jr and jr["maps_to_rule"] is None:
         return None
     qid = str(jr.get("question_id") or "")
     if qid in rs.rules:
@@ -816,10 +843,13 @@ def _check_judge_mapping(ctx: _Ctx, judge: Sequence[Mapping[str, Any]]) -> None:
         rid = jr.get("rule_id") or jr.get("maps_to_rule")
         if rid:
             why = f"maps to {rid!r}, which is not a rule in the rules file"
-        elif "maps_to_rule" in jr:
-            continue  # maps_to_rule 是 null：只有模型的題，不是錯
+        elif "maps_to_rule" in jr and jr["maps_to_rule"] is None:
+            continue  # maps_to_rule 是 null：只有模型的題，不是錯（空字串不算）
         else:
-            why = "has no maps_to_rule and its id is not a rule id (add maps_to_rule from questions.json)"
+            why = (
+                "has no usable maps_to_rule and its id is not a rule id "
+                "(add maps_to_rule from questions.json)"
+            )
         seen.add(qid)
         ctx.error(
             "judge_unmapped", f"judge question {qid!r} {why}; model answer not attached", None

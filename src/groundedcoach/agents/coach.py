@@ -14,7 +14,8 @@
 - id 不在候選裡（或重複）→ 整句丟掉，放進報告的 removed[]
 - rule_id 或下（reps）和程式給的不同
 - 句子裡的數字不在那一句的事實裡（容許四捨五入到整數；寫成文字的 sixty、六十也算數字）；
-  下一組建議裡緊接秒、分鐘的數字一定要等於程式給的休息秒數
+  下一組建議裡緊接秒、分鐘的數字一定要等於程式給的休息秒數（分＋秒合起來算），沒綁數字的時間字
+  （a minute、幾秒、半分鐘）也擋
 - 出現規則代號、特徵名、旗標、退件原因（清單由規則檔與退件原因組成），或其他底線代號
 - 有旗標或被退的下時，用了「完美」這類泛稱讚
 有傷病的提醒句（policy 的 cautions）由程式保證：模型寫的句子裡沒有，就補在句尾。
@@ -39,6 +40,7 @@ from groundedcoach.agents.claims import (
     ClaimsError,
     CoachDraft,
     CoachSentence,
+    NumberHit,
     build_candidates,
     numbers_in,
 )
@@ -219,6 +221,45 @@ def _allowed(x: float, allowed: Sequence[float]) -> bool:
     return False
 
 
+# 下一組建議裡的時間字：一定要綁著數字（「Rest a minute」「休息幾秒」「半分鐘」沒有數字，不能繞過休息秒數）。
+# 單數的 second 不算（a second set 是「第二組」）。
+_TIME_WORD = re.compile(r"\b(?:minutes?|mins?|seconds|secs?)\b|分鐘|秒", re.IGNORECASE)
+# 分＋秒合起來算（1 minute 30 seconds、1 minute and 30 seconds、1分30秒）
+_MIN_SEC_JOIN = re.compile(r"\s*(?:,\s*)?(?:and\s+)?", re.IGNORECASE)
+
+
+def _rest_ok(seconds: float, rest: float | None) -> bool:
+    """等於程式給的休息秒數；或是它四捨五入到整數。"""
+    if rest is None:
+        return False
+    if abs(seconds - rest) < 1e-9:
+        return True
+    return seconds.is_integer() and rest >= 1 and seconds == _round_half_up(rest)
+
+
+def _rest_problem(text: str, hits: Sequence[NumberHit], rest: float | None) -> str | None:
+    times = [h for h in hits if h.seconds is not None]
+    for m in _TIME_WORD.finditer(text):
+        if not any(h.start <= m.start() < h.end for h in times):
+            return f"rest_sec_mismatch:{m.group(0)}"
+    i = 0
+    while i < len(times):
+        h, seconds = times[i], times[i].seconds or 0.0
+        nxt = times[i + 1] if i + 1 < len(times) else None
+        if (
+            h.unit == "min"
+            and nxt is not None
+            and nxt.unit == "sec"
+            and _MIN_SEC_JOIN.fullmatch(text, h.end, nxt.start)
+        ):
+            seconds += nxt.seconds or 0.0
+            i += 1
+        if not _rest_ok(seconds, rest):
+            return f"rest_sec_mismatch:{h.text}"
+        i += 1
+    return None
+
+
 def check_text(s: CoachSentence, text: Any, draft: CoachDraft) -> str | None:
     """沒問題回 None，有問題回原因（給 errors 與證據看）。"""
     if not isinstance(text, str) or not text.strip():
@@ -230,13 +271,16 @@ def check_text(s: CoachSentence, text: Any, draft: CoachDraft) -> str | None:
     for tok in _CODE_TOKEN.findall(text):
         kind = "code_word" if tok.lower() in draft.forbidden_codes else "code_like"
         return f"{kind}:{tok}"
-    rest = draft.next_set["rest_sec"]
-    for h in numbers_in(text):  # 數字寫成文字（sixty、六十）也算
+    hits = numbers_in(text)  # 數字寫成文字（sixty、六十）也算
+    if s.section == "next_set":
+        # 下一組建議裡的時間（分鐘換算成秒）只能是程式給的休息秒數；規則訊息裡的數字不能拿來當秒數
+        problem = _rest_problem(text, hits, draft.next_set["rest_sec"])
+        if problem:
+            return problem
+    for h in hits:
         if s.section == "next_set" and h.seconds is not None:
-            # 下一組建議裡的秒數（分鐘換算成秒）只能是程式給的休息秒數
-            if rest is None or abs(h.seconds - rest) > 1e-9:
-                return f"rest_sec_mismatch:{h.text}"
-        elif not _allowed(h.value, s.allowed_numbers):
+            continue
+        if not _allowed(h.value, s.allowed_numbers):
             return f"number_not_in_facts:{h.text}"
     if draft.has_flags:
         low = text.lower()
@@ -244,6 +288,11 @@ def check_text(s: CoachSentence, text: Any, draft: CoachDraft) -> str | None:
         if word:
             return f"generic_praise:{word}"
     return None
+
+
+def _bare(text: str) -> str:
+    """比對提醒句用：去掉標點、空白，不分大小寫。"""
+    return re.sub(r"[\W_]+", "", text).casefold()
 
 
 def _echo_problem(s: CoachSentence, item: Mapping[str, Any]) -> str | None:
@@ -323,7 +372,7 @@ def apply_llm_output(draft: CoachDraft, data: Any) -> _Applied:
             return
         s.text = text.strip()
         caution = s.facts.get("caution")
-        if caution and caution not in s.text:  # 提醒句由程式保證：模型漏掉就補在句尾
+        if caution and _bare(caution) not in _bare(s.text):  # 提醒句由程式保證：模型漏掉就補在句尾
             s.text = f"{s.text} {caution}"
 
     accept(draft.overview_sentence, data.get("overview"))
