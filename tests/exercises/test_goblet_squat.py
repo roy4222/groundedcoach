@@ -412,7 +412,8 @@ def test_analyze_video_with_goblet_squat(tmp_path):
     assert s["exercise"] == EX and s["summary"]["reps_counted"] == 3
     assert [r["flags"] for r in s["reps"]] == [[], [], ["depth_shallow"]]
     assert {r["view"] for r in s["reps"]} == {"side"}
-    assert res.json_path.is_file() and res.csv_path.is_file()
+    assert res.json_path is not None and res.json_path.is_file()
+    assert res.csv_path is not None and res.csv_path.is_file()
 
 
 # ---- Form Judge（ROY-606）：題庫問得起來 ----
