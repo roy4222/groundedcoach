@@ -168,8 +168,14 @@ def fake_client(tmp_path: Path, reply: Any) -> FakeClient:
     return FakeClient(json_reply=reply, settings=Settings(runs_dir=tmp_path / "runs"))
 
 
-async def _run_job(servers_dir: Path, stations_dir: Path, client: Any, data: dict | None = None):
-    main = build_main(servers_dir=servers_dir, settings=McpSettings(servers_dir=servers_dir))
+async def _run_job(
+    servers_dir: Path | None, stations_dir: Path, client: Any, data: dict | None = None
+):
+    """servers_dir 是 None：用套件自己的子 server 資料夾（和正式啟動一樣）。只跑 stations_dir 裡的站。"""
+    if servers_dir is None:
+        main = build_main()
+    else:
+        main = build_main(servers_dir=servers_dir, settings=McpSettings(servers_dir=servers_dir))
     station = load_stations(stations_dir)[0].station
     station.client = client
     async with Client(main) as c:
@@ -473,34 +479,16 @@ def test_number_check_edges(text, ok):
     assert (check_text(trunk, text, d) is None) is ok
 
 
-def test_default_servers_dir_with_real_standards_and_stubs(tmp_path, monkeypatch):
-    """套件自己的子 server 資料夾（真的 standards、coach；其他由 D1c 假站回合約範例）跑一次 50 站。"""
-    import importlib
+def test_default_servers_dir_with_real_standards_and_stubs(stations_dir, tmp_path, monkeypatch):
+    """套件自己的子 server 資料夾（真的 standards、coach；其他由 D1c 假站回合約範例）跑一次 50 站。
 
+    站只放 50_coach：預設站資料夾還有別票的站（例 90_retention 會清檔），這裡不跑。
+    """
     monkeypatch.setenv("GC_MCP_STUBS", "on")
-    station = importlib.import_module("groundedcoach.agents.stations.50_coach").station
-    monkeypatch.setattr(station, "client", fake_client(tmp_path, rewrite_all()))
-
-    async def main():
-        async with Client(build_main()) as c:
-            ctx = JobContext(
-                job_id=JOB,
-                user_id=USER,
-                session_id="demo-bicep-0001",
-                exercise="bicep_curl",
-                mcp=McpCaller(c, job_id=JOB),
-                data={"judge_results": judge_results(), "rest_advice": rest()},
-            )
-            stations = [s for s in load_stations() if s.name == "coach"]
-            assert stations
-            recs = await run_stations(ctx, mode="sequential")
-        return ctx, next(r for r in recs if r.name == "coach")
-
-    ctx, rec = asyncio.run(main())
-    assert rec.status == "done", rec.error
+    ctx, records, _ = run_job(None, stations_dir, fake_client(tmp_path, rewrite_all()))
+    (rec,) = records
+    assert rec.name == "coach" and rec.status == "done", rec.error
     assert_contract(ctx.report)
     assert ctx.report["meta"]["llm_fallback"] is False
     assert {t.kind for t in rec.tool_calls} == {"tool", "resource", "prompt"}
-    assert any(
-        c["section"] == "to_fix" and c["rule_id"] == "trunk_swing" for c in ctx.report["claims"]
-    )
+    assert any(c["section"] == "to_fix" and c["rule_id"] == "trunk_swing" for c in ctx.report["claims"])
