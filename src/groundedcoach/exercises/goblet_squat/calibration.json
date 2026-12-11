@@ -1,0 +1,9 @@
+{
+  "exercise": "goblet_squat",
+  "rules_version": "0.1.0",
+  "rules": [
+    {"rule_id": "depth_shallow", "proposed_value": 15, "calibrated": null},
+    {"rule_id": "trunk_lean", "proposed_value": 45, "calibrated": null},
+    {"rule_id": "hip_rise_first", "proposed_value": 1.5, "calibrated": null}
+  ]
+}
