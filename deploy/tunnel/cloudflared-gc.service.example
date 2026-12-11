@@ -1,0 +1,32 @@
+# systemd unit TEMPLATE: start the GroundedCoach Cloudflare Tunnel at boot. Boss installs it (D7a5);
+# agents never install or enable it. Placeholders:
+#   __GC_USER__         the account that ran `cloudflared tunnel login` (owns ~/.cloudflared)
+#   __GC_DEPLOY_ROOT__  absolute path of gc-final; the rendered config is __GC_DEPLOY_ROOT__/tunnel/config.yml
+#   __GC_CLOUDFLARED__  absolute path of cloudflared (`command -v cloudflared`; the .deb puts it in /usr/bin)
+# wizard.sh step 12 fills them and installs the unit:
+#   sed -e "s|__GC_USER__|$(id -un)|g" -e "s|__GC_DEPLOY_ROOT__|$GC_DEPLOY_ROOT|g" \
+#       -e "s|__GC_CLOUDFLARED__|$(command -v cloudflared)|g" deploy/tunnel/cloudflared-gc.service.example \
+#     | sudo tee /etc/systemd/system/cloudflared-gc.service > /dev/null
+#   sudo systemctl daemon-reload && sudo systemctl enable --now cloudflared-gc.service
+# Undo: sudo systemctl disable --now cloudflared-gc.service && sudo rm /etc/systemd/system/cloudflared-gc.service
+# Stop any foreground `cloudflared ... run` first: two connectors on one tunnel split the traffic.
+
+[Unit]
+Description=GroundedCoach Cloudflare Tunnel (only /api/ reaches the local backend)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=__GC_USER__
+ExecStart=__GC_CLOUDFLARED__ --no-autoupdate --config __GC_DEPLOY_ROOT__/tunnel/config.yml tunnel run
+Restart=on-failure
+RestartSec=5s
+TimeoutStartSec=0
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=read-only
+
+[Install]
+WantedBy=multi-user.target
