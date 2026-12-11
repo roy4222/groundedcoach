@@ -12,12 +12,13 @@ import cv2
 import numpy as np
 import pytest
 
-from groundedcoach.config import REPO_ROOT, Settings
+from groundedcoach.config import POSE_MODEL_SUBDIR, REPO_ROOT, Settings
 from groundedcoach.counting.features import frame_features
 from groundedcoach.counting.session import assert_no_image
 from groundedcoach.pipeline import POSES_CSV_FIELDS, analyze_video, new_session_id
 from groundedcoach.schema import REP_ROW_FIELDS, SESSION_FIELDS, FramePose
 from groundedcoach.vision.fake_pose import FakeSinePose, curl_keypoints
+from groundedcoach.vision.settings import load_pose_settings
 
 KIMMERLE = "bicep_curl/bicep_curl_34side_dumbbell_kimmerle_yt-P8MNX2ocp2U.mp4"
 COACHMISCH = "squat/squat_side_air_squat_coachmisch_yt-aznbQpkS2Wc.mp4"
@@ -163,10 +164,10 @@ def test_new_session_id_unique(monkeypatch):
 
 
 def test_fake_pose_synth_loaded_by_path():
-    """`gc` console script 時 cwd 不在 sys.path；FakeSinePose 用檔案路徑載入 synth.py。"""
+    """合成序列在套件裡（ROY-674 從 tests/ 搬進來），裝成 wheel 後假模型也讀得到。"""
     from groundedcoach.vision import fake_pose
 
-    assert fake_pose.SYNTH_PATH == REPO_ROOT / "tests" / "fixtures" / "counting" / "synth.py"
+    assert fake_pose.SYNTH_PATH == REPO_ROOT / "src" / "groundedcoach" / "vision" / "_synth.py"
     assert fake_pose.SYNTH_PATH.is_file()
 
 
@@ -176,14 +177,18 @@ def test_fake_pose_synth_loaded_by_path():
     [(KIMMERLE, "bicep_curl"), (COACHMISCH, "squat")],
     ids=["kimmerle", "coachmisch"],
 )
-def test_real_video_smoke(rel, exercise, video_path, pose_onnx, settings, tmp_path):
+def test_real_video_smoke(rel, exercise, video_path, settings, tmp_path):
     s = dataclasses.replace(settings, runs_dir=tmp_path / "runs")
+    variant = load_pose_settings(s).movenet_variant  # 預設 thunder；GC_POSE_MODEL=lightning ⇒ 115L
+    onnx = dataclasses.replace(s, pose_model=variant).resolved_pose_onnx  # 同 backends/movenet.py
+    if not onnx.is_file():  # 照實際要載入的版本檢查（conftest 的 pose_onnx 固定看 Lightning）
+        pytest.skip(f"pose onnx not found: {onnx}（設 GC_DATA_DIR／GC_MODEL_DIR 指到資料）")
     res = analyze_video(video_path(rel), exercise, settings=s)
     text = res.json_path.read_text()
     sess = json.loads(text)
     assert sess["summary"]["reps_counted"] >= 1
     assert 0 <= sess["summary"]["mean_keypoint_conf"] <= 1
-    assert sess["model"]["onnx"] == "115L/model_float32.onnx"
+    assert sess["model"]["onnx"] == f"{POSE_MODEL_SUBDIR[variant]}/model_float32.onnx"
     assert sess["source"]["path_or_url"] == rel
     assert not sess["source"]["path_or_url"].startswith("/")
     assert "base64" not in text and "/Volumes" not in text
