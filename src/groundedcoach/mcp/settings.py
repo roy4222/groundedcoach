@@ -36,12 +36,14 @@ def _env_path(name: str, default: Path) -> Path:
 class McpSettings:
     """主 MCP server 的設定。
 
-    transport 不讀環境變數：由 `python -m groundedcoach.mcp --transport` 決定，
-    放在這裡是讓安裝點（install(main, state)）看得到這次用哪種方式啟動。
+    transport 不讀環境變數：`python -m groundedcoach.mcp --transport` 會設成 "stdio" 或 "http"，
+    讓安裝點（install(main, state)）看得到這次用哪種方式啟動。其他呼叫 build_main() 的地方
+    沒設就是 None（未知）：對外提供 HTTP 的呼叫方（例 D1e 把 /mcp 掛進 API）要傳
+    transport="http"；安裝點遇到 None 要當成可能對外（例 D1g 一樣要求 token），不能當 stdio 放行。
     """
 
     servers_dir: Path = field(default_factory=lambda: _env_path("GC_MCP_SERVERS_DIR", SERVERS_DIR))
-    transport: str = "stdio"
+    transport: str | None = None
     host: str = field(default_factory=lambda: os.environ.get("GC_MCP_HOST") or DEFAULT_HOST)
     port: int = field(default_factory=lambda: _env_int("GC_MCP_PORT", DEFAULT_PORT))
     # 稽核檔等執行產物的資料夾；預設同 config.Settings.runs_dir（GC_RUNS_DIR）

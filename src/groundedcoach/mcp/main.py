@@ -2,27 +2,35 @@
 
 介面（ROY-663 定，其他票只實作、不改這個檔）：
   build_main(*, servers_dir=None, auth=None, settings=None) -> FastMCP
-  await list_components(main) -> dict   掛載後的 tools、resources、templates、prompts，
-                                        每個元件帶 namespace；另附每個 namespace 的件數
-  mount(main, server, *, namespace, source)   安裝點要再掛 server 時用（會記進 state）
+  await list_components(main) -> dict   client 看得到的 tools、resources、templates、prompts
+                                        （和協定層一樣去重，撞名時先掛的贏），每個元件帶
+                                        namespace；另附每個 namespace 的來源與件數
+  mount(main, server, *, namespace, source)   安裝點要再掛 server 時用（會記進 state）；
+                                              同一個 namespace 可以掛第二次（D1c 補缺）
   get_state(main) -> MainState                 安裝點拿到的 state 就是它
+  run_sync(lambda: coro)                       同步的 install 裡要跑 async（例 list_components）
+                                              時用；已在事件迴圈裡（uvicorn 載入 app）也能跑
 子 server 檔的寫法見 groundedcoach/mcp/servers/__init__.py。
 """
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import importlib
 import importlib.util
 import re
 import sys
 import weakref
+from collections.abc import Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, TypeVar
 
 from fastmcp import FastMCP
+from fastmcp.utilities.versions import dedupe_with_versions
 
 from groundedcoach.errors import GCError
 from groundedcoach.mcp.settings import SERVERS_DIR, McpSettings, load_mcp_settings
@@ -72,11 +80,19 @@ def _check_namespace(namespace: Any, source: str) -> str:
     return namespace
 
 
-def mount(main: FastMCP, server: FastMCP, *, namespace: str, source: str) -> None:
-    """用 fastmcp 的 mount 掛上，並記進 state（list_components 靠它分 namespace）。"""
-    _check_namespace(namespace, source)
+def _check_server(server: Any, source: str) -> FastMCP:
     if not isinstance(server, FastMCP):
         raise GCError(f"{source}: server 要是 FastMCP 物件，拿到 {type(server).__name__}")
+    return server
+
+
+def mount(main: FastMCP, server: FastMCP, *, namespace: str, source: str) -> None:
+    """用 fastmcp 的 mount 掛上，並記進 state（list_components 靠它分 namespace）。
+
+    同一個 namespace 可以掛第二次（D1c 的假站補缺）：撞名時先掛的贏，清單只列一次。
+    """
+    _check_namespace(namespace, source)
+    _check_server(server, source)
     state = get_state(main)
     main.mount(server, namespace=namespace)
     state.mounts.append(Mount(namespace, source, server))
@@ -110,9 +126,9 @@ def _load_module(path: Path, servers_dir: Path) -> ModuleType:
     return module
 
 
-def _discover(servers_dir: Path) -> list[tuple[Path, str, FastMCP]]:
+def _discover(servers_dir: Path) -> list[Mount]:
     """全部檔案先驗完再掛：任何一個不合規則，整個啟動失敗，訊息指出檔名。"""
-    found: list[tuple[Path, str, FastMCP]] = []
+    found: list[Mount] = []
     seen: dict[str, Path] = {}
     for path in _server_files(servers_dir):
         try:
@@ -124,17 +140,15 @@ def _discover(servers_dir: Path) -> list[tuple[Path, str, FastMCP]]:
         if not hasattr(module, "NAMESPACE"):
             raise GCError(f'{path.name}: 缺 NAMESPACE（例 NAMESPACE = "{path.stem}"）')
         namespace = _check_namespace(module.NAMESPACE, path.name)
-        server = getattr(module, "server", None)
-        if server is None:
+        if getattr(module, "server", None) is None:
             raise GCError(f"{path.name}: 缺 server（FastMCP 物件）")
-        if not isinstance(server, FastMCP):
-            raise GCError(f"{path.name}: server 要是 FastMCP 物件，拿到 {type(server).__name__}")
+        server = _check_server(module.server, path.name)
         if namespace in seen:
             raise GCError(
                 f"NAMESPACE {namespace!r} 重複：{seen[namespace].name} 和 {path.name}（一個 namespace 只能一個檔）"
             )
         seen[namespace] = path
-        found.append((path, namespace, server))
+        found.append(Mount(namespace, path.name, server))
     return found
 
 
@@ -180,10 +194,31 @@ def build_main(
     main = FastMCP("groundedcoach", auth=auth)
     state = MainState(settings=settings, servers_dir=servers_dir)
     _STATES[main] = state
-    for path, namespace, server in found:
-        mount(main, server, namespace=namespace, source=path.name)
+    for m in found:
+        mount(main, m.server, namespace=m.namespace, source=m.source)
     _run_installers(main, state)
     return main
+
+
+T = TypeVar("T")
+
+
+def run_sync(fn: Callable[[], Awaitable[T]]) -> T:
+    """在同步程式（例 install(main, state)）裡跑 async，回傳結果。
+
+    呼叫端已在事件迴圈裡（uvicorn 在迴圈裡才載入 app）時，asyncio.run 會失敗，
+    這時改到另一條執行緒用新的迴圈跑。fn 是回傳 coroutine 的函式，例 lambda: list_components(main)。
+    """
+
+    async def _call() -> T:
+        return await fn()
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(_call())
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, _call()).result()
 
 
 def _namespace_of_name(name: str, known: list[str]) -> str | None:
@@ -196,16 +231,26 @@ def _namespace_of_uri(uri: str, known: list[str]) -> str | None:
     return m.group(1) if m and m.group(1) in known else None
 
 
-def _common(component: Any) -> dict:
+def _tags_and_meta(component: Any) -> dict:
     # meta 裡 fastmcp 自己放的 {"fastmcp": {"tags": …}} 和 tags 重複，不列
     meta = {k: v for k, v in (component.meta or {}).items() if k != "fastmcp"}
     return {"tags": sorted(component.tags or ()), "meta": meta}
 
 
 async def list_components(main: FastMCP) -> dict:
-    """掛載後、client 看得到的四種清單；namespaces 是每個 namespace 的來源與件數。"""
-    mounts = _STATES[main].mounts if main in _STATES else []
+    """掛載後、client 看得到的四種清單；namespaces 是每個 namespace 的來源與件數。
+
+    FastMCP.list_*() 不去重（同一個 namespace 掛兩個 server 時會重複），去重在協定層；
+    這裡用和協定層一樣的 dedupe_with_versions 與 key，結果才和 client 一樣。
+    """
+    mounts = get_state(main).mounts
     known = list(dict.fromkeys(m.namespace for m in mounts))
+    tool_list = dedupe_with_versions(await main.list_tools(), lambda t: t.name)
+    resource_list = dedupe_with_versions(await main.list_resources(), lambda r: str(r.uri))
+    template_list = dedupe_with_versions(
+        await main.list_resource_templates(), lambda t: t.uri_template
+    )
+    prompt_list = dedupe_with_versions(await main.list_prompts(), lambda p: p.name)
     tools = [
         {
             "name": t.name,
@@ -213,31 +258,31 @@ async def list_components(main: FastMCP) -> dict:
             "annotations": (
                 t.annotations.model_dump(by_alias=True, exclude_none=True) if t.annotations else {}
             ),
-            **_common(t),
+            **_tags_and_meta(t),
         }
-        for t in await main.list_tools()
+        for t in tool_list
     ]
     resources = [
         {
             "uri": str(r.uri),
             "name": r.name,
             "namespace": _namespace_of_uri(str(r.uri), known),
-            **_common(r),
+            **_tags_and_meta(r),
         }
-        for r in await main.list_resources()
+        for r in resource_list
     ]
     templates = [
         {
             "uri_template": t.uri_template,
             "name": t.name,
             "namespace": _namespace_of_uri(t.uri_template, known),
-            **_common(t),
+            **_tags_and_meta(t),
         }
-        for t in await main.list_resource_templates()
+        for t in template_list
     ]
     prompts = [
-        {"name": p.name, "namespace": _namespace_of_name(p.name, known), **_common(p)}
-        for p in await main.list_prompts()
+        {"name": p.name, "namespace": _namespace_of_name(p.name, known), **_tags_and_meta(p)}
+        for p in prompt_list
     ]
     out = {"tools": tools, "resources": resources, "templates": templates, "prompts": prompts}
 

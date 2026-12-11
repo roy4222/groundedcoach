@@ -308,7 +308,7 @@ def test_settings_defaults_and_env(monkeypatch, tmp_path):
         monkeypatch.delenv(var, raising=False)
     s = load_mcp_settings()
     assert s.servers_dir == PACKAGE_SERVERS_DIR
-    assert (s.transport, s.host, s.port) == ("stdio", "127.0.0.1", 8765)
+    assert (s.transport, s.host, s.port) == (None, "127.0.0.1", 8765)
 
     monkeypatch.setenv("GC_MCP_SERVERS_DIR", str(tmp_path))
     monkeypatch.setenv("GC_MCP_HOST", "localhost")
@@ -496,3 +496,129 @@ def test_shadowing_the_sdk_fails_loudly():
     print(p.stderr.strip().splitlines()[-1])
     assert p.returncode != 0
     assert "python -m groundedcoach.mcp" in p.stderr
+
+
+# ---- review r1：同一個 namespace 掛第二個 server（D1c 補缺）時，清單要和 client 一樣 --------
+
+
+def _stub_server():
+    from fastmcp import FastMCP
+
+    stub = FastMCP("stub")
+
+    @stub.tool(annotations={"readOnlyHint": True}, meta={"stub": True})
+    def lookup(key: str) -> str:
+        return "STUB"
+
+    @stub.tool(annotations={"readOnlyHint": True}, meta={"stub": True})
+    def missing(key: str) -> str:
+        return "STUB"
+
+    @stub.resource("source://catalog", meta={"stub": True})
+    def catalog() -> str:
+        return "STUB"
+
+    @stub.resource("gc://rules/{exercise}", meta={"stub": True})
+    def rules(exercise: str) -> str:
+        return "STUB"
+
+    @stub.prompt(meta={"stub": True})
+    def decision_question(topic: str) -> str:
+        return "STUB"
+
+    return stub
+
+
+def test_list_components_matches_client_when_a_namespace_is_mounted_twice(servers_dir, make_server):
+    make_server(servers_dir, "demo.py", "demo")
+    main = build_main(servers_dir=servers_dir)
+    main_mod.mount(main, _stub_server(), namespace="demo", source="stubs:demo")
+
+    async def client_view():
+        async with Client(main) as c:
+            lists = [
+                [t.name for t in await c.list_tools()],
+                [str(r.uri) for r in await c.list_resources()],
+                [t.uri_template for t in await c.list_resource_templates()],
+                [p.name for p in await c.list_prompts()],
+            ]
+            return lists, (await c.call_tool("demo_lookup", {"key": "k"})).data
+
+    seen, called = anyio.run(client_view)
+    comp = _components(main)
+    print("client =", seen)
+    print("list_components =", list(_names(comp)))
+    assert list(_names(comp)) == seen
+    assert called == {"namespace": "demo", "key": "k"}  # 先掛的真元件贏
+    kept = {
+        c.get("uri") or c.get("uri_template") or c["name"]: c["meta"]
+        for k in comp
+        if k != "namespaces"
+        for c in comp[k]
+    }
+    assert kept == {
+        "demo_lookup": {},
+        "demo_missing": {"stub": True},
+        "source://demo/catalog": {},
+        "gc://demo/rules/{exercise}": {},
+        "demo_decision_question": {},
+    }
+    assert comp["namespaces"]["demo"] == {
+        "sources": ["demo.py", "stubs:demo"],
+        "tools": 2,
+        "resources": 1,
+        "templates": 1,
+        "prompts": 1,
+    }
+
+
+# ---- review r1 建議：同步 helper、transport 未知、CLI 邊界 ------------------------------
+
+
+def test_run_sync_works_inside_and_outside_an_event_loop(servers_dir, make_server):
+    make_server(servers_dir, "demo.py", "demo")
+    main = build_main(servers_dir=servers_dir)
+    outside = main_mod.run_sync(lambda: list_components(main))
+
+    async def inside():
+        return main_mod.run_sync(lambda: list_components(main))
+
+    assert anyio.run(inside) == outside
+    assert [t["name"] for t in outside["tools"]] == ["demo_lookup"]
+
+
+def test_transport_is_unknown_unless_the_cli_sets_it(servers_dir, monkeypatch, capsys):
+    from groundedcoach.mcp.__main__ import main as cli_main
+
+    seen: list = []
+    mod = types.ModuleType("groundedcoach.mcp.stubs")
+    mod.install = lambda main, state: seen.append(state.settings.transport)
+    monkeypatch.setitem(sys.modules, "groundedcoach.mcp.stubs", mod)
+    monkeypatch.setenv("GC_MCP_SERVERS_DIR", str(servers_dir))
+
+    build_main()  # 例：D1e 把 /mcp 掛進 API 的 app，不經 __main__
+    assert cli_main(["--list"]) == 0
+    capsys.readouterr()
+    assert seen == [None, "stdio"]
+
+
+def test_cli_prints_one_line_for_any_startup_error(servers_dir, monkeypatch, capsys):
+    from groundedcoach.mcp.__main__ import main as cli_main
+
+    def boom(main, state):
+        raise RuntimeError("installer exploded")
+
+    mod = types.ModuleType("groundedcoach.mcp.stubs")
+    mod.install = boom
+    monkeypatch.setitem(sys.modules, "groundedcoach.mcp.stubs", mod)
+    monkeypatch.setenv("GC_MCP_SERVERS_DIR", str(servers_dir))
+    monkeypatch.delenv("GC_DEBUG", raising=False)
+
+    assert cli_main(["--list"]) == 1
+    out = capsys.readouterr()
+    assert out.out == ""
+    assert out.err.strip() == "RuntimeError: installer exploded"
+
+    monkeypatch.setenv("GC_DEBUG", "1")
+    with pytest.raises(RuntimeError, match="installer exploded"):
+        cli_main(["--list"])

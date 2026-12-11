@@ -1,7 +1,7 @@
 """python -m groundedcoach.mcp [--transport stdio|http] [--host H] [--port P] [--list]
 
 stdout 只放 JSON-RPC（stdio）或 --list 的 JSON；其他訊息一律走 stderr。
-結束碼：0 正常；1 啟動失敗（子 server 檔不合規則等）；2 用法錯誤。
+結束碼：0 正常；1 啟動失敗（子 server 檔不合規則等，只印一行；GC_DEBUG=1 才印 traceback）；2 用法錯誤。
 """
 
 from __future__ import annotations
@@ -11,9 +11,9 @@ import asyncio
 import dataclasses
 import ipaddress
 import json
+import os
 import sys
 
-from groundedcoach.errors import GCError
 from groundedcoach.mcp.main import build_main, list_components
 from groundedcoach.mcp.settings import DEFAULT_HOST, DEFAULT_PORT, load_mcp_settings
 
@@ -45,16 +45,22 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
-        overrides: dict = {"transport": args.transport}
-        if args.host:
-            overrides["host"] = args.host
-        if args.port is not None:
-            overrides["port"] = args.port
-        settings = dataclasses.replace(load_mcp_settings(), **overrides)
-        server = build_main(settings=settings)
-    except GCError as e:
-        print(f"GCError: {e}", file=sys.stderr)
+        return _run(args)
+    except Exception as e:  # noqa: BLE001 — CLI 邊界：一行訊息，不印 traceback（同 cli.py）
+        if os.environ.get("GC_DEBUG") == "1":
+            raise
+        print(f"{type(e).__name__}: {e}", file=sys.stderr)
         return 1
+
+
+def _run(args: argparse.Namespace) -> int:
+    overrides: dict = {"transport": args.transport}
+    if args.host:
+        overrides["host"] = args.host
+    if args.port is not None:
+        overrides["port"] = args.port
+    settings = dataclasses.replace(load_mcp_settings(), **overrides)
+    server = build_main(settings=settings)
 
     if args.list:
         components = asyncio.run(list_components(server))
