@@ -138,7 +138,9 @@ def test_stage_snapshot_and_report_trace(api_settings, tiny_mp4):
     assert judge["mcp_tool"] == "fixture_judge"
 
     trace = report["trace"]
-    assert trace == {"job_id": job_id, "total_ms": final["total_ms"], "stages": stages}
+    # 只比 D1e 負責的鍵；別的模組往 trace 加鍵不算錯
+    assert (trace["job_id"], trace["total_ms"]) == (job_id, final["total_ms"])
+    assert trace["stages"] == stages
 
 
 # ---- 10：事件乾淨（先紅後綠）----
