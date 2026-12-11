@@ -1,0 +1,29 @@
+{
+  "job_id": "job-demo-0002",
+  "state": "failed",
+  "created_at": "2026-12-11T09:29:20+08:00",
+  "total_ms": 121130,
+  "session_id": null,
+  "error": {"code": "timeout", "message": "pose step exceeded 120 s"},
+  "stages": [
+    {"id": "upload", "name": {"en": "Upload", "zh": "上傳"}, "state": "done", "started_at": "2026-12-11T09:29:20.000+08:00", "ms": 820, "progress": null, "mcp_tool": null, "tool_calls": [], "error": null},
+    {"id": "ingest", "name": {"en": "Read video", "zh": "讀影片"}, "state": "done", "started_at": "2026-12-11T09:29:20.820+08:00", "ms": 310, "progress": null, "mcp_tool": null, "tool_calls": [], "error": null},
+    {
+      "id": "pose",
+      "name": {"en": "Pose", "zh": "骨架"},
+      "state": "failed",
+      "started_at": "2026-12-11T09:29:21.130+08:00",
+      "ms": 120000,
+      "progress": null,
+      "mcp_tool": "vision_pose_video",
+      "tool_calls": [{"kind": "tool", "name": "vision_pose_video", "ms": 120000, "ok": false, "stub": false}],
+      "error": {"code": "timeout", "message": "pose step exceeded 120 s"}
+    },
+    {"id": "count", "name": {"en": "Count reps", "zh": "計次"}, "state": "skipped", "started_at": null, "ms": null, "progress": null, "mcp_tool": null, "tool_calls": [], "error": null},
+    {"id": "standards", "name": {"en": "Standards", "zh": "動作標準"}, "state": "skipped", "started_at": null, "ms": null, "progress": null, "mcp_tool": "standards_get_rules", "tool_calls": [], "error": null},
+    {"id": "judge", "name": {"en": "Form judge", "zh": "決策模型"}, "state": "skipped", "started_at": null, "ms": null, "progress": null, "mcp_tool": "judge_ask", "tool_calls": [], "error": null},
+    {"id": "coach", "name": {"en": "Coach", "zh": "教練"}, "state": "skipped", "started_at": null, "ms": null, "progress": null, "mcp_tool": "coach_write_report", "tool_calls": [], "error": null},
+    {"id": "verify", "name": {"en": "Verify", "zh": "查核"}, "state": "skipped", "started_at": null, "ms": null, "progress": null, "mcp_tool": "verifier_check_claims", "tool_calls": [], "error": null},
+    {"id": "persist", "name": {"en": "Save"}, "state": "skipped", "started_at": null, "ms": null, "progress": null, "mcp_tool": null, "tool_calls": [], "error": null}
+  ]
+}
