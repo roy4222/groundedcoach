@@ -28,6 +28,9 @@ import {
 
 const Deg = z.number().nullable();
 
+/** 誰觸發了規則：primary（主條件）或 or:<feature>（「或」條件）。報告的檢查清單也用。 */
+export const TriggeredBy = Str.regex(/^(primary|or:[a-z0-9_]+)$/, { error: "triggered_by 要是 primary 或 or:<feature>" });
+
 /** 每條規則在這一下的結果（D2d 步驟 2 產生）。 */
 export const RuleCheck = z
   .strictObject({
@@ -38,9 +41,7 @@ export const RuleCheck = z
     op: Op,
     threshold: z.number(),
     value: z.number().nullable(),
-    triggered_by: Str.regex(/^(primary|or:[a-z0-9_]+)$/, {
-      error: "triggered_by 要是 primary 或 or:<feature>",
-    }).nullable(),
+    triggered_by: TriggeredBy.nullable(),
   })
   .superRefine((c, ctx) => {
     if ((c.status === "unobservable") !== (c.reason !== null))
@@ -210,9 +211,19 @@ export const endpoints: Endpoint[] = [
     status: 200,
     response: null,
     fixtures: [],
-    note: "回 JPEG；keyframe_id＝keyframes[].id",
+    content_type: "image/*",
+    note: "回 JPEG（mock 回 SVG 占位圖）；keyframe_id＝keyframes[].id",
   },
-  { method: "GET", path: "/api/sessions/{session_id}/video", status: 200, response: null, fixtures: [], note: "選配；回影片" },
+  {
+    method: "GET",
+    path: "/api/sessions/{session_id}/video",
+    status: 200,
+    response: null,
+    fixtures: [],
+    content_type: "video/*",
+    optional: true,
+    note: "回影片，要支援 Range（iPhone Safari 要 206）",
+  },
 ];
 
 export const fixtures: FixtureManifest = {

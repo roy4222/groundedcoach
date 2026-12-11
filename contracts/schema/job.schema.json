@@ -305,6 +305,7 @@
         },
         "step_name": {
           "type": "string",
+          "minLength": 1,
           "maxLength": 2000,
           "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
         },
@@ -474,6 +475,7 @@
           },
           "step_name": {
             "type": "string",
+            "minLength": 1,
             "maxLength": 2000,
             "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
           },
