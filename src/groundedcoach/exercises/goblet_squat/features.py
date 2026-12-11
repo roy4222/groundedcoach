@@ -20,6 +20,8 @@ from groundedcoach.schema import KP
 JOINTS = ("shoulder", "hip", "knee", "ankle")
 COUNTER_JOINTS = ("hip", "knee", "ankle")
 CONCENTRIC = "increasing"  # 起身時膝角變大
+# 計次界線（D2d）：和深蹲一樣，每一下肩膀本來就會大幅上下，分不出彎腰拿放，不把關
+SET_BOUNDARY = None
 
 
 def thigh_angle_deg(px, side: str) -> float | None:

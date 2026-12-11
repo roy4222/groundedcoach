@@ -14,6 +14,8 @@
 - `rep_features(window, side, rules) -> dict`：一下的彙總。`window` 是這一下每幀的
   `(t_sec, 每幀特徵)`；規則檔 form_check 的 feature 名對到這裡的鍵。
   回了 rep row 期中欄位的同名鍵（例 `min_elbow`）就填進 rep row，沒回就是 None。
+- 選填 `SET_BOUNDARY`：計次界線（D2d，`counting/set_bounds.py`）。沒寫 ⇒ 用預設做法
+  （一下裡肩膀上下移動多、而且離整組的肩高遠就不算）；寫 `None` ⇒ 不把關（深蹲這類肩膀本來就會大幅上下的動作）。
 
 引擎負責、外掛不用算的鍵（外掛回了同名鍵會被引擎的值蓋掉）：
 每幀 `trunk_tilt`、`torso_len`、`conf_mean`、`conf_<側>_<關節>`、`side_conf_<側>`；
@@ -40,12 +42,14 @@ from typing import Any
 from groundedcoach.config import load_settings
 from groundedcoach.counting.rules import ExerciseRules, exercise_rules_path, load_exercise
 from groundedcoach.counting.rules import list_exercises as _list_rules
+from groundedcoach.counting.set_bounds import METHOD as SET_BOUNDARY_METHOD
 from groundedcoach.errors import GCError
 from groundedcoach.schema import KP
 
 PLUGIN_FILE = "features.py"
 REQUIRED_ATTRS = ("JOINTS", "COUNTER_JOINTS", "CONCENTRIC", "frame_features", "rep_features")
 CONCENTRIC_VALUES = ("decreasing", "increasing")
+SET_BOUNDARY_DEFAULT = SET_BOUNDARY_METHOD  # 計次界線（D2d）的預設做法
 _ID_RE = re.compile(r"[A-Za-z0-9_-]+")  # 單一資料夾名；features.py 會被執行，不能帶路徑
 
 
@@ -59,6 +63,7 @@ class ExercisePlugin:
     concentric: str
     frame_features: Callable[..., dict[str, Any]]
     rep_features: Callable[..., dict[str, Any]]
+    set_boundary: str | None = SET_BOUNDARY_DEFAULT  # 選填 SET_BOUNDARY；None ⇒ 不把關
 
 
 def _dir(exercises_dir: Path | None) -> Path:
@@ -111,6 +116,12 @@ def _load(exercise_id: str, exercises_dir: str) -> ExercisePlugin:
         raise GCError(
             f"exercise plugin {folder}: CONCENTRIC {mod.CONCENTRIC!r} not in {CONCENTRIC_VALUES}"
         )
+    set_boundary = getattr(mod, "SET_BOUNDARY", SET_BOUNDARY_DEFAULT)
+    if set_boundary not in (SET_BOUNDARY_DEFAULT, None):
+        raise GCError(
+            f"exercise plugin {folder}: SET_BOUNDARY {set_boundary!r} must be "
+            f"{SET_BOUNDARY_DEFAULT!r} or None"
+        )
     return ExercisePlugin(
         id=exercise_id,
         folder=folder,
@@ -120,6 +131,7 @@ def _load(exercise_id: str, exercises_dir: str) -> ExercisePlugin:
         concentric=mod.CONCENTRIC,
         frame_features=mod.frame_features,
         rep_features=mod.rep_features,
+        set_boundary=set_boundary,
     )
 
 

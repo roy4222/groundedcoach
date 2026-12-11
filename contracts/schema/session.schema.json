@@ -282,7 +282,12 @@
         "metrics",
         "rule_checks"
       ],
-      "additionalProperties": false
+      "additionalProperties": {
+        "type": [
+          "number",
+          "null"
+        ]
+      }
     },
     "keyframe": {
       "type": "object",

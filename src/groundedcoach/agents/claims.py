@@ -364,6 +364,13 @@ def _evidence(
     return Finding(rep, rule.id, "bad")
 
 
+def _rc_primary_value(rule: Rule, rc: Mapping[str, Any]) -> Any:
+    """rule_checks 這筆的 value 是不是主條件的值：看它記的 feature。D2d（PM 12/11）flagged 那筆
+    記「觸發的那個條件」，或條件觸發時 value 是或條件的值，不能當主條件值 ⇒ None。"""
+    pv = rc.get("value")
+    return pv if rc.get("feature", rule.feature) == rule.feature and _is_num(pv) else None
+
+
 def _rule_check_evidence(
     ctx: _Ctx, row: Mapping[str, Any], rule: Rule, cond: Cond, rc: Mapping[str, Any]
 ) -> Finding:
@@ -378,8 +385,11 @@ def _rule_check_evidence(
     rep = int(row["rep"])
     has, _ = _row_scalar(row, cond.feature)
     if has:
-        return _evidence(ctx, row, rule, [cond], rc.get("value"))
-    pv = rc.get("value")
+        return _evidence(ctx, row, rule, [cond], _rc_primary_value(rule, rc))
+    pv = _rc_primary_value(rule, rc)
+    if pv is None:  # 或條件觸發：rule_checks 記的是那個條件，主條件值改從數據列頂層拿
+        has_p, pv = _row_scalar(row, rule.feature)
+        pv = pv if has_p else None
     primary = float(pv) if _is_num(pv) else None
     trigger = "primary" if cond == rule.primary else f"or:{cond.feature}"
     if rule.id not in (row.get("flags") or []):
@@ -401,6 +411,24 @@ def _rule_check_evidence(
     value = primary if trigger == "primary" else None  # 「或」條件的值不在數據列，不寫
     ev = {"rep": rep, "field": "flags", "value": rule.id}
     return Finding(rep, rule.id, "flagged", cond.feature, value, cond, None, trigger, primary, ev)
+
+
+def _flag_evidence(ctx: _Ctx, row: Mapping[str, Any], rule: Rule) -> Finding:
+    """沒有 rule_checks、flags 有這條規則的那一下。
+
+    - 有條件的特徵是數據列頂層欄位 → 照舊引用那個數字（要真的過門檻，_evidence）。
+    - 都不是頂層欄位（例 eccentric_sec 只在計次核心裡拿來立旗標，662 的 session 不放頂層）→
+      和 rule_checks 路徑一樣引用 `{rep, "flags", <rule_id>}`，數字不寫（沒有就是沒有）。
+      只收單一條件的規則：有「或」條件時不知道是哪個觸發，triggered_by 寫不出來，照舊擋下。
+    PM 12/11：只有規則在查的項目，清單是 Fix、To fix 卻沒講，兩邊要一致。
+    """
+    if any(_row_scalar(row, c.feature)[0] for c in rule.conds) or len(rule.conds) > 1:
+        return _evidence(ctx, row, rule, rule.conds)
+    rep = int(row["rep"])
+    ev = {"rep": rep, "field": "flags", "value": rule.id}
+    return Finding(
+        rep, rule.id, "flagged", rule.feature, None, rule.primary, None, "primary", None, ev
+    )
 
 
 def _visible(row: Mapping[str, Any], joints: Iterable[str]) -> bool:
@@ -466,7 +494,7 @@ def _from_flags(ctx: _Ctx, row: Mapping[str, Any]) -> list[Finding]:
         elif not _visible(row, rule.joints):
             out.append(Finding(rep, rule.id, "unobservable", reason="joint_out_of_frame"))
         elif rule.id in flags:
-            out.append(_evidence(ctx, row, rule, rule.conds))
+            out.append(_flag_evidence(ctx, row, rule))
         else:
             has, v = _row_scalar(row, rule.feature)
             if (
@@ -1185,15 +1213,16 @@ def _fix_candidate(
     evidence = [dict(f.ev or {}) for f in flagged]
     # basis：有主條件觸發的下，就取離門檻最遠的那一下（value 一定過門檻）；
     # 只有「或」條件觸發時，取「或」條件離門檻最遠的那一下，value 寫它的主條件值、triggered_by 寫 or:<特徵>
+    # 只靠 flags、沒有數字的下（_flag_evidence）排在有數字的後面，basis.rule.value 照實寫 null
     prim = [f for f in flagged if f.trigger == "primary"]
     if prim:
-        worst = max(prim, key=lambda f: abs(f.num - rule.value))
+        worst = max(prim, key=lambda f: abs(f.num - rule.value) if f.value is not None else -1.0)
     else:
         worst = max(
             flagged,
             key=lambda f: abs(f.num - f.cond.value) if f.cond and f.value is not None else 0.0,
         )
-    basis_value = worst.num if prim else worst.primary_value
+    basis_value = worst.value if prim else worst.primary_value
     model = None
     for jr in sorted(judge, key=lambda j: j.get("rep", 0)):
         if jr.get("rep") in reps and _judge_rule(jr, rs) == rule.id and _usable(jr):

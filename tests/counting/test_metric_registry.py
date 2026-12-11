@@ -19,7 +19,7 @@ from groundedcoach.counting.session import assert_no_image, build_session
 from groundedcoach.counting.set_metrics import SetMetricsObserver
 from groundedcoach.counting.state_machine import RepCounter
 from groundedcoach.errors import GCError
-from groundedcoach.schema import REP_ROW_FIELDS
+from groundedcoach.schema import REP_ROW_FIELDS, SESSION_EXTRA_FIELDS
 from tests.fixtures.counting.synth import curl_sequence, feats_for
 
 # 期中 schema.py:42-46 的 18 欄（固定清單，不從程式讀）
@@ -234,7 +234,9 @@ def test_rows_to_csv_expands_metrics(tmp_path, curl_rules):
     df = pd.read_csv(p)
     names = list(rows[0].metrics)
     print("AC4 CSV columns:", list(df.columns))
-    assert list(df.columns) == list(MIDTERM_18) + [f"metrics.{k}" for k in names]
+    n = 18 + len(names)
+    assert list(df.columns)[:n] == list(MIDTERM_18) + [f"metrics.{k}" for k in names]
+    assert list(df.columns)[n] == "rule_checks"  # D2d；後面接頂層證據值
     assert len(names) >= 7
     assert df["counted"].tolist() == [True] * 5
     assert df["visible_joints"][0] == "right_shoulder;right_elbow;right_wrist;right_hip"
@@ -247,7 +249,7 @@ def test_rows_to_csv_expands_metrics(tmp_path, curl_rules):
 def test_rows_to_csv_without_metric_files(tmp_path, rep_dir, curl_rules):
     p = tmp_path / "t.csv"
     rows_to_csv(_rows(curl_rules, reps=2), p)
-    assert list(pd.read_csv(p).columns) == list(MIDTERM_18)
+    assert list(pd.read_csv(p).columns)[:19] == list(MIDTERM_18) + ["rule_checks"]  # D2d
 
 
 # ---- 驗收 5：SetMetricsObserver.finish() 回 set_metrics 與 metrics_meta ----
@@ -340,7 +342,10 @@ def test_pipeline_rep_rows_carry_metrics_as_19th_column(tmp_path):
         assert m["rom_pct_of_first"] == 100.0 and m["peak_velocity_pct_of_first"] == 100.0
     # 驗收 5 走完整管線：session 頂層有 set_metrics、metrics_meta，照合約的匯出檔驗
     s = res.session
-    assert list(s)[10:12] == ["set_metrics", "metrics_meta"]
+    # 期中 10 鍵後面是觀察者的鍵、照 SESSION_EXTRA_FIELDS 排；別的觀察者（例：關鍵幀）的鍵可能在前
+    extra = list(s)[10:]
+    assert extra == [k for k in SESSION_EXTRA_FIELDS if k in s]
+    assert {"set_metrics", "metrics_meta"} <= set(extra)
     print("pipeline set_metrics:", s["set_metrics"])
     assert s["set_metrics"] == {"velocity_loss_pct": 0.0, "mean_rep_sec": 1.6}
     for k in ("set_metrics", "metrics_meta"):
@@ -362,8 +367,8 @@ def test_units_and_null_reasons_match_contract():
 
 
 def test_rep_row_fields_match_contract_order():
-    # 合約 RepRow＝期中 18 欄＋metrics＋rule_checks（rule_checks 是 D2d 的，這張不加）
-    assert tuple(REP_ROW_SCHEMA["required"][:19]) == REP_ROW_FIELDS
+    # 合約 RepRow＝期中 18 欄＋metrics＋rule_checks（rule_checks 是 D2d 的）
+    assert tuple(REP_ROW_SCHEMA["required"][:20]) == REP_ROW_FIELDS
 
 
 def test_metrics_meta_with_null_reasons_passes_contract(curl_rules):
