@@ -1,7 +1,8 @@
 """啞鈴划船外掛（介面見 `groundedcoach.exercises`；規則與出處見 docs/standards/bent_over_row.md）。
 
 計次看肘角（肩-肘-腕）：手臂垂下約 170 度，拉到頂約 70–100 度，先變小再變大（down_then_up）。
-側拍時遠側的手被身體擋住，`side_policy` 用 `best`（信心高的那一側）：拿啞鈴的手要靠近手機。
+`side_policy` 用 `min`（和彎舉一樣）：撐著或垂著的那隻手是直的，兩側看得到時取彎的那隻＝拉的手；
+不用 `best`：拉的手在動、會被身體擋，信心常比不動的那隻低，會讀到直的手而數不到。
 
 軀幹只量肩-髖連線，看不到脊椎彎不彎（不判，列在 `unobservable`）。
 「背的上方」：俯身時背朝上，所以取軀幹線兩側中、影像上比較高的那一側，面向左或右都一樣。
@@ -26,7 +27,7 @@ CONCENTRIC = "decreasing"  # 拉起時肘角變小
 
 # 軀幹比這更直（對垂直不到 20 度）時，分不出背在哪一側：elbow_lift 給 None
 MIN_TILT_FOR_LIFT_DEG = 20.0
-# 聳肩的基準：這一下開頭幾幀（手臂還垂著）的耳-肩距離中位數
+# 聳肩的基準：這一下開頭幾幀（手臂還垂著）的耳-肩距離中位數；這幾幀都看不到耳朵 ⇒ 不判
 SHRUG_BASELINE_FRAMES = 3
 
 
@@ -82,11 +83,17 @@ def frame_features(kp, px, h) -> dict[str, float | None]:
 
 
 def _shrug(window, side: str) -> float | None:
-    """這一下耳-肩距離比開頭少了多少（軀幹長為單位）。開頭＝前幾幀的中位數；少於 2 幀 ⇒ None。"""
-    gaps = vals(window, f"ear_gap_{side}")
-    if len(gaps) < 2:
+    """這一下耳-肩距離比開頭少了多少（軀幹長為單位）。
+
+    開頭＝依時間的前 SHRUG_BASELINE_FRAMES 幀裡看得到的值取中位數。不往後找：
+    開頭看不到耳朵時，往後找到的可能已經是聳起來的位置，會把聳肩算成 0。
+    """
+    key = f"ear_gap_{side}"
+    head = vals(window[:SHRUG_BASELINE_FRAMES], key)
+    gaps = vals(window, key)
+    if not head:
         return None
-    return statistics.median(gaps[:SHRUG_BASELINE_FRAMES]) - min(gaps)
+    return statistics.median(head) - min(gaps)
 
 
 def rep_features(window, side: str, rules: ExerciseRules) -> dict[str, Any]:

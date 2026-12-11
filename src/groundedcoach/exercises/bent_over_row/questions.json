@@ -5,10 +5,10 @@
     {
       "id": "row_side_visible",
       "type": "noul",
-      "instructions": "Look at every frame. On the side facing the camera, are the ear, shoulder, elbow, wrist and hip of the arm holding the dumbbell all visible, not cut off by the frame edge and not hidden behind the body, the bench or furniture?",
+      "instructions": "Look at every frame. Are the ear, shoulder, elbow and hip on the side of the arm holding the dumbbell all visible, not cut off by the frame edge and not hidden behind the body, the bench or furniture? The hand and the dumbbell may be hidden.",
       "criteria": {
-        "true": "ear, shoulder, elbow, wrist and hip of the working side are visible in every frame",
-        "false": "at least one of them is cut off or hidden in some frame, or the working arm is on the far side of the body"
+        "true": "ear, shoulder, elbow and hip of the working side are visible in every frame",
+        "false": "at least one of them is cut off or hidden in some frame, or the working arm is hidden on the far side of the body"
       },
       "maps_to_rule": null,
       "source": "https://www.acefitness.org/resources/everyone/exercise-library/126/single-arm-row/",

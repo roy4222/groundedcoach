@@ -24,6 +24,7 @@ from mcp.types import TextResourceContents
 
 from groundedcoach.config import EXERCISES_DIR, REPO_ROOT, Settings
 from groundedcoach.counting.features import counter_feature, frame_features
+from groundedcoach.counting.geometry import angle
 from groundedcoach.counting.rep_table import build_rep_row, rep_features
 from groundedcoach.counting.rules import load_exercise
 from groundedcoach.counting.session import write_session
@@ -164,7 +165,7 @@ def test_plugin_is_just_its_folder():
     assert (c["feature"], c["direction"], c["side_policy"]) == (
         "elbow_angle",
         "down_then_up",
-        "best",
+        "min",
     )
     assert (c["enter_threshold"], c["exit_threshold"]) == (120, 150)
 
@@ -352,6 +353,39 @@ def test_each_error_raises_only_its_rule(kw, flag):
     rows, _ = count(pose_sequence(**kw))
     assert [r.counted for r in rows] == [True, True, True]
     assert [r.flags for r in rows] == [[flag]] * 3
+
+
+def test_half_pull_is_partial_range_and_short_pull():
+    """只拉到一半（肘角 130 度，沒低於 120）：不計入（partial_range），規則照跑，標 short_pull。"""
+    rows, _ = count(pose_sequence(beta_top=50.0))
+    assert [r.counted for r in rows] == [False, False, False]
+    assert [r.flags for r in rows] == [["partial_range", "short_pull"]] * 3
+
+
+def test_pulling_arm_with_lower_confidence_still_counts():
+    """拉的手信心比不動的手低（被身體擋、在動）也照數：side_policy 是 min，不是 best。"""
+    seq = [(t, kp.copy()) for t, kp in pose_sequence()]
+    for _, kp in seq:
+        kp[KP["left_elbow"], 2], kp[KP["left_wrist"], 2] = 0.5, 0.4
+        for j in ("shoulder", "elbow", "wrist"):
+            kp[KP[f"right_{j}"], 2] = 0.7
+    rows, _ = count(seq)
+    assert [r.counted for r in rows] == [True, True, True]
+    assert {r.side for r in rows} == {"left"} and [r.flags for r in rows] == [[], [], []]
+
+
+def test_shrug_is_not_judged_without_a_baseline():
+    """這一下開頭看不到耳朵：聳肩不判（None），不拿後面已經聳起來的位置當基準、算成沒聳肩。"""
+    seq = [(t, kp.copy()) for t, kp in pose_sequence(shrug=0.15)]
+    px = lambda kp, n: kp[KP[n], 1::-1]  # noqa: E731 — (y, x) → (x, y)
+    for _, kp in seq:
+        elbow = angle(px(kp, "left_shoulder"), px(kp, "left_elbow"), px(kp, "left_wrist"))
+        if elbow > 120:  # 拉到一半以前耳朵都被頭髮擋住；之後已經聳起 0.09 了
+            kp[[KP["left_ear"], KP["right_ear"]], 2] = 0.1
+    rows, feats = count(seq)
+    assert [r.counted for r in rows] == [True, True, True]
+    assert [f["shrug_norm"] for f in feats] == [None, None, None]
+    assert [r.flags for r in rows] == [[], [], []]
 
 
 def test_far_working_arm_counts_nothing_rather_than_guessing():

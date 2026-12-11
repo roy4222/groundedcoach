@@ -4,7 +4,7 @@
   "counter": {
     "mode": "hysteresis",
     "feature": "elbow_angle",
-    "side_policy": "best",
+    "side_policy": "min",
     "enter_threshold": 120,
     "exit_threshold": 150,
     "single_threshold": null,
