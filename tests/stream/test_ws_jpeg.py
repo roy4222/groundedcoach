@@ -493,14 +493,17 @@ def test_new_connection_replaces_the_old_one_and_a_superseded_session_sends_clos
                 pb = Phone(b)
                 hello_b = await pb.wait("hello")
                 replaced = await pa.closed()
+                old_last = pa.msgs[-1]
                 await hub.create("bicep_curl", "demo")
                 ended = await pb.closed()
                 last = pb.msgs[-1]
-        return replaced, hello_b, ended, last
+        return replaced, hello_b, ended, last, old_last
 
-    replaced, hello_b, ended, last = run(scenario)
+    replaced, hello_b, ended, last, old_last = run(scenario)
     print(f"[ws] old conn → {replaced}; new conn hello={hello_b}; superseded → {last} then {ended}")
     assert replaced == (CLOSE_REPLACED, "replaced") and hello_b["resumed"] is True
+    # C1f：被接走的舊連線先收到 closed（superseded），再用 4409 關
+    assert (old_last["type"], old_last["reason"]) == ("closed", "superseded")
     assert (last["type"], last["reason"], set(last)) == (
         "closed",
         "superseded",

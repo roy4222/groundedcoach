@@ -13,7 +13,7 @@
   t 是秒數。總機還沒有「建立場次的時間」，t 先從這個傳輸第一次接上這一場起算；
   總機補上後改成從建立起算（同一條時間軸，pong 對時不受影響）。
 - 關閉碼：4404 live_id 沒帶、不存在或已結束；1009 單則超過 GC_WS_MAX_BYTES；
-  4408 超過 GC_WS_IDLE_SEC 沒收到任何訊息；4409 同一個 live_id 有新連線接上；
+  4408 超過 GC_WS_IDLE_SEC 沒收到任何訊息；4409 同一個 live_id 有新連線接上（先送 closed superseded）；
   1000 這一場結束（closed 事件先送出，關閉原因是結束原因）。
 - 連線斷了（含 4408、1009）只是 detach：GC_LIVE_RESUME_SEC 內用同一個 live_id 再連，接著算。
 
@@ -219,6 +219,8 @@ class _Conn:
             await self.send(ev)
         s = self.handle.session
         if s.handle is not self.handle:  # 同一個 live_id 有新連線接上（之後這場才結束也一樣）
+            # C1f：舊連線先收到 closed（superseded）再用 4409 關；這一場在新連線上繼續
+            await self.send(event("closed", reason="superseded"))
             return (CLOSE_REPLACED, "replaced")
         return (CLOSE_NORMAL, s.close_reason or "closed")
 
