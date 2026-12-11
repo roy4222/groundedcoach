@@ -1,0 +1,63 @@
+{
+  "$schema": "./motion.schema.json",
+  "id": "bent_over_row",
+  "name": { "en": "Single-arm dumbbell row", "zh": "單手啞鈴划船" },
+  "source": {
+    "url": "https://www.acefitness.org/resources/everyone/exercise-library/126/single-arm-row/",
+    "read_at": "2026-12-11"
+  },
+  "loop_sec": 3,
+  "prop": { "kind": "dumbbell", "hands": "right", "grip": "neutral" },
+  "keyframes": [
+    {
+      "phase": 0,
+      "joints": {
+        "pelvis": [70, 0, 0],
+        "left_hip": [-90, 0, 0], "left_knee": [40, 0, 0], "left_ankle": [-20, 0, 0],
+        "right_hip": [-90, 0, 0], "right_knee": [40, 0, 0], "right_ankle": [-20, 0, 0],
+        "left_shoulder": [-30, 0, -25], "left_elbow": [-30, 0, 0],
+        "right_shoulder": [-70, 0, 0], "right_elbow": [-5, 0, 0], "right_wrist": [0, 90, 0]
+      }
+    },
+    {
+      "phase": 0.5,
+      "joints": {
+        "pelvis": [70, 0, 0],
+        "left_hip": [-90, 0, 0], "left_knee": [40, 0, 0], "left_ankle": [-20, 0, 0],
+        "right_hip": [-90, 0, 0], "right_knee": [40, 0, 0], "right_ankle": [-20, 0, 0],
+        "left_shoulder": [-30, 0, -25], "left_elbow": [-30, 0, 0],
+        "right_shoulder": [30, 0, 0], "right_elbow": [-100, 0, 0], "right_wrist": [0, 90, 0]
+      }
+    }
+  ],
+  "errors": [
+    {
+      "id": "torso_upright",
+      "rule_id": "torso_upright",
+      "name": { "en": "Torso too upright", "zh": "上身太直" },
+      "highlight": ["spine"],
+      "overrides": [
+        {
+          "phase": 0,
+          "joints": {
+            "pelvis": [30, 0, 0],
+            "left_hip": [-50, 0, 0], "left_knee": [40, 0, 0], "left_ankle": [-20, 0, 0],
+            "right_hip": [-50, 0, 0], "right_knee": [40, 0, 0], "right_ankle": [-20, 0, 0],
+            "left_shoulder": [-15, 0, -15], "left_elbow": [-15, 0, 0],
+            "right_shoulder": [-30, 0, 0], "right_elbow": [-5, 0, 0]
+          }
+        },
+        {
+          "phase": 0.5,
+          "joints": {
+            "pelvis": [30, 0, 0],
+            "left_hip": [-50, 0, 0], "left_knee": [40, 0, 0], "left_ankle": [-20, 0, 0],
+            "right_hip": [-50, 0, 0], "right_knee": [40, 0, 0], "right_ankle": [-20, 0, 0],
+            "left_shoulder": [-15, 0, -15], "left_elbow": [-15, 0, 0],
+            "right_shoulder": [50, 0, 0], "right_elbow": [-90, 0, 0]
+          }
+        }
+      ]
+    }
+  ]
+}

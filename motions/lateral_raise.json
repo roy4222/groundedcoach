@@ -1,0 +1,39 @@
+{
+  "$schema": "./motion.schema.json",
+  "id": "lateral_raise",
+  "name": { "en": "Dumbbell lateral raise", "zh": "啞鈴側平舉" },
+  "source": {
+    "url": "https://www.acefitness.org/resources/everyone/exercise-library/26/lateral-raise/",
+    "read_at": "2026-12-11"
+  },
+  "loop_sec": 3,
+  "prop": { "kind": "dumbbell", "hands": "both", "grip": "neutral" },
+  "keyframes": [
+    {
+      "phase": 0,
+      "joints": {
+        "left_shoulder": [0, 0, 8], "left_elbow": [-10, 0, 0], "left_wrist": [0, -90, 0],
+        "right_shoulder": [0, 0, -8], "right_elbow": [-10, 0, 0], "right_wrist": [0, 90, 0]
+      }
+    },
+    {
+      "phase": 0.5,
+      "joints": {
+        "left_shoulder": [0, 0, 90], "left_elbow": [-10, 0, 0], "left_wrist": [0, -90, 0],
+        "right_shoulder": [0, 0, -90], "right_elbow": [-10, 0, 0], "right_wrist": [0, 90, 0]
+      }
+    }
+  ],
+  "errors": [
+    {
+      "id": "raise_too_high",
+      "rule_id": "raise_too_high",
+      "name": { "en": "Raising above the shoulders", "zh": "舉過肩" },
+      "highlight": ["left_shoulder", "right_shoulder"],
+      "overrides": [
+        { "phase": 0, "joints": { "left_shoulder": [0, 0, 8], "right_shoulder": [0, 0, -8] } },
+        { "phase": 0.5, "joints": { "left_shoulder": [0, 0, 130], "right_shoulder": [0, 0, -130] } }
+      ]
+    }
+  ]
+}

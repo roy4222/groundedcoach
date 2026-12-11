@@ -158,6 +158,39 @@ Common mistake `lean_back` (rule `lean_back`): the torso (`spine`) leans back 30
 `motions.test.ts` checks the lean against the rule and that the correct version does not break `no_lockout`,
 `uneven_arms` or `drift_forward`.
 
+## bent_over_row
+
+Source: ACE, *Single-arm Row* (read 2026-12-11): the dumbbell is in the right hand, the back is flat, the upper
+arm is pulled backwards close to the body without rotating the torso. The backend's `bent_over_row` is this
+single-arm row (`docs/standards/bent_over_row.md`). ACE rests the left knee and hand on a bench; the figure has
+no bench, so it stands with the knees slightly bent (the standing variant in the standards doc) and rests its
+left hand on its left thigh. Only the right hand holds a dumbbell (`hands: right`).
+
+| Phase | Pose |
+|---|---|
+| 0 | Hinged forward 70° at the hips (`pelvis 70`; the hips turn back so the legs stay upright), right arm hanging straight down |
+| 0.5 | Right elbow pulled up past the back, forearm hanging down (elbow about 80°) |
+
+Common mistake `torso_upright` (rule `torso_upright` in `src/groundedcoach/exercises/bent_over_row/rules.json`):
+the hinge is only 30°; the torso (`spine`) is red. `motions_b.test.ts` checks the torso tilt median against the
+rule, that the correct version does not break `trunk_swing` or `short_pull` (the elbow ends above the back
+line, measured as `features.py` does), that both versions are counted, and that both feet stay down.
+
+## lateral_raise
+
+Source: ACE, *Lateral Raise* (read 2026-12-11): palms facing the body at the start, elbows slightly bent, raise
+the dumbbells out to the sides "until your arms are level with your shoulders". The palms turn with the forearm
+(`wrist` `y` ±90), so they face down at the top.
+
+| Phase | Pose |
+|---|---|
+| 0 | Arms at the sides, dumbbells next to the thighs |
+| 0.5 | Arms out to the sides at shoulder height (`shoulder z ±90`) |
+
+Common mistake `raise_too_high`: the arms go 40° above shoulder height and the upper arms are red. The backend
+rules for this exercise (ROY-615) did not exist yet when this was written; the id is the one proposed on
+ROY-641 and must match ROY-615's `rules.json` before the test passes.
+
 ## Changing the format
 
 The 3D line owns this format. To change it, open a ticket, edit `motion-format.ts`, re-run the export
