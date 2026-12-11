@@ -1,0 +1,115 @@
+# Running the backend on the Pi 5 (or the Mac mini fallback)
+
+Install first (`deploy/pi/INSTALL.md`). Then start, check and stop it with one command each. The
+backend listens on `127.0.0.1` only; the way in from outside is a separate ticket (D7a4, D7a5).
+
+```bash
+ssh "$GC_PI_SSH" 'bash ~/fitness_coach/gc-final/app/deploy/pi/start.sh'    # started pid=<n> url=...
+ssh "$GC_PI_SSH" 'bash ~/fitness_coach/gc-final/app/deploy/pi/status.sh'   # running pid=<n> ... health=200
+ssh "$GC_PI_SSH" 'cd ~/fitness_coach/gc-final/app && scripts/health --url http://127.0.0.1:8080'
+ssh "$GC_PI_SSH" 'bash ~/fitness_coach/gc-final/app/deploy/pi/stop.sh'     # stopped pid=<n>
+```
+
+| Script | Exit codes |
+|---|---|
+| `start.sh` | 0 started or already running; 1 failed (port taken, not installed, died, no health); 2 bad root; 3 managed by systemd |
+| `status.sh` | 0 running and health 200; 1 running, health not 200; 3 not running |
+| `stop.sh` | 0 stopped or not running; 2 the pidfile's pid is another program now (nothing sent) |
+| `scripts/health` | 0 every expected namespace has tools (and the commit matches); 1 missing or wrong commit; 2 unreachable or bad response |
+
+## What start.sh sets up
+
+- Runs `<root>/.venv/bin/python -m groundedcoach.api` from `<root>/app` with `nohup` in its own
+  session (`setsid`), so it keeps running after the SSH session ends.
+- Writes `<root>/run/gc-backend.pid` (pid), `gc-backend.state` (port, start time, commit) and
+  appends output to `gc-backend.log`.
+- Waits until `GET /api/health` answers 200 (`GC_START_TIMEOUT`, default 60 s).
+- Exports, unless already set: `GC_API_PORT=8080`, `GC_ENV_FILE=<root>/env/gc.env`,
+  `GC_RUNS_DIR=<root>/runs`, `GC_DATA_DIR=<root>/data`, `GC_MODEL_DIR=<root>/models`,
+  `GC_COMMIT=<app/.gc_commit>` (what `/api/health` reports), and points `XDG_CACHE_HOME` and
+  friends into the root. The process environment wins over the env file, so change these by
+  exporting them before `start.sh`, not in `gc.env`.
+- Guard switch: while `<root>/env/gc.env` does not exist and `GC_API_KEYS` is not given, it exports
+  `GC_API_OPEN=1` and prints `api open: no env file`. Once the owner puts the env file in place
+  the guard module (D7a1) takes over; with `GC_API_KEYS` on the command line (D7a4's 401 test) it
+  is not exported either.
+- Refuses when `127.0.0.1:<port>` is already taken, or when the systemd unit is active.
+
+`stop.sh` signals only the pid in the pidfile, and only after checking that it still is this
+backend: the command line has `-m groundedcoach.api` and the start time is the recorded one (a
+reused pid has a different start time). It never stops anything by name.
+
+## Health: why a list of names
+
+FastMCP 4.0.3 drops the tools of a mounted sub-server that went away, without an error. A 200
+from `/api/health` therefore proves little. `scripts/health` compares the namespaces and tool
+counts in the answer with an expected list: `--expect a,b,c`, else `GC_HEALTH_EXPECT`, else every
+`NAMESPACE` declared in `src/groundedcoach/mcp/servers/*.py`. A namespace with 0 tools counts as
+missing.
+
+```
+$ GC_HEALTH_EXPECT=judge,standards,no_such_server scripts/health --url http://127.0.0.1:8080
+...
+missing: no_such_server (not mounted)
+health: FAIL (1 problem(s))                       (exit 1)
+```
+
+Add `--commit "$(cat ~/fitness_coach/gc-final/app/.gc_commit)"` to also check that the running
+process is the code that was pushed last (a push does not restart the backend).
+
+## After a push
+
+A push replaces `app/` but not the running process. Restart it:
+
+```bash
+ssh "$GC_PI_SSH" 'bash ~/fitness_coach/gc-final/app/deploy/pi/stop.sh; bash ~/fitness_coach/gc-final/app/deploy/pi/start.sh'
+```
+
+## After a reboot
+
+Nothing starts the backend by itself until the owner enables the systemd unit. Start it by hand
+with `start.sh` (the pidfile from before the reboot is recognised as stale).
+
+## If the process dies when the SSH session ends
+
+`start.sh` detaches with `nohup` and `setsid`; on Debian that is enough. If a host kills user
+processes at logout (systemd-logind `KillUserProcesses=yes`), start it inside tmux instead and
+leave the tmux session running:
+
+```bash
+ssh -t "$GC_PI_SSH" tmux new -s gc
+bash ~/fitness_coach/gc-final/app/deploy/pi/start.sh --foreground   # Ctrl-b d to detach
+```
+
+## Enable start on boot (owner only)
+
+Agents do not do this. It needs `sudo` and changes how the machine boots.
+
+1. Put the env file in place: `~/fitness_coach/gc-final/env/gc.env` (keys; nobody prints it).
+2. Copy `deploy/pi/systemd/gc-backend.service.example` to `/etc/systemd/system/gc-backend.service`
+   and replace `<user>`.
+3. Stop a manually started backend: `bash ~/fitness_coach/gc-final/app/deploy/pi/stop.sh`.
+4. `sudo systemctl daemon-reload && sudo systemctl enable --now gc-backend`.
+5. Check: `systemctl status gc-backend`, `bash .../status.sh` (prints "managed by systemd"),
+   `scripts/health --url http://127.0.0.1:8080`.
+
+From then on `start.sh` refuses (exit 3, `managed by systemd`) so two backends never fight over
+the port, and a new version needs `sudo systemctl restart gc-backend` after the push.
+
+## Before a demo (rehearsal checklist)
+
+- [ ] `status.sh` says running, `health=200`.
+- [ ] `scripts/health --url http://127.0.0.1:8080 --commit "$(cat ~/fitness_coach/gc-final/app/.gc_commit)"` exits 0.
+- [ ] Clear old uploads once before leaving (D7a3): first look at the list, then delete:
+      ```bash
+      cd ~/fitness_coach/gc-final
+      GC_RUNS_DIR="$PWD/runs" .venv/bin/python -m groundedcoach.ingest.retention --older-than 24h --dry-run
+      GC_RUNS_DIR="$PWD/runs" .venv/bin/python -m groundedcoach.ingest.retention --older-than 24h
+      ```
+- [ ] `ss -ltnp | grep python` shows only `127.0.0.1` ports.
+
+## Mac mini fallback
+
+Same scripts, run on the Mac mini (`GC_PI_SSH=local bash deploy/pi/push.sh`, then
+`bash ~/fitness_coach/gc-final/app/deploy/pi/start.sh`). `/api/health` then reports the Mac mini's
+host name. macOS has no systemd, so the systemd check is skipped.

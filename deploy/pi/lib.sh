@@ -98,3 +98,81 @@ gc_probe_pins() {
     fi
   done
 }
+
+# ---- backend process (start.sh / stop.sh / status.sh) -----------------------------------------
+# Files under <root>/run: gc-backend.pid (the pid only), gc-backend.state (key=value: port,
+# started, module, commit), gc-backend.log (stdout+stderr, appended).
+
+# gc_backend_paths <root>: set RUN_DIR PIDFILE STATEFILE LOGFILE MODULE UNIT.
+# shellcheck disable=SC2034 # these names are read by start.sh, stop.sh and status.sh
+gc_backend_paths() {
+  RUN_DIR="$1/run"
+  PIDFILE="$RUN_DIR/gc-backend.pid"
+  STATEFILE="$RUN_DIR/gc-backend.state"
+  LOGFILE="$RUN_DIR/gc-backend.log"
+  MODULE="${GC_BACKEND_MODULE:-groundedcoach.api}"
+  UNIT="${GC_SYSTEMD_UNIT:-gc-backend.service}"
+}
+
+# gc_state <key>: a value from STATEFILE (empty when missing).
+gc_state() {
+  [ -f "$STATEFILE" ] || return 0
+  sed -n "s/^$1=//p" "$STATEFILE" | head -n 1
+}
+
+# gc_proc_started <pid>: the start time ps reports; fixed for the life of a process, so a reused
+# pid has a different one.
+gc_proc_started() {
+  LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null | tr -s ' ' | sed 's/^ //; s/ $//'
+}
+
+# gc_backend_check <pid> <module> [started]: 0 = that pid is our backend (its command line has
+# "-m <module>" and, when recorded, the same start time); 1 = no such process; 2 = some other
+# process has that pid now. macOS shows the framework Python path in ps, not the venv path, so the
+# module and the start time are what identify the backend.
+gc_backend_check() {
+  local pid="$1" module="$2" started="${3:-}" cmd
+  case "$pid" in '' | *[!0-9]*) return 1 ;; esac
+  cmd="$(ps -o command= -p "$pid" 2>/dev/null)" || return 1
+  [ -n "$cmd" ] || return 1
+  case " $cmd " in *" -m $module "*) ;; *) return 2 ;; esac
+  if [ -n "$started" ] && [ "$(gc_proc_started "$pid")" != "$started" ]; then return 2; fi
+  return 0
+}
+
+# gc_proc_name <pid>: the program name only (never the arguments: they may hold secrets).
+gc_proc_name() {
+  local cmd
+  cmd="$(ps -o command= -p "$1" 2>/dev/null)"
+  cmd="${cmd%% *}"
+  printf '%s\n' "${cmd##*/}"
+}
+
+# gc_http_code <url>: HTTP status of a GET (000 when nothing answers).
+gc_http_code() {
+  if command -v curl >/dev/null 2>&1; then
+    curl -s -o /dev/null -m 3 -w '%{http_code}' "$1" 2>/dev/null || true
+  else
+    python3 - "$1" <<'PY' 2>/dev/null || echo 000
+import sys
+import urllib.error
+import urllib.request
+
+try:
+    print(urllib.request.urlopen(sys.argv[1], timeout=3).status)
+except urllib.error.HTTPError as e:
+    print(e.code)
+PY
+  fi
+}
+
+# gc_port_busy <port>: 0 when something already accepts connections on 127.0.0.1:<port>.
+gc_port_busy() {
+  (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null
+}
+
+# gc_systemd_active <unit>: 0 when systemd (system or user) runs <unit>. Read-only query.
+gc_systemd_active() {
+  command -v systemctl >/dev/null 2>&1 || return 1
+  systemctl is-active --quiet "$1" 2>/dev/null || systemctl --user is-active --quiet "$1" 2>/dev/null
+}

@@ -1,0 +1,28 @@
+# GroundedCoach backend as a systemd service: TEMPLATE ONLY.
+# Agents never install or enable it. The owner does, by hand (deploy/pi/RUNBOOK.md,
+# "Enable start on boot (owner only)"). Replace <user> before copying it to
+# /etc/systemd/system/gc-backend.service.
+# Once it is active, deploy/pi/start.sh refuses to start a second copy (exit 3, "managed by
+# systemd"); restart with `sudo systemctl restart gc-backend` after each push instead.
+# The service runs start.sh --foreground: same environment as a manual start (127.0.0.1 only,
+# GC_ENV_FILE=<root>/env/gc.env, runs/data/models under the root), no pidfile.
+
+[Unit]
+Description=GroundedCoach backend (127.0.0.1 only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=<user>
+Environment=GC_DEPLOY_ROOT=/home/<user>/fitness_coach/gc-final
+WorkingDirectory=/home/<user>/fitness_coach/gc-final/app
+ExecStart=/bin/bash /home/<user>/fitness_coach/gc-final/app/deploy/pi/start.sh --foreground
+Restart=on-failure
+RestartSec=5
+# The backend handles SIGTERM like stop.sh sends it.
+KillSignal=SIGTERM
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

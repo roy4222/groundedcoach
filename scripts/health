@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Is every expected MCP sub-server mounted in the running backend?
+
+    scripts/health --url http://127.0.0.1:8080 [--expect a,b,c] [--commit <sha>]
+
+Calls GET <url>/api/health and prints the commit, the host and one line per namespace with its
+tool count. Expected namespaces: --expect, else GC_HEALTH_EXPECT, else every NAMESPACE declared in
+the sub-server folder (GC_MCP_SERVERS_DIR, default src/groundedcoach/mcp/servers next to this
+script). A namespace counts only with at least one tool: FastMCP 4.0.3 silently drops the tools of
+a sub-server that went away, so "200" alone proves nothing.
+--commit: the running commit must start with it (or it with the running one).
+
+Exit: 0 everything expected is there (and the commit matches); 1 something is missing or the
+commit differs; 2 unreachable, not 200, or not the expected JSON. Standard library only, so the
+host's python3 runs it without a venv.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+SERVERS_DIR = REPO / "src" / "groundedcoach" / "mcp" / "servers"
+_NAMESPACE = re.compile(r"""^NAMESPACE\s*=\s*["']([a-z][a-z0-9_]*)["']""", re.MULTILINE)
+
+
+def declared_namespaces(servers_dir: Path) -> list[str]:
+    """NAMESPACE of every servers/<name>.py (files starting with _ are not servers)."""
+    found = []
+    for path in sorted(servers_dir.glob("*.py")):
+        if path.name.startswith("_"):
+            continue
+        m = _NAMESPACE.search(path.read_text(encoding="utf-8"))
+        if m:
+            found.append(m.group(1))
+    return found
+
+
+def _split(text: str) -> list[str]:
+    return [x.strip() for x in text.split(",") if x.strip()]
+
+
+def expected(args: argparse.Namespace) -> tuple[list[str], str]:
+    if args.expect is not None:
+        return _split(args.expect), "--expect"
+    if os.environ.get("GC_HEALTH_EXPECT"):
+        return _split(os.environ["GC_HEALTH_EXPECT"]), "GC_HEALTH_EXPECT"
+    servers = Path(os.environ.get("GC_MCP_SERVERS_DIR") or SERVERS_DIR).expanduser()
+    return declared_namespaces(servers), f"NAMESPACE in {servers.name}/*.py"
+
+
+class Unusable(Exception):
+    """The health endpoint cannot be checked (exit 2); the reason was already printed."""
+
+
+def fetch(url: str, timeout: float) -> dict:
+    """GET <url>/api/health; prints one line and raises Unusable when it cannot be used."""
+    target = url.rstrip("/") + "/api/health"
+    try:
+        with urllib.request.urlopen(target, timeout=timeout) as resp:
+            status, body = resp.status, resp.read()
+    except urllib.error.HTTPError as e:
+        status, body = e.code, b""
+    except (urllib.error.URLError, OSError) as e:
+        reason = getattr(e, "reason", e)
+        print(f"health: cannot reach {target}: {reason}")
+        raise Unusable from None
+    print(f"health: GET {target} -> {status}")
+    if status != 200:
+        raise Unusable
+    try:
+        data = json.loads(body)
+    except ValueError:
+        print("health: the response is not JSON")
+        raise Unusable from None
+    if not isinstance(data, dict) or not isinstance(data.get("namespaces"), dict):
+        print("health: the response has no 'namespaces' object (namespace -> tool count)")
+        raise Unusable
+    return data
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="scripts/health", description=__doc__.splitlines()[0])
+    p.add_argument("--url", required=True, help="backend base URL, e.g. http://127.0.0.1:8080")
+    p.add_argument("--expect", help="comma list of namespaces that must be mounted")
+    p.add_argument("--commit", help="the commit the backend must run (prefix match)")
+    p.add_argument("--timeout", type=float, default=10.0, help="seconds (default 10)")
+    args = p.parse_args(argv)
+
+    try:
+        data = fetch(args.url, args.timeout)
+    except Unusable:
+        return 2
+
+    commit = str(data.get("commit") or "unknown")
+    host = data.get("hostname") or data.get("host") or "unknown"
+    print(
+        f"commit: {commit}  host: {host}  version: {data.get('version', '?')}  "
+        f"runner: {data.get('runner', '?')}"
+    )
+    counts = {str(k): v for k, v in data["namespaces"].items()}
+    for ns in sorted(counts):
+        print(f"namespace {ns}: {counts[ns]} tools")
+
+    want, source = expected(args)
+    print(f"expect: {', '.join(want) or '(none)'}  (from {source})")
+    problems = 0
+    for ns in want:
+        n = counts.get(ns)
+        if not isinstance(n, int) or n < 1:
+            print(f"missing: {ns} " + ("(not mounted)" if n is None else f"({n} tools)"))
+            problems += 1
+    if args.commit:
+        a, b = args.commit.strip().lower(), commit.lower()
+        if not (a and (a.startswith(b) or b.startswith(a)) and min(len(a), len(b)) >= 7):
+            print(f"commit differs: running {commit}, expected {args.commit}")
+            problems += 1
+    print("health: OK" if problems == 0 else f"health: FAIL ({problems} problem(s))")
+    return 0 if problems == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
