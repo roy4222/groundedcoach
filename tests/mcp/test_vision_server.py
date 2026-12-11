@@ -184,6 +184,47 @@ def test_bad_user_id_and_counter_mode_are_refused(runs, spy):
     assert spy == []
 
 
+# ---------------------------------------------------------------- session_id（ROY-650 合約）
+
+
+def test_session_id_param_matches_naming_table(runs):
+    """命名表 analyze_set 的 session_id：選填、pattern 一字不差（合約改了這裡會紅）。"""
+    entry = next(e for e in contracts.load_naming_table() if e.mounted == "vision_analyze_set")
+    spec = next(p for p in entry.params if p["name"] == "session_id")
+
+    async def schema():
+        async with Client(build_main()) as c:
+            return {t.name: t.input_schema for t in await c.list_tools()}["vision_analyze_set"]
+
+    params = anyio.run(schema)
+    assert spec["required"] is False and "session_id" not in params.get("required", [])
+    prop = params["properties"]["session_id"]
+    patterns = {prop.get("pattern")} | {b.get("pattern") for b in prop.get("anyOf", [])}
+    assert spec["pattern"] == vision.SESSION_ID_PATTERN and spec["pattern"] in patterns
+
+
+def test_given_session_id_names_the_session_and_series_files(runs):
+    sid = "s_20261211022133_9d2137da"  # 上傳工作給的代號（API 的 s_<job_id>）
+    s = analyze(session_id=sid)
+    assert s["session_id"] == sid and s["summary"]["reps_counted"] == 5
+    assert contracts.validate("session", s) == []
+    saved = json.loads((runs / "sessions" / f"{sid}.json").read_text("utf-8"))
+    assert saved == s
+    assert s["series_ref"] == f"sessions/{sid}.series.json"
+    series = json.loads((runs / s["series_ref"]).read_text("utf-8"))
+    assert series["session_id"] == sid and contracts.validate("series", series) == []
+    # 沒給：照舊由影片檔名產生
+    assert analyze()["session_id"].startswith("source-")
+
+
+@pytest.mark.parametrize("bad", ["../demo-bicep-0001", "a/b", "demo.json", "", "s job", ".x"])
+def test_bad_session_id_is_refused_without_reading(runs, spy, bad):
+    with pytest.raises(ToolError, match="session_id"):
+        analyze(session_id=bad)
+    assert spy == []
+    assert not (runs / "sessions").exists() or not any((runs / "sessions").iterdir())
+
+
 # ---------------------------------------------------------------- 5. 門檻不因人而異
 
 
@@ -193,7 +234,13 @@ def test_tool_has_no_level_param_and_extra_level_is_refused(runs, spy):
             return {t.name: t.input_schema for t in await c.list_tools()}["vision_analyze_set"]
 
     params = anyio.run(schema)
-    assert set(params["properties"]) == {"user_id", "exercise", "video_ref", "counter_mode"}
+    assert set(params["properties"]) == {
+        "user_id",
+        "exercise",
+        "video_ref",
+        "session_id",
+        "counter_mode",
+    }
     assert params.get("additionalProperties") is False
     with pytest.raises(ToolError, match="level"):
         analyze(level="beginner")
@@ -281,6 +328,10 @@ def test_get_keyframes_filters_by_rep_and_refuses_bad_ids(runs):
     for missing in ("nope-0001", "a.b"):
         with pytest.raises(ToolError, match="session not found"):
             call("vision_get_keyframes", {"session_id": missing})
+    # 同一個資料夾的序列檔（<id>.series.json）不能被當成 session 讀
+    (runs / "sessions" / f"{sid}.series.json").write_text(json.dumps({"session_id": sid}), "utf-8")
+    with pytest.raises(ToolError, match="session not found"):
+        call("vision_get_keyframes", {"session_id": f"{sid}.series"})
     with pytest.raises(ToolError):
         call("vision_get_keyframes", {"session_id": sid, "rep": 0})
 
