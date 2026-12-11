@@ -83,7 +83,7 @@ X2 校正後只在 `calibration.json` 把 `calibrated` 填成物件（至少有�
 ## 測試影片（驗法 (2)）
 
 PM 代 Boss 12/11 定：不用 YouTube 片（Mac mini、fenris 下載都被 YouTube 要求登入），改用 Mendeley 公開資料集的
-兩支深蹲片（一好一壞），在 fenris 校正，計次和人眼差 ≤ 1 下。下載資料集不登入帳號、不付費。
+兩支深蹲片（一好一壞），在 fenris 校正，計次和參考次數差 ≤ 1 下（參考次數是 AI 判斷，見下）。下載資料集不登入帳號、不付費。
 
 - 資料集：Mendeley Data "A Multi-View Raw Video Dataset of Seven Fitness Exercises with Good/Bad Form Labels"
   （解壓後資料夾叫 `Dataset Exercise Quality-wise`），網址 https://data.mendeley.com/datasets/kgbb3yn47p/3 ，DOI `10.17632/kgbb3yn47p.3`。
@@ -97,12 +97,12 @@ PM 代 Boss 12/11 定：不用 YouTube 片（Mac mini、fenris 下載都被 YouT
 - 挑法照 X0 的 `videos.csv`，沒看結果先挑：側面、`mean_kp_conf` ≥ 0.5、沒被排除（X0 RESULT.md 的重複內容 19 組）、編號最小。
   fenris 那份 `videos.csv` 沒有 `mean_kp_conf` 欄，用 Thunder 從 1 號往上重算，值和 Mac mini 一樣（0.519、0.537）。
 
-| 用途 | 資料集內路徑 | 畫面 | 人眼次數 | 蹲到底約在（秒） |
+| 用途 | 資料集內路徑 | 畫面 | 參考次數（AI 判斷） | 蹲到底約在（秒） |
 |---|---|---|---|---|
 | 做得好 | `squat/good/side/subject_002_squat_good_side.mp4` | 810×1440 直式、15 fps、31.1 秒 | 13（片尾 30 秒那下沒做完，不算） | 1.2、3.5、5.6、7.8、9.8、12.0、14.2、16.6、18.6、21.0、23.0、25.4、27.8 |
 | 做得不好 | `squat/bad/side/subject_001_squat_bad_side.mp4` | 810×1440 直式、15 fps、32.3 秒 | 15（片頭從蹲姿站起的半下不算） | 1.8、3.8、5.8、7.8、9.8、11.8、13.8、16.4、18.6、20.6、22.6、24.6、26.8、29.0、31.0 |
 
-人眼數法：每 0.4 秒抽一格排成縮圖表，數「站 → 蹲到底 → 站」。和 Mac mini 12/11 的人眼數（13、15）一樣。
+參考次數的數法：每 0.4 秒抽一格排成縮圖表，由 Claude 數「站 → 蹲到底 → 站」（AI 判斷，不是人工標註）。和 Mac mini 12/11 另一次 Claude 看縮圖數的（13、15）一樣。
 
 ## 計次校正（fenris，2026-12-11）
 
@@ -110,7 +110,7 @@ PM 代 Boss 12/11 定：不用 YouTube 片（Mac mini、fenris 下載都被 YouT
 `experiments/X4c_pi_pose/RESULT.md` 的表一致）。fenris 原本沒有，從 PINTO model zoo `115_MoveNet/download_thunder_v4.sh`
 的公開壓縮檔取出，放 repo 外（`GC_MODEL_DIR`）。`GC_ORT_THREADS=2`，一次跑一支。
 
-| 跑法 | 做得好（人眼 13） | 做得不好（人眼 15） |
+| 跑法 | 做得好（參考 13，AI 判斷） | 做得不好（參考 15，AI 判斷） |
 |---|---|---|
 | MoveNet＋crop 追蹤（ROY-731 改前；當時的產品路徑 `gc analyze`） | 10 | 13 |
 | 同上，Mac mini 12/11 驗收（計次程式同一版） | 11 | 12 |
@@ -149,7 +149,7 @@ ROY-731 的修法：框改照「最近 `hold_sec`＝3 秒內可信的點」的�
 - 這 3 秒內可信不到 `min_samples`＝3 幀的點（例如側面時遠側的耳朵偶爾過門檻），不拿它的舊位置，只在這幀可信時用這幀（同改前）。
 做得好那支多的 1 下不是框的問題：12.0 秒那下底部膝角被馬賽克帶偏 0.4 秒、切成兩下（全幀推論也有同一段跳動）。
 做得不好那支和全幀一樣：片頭半下被算進去、18.6／20.6 秒黏成一下，總數剛好 15。
-`hold_sec` 換 1.5、6 秒時兩支都和人眼差 ≤ 1 下（不是只對這兩支片調出來的值）：fenris `1c0a866` 都是 13／15；Mac mini `5d07e93` 1.5 秒 13／16、6 秒 12／15。
+`hold_sec` 換 1.5、6 秒時兩支都和參考次數差 ≤ 1 下（不是只對這兩支片調出來的值）：fenris `1c0a866` 都是 13／15；Mac mini `5d07e93` 1.5 秒 13／16、6 秒 12／15。
 慢測試 `test_counts_within_one_rep_end_to_end` 已拿掉 xfail。
 
 ROY-731 改前的次數和下面改前的規則觸發，12/11 合進 ROY-684（逐幀核心）後在 `d4175d1` 重量過，數字不變。

@@ -2,7 +2,7 @@
 
 資料不進 repo：`GC_MENDELEY_DIR` 指到資料集根目錄（底下有 `squat/good/side/…`）。
 固定用 MoveNet 後端（不看 GC_POSE_BACKEND）。沒設、片不在、MoveNet 模型不在 ⇒ skip。每支片每種跑法（產品路徑、全幀）只跑一次姿勢模型（快取在 module fixture）。
-人眼次數和每下蹲到底的時間見 docs/standards/goblet_squat.md「計次校正」。
+參考次數（Claude 看縮圖數的，AI 判斷，不是人工標註）和每下蹲到底的時間見 docs/standards/goblet_squat.md「計次校正」。
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from groundedcoach.vision.tracker import PrimaryPersonTracker, TrackerConfig
 from groundedcoach.vision.video import probe
 
 EX = "goblet_squat"
-# 挑法照 X0 videos.csv：側面、mean_kp_conf ≥ 0.5、沒被排除、編號最小。值是人眼數的完整次數。
+# 挑法照 X0 videos.csv：側面、mean_kp_conf ≥ 0.5、沒被排除、編號最小。值是參考次數（AI 判斷）。
 CLIPS = {
     "good": ("squat/good/side/subject_002_squat_good_side.mp4", 13),
     "bad": ("squat/bad/side/subject_001_squat_bad_side.mp4", 15),
@@ -38,11 +38,11 @@ def _clip(key: str) -> tuple[Path, int]:
     root = os.environ.get("GC_MENDELEY_DIR")
     if not root:
         pytest.skip("GC_MENDELEY_DIR 沒設（指到 Mendeley 資料集根目錄）")
-    rel, human = CLIPS[key]
+    rel, ref = CLIPS[key]
     video = Path(root) / rel
     if not video.is_file():
         pytest.skip(f"Mendeley clip not found: {rel}")
-    return video, human
+    return video, ref
 
 
 def _movenet_skip_reason(s: Settings) -> str | None:
@@ -64,7 +64,7 @@ def run(tmp_path_factory: pytest.TempPathFactory) -> Run:
 
     def get(key: str, full_frame: bool) -> tuple[AnalysisResult, int]:
         if (key, full_frame) not in cache:
-            video, human = _clip(key)
+            video, ref = _clip(key)
             s = dataclasses.replace(load_settings(), runs_dir=tmp_path_factory.mktemp("runs"))
             reason = _movenet_skip_reason(s)
             if reason:
@@ -78,7 +78,7 @@ def run(tmp_path_factory: pytest.TempPathFactory) -> Run:
                 )
             cache[key, full_frame] = (
                 analyze_video(video, EX, settings=s, pose_model=backend),
-                human,
+                ref,
             )
         return cache[key, full_frame]
 
@@ -88,20 +88,20 @@ def run(tmp_path_factory: pytest.TempPathFactory) -> Run:
 @pytest.mark.slow
 @pytest.mark.parametrize("key", ["good", "bad"])
 def test_counter_within_one_rep_when_legs_stay_in_view(run: Run, key: str):
-    """計次門檻本身：關掉 crop（每幀全幀推論）時，兩支都和人眼差 ≤ 1 下（fenris 實測 12／13、15／15）。"""
-    res, human = run(key, True)
+    """計次門檻本身：關掉 crop（每幀全幀推論）時，兩支都和參考次數差 ≤ 1 下（fenris 實測 12／13、15／15）。"""
+    res, ref = run(key, True)
     n = res.session["summary"]["reps_counted"]
-    assert abs(n - human) <= 1, f"{key}: 程式 {n}、人眼 {human}"
+    assert abs(n - ref) <= 1, f"{key}: 程式 {n}、參考 {ref}"
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("key", ["good", "bad"])
 def test_counts_within_one_rep_end_to_end(run: Run, key: str):
-    """MoveNet＋crop 追蹤（原本的產品路徑，ROY-670 後是備援）：和人眼差 ≤ 1 下。
+    """MoveNet＋crop 追蹤（原本的產品路徑，ROY-670 後是備援）：和參考次數（AI 判斷）差 ≤ 1 下。
     fenris 改前 10／13、13／15（腿被擋時框縮到上半身）；ROY-731 改後 14／13、15／15。"""
-    res, human = run(key, False)
+    res, ref = run(key, False)
     n = res.session["summary"]["reps_counted"]
-    assert abs(n - human) <= 1, f"{key}: 程式 {n}、人眼 {human}"
+    assert abs(n - ref) <= 1, f"{key}: 程式 {n}、參考 {ref}"
 
 
 @pytest.mark.slow
