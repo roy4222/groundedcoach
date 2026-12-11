@@ -1,0 +1,17 @@
+{
+ "run": "probe",
+ "n": 1,
+ "started_at": "2026-12-11T01:05:35+00:00",
+ "machine": "Mac mini (Apple silicon)",
+ "platform": "macOS-26.2",
+ "python": "3.13.12",
+ "openai_sdk": "3.41.0",
+ "base_url": "https://openrouter.ai/api/v1",
+ "timeout_sec": 90.0,
+ "sdk_max_retries": 0,
+ "lock": {
+  "qwen": "alibaba",
+  "deepseek": "deepinfra/fp8"
+ },
+ "order": "交錯：第 i 輪依序跑每個設定，表 1 跑完才跑表 2；全部依序、不並行"
+}

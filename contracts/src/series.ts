@@ -103,6 +103,7 @@ export const Track = z
       issue("unavailable_reason", "available 是 false 時才有 unavailable_reason，其他時候填 null");
     if (!t.available && (t.points.length > 0 || t.rep_times.length > 0))
       issue("points", "available 是 false 時 points、rep_times 要是空陣列");
+    if (t.available && t.points.length === 0) issue("points", "available 是 true 時至少要有一個點");
     t.points.forEach((p, i) => {
       const prev = t.points[i - 1];
       if (prev && p.t_sec <= prev.t_sec) ctx.addIssue({ code: "custom", path: ["points", i, "t_sec"], message: "t_sec 要遞增" });
@@ -136,8 +137,9 @@ export const Series = z
       if (meta.has(a.key)) issue(["angle_meta", i, "key"], `角度 ${a.key} 重複`);
       meta.add(a.key);
     });
+    // duration_sec 可能被捨去到小數兩位，容許半幀的誤差
     const late = (path: (string | number)[], t: number) => {
-      if (t > s.duration_sec) issue(path, `時間 ${t} 超過影片長度 duration_sec ${s.duration_sec}`);
+      if (t > s.duration_sec + 0.5 / s.fps) issue(path, `時間 ${t} 超過影片長度 duration_sec ${s.duration_sec}`);
     };
     s.frames.forEach((f, i) => {
       const prev = s.frames[i - 1];
@@ -149,6 +151,8 @@ export const Series = z
     s.reps.forEach((r, i) => {
       if (reps.has(r.rep)) issue(["reps", i, "rep"], `第 ${r.rep} 下重複`);
       reps.add(r.rep);
+      const prev = s.reps[i - 1];
+      if (prev && r.t_start < prev.t_end) issue(["reps", i, "t_start"], `第 ${r.rep} 下和前一下重疊或順序顛倒`);
       late(["reps", i, "t_end"], r.t_end);
     });
     s.track.points.forEach((p, i) => late(["track", "points", i, "t_sec"], p.t_sec));
@@ -186,4 +190,6 @@ export const fixtures: FixtureManifest = {
   "invalid/track_points_backwards.json": { schema: "Series", expect: "$.track.points[5].t_sec: t_sec 要遞增" },
   "invalid/track_rep_times_duplicate.json": { schema: "Series", expect: "$.track.rep_times[1].rep: 第 1 下重複" },
   "invalid/track_unavailable_with_points.json": { schema: "Series", expect: "available 是 false 時 points、rep_times 要是空陣列" },
+  "invalid/track_available_without_points.json": { schema: "Series", expect: "$.track.points: available 是 true 時至少要有一個點" },
+  "invalid/reps_overlap.json": { schema: "Series", expect: "$.reps[1].t_start: 第 2 下和前一下重疊或順序顛倒" },
 };
