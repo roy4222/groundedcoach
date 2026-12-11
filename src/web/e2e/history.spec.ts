@@ -7,6 +7,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 type Session = {
   session_id: string
+  created_at: string
   workout_date: string
   exercise: string
   set_index: number
@@ -47,15 +48,18 @@ for (const user of ['demo_novice', 'demo_injured', 'demo_advanced']) {
     await expect(page.getByTestId('history-empty')).toHaveCount(0)
     await expect(page.getByRole('alert')).toHaveCount(0)
 
-    // 一天一區，日期新到舊；每區剛好是範例裡那天的每一組
+    // 一天一區，日期新到舊；每區剛好是範例裡那天的每一組，照練的先後（created_at 舊到新）
     const dates = [...new Set(sessions.map((s) => s.workout_date))].toSorted().toReversed()
     const days = page.getByTestId('history-day')
     await expect(days).toHaveCount(dates.length)
     expect(await days.locator('h2 time').evaluateAll((els) => els.map((e) => e.getAttribute('datetime')))).toEqual(dates)
     for (const [i, date] of dates.entries()) {
-      const ids = sessions.filter((s) => s.workout_date === date).map((s) => s.session_id)
+      const ids = sessions
+        .filter((s) => s.workout_date === date)
+        .toSorted((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
+        .map((s) => s.session_id)
       const inDay = await days.nth(i).getByTestId('history-set').evaluateAll((els) => els.map((e) => e.dataset.sessionId))
-      expect(inDay.toSorted()).toEqual(ids.toSorted())
+      expect(inDay).toEqual(ids)
       await expect(days.nth(i).locator('h2')).toContainText(ids.length === 1 ? '1 set ·' : `${ids.length} sets ·`)
     }
 
@@ -70,8 +74,9 @@ for (const user of ['demo_novice', 'demo_injured', 'demo_advanced']) {
       expect(await chips.evaluateAll((els) => els.map((e) => e.dataset.rule))).toEqual(s.top_errors)
       for (const chip of await chips.all()) await expect(chip).not.toBeEmpty()
       if (s.top_errors.length === 0) await expect(row.getByTestId('set-no-errors')).toBeVisible()
-      // 報告還沒好的那組不能點
+      // 沒有報告的那組（還在跑或失敗）不能點，標「沒有報告」
       await expect(row.getByRole('link')).toHaveCount(s.report_available ? 1 : 0)
+      await expect(row.getByTestId('set-no-report')).toHaveCount(s.report_available ? 0 : 1)
     }
 
     if (user === 'demo_novice') {
@@ -131,7 +136,7 @@ test('mock 的 empty 情境：空狀態＋「去練一組」按鈕，不顯示�
   expect(errors).toEqual([])
 })
 
-test('連不上時顯示錯誤與重試，不顯示空狀態', async ({ page }) => {
+test('mock 的 unreachable 情境（後端回 502）：顯示錯誤與重試、不顯示空狀態；按重試會重抓', async ({ page }) => {
   await page.route('**/api/users/*/sessions', (route) => {
     const url = new URL(route.request().url())
     url.searchParams.set('scenario', 'unreachable')
@@ -140,6 +145,12 @@ test('連不上時顯示錯誤與重試，不顯示空狀態', async ({ page }) 
   await useSettings(page, { userId: 'demo_novice' })
   await page.goto('/history')
   await expect(page.getByRole('alert')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible()
+  await expect(page.getByRole('alert')).toContainText('http_502')
   await expect(page.getByTestId('history-empty')).toHaveCount(0)
+
+  // 後端恢復後按重試：重抓一次，列出清單、錯誤消失
+  await page.unroute('**/api/users/*/sessions')
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByTestId('history-set')).toHaveCount(fixture('demo_novice').length)
+  await expect(page.getByRole('alert')).toHaveCount(0)
 })

@@ -1,4 +1,4 @@
-import { ChevronRight, Clock } from 'lucide-react'
+import { ChevronRight, FileMinus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import type { z } from 'zod'
@@ -21,7 +21,11 @@ type State = { kind: 'loading' } | { kind: 'error'; detail: string } | { kind: '
 /** 一支影片＝一組；同一天的多組＝一次訓練（照 workout_date 分組）。日期新到舊，同一天裡照練的先後排。 */
 function groupByDay(sessions: Session[]) {
   const days = new Map<string, Session[]>()
-  for (const s of sessions) days.set(s.workout_date, [...(days.get(s.workout_date) ?? []), s])
+  for (const s of sessions) {
+    const day = days.get(s.workout_date)
+    if (day) day.push(s)
+    else days.set(s.workout_date, [s])
+  }
   return [...days]
     .sort(([a], [b]) => b.localeCompare(a))
     .map(([date, sets]) => ({ date, sets: sets.toSorted((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at)) }))
@@ -58,8 +62,9 @@ function SetRow({ s, t }: { s: Session; t: T }) {
         </span>
         {s.top_errors.length > 0 ? (
           <ul className="flex flex-wrap gap-(--gc-space-1)">
-            {s.top_errors.map((id) => (
-              <li key={id} data-testid="set-error" data-rule={id}>
+            {s.top_errors.map((id, i) => (
+              // 合約沒規定 top_errors 不重複，key 帶位置
+              <li key={`${i}:${id}`} data-testid="set-error" data-rule={id}>
                 <Status kind="fix" label={nameOf(t, 'err_', id)} />
               </li>
             ))}
@@ -73,9 +78,10 @@ function SetRow({ s, t }: { s: Session; t: T }) {
       {s.report_available ? (
         <ChevronRight aria-hidden className="size-5 shrink-0 self-center text-(--gc-muted)" />
       ) : (
-        <span className="flex shrink-0 items-center gap-(--gc-space-1) self-center text-(length:--gc-text-xs) text-(--gc-muted)">
-          <Clock aria-hidden className="size-4" />
-          {t.reportPending}
+        // 合約的 report_available: false 是「還在跑或失敗」，分不出哪一種，所以只說沒有報告
+        <span data-testid="set-no-report" className="flex shrink-0 items-center gap-(--gc-space-1) self-center text-(length:--gc-text-xs) text-(--gc-muted)">
+          <FileMinus aria-hidden className="size-4" />
+          {t.noReport}
         </span>
       )}
     </>
