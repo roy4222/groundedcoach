@@ -14,6 +14,7 @@ import {
   Op,
   Ratio01,
   RelPath,
+  RelPathOrUrl,
   RepNo,
   SchemaVersion,
   Seconds,
@@ -114,9 +115,8 @@ export const SetBounds = z
   .strictObject({ t_start: Seconds, t_end: Seconds, method: Id, basis: ValueStatus })
   .refine((b) => b.t_start <= b.t_end, { path: ["t_end"], message: "t_end 不能早於 t_start" });
 
-const SourceRef = Id.regex(/^(?:[a-z][a-z0-9+.-]*:\/\/|(?![/\\~])(?![A-Za-z]:))/, {
-  error: "path_or_url 要是相對路徑或 URL，不能是絕對路徑",
-});
+/** 影片網址：http(s) URL 或 API 路徑（`/api/sessions/{session_id}/video`），不能是主機上的檔案路徑。 */
+const VideoUrl = Id.regex(/^(?:https?:\/\/|\/api\/)/, { error: "video_url 要是 http(s) URL 或 /api/ 路徑" });
 
 export const Session = z
   .strictObject({
@@ -124,7 +124,7 @@ export const Session = z
     session_id: Id,
     source: z.strictObject({
       type: z.enum(["upload", "live", "mock", "fixture"]),
-      path_or_url: SourceRef.nullable(),
+      path_or_url: RelPathOrUrl.nullable(),
       license: Str.nullable(),
     }),
     exercise: Id,
@@ -155,7 +155,7 @@ export const Session = z
     framing: Framing.nullable(),
     set_bounds: SetBounds.nullable(),
     series_ref: RelPath.nullable(),
-    media: z.strictObject({ video_url: Str.nullable(), expires_at: DateTime.nullable() }),
+    media: z.strictObject({ video_url: VideoUrl.nullable(), expires_at: DateTime.nullable() }),
   })
   .superRefine((s, ctx) => {
     const issue = (path: (string | number)[], message: string) =>
@@ -165,10 +165,18 @@ export const Session = z
       if (reps.has(r.rep)) issue(["reps", i, "rep"], `rep ${r.rep} 重複`);
       reps.add(r.rep);
     });
+    const counted = s.reps.filter((r) => r.counted).length;
+    if (s.summary.reps_counted !== counted)
+      issue(["summary", "reps_counted"], `reps_counted 是 ${s.summary.reps_counted}，reps 裡 counted 的有 ${counted} 下`);
+    if (s.summary.reps_rejected !== s.reps.length - counted)
+      issue(["summary", "reps_rejected"], `reps_rejected 是 ${s.summary.reps_rejected}，reps 裡沒計入的有 ${s.reps.length - counted} 下`);
     const kfIds = new Set<string>();
+    const kfRoles = new Set<string>();
     s.keyframes.forEach((k, i) => {
       if (kfIds.has(k.id)) issue(["keyframes", i, "id"], `關鍵幀 id ${k.id} 重複`);
       kfIds.add(k.id);
+      if (kfRoles.has(`${k.rep}:${k.role}`)) issue(["keyframes", i, "role"], `第 ${k.rep} 下的 ${k.role} 重複`);
+      kfRoles.add(`${k.rep}:${k.role}`);
       if (!reps.has(k.rep)) issue(["keyframes", i, "rep"], `rep ${k.rep} 不在 reps 裡`);
     });
     const metaKeys = new Set<string>();
@@ -213,4 +221,8 @@ export const fixtures: FixtureManifest = {
   "invalid/unobservable_without_reason.json": { schema: "Session", expect: "$.reps[0].rule_checks[2].reason" },
   "invalid/metric_without_meta.json": { schema: "Session", expect: "power_w 沒有寫在 metrics_meta" },
   "invalid/series_ref_key_omitted.json": { schema: "Session", expect: "$.series_ref: 缺少必填鍵" },
+  "invalid/file_url_keyframe_ref.json": { schema: "Session", expect: "$.keyframes[0].ref: 要是相對路徑" },
+  "invalid/video_url_host_path.json": { schema: "Session", expect: "$.media.video_url: video_url 要是 http(s) URL" },
+  "invalid/keyframe_duplicate_role.json": { schema: "Session", expect: "第 1 下的 bottom 重複" },
+  "invalid/summary_count_mismatch.json": { schema: "Session", expect: "reps 裡 counted 的有 6 下" },
 };

@@ -42,6 +42,28 @@ export async function loadConcepts(): Promise<Concept[]> {
 }
 
 /**
+ * validate 用的名字表：schema 名與 `--schema` 名 → Zod。跨概念撞名列在 conflicts（check 會報 FAIL）。
+ */
+export function schemaIndex(concepts: Concept[]): { index: Map<string, z.ZodType>; conflicts: string[] } {
+  const index = new Map<string, z.ZodType>();
+  const owner = new Map<string, string>();
+  const conflicts: string[] = [];
+  for (const c of concepts) {
+    const names: [string, z.ZodType | undefined][] = [
+      ...Object.entries(c.schemas),
+      ...Object.entries(c.contractNames).map(([a, n]) => [a, c.schemas[n]] as [string, z.ZodType | undefined]),
+    ];
+    for (const [n, s] of names) {
+      if (!s) continue;
+      if (index.has(n) && index.get(n) !== s) conflicts.push(`「${n}」同時出現在 ${owner.get(n)} 和 ${c.name}`);
+      index.set(n, s);
+      owner.set(n, c.name);
+    }
+  }
+  return { index, conflicts };
+}
+
+/**
  * 一個概念匯出成一個檔：所有 schema 放在 `$defs`；只有一個主 schema（contractNames 只有一個）時，
  * 檔案頂層再 `$ref` 到它，讓檔案本身就能拿來驗。
  * 注意：Zod 的 refine（跨欄位規則）匯不出去，JSON Schema 只驗形狀；跨欄位規則用 `npm run validate`。

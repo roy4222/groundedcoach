@@ -22,9 +22,14 @@ export const Str = z
   .regex(NO_IMAGE, { error: "不能放影像或 base64 資料" });
 export const Id = Str.min(1, { error: "不能是空字串" });
 
-/** 相對路徑：不以 / \ ~ 或磁碟代號開頭、不含 `..` 段（只存參照，不洩漏主機目錄）。 */
-export const RelPath = Id.regex(/^(?![/\\~])(?![A-Za-z]:)(?![\s\S]*(?:^|[/\\])\.\.(?:[/\\]|$))/, {
-  error: "要是相對路徑，不能以 / 或 ~ 開頭、不能含 ..",
+/** 相對路徑：不以 / \ ~ 開頭、不帶 scheme（file:、C: 都算）、不含 `..` 段（只存參照，不洩漏主機目錄）。 */
+const REL_PATH = String.raw`(?![/\\~])(?![A-Za-z][A-Za-z0-9+.-]*:)(?![\s\S]*(?:^|[/\\])\.\.(?:[/\\]|$))`;
+export const RelPath = Id.regex(new RegExp(`^${REL_PATH}`), {
+  error: "要是相對路徑，不能以 / 或 ~ 開頭、不能帶 file: 之類的 scheme、不能含 ..",
+});
+/** 相對路徑或 http(s) URL（影片來源、影片網址用）。 */
+export const RelPathOrUrl = Id.regex(new RegExp(`^(?:https?://|${REL_PATH})`), {
+  error: "要是相對路徑或 http(s) URL，不能是絕對路徑或 file: URL",
 });
 
 /** ISO 8601 時間，要帶時區（Z 或 +08:00）。 */

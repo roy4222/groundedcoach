@@ -18,6 +18,7 @@ import {
   ROOT,
   readJson,
   schemaFilePath,
+  schemaIndex,
 } from "./lib.ts";
 
 let fails = 0;
@@ -103,6 +104,7 @@ function checkConcept(c: Concept) {
 }
 
 const concepts = await loadConcepts();
+for (const x of schemaIndex(concepts).conflicts) fail("schema 名", [x]);
 for (const c of concepts) checkConcept(c);
 for (const d of listJson(FIXTURES)) {
   const top = d.split("/")[0];

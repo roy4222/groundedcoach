@@ -6,8 +6,7 @@
  */
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import type { z } from "zod";
-import { formatIssues, loadConcepts, parse, readJson } from "./lib.ts";
+import { formatIssues, loadConcepts, parse, readJson, schemaIndex } from "./lib.ts";
 
 const [name, file] = process.argv.slice(2);
 const usage = (msg: string) => {
@@ -16,13 +15,10 @@ const usage = (msg: string) => {
 };
 if (!name || !file) usage("要給名字和檔案");
 
-const known: Record<string, z.ZodType> = {};
-for (const c of await loadConcepts()) {
-  for (const [n, s] of Object.entries(c.schemas)) known[n] = s;
-  for (const [alias, n] of Object.entries(c.contractNames)) known[alias] = c.schemas[n] as z.ZodType;
-}
-const schema = known[name as string];
-if (!schema) usage(`不認得「${name}」；認得的有：${Object.keys(known).sort().join(", ")}`);
+const { index, conflicts } = schemaIndex(await loadConcepts());
+if (conflicts.length) usage(`名字撞名，先修 src：${conflicts.join("；")}`);
+const schema = index.get(name as string);
+if (!schema) usage(`不認得「${name}」；認得的有：${[...index.keys()].sort().join(", ")}`);
 
 const path = resolve(process.env.INIT_CWD ?? process.cwd(), file as string);
 if (!existsSync(path)) usage(`找不到檔案 ${path}`);
@@ -32,7 +28,7 @@ try {
 } catch (e) {
   usage(`不是合法 JSON：${(e as Error).message}`);
 }
-const r = parse(schema as z.ZodType, data);
+const r = parse(schema!, data);
 if (r.success) {
   console.log(`PASS  ${file} (${name})`);
   process.exit(0);

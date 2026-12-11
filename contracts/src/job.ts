@@ -71,6 +71,10 @@ export const JobStatus = z
     if ((j.state === "failed") !== (j.error !== null)) issue("error", "state 是 failed 時才有 error，其他時候填 null");
     if (j.state === "queued" && j.stages.some((s) => s.state !== "pending"))
       issue("stages", "queued 時每一站都要是 pending");
+    if (j.state === "done" && j.stages.some((s) => s.state !== "done" && s.state !== "skipped"))
+      issue("stages", "done 時每一站都要是 done 或 skipped");
+    if (j.state === "failed" && j.stages.some((s) => s.state === "running"))
+      issue("stages", "failed 時不能還有 running 的站");
   });
 
 /**
@@ -101,6 +105,7 @@ export const ProgressEvent = z
     if ((e.phase === "start" || e.phase === "progress") && e.state !== "running")
       issue("state", `phase 是 ${e.phase} 時 state 要是 running`);
     if (e.phase === "end" && e.state === "running") issue("state", "phase 是 end 時 state 不能是 running");
+    if (e.phase === "progress" && e.progress === null) issue("progress", "phase 是 progress 時要有 progress");
     const isCall = e.phase === "mcp_call";
     for (const k of ["kind", "name", "ok"] as const)
       if (isCall !== (e[k] !== null)) issue(k, `只有 mcp_call 有 ${k}，其他 phase 填 null`);
@@ -177,5 +182,7 @@ export const fixtures: FixtureManifest = {
   "invalid/done_without_session_id.json": { schema: "JobStatus", expect: "done 時要有 session_id" },
   "invalid/events_seq_gap.json": { schema: "ProgressEventList", expect: "seq 要連續" },
   "invalid/mcp_call_without_name.json": { schema: "ProgressEventList", expect: "只有 mcp_call 有 name" },
+  "invalid/done_with_running_stage.json": { schema: "JobStatus", expect: "done 時每一站都要是 done 或 skipped" },
+  "invalid/progress_event_without_progress.json": { schema: "ProgressEventList", expect: "phase 是 progress 時要有 progress" },
   "invalid/event_with_args.json": { schema: "ProgressEventList", expect: 'Unrecognized key: "args"' },
 };
