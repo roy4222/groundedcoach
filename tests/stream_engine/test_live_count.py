@@ -1,0 +1,142 @@
+"""ROY-627 驗收 1、2、3、7：真實時間間隔餵進引擎，次數對、和離線一致、自己判一組結束並存檔。
+
+同一段合成彎舉（10 下，每下 1.5 秒）分別做成每秒 10、15、30 幀的影片：
+  離線：analyze_video 整支分析。
+  即時：把同一支影片解出來的影格，照真實時間間隔送進引擎（三種幀率同時跑，省時間）。
+最後站著不動超過 GC_LIVE_SET_END_SEC，讓引擎自己判定一組結束（測試不呼叫存檔函式）。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+
+import cv2
+import pytest
+
+from groundedcoach.config import Settings
+from groundedcoach.counting.session import assert_no_image
+from groundedcoach.pipeline import analyze_video
+from groundedcoach.vision.video import iter_frames
+from tests.stream_engine.helpers import FakeReports, make_engine, run_live, saved_sessions
+from tests.stream_engine.synth import AngleImageBackend, curl_frames, write_video
+
+FPS = (10, 15, 30)
+REPS = 10
+REP_SEC = 1.5
+SET_END_SEC = 2.5  # 要比每下的時間長，不然兩下之間就會判成一組結束
+
+
+@pytest.fixture(scope="module")
+def runs(tmp_path_factory):
+    cases = {}
+    for fps in FPS:
+        d = tmp_path_factory.mktemp(f"fps{fps}")
+        frames = curl_frames(REPS, fps, rep_sec=REP_SEC, tail_sec=SET_END_SEC + 0.8)
+        video = write_video(d / "clip.mp4", frames, fps)
+        offline = analyze_video(
+            video,
+            "bicep_curl",
+            settings=Settings(data_dir=d, runs_dir=d / "offline", video_dir=d),
+            backend=AngleImageBackend(),
+        )
+        decoded = [cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR) for _, _, rgb in iter_frames(video)]
+        cases[fps] = {"dir": d, "offline": offline.session, "frames": decoded}
+
+    async def one(fps):
+        c = cases[fps]
+        c["reports"] = FakeReports()
+        c["runs_dir"] = c["dir"] / "live"
+        engine = make_engine(c["runs_dir"], set_end_sec=SET_END_SEC, reports=c["reports"])
+        c["ctx"] = await run_live(engine, [("frames", (c["frames"], fps)), ("wait", 0.2)])
+
+    async def all_fps():
+        await asyncio.gather(*(one(f) for f in FPS))
+
+    asyncio.run(all_fps())
+    return cases
+
+
+def _live_session(case) -> dict:
+    files = saved_sessions(case["runs_dir"])
+    assert len(files) == 1, files
+    return json.loads(files[0].read_text(encoding="utf-8"))
+
+
+# ---------------------------------------------------------------- 驗收 1
+
+
+@pytest.mark.parametrize("fps", FPS)
+def test_count_exactly_10_reps_at_real_intervals(runs, fps):
+    ctx = runs[fps]["ctx"]
+    reps = ctx.of_type("rep_counted")
+    assert [e["count"] for e in reps] == list(range(1, REPS + 1))
+    # 真的照時間間隔送：送幀沒有被引擎卡住（排定時間到實際送出的落後很小）
+    assert max(ctx.late) < 0.1, max(ctx.late)
+
+
+# ---------------------------------------------------------------- 驗收 2
+
+
+@pytest.mark.parametrize("fps", FPS)
+def test_live_matches_offline_within_one_frame(runs, fps):
+    case = runs[fps]
+    ctx = case["ctx"]
+    assert ctx.dropped == 0, "同一段影格才能比：這一場不該丟幀"
+    live, offline = _live_session(case), case["offline"]
+    assert live["summary"]["reps_counted"] == offline["summary"]["reps_counted"] == REPS
+    assert len(live["reps"]) == len(offline["reps"])
+    tol = 1.0 / fps + 1e-6
+    for a, b in zip(live["reps"], offline["reps"], strict=True):
+        assert a["counted"] == b["counted"]
+        assert abs(a["t_start"] - b["t_start"]) <= tol, (a["rep"], a["t_start"], b["t_start"])
+        assert abs(a["t_end"] - b["t_end"]) <= tol, (a["rep"], a["t_end"], b["t_end"])
+
+
+# ---------------------------------------------------------------- 驗收 3
+
+
+@pytest.mark.parametrize("fps", FPS)
+def test_engine_ends_the_set_by_itself_and_hands_off_report(runs, fps):
+    case = runs[fps]
+    ctx = case["ctx"]
+    ends, ready = ctx.of_type("set_end"), ctx.of_type("report_ready")
+    assert len(ends) == 1 and len(ready) == 1, ctx.types()
+    assert ctx.of_type("set_discarded") == []
+    assert ends[0]["reason"] == "timer"
+    assert ends[0]["reps"] == REPS
+    sid = ends[0]["session_id"]
+    assert ready[0]["session_id"] == sid
+    order = ctx.types()
+    assert order.index("set_end") < order.index("report_ready")
+    assert order.index("rep_counted") < order.index("set_end")
+    # 交給固定流程的是剛存好的那一場
+    assert [c["session_id"] for c in case["reports"].calls] == [sid]
+    assert case["reports"].calls[0]["user_id"] == ctx.user_id
+    assert (case["runs_dir"] / "sessions" / f"{sid}.json").is_file()
+
+
+def test_set_end_waits_for_set_end_sec_after_last_rep(runs):
+    """一組結束的時間點：最後一下之後至少 GC_LIVE_SET_END_SEC 秒（也不會拖太久）。"""
+    ctx = runs[15]["ctx"]
+    last_rep = ctx.events.index(ctx.of_type("rep_counted")[-1])
+    end = ctx.events.index(ctx.of_type("set_end")[0])
+    waited = ctx.emit_times[end] - ctx.emit_times[last_rep]
+    assert SET_END_SEC - 0.05 <= waited < SET_END_SEC + 0.5, waited
+
+
+# ---------------------------------------------------------------- 驗收 7
+
+
+@pytest.mark.parametrize("fps", FPS)
+def test_saved_session_is_a_normal_session_without_images(runs, fps):
+    case = runs[fps]
+    session = _live_session(case)
+    assert_no_image(session)
+    assert session["source"]["type"] == "live"
+    assert session["source"]["path_or_url"] is None
+    assert session["user_id"] == case["ctx"].user_id
+    assert session["exercise"] == "bicep_curl"
+    for kf in session.get("keyframes", []):  # D2a3 合併後才有：只有參照，檔案在 runs 底下
+        assert not kf["ref"].startswith(("/", "~"))
+        assert (case["runs_dir"] / kf["ref"]).is_file()
