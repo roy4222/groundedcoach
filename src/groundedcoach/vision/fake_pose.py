@@ -1,24 +1,24 @@
 """假姿勢模型：合成「N 下彎舉」的 17 點，讓 pipeline／CLI 不需真模型（spec §12、AC-30）。
 
-肘角序列來自 T2 的 `tests/fixtures/counting/synth.py:curl_sequence`；再反推座標：
+肘角序列來自套件內的 `vision/_synth.py:curl_sequence`（裝成 wheel 也讀得到）；再反推座標：
 肩、肘固定，腕繞肘轉。座標是正方形輸入的相對座標，score 全 0.9。
-`PoseModel.infer` 只收影像，所以用內建的呼叫計數當 frame_idx；pipeline 要配
-`TrackerConfig(lost_frames=0)`（永遠全幀），座標才不會被 crop 換算漂移。
+`PoseModel.infer` 只收影像，所以用內建的呼叫計數當 frame_idx；要配
+`TrackerConfig(lost_frames=0)`（永遠全幀），座標才不會被 crop 換算漂移（見 vision/backends/fake.py）。
 """
 
 from __future__ import annotations
 
-import importlib.util
 import math
-from functools import cache
 
 import numpy as np
 
-from groundedcoach.config import REPO_ROOT
-from groundedcoach.errors import GCError
+from groundedcoach.config import PACKAGE_DIR
 from groundedcoach.schema import KP
+from groundedcoach.vision._synth import curl_sequence
 
-SYNTH_PATH = REPO_ROOT / "tests" / "fixtures" / "counting" / "synth.py"
+SYNTH_PATH = (
+    PACKAGE_DIR / "vision" / "_synth.py"
+)  # 合成序列在套件裡（期中在 tests/，裝成 wheel 就找不到）
 SCORE = 0.9
 FOREARM = 0.10  # 前臂長（正方形相對）
 
@@ -40,17 +40,6 @@ _BODY = {
     "left_ankle": (0.77, 0.54),
     "right_ankle": (0.77, 0.46),
 }
-
-
-@cache
-def _curl_sequence():
-    """用檔案路徑載入，不依賴 cwd 在 sys.path（`gc` console script 時 cwd 不在 path）。"""
-    if not SYNTH_PATH.is_file():
-        raise GCError(f"FakeSinePose needs {SYNTH_PATH} (source checkout only)")
-    spec = importlib.util.spec_from_file_location("_gc_synth", SYNTH_PATH)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.curl_sequence
 
 
 def curl_keypoints(elbow_deg: float) -> np.ndarray:
@@ -77,7 +66,7 @@ class FakeSinePose:
         top_deg: float = 170.0,
         input_size: int = 192,
     ):
-        seq = _curl_sequence()(reps, fps, bottom_deg, top_deg, rep_sec)
+        seq = curl_sequence(reps, fps, bottom_deg, top_deg, rep_sec)
         self.angles = [top_deg if v is None else float(v) for _, v in seq]
         self.top_deg = float(top_deg)
         self.input_size = input_size
