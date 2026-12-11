@@ -43,11 +43,10 @@ export function ghostAt(env: LayerEnv, frame: OverlayFrame, vp: Viewport): Ghost
   if (view === 'unknown') return { ok: false, reason: 'view_unknown', joints: [] }
   const rep = series ? repAt(series.reps, env.t) : null
   const phase = rep ? timeToPhase(env.t, rep) : 0
-  // 先紅：還沒看這一幀的髖肩能不能對（信心、畫面內外），每一幀都硬畫
-  void [nearestFrame, MIN_SCORE]
-  const user = userKeypoints(frame.kp, frame.keypoint_names, vp, null)
-  const ghost = projectPose(poseToJointPositions(motion, phase), cameraFor(view, user, 0))
-  const r = alignToUser(ghost, user, { minScore: 0, allowOneSide: view === 'side' })
+  const inFrame = series ? nearestFrame(series, env.t)?.in_frame : null
+  const user = userKeypoints(frame.kp, frame.keypoint_names, vp, inFrame)
+  const ghost = projectPose(poseToJointPositions(motion, phase), cameraFor(view, user, MIN_SCORE))
+  const r = alignToUser(ghost, user, { minScore: MIN_SCORE, allowOneSide: view === 'side' })
   return r.ok ? { ok: true, points: r.points, phase } : { ok: false, reason: r.reason, joints: r.joints }
 }
 
