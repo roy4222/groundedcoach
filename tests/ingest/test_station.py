@@ -19,8 +19,8 @@ JOB = "job_20261211000000_abcd1234"
 def runs(tmp_path, monkeypatch) -> Path:
     runs = tmp_path / "runs"
     monkeypatch.setenv("GC_RUNS_DIR", str(runs))
-    for k in ("GC_UPLOAD_MAX_SEC", "GC_INGEST_MAX_SIDE", "GC_INGEST_TIMEOUT_SEC",
-              "GC_INGEST_KEEP_ORIGINAL"):  # fmt: skip
+    for k in ("GC_UPLOAD_MAX_DURATION_SEC", "GC_UPLOAD_MAX_BYTES", "GC_UPLOAD_ACCEPTED_TYPES",
+              "GC_INGEST_MAX_SIDE", "GC_INGEST_TIMEOUT_SEC", "GC_INGEST_KEEP_ORIGINAL"):  # fmt: skip
         monkeypatch.delenv(k, raising=False)
     return runs
 
@@ -139,18 +139,27 @@ def test_missing_video(runs, tmp_path):
     assert rec["ingest"].error_code == "internal"
 
 
-def test_bad_setting_fails_the_station(runs, tmp_path, monkeypatch):
-    monkeypatch.setenv("GC_UPLOAD_MAX_SEC", "sixty")
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("GC_UPLOAD_MAX_DURATION_SEC", "sixty"),
+        ("GC_UPLOAD_MAX_BYTES", "100000000"),  # 上傳限制設錯：/api/limits 回 500，工作也不收
+        ("GC_INGEST_MAX_SIDE", "0"),
+    ],
+)
+def test_bad_setting_fails_the_station(runs, tmp_path, monkeypatch, name, value):
+    monkeypatch.setenv(name, value)
     _, rec, _ = _run(tmp_path, f"uploads/{JOB}/source.mp4")
     assert (rec["ingest"].status, rec["ingest"].error_code) == ("failed", "internal")
-    assert "GC_UPLOAD_MAX_SEC" in rec["ingest"].error
+    assert name in rec["ingest"].error
 
 
 @needs_ffmpeg
-def test_bad_max_bytes_does_not_fail_jobs(clips, runs, tmp_path, monkeypatch):
-    monkeypatch.setenv("GC_UPLOAD_MAX_BYTES", "100000000")  # D7a1 的變數；只影響 /api/limits
+def test_duration_limit_follows_upload_limits(clips, runs, tmp_path, monkeypatch):
+    """站擋的秒數＝GET /api/limits 的 max_duration_sec（同一個變數）。"""
+    monkeypatch.setenv("GC_UPLOAD_MAX_DURATION_SEC", "1")
     _, rec, _ = _run(tmp_path, _upload(runs, clips.h264_720p))
-    assert rec["ingest"].status == "done"
+    assert (rec["ingest"].status, rec["ingest"].error_code) == ("failed", "video_too_long")
 
 
 def test_skipped_when_starting_from_session(runs, tmp_path):

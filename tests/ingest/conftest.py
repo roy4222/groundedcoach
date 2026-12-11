@@ -355,8 +355,8 @@ def api(tmp_path, monkeypatch):
     for name, mod in fake_report_store.modules().items():  # 真的存檔層在時是空的
         monkeypatch.setitem(sys.modules, name, mod)
     monkeypatch.setenv("GC_API_OPEN", "1")
-    for k in ("GC_UPLOAD_MAX_SEC", "GC_INGEST_MAX_SIDE", "GC_INGEST_TIMEOUT_SEC",
-              "GC_INGEST_KEEP_ORIGINAL"):  # fmt: skip
+    for k in ("GC_UPLOAD_MAX_DURATION_SEC", "GC_UPLOAD_MAX_BYTES", "GC_UPLOAD_ACCEPTED_TYPES",
+              "GC_INGEST_MAX_SIDE", "GC_INGEST_TIMEOUT_SEC", "GC_INGEST_KEEP_ORIGINAL"):  # fmt: skip
         monkeypatch.delenv(k, raising=False)
     runner = OrchestratorRunner(
         stations_dir=make_stations(tmp_path / "stations"),

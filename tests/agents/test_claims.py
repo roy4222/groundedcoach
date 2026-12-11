@@ -501,13 +501,20 @@ def test_rule_check_naming_a_rule_not_in_the_file_is_blocked(rules):
     assert any(e["code"] == "unknown_rule" and "hip_hinge" in e["message"] for e in d.errors)
 
 
-def test_evidence_field_not_in_the_row_is_blocked(rules):
-    # 只有 flags（沒有 rule_checks）：upper_arm_range_deg、eccentric_sec 不在數據列 → 不產生候選
+def test_evidence_field_not_in_the_row_cites_flags(rules):
+    # 只有 flags（沒有 rule_checks，662 的 session 就是這樣）：upper_arm_range_deg、eccentric_sec
+    # 不在數據列 → 和 rule_checks 路徑一樣引用 flags，數字照實寫 null。
+    # PM 12/11 17:36（ROY-690）改的：之前這裡擋下不講，分析畫面的清單是 Fix、To fix 卻沒講。
+    # 有模型題的規則（upper_arm_swing）講不講仍由 Verifier 的 C8 決定。
     d = build(flags_only_session(), rules, [], policy("advanced"))
-    assert {c.rule_id for c in all_candidates(d)} <= {"trunk_swing", None}
+    by_rule = {c.rule_id: c for c in d.to_fix}
+    for rid in ("eccentric_fast", "upper_arm_swing"):
+        assert by_rule[rid].evidence == [{"rep": 5, "field": "flags", "value": rid}]
+        rb = by_rule[rid].basis["rule"]
+        assert (rb["value"], rb["triggered_by"]) == (None, "primary")
     codes = {(e["rule_id"], e["code"]) for e in d.errors}
-    assert ("upper_arm_swing", "evidence_field_missing") in codes
-    assert ("eccentric_fast", "evidence_field_missing") in codes
+    assert not {c for c in codes if c[1] == "evidence_field_missing"}
+    assert_report_ok(d.to_report(), d)
     # 第 6 下的 trunk_swing_deg 9.4 沒過 10、又沒有 shoulder_shift_norm → 只用第 4、5 下
     assert ("trunk_swing", "evidence_below_threshold") in codes
     trunk = next(c for c in d.to_fix if c.rule_id == "trunk_swing")

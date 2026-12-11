@@ -1,7 +1,7 @@
-"""GET /api/limits（C1c 的 Limits）：max_bytes、max_duration_sec、accepted_types。
+"""GET /api/limits（合約 C1c 的 Limits；contracts/api.md §2）。
 
-前端上傳前先擋；後端照樣再擋（大小由 D7a1 回 413，秒數由 05_ingest 站回 video_too_long）。
-數字和兩邊用的是同一組環境變數（GC_UPLOAD_MAX_BYTES、GC_UPLOAD_MAX_SEC），每次請求重讀。
+值一律來自 groundedcoach.api.limits.load_limits()，這裡不另寫數字；之後後端擋上傳（D7a1）也讀同一個函式。
+環境變數設錯（超過合約範圍、不是數字）→ 500 internal，不回一份不合合約的限制給前端。
 """
 
 from __future__ import annotations
@@ -10,15 +10,11 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from groundedcoach.api.app import error_response
-from groundedcoach.ingest.settings import IngestSettingsError, load_limits
+from groundedcoach.api.limits import load_limits
 
 
-async def limits(request: Request):
-    try:
-        return JSONResponse(load_limits())
-    except IngestSettingsError as e:
-        return error_response(500, "internal", str(e))
+async def get_limits(request: Request):
+    return JSONResponse(load_limits().to_json())
 
 
-routes = [Route("/api/limits", limits, methods=["GET"])]
+routes = [Route("/api/limits", get_limits, methods=["GET"])]
