@@ -57,6 +57,14 @@ test("RepRow：期中 18 欄在最前面、順序不變，metrics、rule_checks 
   assert.deepEqual(Object.keys(RepRow.shape), [...MIDTERM_REP_ROW, "metrics", "rule_checks"]);
 });
 
+test("rule_checks 的「或」條件：feature、threshold、value 記觸發的那個條件（PM 12/11，ROY-687 驗收 5）", () => {
+  const rc = load("session/bicep_curl.json").reps[5].rule_checks.find((c: any) => c.rule_id === "trunk_swing");
+  assert.deepEqual(
+    [rc.status, rc.triggered_by, rc.feature, rc.op, rc.threshold, rc.value],
+    ["flagged", "or:shoulder_shift_norm", "shoulder_shift_norm", ">", 0.1, 0.12],
+  );
+});
+
 test("RepRow 頂層可以多放特徵值：數字或 null 過；字串、物件就擋（PM 12/11）", () => {
   const s = load("session/bicep_curl.json");
   Object.assign(s.reps[5], { shoulder_shift_norm: 0.12, upper_arm_range_deg: null });
