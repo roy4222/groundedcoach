@@ -185,6 +185,25 @@
                         "null"
                       ]
                     },
+                    "triggered_by": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 2000,
+                          "allOf": [
+                            {
+                              "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                            },
+                            {
+                              "pattern": "^(primary|or:[a-z0-9_]+)$"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "value_status": {
                       "type": "string",
                       "enum": [
@@ -212,6 +231,7 @@
                     "op",
                     "threshold",
                     "value",
+                    "triggered_by",
                     "value_status",
                     "source_url"
                   ],
@@ -553,6 +573,25 @@
                 "null"
               ]
             },
+            "triggered_by": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "allOf": [
+                    {
+                      "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                    },
+                    {
+                      "pattern": "^(primary|or:[a-z0-9_]+)$"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "null_reason": {
               "anyOf": [
                 {
@@ -575,6 +614,7 @@
             "unit",
             "value_status",
             "flagged",
+            "triggered_by",
             "null_reason"
           ],
           "additionalProperties": false
@@ -1113,7 +1153,7 @@
                   "anyOf": [
                     {
                       "type": "string",
-                      "maxLength": 2000,
+                      "maxLength": 8000,
                       "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
                     },
                     {
