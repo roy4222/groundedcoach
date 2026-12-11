@@ -1,42 +1,37 @@
-"""規則式 verifier：六項檢查 C1→C6，第一個不是 supported 的就定案（docs/spec.md §6.6）。
+"""規則式 verifier：依編號跑查核項 C1→Cn，第一個不是 supported 的就定案（docs/spec.md §6.6）。
 
-不呼叫 LLM。每個判斷只看 claim、session JSON 與規則檔。
+查核項一條一個檔，在 verifier/checks/ 底下；加一項只要加一個檔（見 checks/__init__.py）。
+不呼叫 LLM。每個判斷只看 claim、session JSON、規則檔（與選填的決策模型結果）。
 """
 
 from __future__ import annotations
 
-import re
+from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from groundedcoach.counting.rules import ExerciseRules
-from groundedcoach.schema import REP_ROW_FIELDS, Verdict
+from groundedcoach.schema import Verdict
+from groundedcoach.verifier.checks import Check, CheckContext, list_checks
+from groundedcoach.verifier.checks.c2_unobservable import UNOBSERVABLE_KEYWORDS
+from groundedcoach.verifier.checks.c5_evidence import ANGLE_FIELDS, NEEDS_EVIDENCE
+from groundedcoach.verifier.checks.c6_praise import PRAISE_WORDS
 
-# rules.unobservable 代號 → 英中關鍵字。英文用單字邊界比對、不分大小寫；中文用子字串。
-# knee_valgus_from_side 故意不給關鍵字：膝內夾交給 C3 用 required_view 判（AC-36）。
-UNOBSERVABLE_KEYWORDS: dict[str, list[str]] = {
-    "wrist_flexion": ["wrist", "wrists", "手腕"],
-    "grip_type": ["grip", "握法", "握距"],
-    "scapular_elevation_detail": [
-        "scapula",
-        "scapular",
-        "shoulder blade",
-        "shoulder blades",
-        "肩胛",
-    ],
-    "load_kg": ["load", "kg", "重量", "負重", "公斤"],
-    "spine_flexion": ["spine", "spinal", "脊椎", "脊柱"],
-    "lower_back_rounding": ["lower back", "lumbar", "spine", "下背", "腰"],
-    "heel_lift": ["heel", "heels", "腳跟"],
-    "toe_alignment": ["toe", "toes", "腳尖", "腳趾"],
-    "knee_valgus_from_side": [],
-}
+__all__ = [
+    "ANGLE_FIELDS",
+    "NEEDS_EVIDENCE",
+    "PRAISE_WORDS",
+    "UNOBSERVABLE_KEYWORDS",
+    "CHECKS",
+    "ClaimVerdict",
+    "run_checks",
+    "unsupported_rate",
+    "verify_claim",
+    "verify_claims",
+]
 
-PRAISE_WORDS = ["perfect", "excellent", "flawless", "完美", "非常標準"]
-
-ANGLE_FIELDS = ("min_elbow", "max_elbow", "trunk_swing_deg", "body_line_deg", "min_knee")
-NEEDS_EVIDENCE = ("form", "count", "tempo")
-
-_INT_RE = re.compile(r"-?\d+")
+# 啟動時就載入：查核項檔有問題（編號重複、缺名稱）在 import 這裡時就報錯。
+CHECKS: tuple[Check, ...] = list_checks()
 
 
 @dataclass
@@ -45,101 +40,26 @@ class ClaimVerdict:
     verdict: Verdict
     check: str
     detail: str
+    # 原因代碼：查核項給的細代碼，否則「查核項名_裁定」；supported 是 None
+    reason_code: str | None = None
 
 
-def _keywords(code: str) -> list[str]:
-    if code in UNOBSERVABLE_KEYWORDS:
-        return UNOBSERVABLE_KEYWORDS[code]
-    return [code.replace("_", " ")]
-
-
-def _hits(text: str, kw: str) -> bool:
-    if kw.isascii():
-        return re.search(rf"\b{re.escape(kw)}\b", text, re.IGNORECASE) is not None
-    return kw in text
-
-
-def _check_count(claim: dict, session: dict) -> tuple[Verdict, str] | None:
-    m = _INT_RE.search(str(claim.get("text") or ""))
-    if m is None:
-        return None
-    said, real = int(m.group()), session["summary"]["reps_counted"]
-    if said == real:
-        return "supported", f"count {said} == reps_counted"
-    return "contradicted", f"claimed {said}, reps_counted {real}"
-
-
-def _check_unobservable(claim: dict, rules: ExerciseRules) -> tuple[Verdict, str] | None:
-    joint = str(claim.get("joint") or "").replace("_", " ")
-    text = str(claim.get("text") or "")
-    for where, s in (("joint", joint), ("text", text)):
-        if not s:
+def run_checks(claim: dict, ctx: CheckContext, checks: Sequence[Check]) -> ClaimVerdict:
+    """照 checks 的順序跑；適用這句類型的才跑。第一個不是 supported 的就定案。"""
+    cid = str(claim.get("id") or "")
+    ctype = claim.get("type")
+    for chk in checks:
+        if not chk.applies(ctype):
             continue
-        for code in rules.unobservable:
-            for kw in _keywords(code):
-                if _hits(s, kw):
-                    return "unobservable", f"{where} mentions {kw!r} ({code} is unobservable)"
-    return None
-
-
-def _form_check(rules: ExerciseRules, rule_id) -> dict | None:
-    return next((fc for fc in rules.form_checks if fc.get("id") == rule_id), None)
-
-
-def _check_view(claim: dict, session: dict, rules: ExerciseRules) -> tuple[Verdict, str] | None:
-    fc = _form_check(rules, claim.get("rule_id"))
-    required = (fc or {}).get("required_view") or []
-    got = session["summary"].get("dominant_view")
-    if required and got not in required:
-        return "unobservable", f"{fc['id']}: required {'/'.join(required)}, got {got}"
-    return None
-
-
-def _close(said, real, field_name: str, tol_deg: float, tol_rel: float) -> bool:
-    if real is None or said is None:
-        return said is real
-    if isinstance(real, bool) or isinstance(said, bool):
-        return said is real
-    if isinstance(real, list):
-        return said in real if isinstance(said, str) else sorted(said) == sorted(real)
-    if isinstance(real, str) or isinstance(said, str):
-        return said == real
-    tol = tol_deg if field_name in ANGLE_FIELDS else tol_rel * abs(real)
-    return abs(float(said) - float(real)) <= tol
-
-
-def _check_evidence(
-    claim: dict, session: dict, tol_deg: float, tol_rel: float
-) -> tuple[Verdict, str] | None:
-    evidence = claim.get("evidence") or []
-    rows = {r["rep"]: r for r in session.get("reps", [])}
-    for ev in evidence:
-        if not isinstance(ev, dict) or not {"rep", "field", "value"} <= set(ev):
-            return "contradicted", f"malformed evidence {ev!r}"
-        rep, fld, said = ev["rep"], ev["field"], ev["value"]
-        if fld not in REP_ROW_FIELDS:
-            return "contradicted", f"unknown field {fld!r}"
-        if rep not in rows:
-            return "contradicted", f"rep {rep} not in table"
-        real = rows[rep][fld]
-        if not _close(said, real, fld, tol_deg, tol_rel):
-            return "contradicted", f"rep {rep} {fld}: claimed {said!r}, table {real!r}"
-    return None
-
-
-def _check_praise(claim: dict, session: dict) -> tuple[Verdict, str] | None:
-    text = str(claim.get("text") or "")
-    word = next((w for w in PRAISE_WORDS if w.lower() in text.lower()), None)
-    if word is None:
-        return None
-    rejected = session["summary"].get("reps_rejected") or 0
-    flagged = [r["rep"] for r in session.get("reps", []) if r.get("flags")]
-    if rejected > 0 or flagged:
-        return (
-            "contradicted",
-            f"praise {word!r} but reps_rejected={rejected}, flagged reps {flagged}",
+        r = chk.run(claim, ctx)
+        if r is None or r[0] == "supported":
+            continue
+        verdict, detail, *code = r
+        return ClaimVerdict(
+            cid, verdict, chk.id, detail, code[0] if code else f"{chk.id}_{verdict}"
         )
-    return None
+    span = f"C{checks[0].num}-C{checks[-1].num}" if checks else "no checks"
+    return ClaimVerdict(cid, "supported", "all", f"passed {span}")
 
 
 def verify_claim(
@@ -147,47 +67,18 @@ def verify_claim(
     session: dict,
     rules: ExerciseRules,
     *,
+    judge_results: Any = None,
     tol_deg: float = 5.0,
     tol_rel: float = 0.1,
 ) -> ClaimVerdict:
-    cid = str(claim.get("id") or "")
-    ctype = claim.get("type")
-    count_grounded = False
-
-    def done(verdict: Verdict, check: str, detail: str) -> ClaimVerdict:
-        return ClaimVerdict(cid, verdict, check, detail)
-
-    # C1 count
-    if ctype == "count":
-        r = _check_count(claim, session)
-        if r is not None:
-            if r[0] != "supported":
-                return done(r[0], "count", r[1])
-            count_grounded = True
-    # C2 unobservable_topic
-    r = _check_unobservable(claim, rules)
-    if r:
-        return done(r[0], "unobservable_topic", r[1])
-    # C3 view
-    r = _check_view(claim, session, rules)
-    if r:
-        return done(r[0], "view", r[1])
-    # C4 rule_exists（F7：自編標準）
-    rule_id = claim.get("rule_id")
-    if ctype in ("form", "safety") and rule_id is not None and _form_check(rules, rule_id) is None:
-        return done("unsupported", "rule_exists", f"rule_id {rule_id!r} not in {rules.exercise}")
-    # C5 evidence；count claim 的整數已在 C1 對過 summary，算有根據
-    r = _check_evidence(claim, session, tol_deg, tol_rel)
-    if r:
-        return done(r[0], "evidence", r[1])
-    if not claim.get("evidence") and ctype in NEEDS_EVIDENCE and not count_grounded:
-        return done("unsupported", "evidence", f"{ctype} claim has no evidence")
-    # C6 praise（F6）
-    if ctype == "encouragement":
-        r = _check_praise(claim, session)
-        if r:
-            return done(r[0], "praise", r[1])
-    return done("supported", "all", "passed C1-C6")
+    ctx = CheckContext(
+        session=session,
+        rules=rules,
+        judge_results=judge_results,
+        tol_deg=tol_deg,
+        tol_rel=tol_rel,
+    )
+    return run_checks(claim, ctx, CHECKS)
 
 
 def verify_claims(coach_output: dict, session: dict, rules: ExerciseRules) -> list[ClaimVerdict]:
