@@ -139,8 +139,9 @@ class CurlCounter:
         self.pending: str | None = None
         self.n = 0
         self.reps = 0
+        self.rep_t: list[float] = []  # clip time (s) of each counted rep
 
-    def push(self, pts: np.ndarray | None) -> None:
+    def push(self, pts: np.ndarray | None, t_sec: float = 0.0) -> None:
         cand = None
         if pts is not None:
             arm = max(self.arms, key=lambda a: min(pts[i, 2] for i in a))
@@ -154,6 +155,7 @@ class CurlCounter:
         if cand in ("up", "down") and self.n >= self.hold and cand != self.state:
             if cand == "up" and self.state == "down":
                 self.reps += 1
+                self.rep_t.append(t_sec)
             self.state = cand
 
 
@@ -458,7 +460,7 @@ def measure(a, video: Path, row: dict[str, str], vc_log: Path | None) -> int:
             res = runner.run(rgb, ts)
             t1, c1 = time.perf_counter(), time.process_time()
             pts = runner.points(res, w, h)
-            counter.push(pts)
+            counter.push(pts, i / fps_src)
             if i >= a.warmup:
                 ms.append((t1 - t0) * 1000.0)
                 if runner.last_run_ms is not None:
@@ -507,6 +509,8 @@ def measure(a, video: Path, row: dict[str, str], vc_log: Path | None) -> int:
     if a.frames > 0 and n < a.frames:
         row["status"] = "short"
         row["note"] = f"video ended after {n} timed frames (asked {a.frames})"
+    elif a.frames == 0:  # whole clip: say when each counted rep happened
+        row["note"] = "rep_t_s=" + "/".join(f"{t:.1f}" for t in counter.rep_t)
     return 0
 
 

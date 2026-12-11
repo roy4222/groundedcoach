@@ -11,6 +11,7 @@
 # movenet lightning} x threads {2,4} x every video, 30 warm-up + 300 timed frames; then a
 # whole-clip sanity pass (4 threads) of all five models on the first video.
 # Each run has its own timeout (GC_BENCH_TIMEOUT, default 300 s) and ends with the run.
+# Knobs: GC_BENCH_FRAMES / _WARMUP / _TIMEOUT / _COOLDOWN / _SANITY (defaults 300/30/300/15/1).
 # Output: experiments/X4c_pi_pose/infer/raw/<date>.csv, .vcgencmd.txt, .env.txt, .log
 # (+ .stderr.txt with library logs, git-ignored)
 # Exit: 0 every required row ok; 1 a required row failed/timed out (the row says why); 2 setup.
@@ -48,6 +49,7 @@ FRAMES="${GC_BENCH_FRAMES:-300}"
 WARMUP="${GC_BENCH_WARMUP:-30}"
 TIMEOUT="${GC_BENCH_TIMEOUT:-300}"
 COOLDOWN="${GC_BENCH_COOLDOWN:-15}"
+SANITY="${GC_BENCH_SANITY:-1}"  # 0 = skip the whole-clip sanity pass (quick checks only)
 REQUIRED="mediapipe:heavy mediapipe:full movenet:thunder"
 REFERENCE="mediapipe:lite movenet:lightning"
 THREADS="2 4"
@@ -61,6 +63,7 @@ plan() {  # role backend:variant threads label frames warmup
       for spec in $REFERENCE; do echo "reference $spec $t $label $FRAMES $WARMUP"; done
     done
   done
+  [ "$SANITY" = 1 ] || return 0
   first="${VLIST[0]%%=*}"
   for spec in $REQUIRED $REFERENCE; do echo "sanity $spec 4 $first 0 0"; done
 }
@@ -91,6 +94,7 @@ VC="$RAW_DIR/$STAMP.vcgencmd.txt"
 ENVTXT="$RAW_DIR/$STAMP.env.txt"
 LOG="$RAW_DIR/$STAMP.log"
 ERR="$RAW_DIR/$STAMP.stderr.txt"  # MediaPipe/LiteRT chatter; not committed
+: > "$CSV"  # bench_infer.py writes the header into an empty file
 : > "$VC"
 : > "$LOG"
 : > "$ERR"
@@ -99,6 +103,7 @@ ERR="$RAW_DIR/$STAMP.stderr.txt"  # MediaPipe/LiteRT chatter; not committed
   echo "date_utc: $(date -u +%FT%TZ)"
   echo "commit: ${GC_COMMIT:-$(cat .gc_commit 2>/dev/null || git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)}"
   echo "uname: $(uname -srm)"
+  echo "board: $(tr -d '\0' < /proc/device-tree/model 2>/dev/null || echo unknown)"
   # shellcheck disable=SC1091
   echo "os: $(. /etc/os-release 2>/dev/null && echo "$PRETTY_NAME")"
   echo "nproc: $(nproc 2>/dev/null)"
@@ -126,13 +131,13 @@ while read -r role spec t label frames warmup; do
   variant="${spec#*:}"
   [ "$N" -gt 0 ] && sleep "$COOLDOWN"
   N=$((N + 1))
-  before="$(wc -l < "$CSV" 2>/dev/null || echo 0)"
+  before="$(wc -l < "$CSV")"
   echo "== run $N: $role $spec threads=$t video=$label frames=$frames" | tee -a "$LOG"
   timeout "$TIMEOUT" "$PY" "$BENCH" --backend "$backend" --variant "$variant" --threads "$t" \
     --video "$(path_of "$label")" --label "$label" --frames "$frames" --warmup "$warmup" \
     --role "$role" --out "$CSV" --vcgencmd-log "$VC" >> "$LOG" 2>> "$ERR"
   rc=$?
-  after="$(wc -l < "$CSV" 2>/dev/null || echo 0)"
+  after="$(wc -l < "$CSV")"
   if [ "$rc" != 0 ] && [ "$after" = "$before" ]; then
     reason="exit $rc"
     [ "$rc" = 124 ] && reason="timeout after ${TIMEOUT} s"
