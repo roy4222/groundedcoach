@@ -15,16 +15,17 @@ from starlette.routing import Route
 
 from groundedcoach.api.app import error_response
 from groundedcoach.errors import GCError
-from groundedcoach.store.sessions import MAX_LIST_LIMIT, SessionStore, check_user_id
+from groundedcoach.store.sessions import MAX_LIST_LIMIT, SessionStore, check_user_id, short_repr
 
 
 def parse_limit(raw: str | None) -> int | None:
     if raw is None:
         return None
-    # 只收 ASCII 數字：int() 還會吃空白、+、底線（1_0）和全形數字
-    limit = int(raw) if raw.isascii() and raw.isdigit() else 0
+    # 只收 ASCII 數字：int() 還會吃空白、+、底線（1_0）和全形數字。
+    # 先擋長度：超過 4300 位數的字串 int() 會丟 ValueError（變成 500）
+    limit = int(raw) if raw.isascii() and raw.isdigit() and len(raw) <= 3 else 0
     if not 1 <= limit <= MAX_LIST_LIMIT:
-        raise GCError(f"limit must be an integer from 1 to {MAX_LIST_LIMIT}, got {raw!r}")
+        raise GCError(f"limit must be an integer from 1 to {MAX_LIST_LIMIT}, got {short_repr(raw)}")
     return limit
 
 

@@ -52,9 +52,16 @@ class NotFound(GCError, LookupError):
     """session 或報告不存在。也是 LookupError：D1e 的 ReportStore 靠它把「找不到」轉成 404。"""
 
 
+def short_repr(value: Any, limit: int = 80) -> str:
+    """錯誤訊息裡帶的值：太長就截掉（合約的錯誤訊息最多 2000 字，網址可以塞很長的值）。"""
+    text = repr(value)
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
 def check_user_id(user_id: Any) -> str:
-    if not isinstance(user_id, str) or not USER_ID_RE.match(user_id):
-        raise GCError(f"invalid user_id {user_id!r} (must match {USER_ID_PATTERN})")
+    # fullmatch：Python 的 $ 也吃結尾的換行，match 會放過 "abc\n"（網址的 abc%0A）
+    if not isinstance(user_id, str) or not USER_ID_RE.fullmatch(user_id):
+        raise GCError(f"invalid user_id {short_repr(user_id)} (must match {USER_ID_PATTERN})")
     return user_id
 
 
@@ -141,7 +148,7 @@ class SessionStore:
         row = self._owners.read(check_session_id(session_id))
         user_id = row.get("user_id") if isinstance(row, dict) else None
         # 拿來當資料夾名：格式不對（手改、壞掉）就當作沒有主人，不往外讀
-        return user_id if isinstance(user_id, str) and USER_ID_RE.match(user_id) else None
+        return user_id if isinstance(user_id, str) and USER_ID_RE.fullmatch(user_id) else None
 
     def save_report(self, user_id: str, session_id: str, report: Any) -> dict:
         """存一組的報告（原子寫入）並更新索引，回存下的報告。

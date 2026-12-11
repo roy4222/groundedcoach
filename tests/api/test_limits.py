@@ -94,6 +94,7 @@ BAD_ENV = [
     (L.ENV_MAX_BYTES, "1e6"),
     (L.ENV_MAX_BYTES, "９５"),
     (L.ENV_MAX_BYTES, "95MB"),
+    (L.ENV_MAX_BYTES, "1" * 5000),  # 太長：int() 本身會丟 ValueError，要先擋成 GCError
     (L.ENV_MAX_DURATION_SEC, "601"),
     (L.ENV_MAX_DURATION_SEC, "0"),
     (L.ENV_MAX_DURATION_SEC, "1.5"),
@@ -106,10 +107,11 @@ BAD_ENV = [
 
 
 @pytest.mark.parametrize(("name", "value"), BAD_ENV)
-def test_bad_env_is_refused(monkeypatch, name, value):
+def test_bad_env_is_refused_naming_the_variable(monkeypatch, name, value):
     monkeypatch.setenv(name, value)
-    with pytest.raises(GCError, match=L.ENV_MAX_BYTES):
+    with pytest.raises(GCError) as e:
         L.load_limits()
+    assert str(e.value).startswith(name)  # 訊息指出是哪個變數錯
 
 
 def test_bad_env_answers_500_not_an_out_of_contract_limit(api_settings, monkeypatch):

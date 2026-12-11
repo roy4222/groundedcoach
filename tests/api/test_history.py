@@ -96,7 +96,21 @@ def test_user_without_data_gets_empty_list_not_404(server):
     assert contract_errors("history", r.json()) == []
 
 
-@pytest.mark.parametrize("user_id", ["ab", "Demo_User", "a" * 65, "bad.user", "%E4%BD%A0%E5%A5%BD"])
+BAD_USER_IDS = [
+    "ab",
+    "Demo_User",
+    "a" * 65,
+    "bad.user",
+    "%E4%BD%A0%E5%A5%BD",
+    "abc%0A",  # 結尾換行：Python 的 $ 會吃掉它
+    "abc%20",
+    "a" * 3000,  # 錯誤訊息不能把整串帶回（合約 message 最多 2000 字）
+]
+
+
+@pytest.mark.parametrize(
+    "user_id", BAD_USER_IDS, ids=lambda v: v if len(v) < 70 else f"{len(v)}_chars"
+)
 def test_bad_user_id_is_400(server, user_id):
     r = httpx.get(_url(server.url, user_id), timeout=5)
     assert r.status_code == 400, r.text
@@ -104,7 +118,12 @@ def test_bad_user_id_is_400(server, user_id):
     assert contract_errors("error", r.json()) == []
 
 
-@pytest.mark.parametrize("limit", ["0", "201", "-1", "abc", "", "1_0", "+4", " 4", "４", "1.5"])
+BAD_LIMITS = ["0", "201", "-1", "abc", "", "1_0", "+4", " 4", "４", "1.5", "1" * 5000]
+
+
+@pytest.mark.parametrize(
+    "limit", BAD_LIMITS, ids=lambda v: v if len(v) < 10 else f"{len(v)}_digits"
+)
 def test_bad_limit_is_400(server, limit):
     r = httpx.get(_url(server.url, USER), params={"limit": limit}, timeout=5)
     assert r.status_code == 400, r.text
