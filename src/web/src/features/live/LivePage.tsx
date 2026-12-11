@@ -65,9 +65,14 @@ export default function LivePage() {
     () => ({
       track: () => streamRef.current?.getVideoTracks()[0] ?? null,
       video: () => videoRef.current,
-      restart: restartCamera,
+      // 重開失敗（相機被占用、權限被收回）：結束這一組、顯示相機錯誤，不讓它卡在重新連線
+      restart: () =>
+        restartCamera().catch((error: unknown) => {
+          setCameraError(error instanceof DOMException && error.name === 'NotAllowedError' ? 'cameraDenied' : 'cameraFailed')
+          stop()
+        }),
     }),
-    [restartCamera],
+    [restartCamera, stop],
   )
 
   const onStart = async () => {

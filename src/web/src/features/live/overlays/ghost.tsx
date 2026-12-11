@@ -165,7 +165,7 @@ export default function GhostOverlay({ feed, snapshot, exercise, camera }: Overl
       <button
         type="button"
         aria-pressed={on}
-        aria-label={on ? t.toggleOn : t.toggleOff}
+        aria-label={t.label}
         title={on ? t.toggleOn : t.toggleOff}
         onClick={() => setOn(!on)}
         className={`pointer-events-auto absolute right-(--gc-space-2) top-(--gc-space-2) grid size-(--gc-tap) place-items-center rounded-full border border-(--gc-border) ${on ? 'bg-(--gc-accent) text-(--gc-accent-fg)' : 'bg-(--gc-surface) text-(--gc-fg)'}`}

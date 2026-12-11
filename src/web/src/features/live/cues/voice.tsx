@@ -14,9 +14,11 @@ import strings from './voice.strings'
  * iOS 上呼叫語音可能讓相機軌被靜音、不再恢復（WebKit 218815）。所以（PM 12/11 定）：
  * - 預設關。X17 實測表（ROY-625）還沒有「相機開著時呼叫語音」的結果，測到前一律要使用者自己點開。
  * - 第一次發聲要在使用者點擊裡（瀏覽器規定）：點開關、或之後在畫面上點任何地方解鎖。
- * - 每次講話後 WATCH_MS 內相機軌被靜音，就停用語音、記住這台、請頁面重開相機；文字提示（cues/text）照常顯示。
+ * - 從開始講到講完後 WATCH_MS 內相機軌被靜音，就停用語音、記住這台、請頁面重開相機；文字提示（cues/text）照常顯示。
  */
 export const WATCH_MS = 2000
+/** 講話時一直盯著；瀏覽器漏發 end 事件時，最多盯這麼久。 */
+const MAX_UTTERANCE_MS = 15_000
 
 const PREF_KEY = 'gc.live.voice'
 const BLOCKED_KEY = 'gc.live.voiceBlocked'
@@ -49,6 +51,8 @@ export class VoiceCoach {
   private unlocked = false
   private spoke = false
   private lastKind: 'count' | 'other' = 'other'
+  /** 還沒講完的提示、一組結束：有的話不取消（cancel 會清掉整個佇列，提示會被切掉） */
+  private pendingOthers = new Set<object>()
   private setNo = 0
   private cuesThisSet = 0
   private lastCount = 0
@@ -138,20 +142,32 @@ export class VoiceCoach {
 
   private say(text: string, kind: 'count' | 'other' = 'other') {
     if (!this.enabled || !this.unlocked || !this.synth || !this.Utterance) return
-    // 動作比語音快時，舊的次數還在排隊就丟掉，只唸最新的
-    if (kind === 'count' && this.lastKind === 'count' && (this.synth.speaking || this.synth.pending)) this.synth.cancel()
+    // 動作比語音快時，舊的次數還在排隊就丟掉，只唸最新的；提示還沒講完就不丟（不然會一起被切掉）
+    const busy = this.synth.speaking || this.synth.pending
+    if (kind === 'count' && this.lastKind === 'count' && this.pendingOthers.size === 0 && busy) this.synth.cancel()
     this.lastKind = kind
     const u = new this.Utterance(text)
     u.lang = VOICE_LANG[this.lang()]
     u.rate = 1.1
+    if (kind === 'other') this.pendingOthers.add(u)
+    const ended = () => {
+      this.pendingOthers.delete(u)
+      this.watch(WATCH_MS) // 講完後再盯 WATCH_MS
+    }
     u.onstart = () => this.watch()
+    u.onend = ended
+    u.onerror = ended
     this.spoke = true
     this.synth.speak(u)
     this.watch()
   }
 
-  /** 講話後盯著相機軌 WATCH_MS：被靜音就是語音害的（WebKit 218815）。重複講話會延長。 */
-  private watch() {
+  /**
+   * 盯著相機軌：講話時一直盯、講完後再盯 `ms`（WATCH_MS）；這段時間被靜音就是語音害的（WebKit 218815）。
+   * 每次呼叫取代上一次（連續講話就一直延長）。
+   */
+  private watch(ms = MAX_UTTERANCE_MS) {
+    if (!this.enabled) return
     const track = this.camera.track()
     if (!track || track.readyState === 'ended' || track.muted) return
     this.stopWatch?.()
@@ -163,7 +179,7 @@ export class VoiceCoach {
     const timer = setTimeout(() => {
       this.stopWatch?.()
       if (track.muted) blame() // 事件漏掉時的保險
-    }, WATCH_MS)
+    }, ms)
     track.addEventListener('mute', blame)
     this.stopWatch = () => {
       clearTimeout(timer)
@@ -185,6 +201,7 @@ export class VoiceCoach {
 
   private silence() {
     this.stopWatch?.()
+    this.pendingOthers.clear()
     if (this.spoke) this.synth?.cancel()
   }
 
@@ -239,7 +256,11 @@ export default function VoiceCue({ feed, snapshot, camera }: CueProps) {
   useEffect(() => coach.beginSet(snapshot.setNo), [coach, snapshot.setNo])
   useEffect(() => {
     // 記得開過時，等使用者在畫面上點任何地方（例如「開始」）才解鎖；click 在手機上才算使用者動作
-    const onTap = () => coach.unlock()
+    const onTap = (e: MouseEvent) => {
+      // 點語音開關本身不算（要關掉時不該先講一句）
+      if (e.target instanceof Element && e.target.closest('[data-voice-toggle]')) return
+      coach.unlock()
+    }
     document.addEventListener('click', onTap, true)
     return () => {
       document.removeEventListener('click', onTap, true)
@@ -247,7 +268,9 @@ export default function VoiceCue({ feed, snapshot, camera }: CueProps) {
     }
   }, [coach])
 
-  const label = !coach.supported ? t.unsupported : coach.enabled ? t.toggleOn : t.toggleOff
+  // 名稱固定、開關狀態看 aria-pressed（報讀才不會「語音關、未按下」雙重否定）；滑過去的提示寫目前狀態
+  const label = coach.supported ? t.label : t.unsupported
+  const stateText = !coach.supported ? t.unsupported : coach.enabled ? t.toggleOn : t.toggleOff
   const Icon = coach.enabled ? Volume2 : VolumeX
   const showNote = coach.blocked && (recentTrip || !RUNNING.includes(snapshot.state))
   return (
@@ -255,9 +278,10 @@ export default function VoiceCue({ feed, snapshot, camera }: CueProps) {
       {/* 固定大小的圖示鈕，排在疊圖開關（右上角）的左邊 */}
       <button
         type="button"
+        data-voice-toggle
         aria-pressed={coach.enabled}
         aria-label={label}
-        title={label}
+        title={stateText}
         disabled={!coach.supported}
         onClick={() => coach.setEnabled(!coach.enabled)}
         className={`absolute right-[calc(var(--gc-space-2)*2_+_var(--gc-tap))] top-(--gc-space-2) grid size-(--gc-tap) place-items-center rounded-full border border-(--gc-border) disabled:opacity-50 ${coach.enabled ? 'bg-(--gc-accent) text-(--gc-accent-fg)' : 'bg-(--gc-surface) text-(--gc-fg)'}`}

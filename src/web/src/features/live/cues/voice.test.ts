@@ -8,9 +8,15 @@ class FakeUtterance {
   lang = ''
   rate = 1
   onstart: (() => void) | null = null
+  onend: (() => void) | null = null
+  onerror: (() => void) | null = null
   text: string
   constructor(text: string) {
     this.text = text
+  }
+  /** 講完了（瀏覽器發 end 事件） */
+  end() {
+    this.onend?.()
   }
 }
 
@@ -150,8 +156,9 @@ describe('語音提示（cues/voice）', () => {
 
 describe('次數不排隊', () => {
   it('上一句次數還沒講完就來新的一下：先取消，只唸最新的', () => {
-    const { coach, synth } = setup()
+    const { coach, synth, spoken } = setup()
     coach.setEnabled(true)
+    spoken[0]!.end() // 「語音開了」講完
     coach.onEvent(ev.rep(1))
     synth.pending = true
     coach.onEvent(ev.rep(2))
@@ -159,6 +166,21 @@ describe('次數不排隊', () => {
     coach.onEvent(ev.cue(1)) // 提示不會被取消
     coach.onEvent(ev.rep(3))
     expect(synth.cancel).toHaveBeenCalledTimes(1)
+  })
+
+  it('提示還在講時連來兩下：不取消（cancel 會清掉整個佇列，提示會被切掉）；提示講完才照常丟舊次數', () => {
+    const { coach, synth, spoken, texts } = setup()
+    coach.setEnabled(true)
+    spoken[0]!.end()
+    synth.speaking = true
+    coach.onEvent(ev.cue(1))
+    coach.onEvent(ev.rep(4))
+    coach.onEvent(ev.rep(5))
+    expect(synth.cancel).not.toHaveBeenCalled()
+    spoken.find((u) => u.text === 'fix 1')!.end()
+    coach.onEvent(ev.rep(6))
+    expect(synth.cancel).toHaveBeenCalledTimes(1)
+    expect(texts()).toEqual(['Voice on', 'fix 1', '4', '5', '6'])
   })
 })
 
@@ -181,6 +203,27 @@ describe('語音讓相機中斷時（WebKit 218815）', () => {
     coach.onEvent(ev.cue(1))
     expect(texts()).toEqual(['Voice on', '1'])
     expect(storage.dump()).toMatchObject({ 'gc.live.voice': 'off', 'gc.live.voiceBlocked': '1' })
+  })
+
+  it(`講到一半（開始超過 ${WATCH_MS / 1000} 秒、還沒講完）被靜音：也算語音害的`, () => {
+    const { coach, tracks, restartCamera } = setup()
+    coach.setEnabled(true)
+    coach.onEvent(ev.cue(1)) // 長句子
+    vi.advanceTimersByTime(WATCH_MS + 500)
+    tracks[0]!.mute()
+    expect(coach.enabled).toBe(false)
+    expect(restartCamera).toHaveBeenCalledTimes(1)
+  })
+
+  it(`講完後 ${WATCH_MS / 1000} 秒內被靜音：也算`, () => {
+    const { coach, spoken, tracks, restartCamera } = setup()
+    coach.setEnabled(true)
+    vi.advanceTimersByTime(5000)
+    spoken[0]!.end()
+    vi.advanceTimersByTime(WATCH_MS - 500)
+    tracks[0]!.mute()
+    expect(coach.blocked).toBe(true)
+    expect(restartCamera).toHaveBeenCalledTimes(1)
   })
 
   it('畫面自己換掉相機軌（重開、換鏡頭）後舊軌被靜音：不算語音害的', () => {
@@ -214,9 +257,10 @@ describe('語音讓相機中斷時（WebKit 218815）', () => {
     expect(texts()).toEqual(['Voice on', '1', '2', '3'])
   })
 
-  it(`語音後超過 ${WATCH_MS / 1000} 秒才靜音：不算語音造成的，語音照常`, () => {
-    const { coach, tracks, restartCamera, texts } = setup()
+  it(`講完超過 ${WATCH_MS / 1000} 秒才靜音：不算語音造成的，語音照常`, () => {
+    const { coach, spoken, tracks, restartCamera, texts } = setup()
     coach.setEnabled(true)
+    spoken[0]!.end()
     vi.advanceTimersByTime(WATCH_MS + 100)
     tracks[0]!.mute()
     coach.onEvent(ev.rep(1))

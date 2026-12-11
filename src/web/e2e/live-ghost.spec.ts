@@ -71,8 +71,10 @@ test('疊圖跟著事件更新；超過 1 秒沒有 keypoints 就清掉；畫面
   expect(await blank(page)).toBe(false)
 
   // 開關可關：說明拿掉、不再畫、畫布清空
-  await page.getByRole('button', { name: 'Standard pose: on' }).click()
-  await expect(page.getByRole('button', { name: 'Standard pose: off' })).toHaveAttribute('aria-pressed', 'false')
+  const toggle = page.getByRole('button', { name: 'Standard pose', exact: true })
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
   await expect(note).toBeHidden()
   const frozen = await draws(page)
   await page.waitForTimeout(500)

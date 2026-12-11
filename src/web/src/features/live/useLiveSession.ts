@@ -248,6 +248,8 @@ export function useLiveSession() {
   const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot)
   const streamRef = useRef<MediaStream | null>(null)
   const reopenRef = useRef<(() => Promise<MediaStream>) | null>(null)
+  /** restartCamera 正在重開相機（回前景時不要同時再接回一次） */
+  const restarting = useRef<Promise<void> | null>(null)
 
   const start = useCallback(
     (stream: MediaStream, createTransport: () => LiveTransport, reopen: () => Promise<MediaStream>) => {
@@ -262,7 +264,7 @@ export function useLiveSession() {
     const hidden = () => document.visibilityState === 'hidden'
     const onVisibility = async () => {
       if (hidden()) return session.suspend()
-      if (!session.needsResume()) return
+      if (!session.needsResume() || restarting.current) return
       let stream = streamRef.current
       if (!stream || stream.getVideoTracks().every((t) => t.readyState === 'ended')) {
         stream = (await reopenRef.current?.().catch(() => null)) ?? null
@@ -284,21 +286,26 @@ export function useLiveSession() {
 
   /**
    * 重開相機並接回這一組（ROY-655：語音讓相機軌被靜音時用）：停掉傳輸、重開相機、開新的傳輸，
-   * 跟切背景回來一樣（算一次重連）。沒在進行中、重開失敗、或重開好時已經不需要了都不接回。
+   * 跟切背景回來一樣（算一次重連）。沒在進行中就不做事；重開好時已經不需要了（結束、切到背景）就關掉新的，
+   * 回前景時照原本的流程再開。同時只跑一次。重開失敗就丟錯（頁面顯示相機錯誤）。
    */
-  const restartCamera = useCallback(async () => {
-    const reopen = reopenRef.current
-    if (!reopen) return
-    session.suspend()
-    if (!session.needsResume()) return
-    const stream = await reopen().catch(() => null)
-    if (!stream) return
-    if (!session.needsResume() || document.visibilityState === 'hidden') {
-      stream.getTracks().forEach((t) => t.stop())
-      return
-    }
-    streamRef.current = stream
-    session.resume(stream)
+  const restartCamera = useCallback(() => {
+    restarting.current ??= (async () => {
+      const reopen = reopenRef.current
+      if (!reopen) return
+      session.suspend()
+      if (!session.needsResume()) return
+      const stream = await reopen()
+      if (!session.needsResume() || document.visibilityState === 'hidden') {
+        stream.getTracks().forEach((t) => t.stop())
+        return
+      }
+      streamRef.current = stream
+      session.resume(stream)
+    })().finally(() => {
+      restarting.current = null
+    })
+    return restarting.current
   }, [session])
 
   return { snapshot, feed: session.feed, start, stop: session.stop, stats: session.stats, restartCamera }

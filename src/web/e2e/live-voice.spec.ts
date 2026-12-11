@@ -17,15 +17,17 @@ declare global {
   }
 }
 
-async function openLive(page: Page, query: string, lang: 'en' | 'zh' = 'en') {
-  await page.addInitScript((lang) => {
+async function openLive(page: Page, query: string, lang: 'en' | 'zh' = 'en', voicePref?: 'on') {
+  await page.addInitScript(([lang, voicePref]) => {
     localStorage.setItem('gc.settings.lang', JSON.stringify(lang))
+    if (voicePref) localStorage.setItem('gc.live.voice', voicePref)
     window.__spoken = []
     window.__tracks = []
     const synth = {
       speak(u: SpeechSynthesisUtterance) {
         window.__spoken.push({ text: u.text, lang: u.lang })
         setTimeout(() => u.onstart?.call(u, new Event('start') as SpeechSynthesisEvent), 10)
+        setTimeout(() => u.onend?.call(u, new Event('end') as SpeechSynthesisEvent), 300)
       },
       cancel() {},
       speaking: false,
@@ -40,7 +42,7 @@ async function openLive(page: Page, query: string, lang: 'en' | 'zh' = 'en') {
       window.__tracks.push(...stream.getVideoTracks())
       return stream
     }
-  }, lang)
+  }, [lang, voicePref] as const)
   await page.goto(`/live?${query}`)
 }
 
@@ -48,6 +50,9 @@ const start = (page: Page) => page.getByRole('button', { name: /^(Start|開始)$
 const spoken = (page: Page) => page.evaluate(() => window.__spoken.map((s) => s.text))
 const tracks = (page: Page) => page.evaluate(() => window.__tracks.length)
 const state = (page: Page) => page.getByTestId('live-state')
+/** 語音開關：名稱固定，開關狀態看 aria-pressed */
+const voice = (page: Page, lang: 'en' | 'zh' = 'en') =>
+  page.getByRole('button', { name: lang === 'en' ? 'Voice cues' : '語音提示', exact: true })
 
 const TEN_REPS_EN = [
   'Voice on',
@@ -59,7 +64,17 @@ const TEN_REPS_EN = [
 
 test('預設關：整組做完都不呼叫語音', async ({ page }) => {
   await openLive(page, 'fixture=ten_reps&speed=4')
-  await expect(page.getByRole('button', { name: 'Voice: off' })).toHaveAttribute('aria-pressed', 'false')
+  await expect(voice(page)).toHaveAttribute('aria-pressed', 'false')
+  await start(page)
+  await expect(state(page)).toHaveText('Set finished', { timeout: 15_000 })
+  expect(await spoken(page)).toEqual([])
+})
+
+test('記得開過、還沒點過畫面：按開關關掉時不會先講一句', async ({ page }) => {
+  await openLive(page, 'fixture=ten_reps&speed=4', 'en', 'on')
+  await expect(voice(page)).toHaveAttribute('aria-pressed', 'true')
+  await voice(page).click()
+  await expect(voice(page)).toHaveAttribute('aria-pressed', 'false')
   await start(page)
   await expect(state(page)).toHaveText('Set finished', { timeout: 15_000 })
   expect(await spoken(page)).toEqual([])
@@ -67,8 +82,8 @@ test('預設關：整組做完都不呼叫語音', async ({ page }) => {
 
 test('點開後唸次數、3 則提示、一組結束；沒被靜音就一路唸完、不重開相機', async ({ page }, testInfo) => {
   await openLive(page, 'fixture=ten_reps&speed=4')
-  await page.getByRole('button', { name: 'Voice: off' }).click()
-  await expect(page.getByRole('button', { name: 'Voice: on' })).toHaveAttribute('aria-pressed', 'true')
+  await voice(page).click()
+  await expect(voice(page)).toHaveAttribute('aria-pressed', 'true')
   await start(page)
   await expect(state(page)).toHaveText('Set finished', { timeout: 15_000 })
   expect(await spoken(page)).toEqual(TEN_REPS_EN)
@@ -78,7 +93,7 @@ test('點開後唸次數、3 則提示、一組結束；沒被靜音就一路唸
 
 test('一組 5 則提示：語音只唸 3 則', async ({ page }) => {
   await openLive(page, 'fixture=five_cues&speed=2')
-  await page.getByRole('button', { name: 'Voice: off' }).click()
+  await voice(page).click()
   await start(page)
   await expect(state(page)).toHaveText('Set finished', { timeout: 15_000 })
   const cues = (await spoken(page)).filter((s) => !/^\d+$/.test(s) && s !== 'Voice on' && !s.startsWith('Set done'))
@@ -87,7 +102,7 @@ test('一組 5 則提示：語音只唸 3 則', async ({ page }) => {
 
 test('語言跟著介面：中文介面唸中文、用 zh-TW', async ({ page }) => {
   await openLive(page, 'fixture=ten_reps&speed=4', 'zh')
-  await page.getByRole('button', { name: '語音：關' }).click()
+  await voice(page, 'zh').click()
   await start(page)
   await expect(state(page)).toHaveText('這組做完了', { timeout: 15_000 })
   const all = await page.evaluate(() => window.__spoken)
@@ -100,7 +115,7 @@ test('語言跟著介面：中文介面唸中文、用 zh-TW', async ({ page }) 
 test('語音後 2 秒內相機軌被靜音：停語音、顯示原因、重開相機並接回；文字提示照常', async ({ page }, testInfo) => {
   test.setTimeout(50_000)
   await openLive(page, 'fixture=ten_reps&speed=1')
-  await page.getByRole('button', { name: 'Voice: off' }).click()
+  await voice(page).click()
   await start(page)
   await expect.poll(() => spoken(page), { timeout: 8000 }).toEqual(['Voice on', '1']) // 第 1 下在 1.5 秒
   expect(await tracks(page)).toBe(1)
@@ -108,7 +123,7 @@ test('語音後 2 秒內相機軌被靜音：停語音、顯示原因、重開�
   // 模擬 WebKit 218815：講完不到 1 秒相機軌被靜音
   await page.evaluate(() => window.__tracks[0]!.dispatchEvent(new Event('mute')))
   await expect(page.getByRole('status').filter({ hasText: 'interrupted the camera' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Voice: off' })).toHaveAttribute('aria-pressed', 'false')
+  await expect(voice(page)).toHaveAttribute('aria-pressed', 'false')
   await expect.poll(() => tracks(page)).toBe(2) // 重開了相機
   const video = page.getByTestId('live-video')
   await expect
@@ -127,6 +142,6 @@ test('語音後 2 秒內相機軌被靜音：停語音、顯示原因、重開�
 
   // 記在這台：重新整理後預設關、照樣顯示原因
   await page.reload()
-  await expect(page.getByRole('button', { name: 'Voice: off' })).toHaveAttribute('aria-pressed', 'false')
+  await expect(voice(page)).toHaveAttribute('aria-pressed', 'false')
   await expect(page.getByRole('status').filter({ hasText: 'interrupted the camera' })).toBeVisible()
 })
