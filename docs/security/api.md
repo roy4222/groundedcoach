@@ -22,7 +22,8 @@ and why MCP is not reachable from the internet. Code: `src/groundedcoach/api/sec
   code.
 - Fail closed: if `GC_API_KEYS` is empty and `GC_API_OPEN=1` is not set, the server
   refuses to start (exit code 1, one-line reason). A typo in a `gc_auth` value also
-  stops startup.
+  stops startup, and so does a code that is not printable ASCII without spaces
+  (browsers can only send latin-1 headers, so such a code could never match).
 
 ## Where the secrets live
 
@@ -46,6 +47,10 @@ the code's SHA-256, never the code itself.
 
 - The size check reads `Content-Length` and also counts the bytes actually received,
   because chunked uploads have no `Content-Length`.
+- The size limit has one source, `groundedcoach.api.limits` (the same number
+  `GET /api/limits` tells the frontend). If `GC_UPLOAD_MAX_BYTES` is out of range the
+  server still starts, but `GET /api/limits` and every request through the guard
+  answer `500 internal`, so nothing gets in with a broken limit.
 - "Source" is the visitor address Cloudflare sends in `Cf-Connecting-Ip`. Through the
   tunnel every connection comes from localhost, so the socket address is used only
   when the header is missing.

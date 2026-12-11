@@ -7,6 +7,7 @@ test_open_mode_* 裡測「哪些照常」）。
 from __future__ import annotations
 
 import json
+import socket
 
 import httpx
 import pytest
@@ -159,6 +160,43 @@ def test_upload_just_under_limit_passes(serve, monkeypatch, tiny_mp4):
     monkeypatch.setenv("GC_UPLOAD_MAX_BYTES", str(tiny_mp4.stat().st_size + 4096))
     with serve() as srv:
         assert upload(srv.url, tiny_mp4, bearer()).status_code == 202
+
+
+def declared_only(url: str, length: int) -> tuple[int, dict]:
+    """只送表頭、宣告 Content-Length 卻不送 body：守門要在讀 body 前就回（不必真的傳 95 MB）。"""
+    host, port = url.removeprefix("http://").split(":")
+    head = (
+        f"POST /api/jobs HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer {CODE}\r\n"
+        f"Content-Type: video/mp4\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
+    )
+    with socket.create_connection((host, int(port)), timeout=10) as sock:
+        sock.sendall(head.encode("ascii"))
+        raw = b""
+        while chunk := sock.recv(65536):
+            raw += chunk
+    status_line, _, rest = raw.partition(b"\r\n")
+    return int(status_line.split()[1]), json.loads(rest.partition(b"\r\n\r\n")[2])
+
+
+def test_default_limit_is_the_one_get_api_limits_reports(serve):
+    """上限只有一個來源（ROY-667 的 load_limits）：沒設變數時守門擋的就是 /api/limits 的預設值。"""
+    with serve() as srv:
+        limit = httpx.get(srv.url + "/api/limits", headers=bearer()).json()["max_bytes"]
+        status, body = declared_only(srv.url, limit + 1)
+    assert limit == 95 * MB  # Boss 12/10：單檔 95 MB；C1c 的 Limits 範例同值
+    assert status == 413 and body["error"]["code"] == "too_large"
+    assert f"95 MB ({limit} bytes)" in body["error"]["message"]
+
+
+def test_bad_limit_env_starts_but_lets_nothing_in(serve, monkeypatch, tiny_mp4, runs_dir):
+    """照 ROY-667：上限設錯時程序照常起來、GET /api/limits 回 500；守門也回 500，不收任何上傳。"""
+    monkeypatch.setenv("GC_UPLOAD_MAX_BYTES", "120000000")  # 超過 C1c 的 99,000,000
+    with serve() as srv:
+        r = upload(srv.url, tiny_mp4, bearer())
+        assert r.status_code == 500, r.text
+        assert r.json()["error"]["code"] == "internal"
+        assert httpx.get(srv.url + "/api/limits", headers=bearer()).status_code == 500
+    assert not (runs_dir / "jobs").exists()
 
 
 # ---- 4：MCP 不對外（假的 /mcp，不靠 D1g）----

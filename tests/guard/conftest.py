@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import secrets
 import shutil
 from pathlib import Path
 
@@ -23,8 +24,10 @@ from tests.fixtures.llm.synth_video import write_synth_mp4
 
 HAS_GUARD = importlib.util.find_spec("groundedcoach.api.security") is not None
 
-CODE = "test-demo-code-5e1f"  # 測試用的假示範碼（不是真的碼）
-OTHER_CODE = "second-demo-code-9b2c"
+# 測試用的假示範碼：每次跑測試在載入時隨機產生，repo 裡沒有任何固定的碼可以照抄。
+# test_guard、test_startup 都從這裡 import，用的是同一組。
+CODE = "test-" + secrets.token_urlsafe(12)
+OTHER_CODE = "test-" + secrets.token_urlsafe(12)
 ALLOWED_ORIGIN = "https://coach.example.test"
 OTHER_ORIGIN = "https://evil.example.test"
 GUARD_ENV = ("GC_API_KEYS", "GC_CORS_ORIGINS", "GC_UPLOAD_MAX_BYTES")
