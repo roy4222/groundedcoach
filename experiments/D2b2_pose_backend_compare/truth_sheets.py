@@ -24,7 +24,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from run import VIDEOS, _short  # noqa: E402
 
 
-def sample_times(duration: float, step: float, t0: float = 0.0, t1: float | None = None) -> list[float]:
+def sample_times(
+    duration: float, step: float, t0: float = 0.0, t1: float | None = None
+) -> list[float]:
     """t0 起每 step 秒一個取樣點，不超過 t1（沒給就是片長）。"""
     end = duration if t1 is None else min(t1, duration)
     n = int(np.floor((end - t0) / step + 1e-9)) + 1
@@ -79,7 +81,9 @@ def tile(frames: list[tuple[float, np.ndarray]], cols: int, tile_w: int) -> np.n
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--videos", default=os.environ.get("GC_VIDEO_DIR"))
     ap.add_argument("--out", required=True)
     ap.add_argument("--only", nargs="*", default=None, help="只做檔名含這些字的影片")
@@ -116,7 +120,9 @@ def main(argv: list[str] | None = None) -> int:
         for p in range(0, len(frames), a.per_sheet):
             chunk = frames[p : p + a.per_sheet]
             name = f"{_short(rel)}_{chunk[0][0]:06.2f}-{chunk[-1][0]:06.2f}.jpg"
-            cv2.imwrite(str(out / name), tile(chunk, a.cols, a.tile_w), [cv2.IMWRITE_JPEG_QUALITY, 85])
+            cv2.imwrite(
+                str(out / name), tile(chunk, a.cols, a.tile_w), [cv2.IMWRITE_JPEG_QUALITY, 85]
+            )
             print(out / name)
     return 0
 
