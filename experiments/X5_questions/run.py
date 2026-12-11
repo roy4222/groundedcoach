@@ -4,7 +4,7 @@
 輸出對照頁（關鍵幀＋每題答案）和逐下紀錄表；人看完填「合理／不合理／看不出來」，再彙整成 RESULT.md 的表。
 
     run.py ask        影片 → gc analyze（關鍵幀：ROY-656）→ 挑 3 下 → 問模型（Form Judge 的 provider：ROY-606／607）
-    run.py summarize  answers.jsonl＋填好的 review-<run>.csv → summary-<run>.md
+    run.py summarize  answers.jsonl＋填好的 review-<run>.csv → summary-<run>.md（--raw-out：原始資料進 repo）
 
 用法、輸出、結束碼：見同資料夾 README.md。
 """
@@ -19,6 +19,7 @@ import html
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -27,13 +28,13 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import cv2
 
 from groundedcoach.config import REPO_ROOT, load_settings
 from groundedcoach.errors import GCError
-from groundedcoach.judge.models import FrameRef
+from groundedcoach.judge.models import FrameRef, is_visibility
 from groundedcoach.judge.providers import get_provider
 from groundedcoach.judge.settings import load_judge_settings
 from groundedcoach.standards.loader import load_standards
@@ -47,6 +48,11 @@ ROLES = ("bottom", "mid", "top")  # ROY-656 的 role；送給模型時照 t_sec 
 CANNOT_TELL = "cannot_tell"
 PROB_TOL = 0.02  # 機率加總允許的誤差（同 judge/service.py）
 MIN_REVIEWED = 20  # 票的驗收：至少 20 下的逐下紀錄
+# 正式流程（judge/service.py 的 _judge）在可見性那一關怎麼處理這一下：
+# judged＝判斷題照常判；not_visible＝可見性題「是」的機率 < visible_min，整下不判；
+# bad_response＝可見性題的回答不合格，整下不判；error＝模型出錯或逾時（正式流程是 provider_error／timeout）
+JUDGED, NOT_VISIBLE, BAD_RESPONSE, ERROR = "judged", "not_visible", "bad_response", "error"
+STOPPED = (NOT_VISIBLE, BAD_RESPONSE)  # 有模型的答案、但正式流程整下不判
 MARKS = {"合理": "合理", "不合理": "不合理", "看不出來": "看不出來"}
 MARKS |= {"ok": "合理", "wrong": "不合理", "unsure": "看不出來"}
 # 和 judge/service.py 的 _context 同一句（ROY-606）；這裡的關鍵幀照時間排，"in time order" 才是真的
@@ -83,6 +89,17 @@ class PickedRep:
 # ask(frames, context, questions) → {"model", "upstream", "cost_usd", "answers": {題號: {"probabilities", "raw_confidence"}}}
 Asker = Callable[[Sequence[Frame], str, Sequence[Question]], Awaitable[dict[str, Any]]]
 Analyzer = Callable[[Path, Path], dict[str, Any]]  # (影片, runs 資料夾) → session JSON
+
+
+class Judge(NamedTuple):
+    """問模型要用的東西；門檻和逾時照 judge.settings（GC_JUDGE_*），實驗才和正式流程一樣。"""
+
+    name: str  # provider 名
+    yes_min: float
+    no_max: float
+    visible_min: float
+    timeout_s: float
+    ask: Asker
 
 
 # ---- 影片與授權 ------------------------------------------------------------------------
@@ -295,11 +312,8 @@ def valid_probs(q: Question, ans: Any) -> dict[str, float] | None:
     return {o: float(p) for o, p in out.items()}
 
 
-def judge_asker(provider_name: str | None) -> tuple[str, float, float, float, Asker]:
-    """Form Judge 的 provider（ROY-606 介面；主用模型的 openrouter provider 是 ROY-607）。
-
-    回（provider 名, yes_min, no_max, timeout_s, ask）。門檻和逾時照 judge.settings（GC_JUDGE_*）。
-    """
+def judge_asker(provider_name: str | None) -> Judge:
+    """Form Judge 的 provider（ROY-606 介面；主用模型的 openrouter provider 是 ROY-607）。"""
     s = load_judge_settings()
     if provider_name:
         s = dataclasses.replace(s, provider=provider_name)
@@ -318,7 +332,22 @@ def judge_asker(provider_name: str | None) -> tuple[str, float, float, float, As
             },
         }
 
-    return provider.name, s.yes_min, s.no_max, s.timeout_s, ask
+    return Judge(provider.name, s.yes_min, s.no_max, s.visible_min, s.timeout_s, ask)
+
+
+def formal_outcome(row: dict[str, Any], asked: Sequence[Question], visible_min: float) -> str:
+    """正式流程在可見性那一關怎麼處理這一下（同 judge/service.py 的 _judge 的順序）。
+
+    實驗照樣留著判斷題的答案給人看；這個值讓對照頁和彙整分得出「正式流程根本不會判」的下。
+    """
+    if row["error"]:
+        return ERROR
+    vis = [row["answers"].get(q.question_id, {}) for q in asked if is_visibility(q)]
+    if any("probabilities" not in a for a in vis):
+        return BAD_RESPONSE
+    if any(a["probabilities"]["true"] < visible_min for a in vis):
+        return NOT_VISIBLE
+    return JUDGED
 
 
 async def ask_one(
@@ -328,9 +357,13 @@ async def ask_one(
     *,
     yes_min: float,
     no_max: float,
+    visible_min: float,
     timeout_s: float,
 ) -> dict[str, Any]:
-    """問一下；模型出錯、逾時不丟錯，記在 error 欄（這一下照樣出現在對照頁）。"""
+    """問一下；模型出錯、逾時不丟錯，記在 error 欄（這一下照樣出現在對照頁）。
+
+    formal 欄：正式流程在可見性那一關怎麼處理這一下（formal_outcome）。
+    """
     asked = [q for q in bank.questions if rep.view is None or rep.view in q.applicable_views]
     context = CONTEXT.format(
         n=len(rep.frames), roles=", ".join(f.role for f in rep.frames), rep=rep.rep
@@ -345,6 +378,7 @@ async def ask_one(
         "question_ids": [q.question_id for q in bank.questions],  # 彙整照這一輪的題號
         "skipped": [q.question_id for q in bank.questions if q not in asked],
         "answers": {},
+        "formal": None,
         "error": None,
         "model": None,
         "upstream": None,
@@ -358,6 +392,7 @@ async def ask_one(
         reply = None
     row["latency_ms"] = round((time.perf_counter() - t0) * 1000, 1)
     if reply is None:
+        row["formal"] = ERROR
         return row
     row |= {k: reply.get(k) for k in ("model", "upstream", "cost_usd")}
     answers = reply.get("answers")
@@ -375,6 +410,7 @@ async def ask_one(
             "raw_confidence": raw_conf,
             **decide(q, probs, yes_min, no_max),
         }
+    row["formal"] = formal_outcome(row, asked, visible_min)
     return row
 
 
@@ -383,11 +419,10 @@ async def ask_all(
     bank: ExerciseStandards,
     out: Path,
     run_id: str,
-    provider: tuple[str, float, float, float, Asker],
+    judge: Judge,
     max_cost_usd: float,
 ) -> list[dict[str, Any]]:
     """一個事件迴圈問完（provider 的連線不跨迴圈）；每一下寫一行 answers.jsonl。"""
-    name, yes_min, no_max, timeout_s, ask = provider
     rows: list[dict[str, Any]] = []
     spent = 0.0
     with (out / "answers.jsonl").open("a", encoding="utf-8") as fh:
@@ -395,13 +430,22 @@ async def ask_all(
             if spent >= max_cost_usd:
                 print(f"STOP: 費用 {spent:.6f} 到上限 {max_cost_usd}", flush=True)
                 break
-            row = await ask_one(rep, bank, ask, yes_min=yes_min, no_max=no_max, timeout_s=timeout_s)
+            row = await ask_one(
+                rep,
+                bank,
+                judge.ask,
+                yes_min=judge.yes_min,
+                no_max=judge.no_max,
+                visible_min=judge.visible_min,
+                timeout_s=judge.timeout_s,
+            )
             row = {
                 "run": run_id,
-                "provider": name,
+                "provider": judge.name,
                 "questions_version": bank.questions_version,
-                "yes_min": yes_min,
-                "no_max": no_max,
+                "yes_min": judge.yes_min,
+                "no_max": judge.no_max,
+                "visible_min": judge.visible_min,
                 **row,
             }
             spent += row["cost_usd"] or 0.0
@@ -409,7 +453,7 @@ async def ask_all(
             rows.append(row)
             print(
                 f"{row['video']} rep={row['rep']} view={row['view']} model={row['model']}"
-                f" error={row['error']} latency_ms={row['latency_ms']} "
+                f" error={row['error']} formal={row['formal']} latency_ms={row['latency_ms']} "
                 + " ".join(f"{q}={a['verdict']}" for q, a in row["answers"].items()),
                 flush=True,
             )
@@ -433,16 +477,25 @@ def cell(row: dict[str, Any], qid: str) -> str:
     return top if a["verdict"] == a["choice"] else f"{a['verdict']} ({top})"
 
 
+def formal_label(row: dict[str, Any]) -> str:
+    """對照頁、紀錄表、彙整共用的一格：「正式流程：not_visible」。"""
+    return f"正式流程：{row.get('formal') or '—'}"
+
+
 def write_sheet(out: Path, run_id: str, reps: Sequence[PickedRep], rows, bank) -> Path:
     by_key = {(r["video"], r["rep"]): r for r in rows}
     e = html.escape
+    visible_min = rows[0]["visible_min"] if rows else "?"
     parts = [
         "<!doctype html><meta charset='utf-8'>",
         f"<title>X5 {e(run_id)}</title>",
         "<style>body{font-family:sans-serif}td{vertical-align:top;padding:4px}"
-        "img{height:180px}small{color:#666}</style>",
+        "img{height:180px}small{color:#666}.stop{color:#b00}</style>",
         f"<h1>X5 bicep curl questions · run {e(run_id)}</h1>",
-        f"<p>questions_version {e(str(bank.questions_version))}. 填 review-{e(run_id)}.csv。</p><ol>",
+        f"<p>questions_version {e(str(bank.questions_version))}. 填 review-{e(run_id)}.csv。</p>",
+        f"<p>可見性題「是」的機率 &lt; {e(str(visible_min))}（GC_JUDGE_VISIBLE_MIN）時，"
+        "正式流程整下 not_visible、判斷題不判，標成<span class='stop'>紅字</span>；"
+        "這裡照樣列出模型的答案，每題照樣要標。</p><ol>",
     ]
     parts += [f"<li><b>{e(q.question_id)}</b>: {e(q.instructions)}</li>" for q in bank.questions]
     parts.append("</ol><table border=1>")
@@ -462,6 +515,8 @@ def write_sheet(out: Path, run_id: str, reps: Sequence[PickedRep], rows, bank) -
         head = (
             f"{e(rep.video.alias)} rep {rep.rep} · view {e(str(rep.view))} · {e(rep.video.license)}"
         )
+        stop = " class='stop'" if row.get("formal") in STOPPED else ""
+        head += f" · <span{stop}>{e(formal_label(row))}</span>"
         parts.append(f"<tr><td><b>{head}</b><br>{imgs}</td><td>{answers}</td></tr>")
     parts.append("</table>")
     path = out / f"sheet-{run_id}.html"
@@ -475,11 +530,21 @@ def write_review(out: Path, run_id: str, rows, bank: ExerciseStandards) -> Path:
     with path.open("w", encoding="utf-8-sig", newline="") as fh:  # BOM：Excel／Numbers 開中文不亂碼
         w = csv.writer(fh)
         w.writerow(
-            ["video", "rep", "view", *qids, *(f"{q}_human" for q in qids), "reviewer", "notes"]
+            [
+                "video",
+                "rep",
+                "view",
+                "formal",
+                *qids,
+                *(f"{q}_human" for q in qids),
+                "reviewer",
+                "notes",
+            ]
         )
         for r in rows:
             w.writerow(
-                [r["video"], r["rep"], r["view"] or "", *(cell(r, q) for q in qids)]
+                [r["video"], r["rep"], r["view"] or "", formal_label(r)]
+                + [cell(r, q) for q in qids]
                 + [""] * len(qids)
                 + ["", ""]
             )
@@ -528,38 +593,47 @@ def read_review(path: Path, qids: Sequence[str]) -> dict[tuple[str, int], dict[s
     return out
 
 
-def summarize(out: Path, run_id: str | None, frames_out: Path | None) -> tuple[Path, int]:
-    """回（summary 路徑, 有人看過的下數）。題號照這一輪問的時候的題庫，不照現在的 questions.json。"""
-    run_id, rows = read_rows(out, run_id)
-    qids = rows[0]["question_ids"]
-    review_path = out / f"review-{run_id}.csv"
-    review = read_review(review_path, qids) if review_path.is_file() else {}
-    reps = {(r.video.alias, r.rep): r for r in load_reps(out)}
-    reviewed = [r for r in rows if review.get((r["video"], r["rep"]), {}).get("reviewer")]
-    md: list[str] = [f"<!-- X5 summary of run {run_id}; generated by run.py summarize -->", ""]
+def check_review(
+    rows: Sequence[dict[str, Any]], review: dict[tuple[str, int], dict[str, str]]
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """回（看完的下, 動過但不算看完的下的原因）。
 
-    models = Counter(r["model"] for r in rows)
-    cost = sum(r["cost_usd"] or 0.0 for r in rows)
-    md += [
-        f"Run `{run_id}` · provider `{rows[0]['provider']}` · models "
-        + ", ".join(f"`{m}`×{n}" for m, n in models.items())
-        + f" · questions_version `{rows[0]['questions_version']}`"
-        + f" · thresholds yes ≥ {rows[0]['yes_min']}, no ≤ {rows[0]['no_max']}"
-        + f" · {len({r['video'] for r in rows})} videos, {len(rows)} reps"
-        + f" · errors {sum(bool(r['error']) for r in rows)} · total cost {cost:.6f} USD",
-        "",
-        f"Reviewed reps: {len(reviewed)} by "
-        + (
-            ", ".join(sorted({review[(r["video"], r["rep"])]["reviewer"] for r in reviewed}))
-            or "nobody yet"
-        ),
-        "",
-        "### Answer distribution per question",
-        "",
-        "Verdicts use the thresholds above (`— (view)`: not asked at that camera view)."
-        " Top choice: the option with the highest probability, before thresholds,"
-        " with its mean probability.",
-        "",
+    看完＝填了 reviewer、模型沒出錯、每個有問的題（不是 `— (view)`）都有標記。
+    沒問的題填了標記算填錯（GCError，結束碼 2）：多半是填錯欄。
+    """
+    done: list[dict[str, Any]] = []
+    not_counted: list[str] = []
+    for r in rows:
+        rv = review.get((r["video"], r["rep"]), {})
+        name = f"{r['video']} rep {r['rep']}"
+        extra = [q for q in r["skipped"] if q in rv]
+        if extra:
+            raise GCError(f"{name}：{', '.join(extra)} 這個角度沒問（— (view)），標記要留白")
+        marked = [q for q in r["question_ids"] if q in rv]
+        if not rv.get("reviewer"):
+            if marked:
+                not_counted.append(f"{name}: reviewer is empty")
+            continue
+        if r["error"]:
+            not_counted.append(f"{name}: model error ({r['error']}), nothing to review")
+            continue
+        missing = [q for q in r["question_ids"] if q not in r["skipped"] and q not in rv]
+        if missing:
+            not_counted.append(f"{name}: no mark for {', '.join(missing)}")
+            continue
+        done.append(r)
+    return done, not_counted
+
+
+def distribution(
+    rows: Sequence[dict[str, Any]],
+    qids: Sequence[str],
+    review: dict[tuple[str, int], dict[str, str]],
+) -> list[str]:
+    """每題一列：判定、門檻前的最高選項（平均機率）、人看的結果。"""
+    if not rows:
+        return ["- none"]
+    md = [
         "| Question | Verdicts | Top choice (mean p) | Human: 合理 / 不合理 / 看不出來 |",
         "|---|---|---|---|",
     ]
@@ -567,8 +641,6 @@ def summarize(out: Path, run_id: str | None, frames_out: Path | None) -> tuple[P
         verdicts = Counter(
             "— (view)"
             if q in r["skipped"]
-            else "error"
-            if r["error"]
             else r["answers"].get(q, {}).get("verdict", "bad_response")
             for r in rows
         )
@@ -590,19 +662,107 @@ def summarize(out: Path, run_id: str | None, frames_out: Path | None) -> tuple[P
             )
             + f" | {marks['合理']} / {marks['不合理']} / {marks['看不出來']} |"
         )
+    return md
+
+
+def write_raw(dest: Path, out: Path, run_id: str) -> list[str]:
+    """這一輪的原始資料複製到 dest（experiments/README.md：原始資料放實驗資料夾、RESULT.md 列檔名）。
+
+    answers.jsonl 只留這一輪的行、原樣複製，存成 answers-<run>.jsonl；review-<run>.csv 照原檔名。
+    reps.json、sheet-*.html、runs/ 不複製（關鍵幀路徑、影格只在本機）。回複製的檔名。
+    """
+    dest.mkdir(parents=True, exist_ok=True)
+    lines = [
+        x
+        for x in (out / "answers.jsonl").read_text("utf-8").splitlines()
+        if x and json.loads(x)["run"] == run_id
+    ]
+    answers = dest / f"answers-{run_id}.jsonl"
+    answers.write_text("".join(x + "\n" for x in lines), encoding="utf-8")
+    names = [answers.name]
+    review = out / f"review-{run_id}.csv"
+    if review.is_file():
+        shutil.copyfile(review, dest / review.name)
+        names.append(review.name)
+    return names
+
+
+def summarize(
+    out: Path, run_id: str | None, frames_out: Path | None, raw_out: Path | None = None
+) -> tuple[Path, int, list[str]]:
+    """回（summary 路徑, 看完的下數, 動過但不算看完的下）。
+
+    題號照這一輪問的時候的題庫，不照現在的 questions.json。
+    """
+    run_id, rows = read_rows(out, run_id)
+    qids = rows[0]["question_ids"]
+    review_path = out / f"review-{run_id}.csv"
+    review = read_review(review_path, qids) if review_path.is_file() else {}
+    reps = {(r.video.alias, r.rep): r for r in load_reps(out)}
+    reviewed, not_counted = check_review(rows, review)
+    md: list[str] = [f"<!-- X5 summary of run {run_id}; generated by run.py summarize -->", ""]
+
+    models = Counter(r["model"] for r in rows)
+    cost = sum(r["cost_usd"] or 0.0 for r in rows)
+    errors = [r for r in rows if r["error"]]
+    stopped = [r for r in rows if not r["error"] and r.get("formal") in STOPPED]
+    judged = [r for r in rows if not r["error"] and r.get("formal") not in STOPPED]
+    who = ", ".join(sorted({review[(r["video"], r["rep"])]["reviewer"] for r in reviewed}))
+    md += [
+        f"Run `{run_id}` · provider `{rows[0]['provider']}` · models "
+        + ", ".join(f"`{m}`×{n}" for m, n in models.items())
+        + f" · questions_version `{rows[0]['questions_version']}`"
+        + f" · thresholds yes ≥ {rows[0]['yes_min']}, no ≤ {rows[0]['no_max']},"
+        + f" visible ≥ {rows[0].get('visible_min', 'TBD')}"
+        + f" · {len({r['video'] for r in rows})} videos, {len(rows)} reps"
+        + f" · formal flow: judged {len(judged)}, not judged {len(stopped)}"
+        + f" · errors {len(errors)} · total cost {cost:.6f} USD",
+        "",
+        f"Reviewed reps: {len(reviewed)} by {who or 'nobody yet'}",
+        "",
+        "A rep counts as reviewed only when the reviewer is named and every question asked"
+        " at that view has a mark. Reps with a model error have nothing to review.",
+    ]
+    if not_counted:
+        md += ["", "Not counted:", "", *(f"- {x}" for x in not_counted)]
+    md += [
+        "",
+        "### Answer distribution per question",
+        "",
+        "Verdicts use the thresholds above (`— (view)`: not asked at that camera view)."
+        " Top choice: the option with the highest probability, before thresholds,"
+        " with its mean probability.",
+        "",
+        f"#### Judged by the formal flow: {len(judged)} reps",
+        "",
+        *distribution(judged, qids, review),
+        "",
+        f"#### Not judged by the formal flow (`not_visible`, `bad_response`): {len(stopped)} reps",
+        "",
+        "The visibility question stopped these reps: its yes probability was below the"
+        " visible threshold (`not_visible`) or its answer was malformed (`bad_response`)."
+        " The Form Judge would mark the whole rep not judgeable; the model's other answers"
+        " are kept here for review only.",
+        "",
+        *distribution(stopped, qids, review),
+        "",
+        f"Model errors ({len(errors)} reps) are in neither table; see the per-rep record.",
+    ]
 
     md += [
         "",
         "### Per-rep record",
         "",
-        "| Video | Rep | View | " + " | ".join(f"`{q}`" for q in qids) + " | Reviewer | Notes |",
+        "| Video | Rep | View | Formal flow | "
+        + " | ".join(f"`{q}`" for q in qids)
+        + " | Reviewer | Notes |",
     ]
-    md.append("|---|---|---|" + "---|" * len(qids) + "---|---|")
+    md.append("|---|---|---|---|" + "---|" * len(qids) + "---|---|")
     for r in rows:
         rv = review.get((r["video"], r["rep"]), {})
         cells = [f"{cell(r, q)}" + (f" → {rv[q]}" if q in rv else "") for q in qids]
         md.append(
-            f"| {r['video']} | {r['rep']} | {r['view'] or '—'} | "
+            f"| {r['video']} | {r['rep']} | {r['view'] or '—'} | {r.get('formal') or '—'} | "
             + " | ".join(cells)
             + f" | {rv.get('reviewer', '')} | {rv.get('notes', '').replace('|', '/')} |"
         )
@@ -615,7 +775,7 @@ def summarize(out: Path, run_id: str | None, frames_out: Path | None) -> tuple[P
     ]
     md += ["", "### Marked 不合理", ""]
     md += [
-        f"- {r['video']} rep {r['rep']} `{q}`: model `{cell(r, q)}`; "
+        f"- {r['video']} rep {r['rep']} `{q}`: model `{cell(r, q)}` ({formal_label(r)}); "
         f"note: {review[(r['video'], r['rep'])].get('notes') or '—'}"
         for r, q in bad
     ] or ["- none"]
@@ -626,9 +786,13 @@ def summarize(out: Path, run_id: str | None, frames_out: Path | None) -> tuple[P
             frames_out,
             [reps[(r["video"], r["rep"])] for r, _ in bad if (r["video"], r["rep"]) in reps],
         )
+    if raw_out is not None:
+        where = Path(os.path.relpath(raw_out, RESULT_DIR)).as_posix()
+        md += ["", f"### Raw files (in `{where}/`, relative to RESULT.md)", ""]
+        md += [f"- `{name}`" for name in write_raw(raw_out, out, run_id)]
     path = out / f"summary-{run_id}.md"
     path.write_text("\n".join(md) + "\n", encoding="utf-8")
-    return path, len(reviewed)
+    return path, len(reviewed), not_counted
 
 
 def copy_frames(dest: Path, reps: Sequence[PickedRep], height: int = 180) -> list[str]:
@@ -694,8 +858,13 @@ def cmd_ask(args, analyze: Analyzer = analyze_with_cli, provider=None) -> int:
 
 def cmd_summarize(args) -> int:
     frames_out = Path(args.frames_out).expanduser().resolve() if args.frames_out else None
-    path, n = summarize(Path(args.out).expanduser().resolve(), args.run, frames_out)
+    raw_out = Path(args.raw_out).expanduser().resolve() if args.raw_out else None
+    path, n, not_counted = summarize(
+        Path(args.out).expanduser().resolve(), args.run, frames_out, raw_out
+    )
     print(f"summary: {path}")
+    for x in not_counted:
+        print(f"NOT COUNTED {x}")
     if n < MIN_REVIEWED:
         print(f"X5 summarize: reviewed {n} reps < {MIN_REVIEWED}")
         return 1
@@ -718,6 +887,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--out", required=True)
     s.add_argument("--run", default=None, help="run id（預設最後一次）")
     s.add_argument("--frames-out", default=None, help="把標「不合理」的 CC BY 關鍵幀縮圖複製到這裡")
+    s.add_argument(
+        "--raw-out",
+        default=None,
+        help="把這一輪的 answers、review 複製到這裡（進 repo 的原始資料）",
+    )
     return p
 
 

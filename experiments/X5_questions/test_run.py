@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import csv
 import importlib.util
 import json
@@ -18,6 +19,9 @@ import pytest
 
 from groundedcoach.config import EXERCISES_DIR
 from groundedcoach.errors import GCError
+from groundedcoach.judge import service
+from groundedcoach.judge.models import ProviderAnswer, ProviderReply
+from groundedcoach.judge.settings import JudgeSettings
 from groundedcoach.standards.loader import load_standards
 
 _spec = importlib.util.spec_from_file_location("x5_run", Path(__file__).with_name("run.py"))
@@ -68,7 +72,14 @@ def _analyzer(views: dict[str, tuple[int, str]]):
     return analyze
 
 
-def _asker(calls: list, *, fail_on: frozenset[int] = frozenset(), p_visible: float = 0.9):
+def _asker(
+    calls: list,
+    *,
+    fail_on: frozenset[int] = frozenset(),
+    p_visible: dict[int, float] | None = None,
+):
+    """假模型：可見性題「是」0.9（p_visible 可照第幾下改）；單選題第一個選項 0.55。"""
+
     async def ask(frames, context, questions):
         calls.append(([f.role for f in frames], context, [q.question_id for q in questions]))
         rep = int(frames[0].id.split("_")[0].removeprefix("rep"))
@@ -77,9 +88,10 @@ def _asker(calls: list, *, fail_on: frozenset[int] = frozenset(), p_visible: flo
         answers = {}
         for q in questions:
             if q.type == "noul":
+                p = (p_visible or {}).get(rep, 0.9)
                 answers[q.question_id] = {
-                    "probabilities": {"true": p_visible, "false": round(1 - p_visible, 4)},
-                    "raw_confidence": p_visible,
+                    "probabilities": {"true": p, "false": round(1 - p, 4)},
+                    "raw_confidence": p,
                 }
             else:
                 opts = list(q.criteria)
@@ -88,7 +100,7 @@ def _asker(calls: list, *, fail_on: frozenset[int] = frozenset(), p_visible: flo
                 answers[q.question_id] = {"probabilities": probs, "raw_confidence": 0.55}
         return {"model": "fake/x5", "upstream": "Fake", "cost_usd": 0.0001, "answers": answers}
 
-    return ("fake", 0.7, 0.3, 5.0, ask)
+    return run.Judge("fake", yes_min=0.7, no_max=0.3, visible_min=0.5, timeout_s=5.0, ask=ask)
 
 
 def _videos(tmp_path: Path, names: list[str]) -> Path:
@@ -269,6 +281,86 @@ def test_ask_goes_through_the_real_form_judge_provider(tmp_path, monkeypatch, ca
     assert set(rows[-1]["skipped"]) == {"upper_arm_swing", "torso_swing"}  # 正面
 
 
+def _answers(out: Path) -> list[dict]:
+    return [json.loads(x) for x in (out / "answers.jsonl").read_text().splitlines()]
+
+
+def test_visibility_gate_marks_reps_the_formal_flow_would_not_judge(tmp_path):
+    """arm_visible「是」< visible_min（0.5）→ 正式流程整下 not_visible；判斷題的答案照樣留著給人看。"""
+    videos = _videos(tmp_path, [CC_34])
+    out = tmp_path / "out"
+    rc = run.cmd_ask(
+        _args(videos=[str(videos)], out=str(out)),
+        _analyzer({CC_34: (5, "34")}),  # 挑第 2、3、4 下
+        _asker([], p_visible={3: 0.4, 4: 0.6}),
+    )
+    assert rc == 0
+    rows = _answers(out)
+    assert [r["formal"] for r in rows] == ["judged", "not_visible", "judged"]
+    assert {r["visible_min"] for r in rows} == {0.5}
+    # 0.6 落在 yes/no 門檻中間（cannot_tell），但過了可見性那一關：判斷題照常判
+    assert rows[2]["answers"]["arm_visible"]["verdict"] == "cannot_tell"
+    assert rows[1]["answers"]["upper_arm_swing"]["choice"] == "none"  # 擋下的下也留著答案
+    run_id = rows[0]["run"]
+    sheet = (out / f"sheet-{run_id}.html").read_text()
+    assert sheet.count("正式流程：not_visible") == 1 and "class='stop'" in sheet
+    with (out / f"review-{run_id}.csv").open(encoding="utf-8-sig") as fh:
+        review = list(csv.DictReader(fh))
+    assert [r["formal"] for r in review] == ["正式流程：judged", "正式流程：not_visible"] + [
+        "正式流程：judged"
+    ]
+    run.main(["summarize", "--out", str(out)])
+    md = (out / f"summary-{run_id}.md").read_text()
+    assert "visible ≥ 0.5" in md and "formal flow: judged 2, not judged 1" in md
+    assert "#### Judged by the formal flow: 2 reps" in md
+    assert "#### Not judged by the formal flow (`not_visible`, `bad_response`): 1 reps" in md
+    # 分開列：arm_visible 的答案分布在兩張表各算各的
+    assert "| `arm_visible` | cannot_tell 1, true 1 |" in md
+    assert "| `arm_visible` | cannot_tell 1 |" in md
+    assert "| 3 | 34 | not_visible |" in md  # 逐下表
+
+
+@pytest.mark.parametrize(
+    ("p_true", "formal", "service_outcome"),
+    [
+        (0.49, "not_visible", "not_visible"),
+        (0.5, "judged", "ok"),
+        (0.95, "judged", "ok"),
+        (None, "bad_response", "bad_response"),  # 機率加總不是 1
+    ],
+)
+def test_formal_outcome_matches_the_form_judge(tmp_path, p_true, formal, service_outcome):
+    """同一份回答：run.py 的 formal 和正式流程（judge/service.py 的 _judge）的 outcome 對得上。"""
+    asked = [q for q in BANK.questions if "side" in q.applicable_views]
+    vis = {"true": 0.5, "false": 0.2} if p_true is None else {"true": p_true, "false": 1 - p_true}
+    answers = {
+        q.question_id: (
+            vis
+            if q.type == "noul"
+            else {o: 1.0 if i == 0 else 0.0 for i, o in enumerate(q.criteria)}
+        )
+        for q in asked
+    }
+
+    async def ask(frames, context, questions):
+        return {
+            "model": "m",
+            "answers": {k: {"probabilities": v} for k, v in answers.items()},
+        }
+
+    frames = (run.Frame("rep1_mid", "mid", 0.3, tmp_path / "x.jpg"),)
+    rep = run.PickedRep(run.Video("v", "CC BY"), 1, "side", frames)
+    row = asyncio.run(
+        run.ask_one(rep, BANK, ask, yes_min=0.7, no_max=0.3, visible_min=0.5, timeout_s=5.0)
+    )
+    reply = ProviderReply(answers={k: ProviderAnswer(v) for k, v in answers.items()}, model="m")
+    s = JudgeSettings(provider="fake", yes_min=0.7, no_max=0.3, visible_min=0.5)
+    vis_qs = [q for q in asked if run.is_visibility(q)]
+    form_qs = [q for q in asked if not run.is_visibility(q)]
+    _, outcome = service._judge(1, vis_qs, form_qs, reply, s, [], 0.0)
+    assert (row["formal"], outcome) == (formal, service_outcome)
+
+
 def test_unknown_provider_is_a_usage_error(tmp_path, monkeypatch):
     monkeypatch.delenv("GC_JUDGE_PROVIDER", raising=False)
     with pytest.raises(GCError, match="nope"):
@@ -278,14 +370,21 @@ def test_unknown_provider_is_a_usage_error(tmp_path, monkeypatch):
 # ---- summarize ----
 
 
-def _fill_review(path: Path, n: int, reviewer: str = "Roy") -> None:
+def _fill_review(
+    path: Path,
+    n: int,
+    reviewer: str = "Roy",
+    *,
+    unmarked: frozenset[tuple[int, str]] = frozenset(),
+) -> None:
+    """前 n 列填 reviewer，每個有問的題都標（unmarked 裡的（列, 題號）留白）。"""
     with path.open(encoding="utf-8-sig", newline="") as fh:
         rows = list(csv.DictReader(fh))
         fields = list(rows[0])
     for i, r in enumerate(rows[:n]):
         r["reviewer"] = reviewer
         for q in BANK.questions:
-            if r[q.question_id] != "— (view)":
+            if r[q.question_id] != "— (view)" and (i, q.question_id) not in unmarked:
                 r[f"{q.question_id}_human"] = (
                     "不合理" if (i, q.question_id) == (0, "top_range") else "合理"
                 )
@@ -312,6 +411,71 @@ def test_summarize_needs_20_reviewed_reps(tmp_path, capsys):
     _fill_review(out / f"review-{run_id}.csv", 19)
     assert run.main(["summarize", "--out", str(out)]) == 1
     assert "reviewed 19 reps < 20" in capsys.readouterr().out
+
+
+def test_summarize_counts_a_rep_only_when_every_asked_question_is_marked(tmp_path, capsys):
+    out, run_id = _seven_videos(tmp_path)  # 21 下都填了 reviewer
+    unmarked = frozenset({(0, "top_range"), (1, "whole_body_in_frame"), (1, "arm_visible")})
+    _fill_review(out / f"review-{run_id}.csv", 21, unmarked=unmarked)
+    assert run.main(["summarize", "--out", str(out)]) == 1
+    stdout = capsys.readouterr().out
+    assert "reviewed 19 reps < 20" in stdout
+    assert "NOT COUNTED" in stdout and "no mark for whole_body_in_frame, arm_visible" in stdout
+    md = (out / f"summary-{run_id}.md").read_text()
+    assert "Reviewed reps: 19 by Roy" in md and "no mark for top_range" in md
+
+
+def test_summarize_rejects_a_mark_on_a_question_not_asked_at_that_view(tmp_path, capsys):
+    out, run_id = _seven_videos(tmp_path)
+    path = out / f"review-{run_id}.csv"
+    _fill_review(path, 21)
+    with path.open(encoding="utf-8-sig", newline="") as fh:
+        rows = list(csv.DictReader(fh))
+    front = next(r for r in rows if r["view"] == "front")
+    front["upper_arm_swing_human"] = "合理"  # 正面不問上臂
+    with path.open("w", encoding="utf-8-sig", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+    assert run.main(["summarize", "--out", str(out)]) == 2
+    assert "upper_arm_swing" in capsys.readouterr().err
+
+
+def test_rep_with_model_error_does_not_count_as_reviewed(tmp_path, capsys):
+    videos = _videos(tmp_path, [CC_34])
+    out = tmp_path / "out"
+    run.cmd_ask(
+        _args(videos=[str(videos)], out=str(out)),
+        _analyzer({CC_34: (3, "34")}),
+        _asker([], fail_on=frozenset({2})),
+    )
+    run_id = _answers(out)[0]["run"]
+    _fill_review(out / f"review-{run_id}.csv", 3)  # 出錯那一下的格子也標了
+    assert run.main(["summarize", "--out", str(out)]) == 1
+    stdout = capsys.readouterr().out
+    assert "reviewed 2 reps" in stdout and "model error (RuntimeError)" in stdout
+    md = (out / f"summary-{run_id}.md").read_text()
+    assert "Model errors (1 reps) are in neither table" in md
+
+
+def test_summarize_raw_out_copies_only_that_run(tmp_path):
+    out, run_id = _seven_videos(tmp_path)
+    path = out / "answers.jsonl"
+    older = [json.dumps({**json.loads(x), "run": "older"}) for x in path.read_text().splitlines()]
+    path.write_text("\n".join(older) + "\n" + path.read_text())  # 同一個資料夾問過兩輪
+    _fill_review(out / f"review-{run_id}.csv", 21)
+    raw = tmp_path / "raw"
+    assert run.main(["summarize", "--out", str(out), "--raw-out", str(raw)]) == 0
+    assert sorted(p.name for p in raw.iterdir()) == [
+        f"answers-{run_id}.jsonl",
+        f"review-{run_id}.csv",
+    ]
+    lines = (raw / f"answers-{run_id}.jsonl").read_text().splitlines()
+    assert len(lines) == 21 and {json.loads(x)["run"] for x in lines} == {run_id}
+    for f in raw.iterdir():
+        assert "secret" not in f.read_text(encoding="utf-8-sig")  # 私人影片不帶檔名
+    md = (out / f"summary-{run_id}.md").read_text()
+    assert f"- `answers-{run_id}.jsonl`" in md and f"- `review-{run_id}.csv`" in md
 
 
 def test_summarize_tables_and_frames_only_for_cc_by(tmp_path):
