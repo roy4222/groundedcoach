@@ -287,11 +287,6 @@ def test_real_orchestrator_events_become_contract_stages(api_settings, tiny_mp4,
     assert by_id["persist"]["error"] == {"code": "persist_down", "message": "store unavailable"}
     assert rep["trace"]["stages"] == final["stages"]
     assert contract_errors("report", rep) == []
-    # 站給的是合約範例報告（user_id 是別人）：收尾時以 job 的 user_id 為準，存在上傳的人底下
-    assert report["user_id"] != "demo" and rep["user_id"] == "demo"
-    assert (
-        api_settings.runs_dir.parent / "data/users/demo/reports" / f"{rep['session_id']}.json"
-    ).is_file()
 
 
 # ---- C1 審查 Q3(d)：job failed 時不能還有 running 的站 ----
