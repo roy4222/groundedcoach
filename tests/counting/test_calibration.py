@@ -25,6 +25,7 @@ from groundedcoach.counting.calibration import (
     backend_key,
     load_calibration,
     rules_for_backend,
+    rules_for_session,
     validate_calibration,
 )
 from groundedcoach.counting.rep_table import check_triggered
@@ -367,6 +368,20 @@ def _copy_exercise(root: Path, cal: dict | str | None) -> Path:
         text = cal if isinstance(cal, str) else json.dumps(cal, ensure_ascii=False)
         (d / CALIBRATION_FILE).write_text(text, encoding="utf-8")
     return root
+
+
+@pytest.mark.parametrize(
+    "session",
+    [{}, {"model": None}, {"model": {"pose": 123}}, None],
+    ids=["no_model", "model_null", "pose_not_str", "not_a_dict"],
+)
+def test_rules_for_session_odd_sessions_use_rules_json(tmp_path, rules, session):
+    cal = _repo_cal()
+    cal["rules"][1]["by_backend"]["mediapipe"]["value"] = 15
+    root = _copy_exercise(tmp_path, cal)
+    assert rules_for_session(rules, session, root) is rules
+    swapped = rules_for_session(rules, {"model": {"pose": "mediapipe_full"}}, root)
+    assert _fc(swapped, "trunk_swing")["value"] == 15
 
 
 def test_load_calibration_missing_file_means_rules_json(tmp_path, rules):
