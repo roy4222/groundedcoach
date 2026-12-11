@@ -46,7 +46,7 @@ Never subtracted: one machine's raw clock from another machine's raw clock. The 
 
 Not included: camera capture (the loop has no camera; on the phone run it can't be measured), how late the counting rule decides a rep is done, and voice playback (D8d5).
 
-Commands. Run them on the Mac mini from the repo root. The backend must run with `GC_LIVE_TIMING=1`. The demo code is read from `GC_DEMO_CODE` and never printed.
+Commands. Run them on the Mac mini from the repo root. **The backend** must be started with `GC_LIVE_TIMING=1`. The ticket's command also puts it in front of the client, which does nothing there (it is only copied into `meta.client_env`). The demo code is read from `GC_DEMO_CODE` and never printed.
 
 ```bash
 # loop, current settings

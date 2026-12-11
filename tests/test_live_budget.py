@@ -190,6 +190,26 @@ def test_cli_missing_timing_exits_3(tmp_path, capsys):
     assert "GC_LIVE_TIMING=1" in err
 
 
+def test_two_sets_pair_each_report_with_its_own_set_end():
+    """兩組：每則 report_ready 配同一個 session_id、收到順序在前的 set_end，不配到後一組。"""
+    ev = [
+        {"type": "set_end", "session_id": "s1", "t_client_recv": 10.0},
+        {"type": "set_end", "session_id": "s2", "t_client_recv": 50.0},
+        {"type": "report_ready", "session_id": "s1", "t_client_recv": 40.0},
+        {"type": "report_ready", "session_id": "s2", "t_client_recv": 70.0},
+        {"type": "report_ready", "session_id": None, "t_client_recv": 99.0},
+    ]
+    total = lb._report_rows(ev, [])[0]
+    assert total.values == [30000.0, 20000.0]
+
+
+def test_rule_wait_needs_the_same_set():
+    rep = {"type": "rep_counted", "count": 4, "timing": {"t_recv": 1.0}}
+    cue = {"type": "cue", "reps": [4, 5], "timing": {"t_recv": 3.0}}
+    assert lb._rule_wait([rep], [cue]) == []  # 沒有 set：不跨組亂配
+    assert lb._rule_wait([{**rep, "set": 1}], [{**cue, "set": 1}]) == [2000.0]
+
+
 def test_mixed_clocks_are_a_gap_not_a_number(tmp_path, capsys):
     """傳輸用 time.monotonic() 蓋 t_recv、引擎用 time.time()：差好幾億秒，要擋下來，不能印成延遲。"""
     run = make_run()

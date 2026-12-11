@@ -39,6 +39,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -241,25 +242,31 @@ def _rule_wait(reps: list[dict], cues: list[dict]) -> list[float]:
         first = (c.get("reps") or [None])[0]
         for r in reps:
             num = r.get("rep", r.get("count"))
-            if r.get("set") == c.get("set") and num == first:
-                out.append(_ms(c["timing"]["t_recv"] - r["timing"]["t_recv"]))
+            dt = c["timing"]["t_recv"] - r["timing"]["t_recv"]
+            if c.get("set") is not None and r.get("set") == c["set"] and num == first and dt >= 0:
+                out.append(_ms(dt))
                 break
     return out
 
 
 def _report_rows(events: list[dict], steps: list[dict]) -> list[Row]:
-    ends = {e.get("session_id"): e for e in events if e.get("type") == "set_end"}
+    ends: dict[str, dict] = {}  # 照收到的順序配：report_ready 配同一個 session_id 最近的 set_end
     total = Row("set end → report ready (phone clock)")
     for e in events:
-        s = ends.get(e.get("session_id")) if e.get("type") == "report_ready" else None
-        if s and _num(s.get("t_client_recv")) and _num(e.get("t_client_recv")):
-            total.values.append(_ms(e["t_client_recv"] - s["t_client_recv"]))
+        sid = e.get("session_id")
+        if sid is None:
+            continue
+        if e.get("type") == "set_end":
+            ends[sid] = e
+        elif e.get("type") == "report_ready" and (s := ends.pop(sid, None)):
+            if _num(s.get("t_client_recv")) and _num(e.get("t_client_recv")):
+                total.values.append(_ms(e["t_client_recv"] - s["t_client_recv"]))
     if not total.values:
         total.tbd = "no set_end + report_ready pair with phone receive times"
     rows = [total]
     by_step: dict[str, list[float]] = {}
     for st in steps:
-        if st.get("phase", "end") == "end" and _num(st.get("ms")):
+        if isinstance(st, dict) and st.get("phase", "end") == "end" and _num(st.get("ms")):
             name = str(st.get("step_name") or st.get("step_id"))
             by_step.setdefault(name, []).append(float(st["ms"]))
     for name, vals in by_step.items():
@@ -340,19 +347,21 @@ def _sha256(path: Path) -> str:
 
 
 def iter_frames(video: Path, fps: float, long_side: int):
-    """照 fps 抽幀、縮到長邊 long_side，回 BGR。"""
+    """照 fps 抽幀、縮到長邊 long_side，回 (片內秒數, BGR)；送的時候照片內秒數排，不會快轉。"""
     import cv2
 
     cap = cv2.VideoCapture(str(video))
     if not cap.isOpened():
         raise RunError("cannot open --video")
-    step, next_t = 1.0 / fps, 0.0
+    clip_fps = cap.get(cv2.CAP_PROP_FPS) or 0.0
+    step, next_t, idx = 1.0 / fps, 0.0, -1
     try:
         while True:
             ok, bgr = cap.read()
             if not ok:
                 return
-            t = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000.0
+            idx += 1
+            t = idx / clip_fps if clip_fps > 0 else cap.get(cv2.CAP_PROP_POS_MSEC) / 1000.0
             if t + 1e-6 < next_t:
                 continue
             next_t += step
@@ -360,7 +369,7 @@ def iter_frames(video: Path, fps: float, long_side: int):
             k = long_side / max(h, w)
             if k < 1:
                 bgr = cv2.resize(bgr, (round(w * k), round(h * k)), interpolation=cv2.INTER_AREA)
-            yield bgr
+            yield t, bgr
     finally:
         cap.release()
 
@@ -396,13 +405,13 @@ class Phone:
             self.got.clear()
             try:
                 await asyncio.wait_for(self.got.wait(), left)
-            except TimeoutError:
+            except asyncio.TimeoutError:  # 3.10 的 wait_for 丟這個，不是內建的 TimeoutError
                 return False
         return True
 
 
 def ping_msg() -> str:
-    return json.dumps({"type": "ping", "t_client": int(time.time() * 1000)})
+    return json.dumps({"type": "ping", "t_client": round(time.time() * 1000)})
 
 
 async def _pump(a, phone: Phone, send_frame, send_text) -> None:
@@ -412,9 +421,9 @@ async def _pump(a, phone: Phone, send_frame, send_text) -> None:
     if not await phone.wait_for("hello", timeout=15):
         raise RunError("no hello within 15 s")
     t0, next_ping = time.monotonic(), 0.0
-    for k, bgr in enumerate(iter_frames(a.video, a.fps, a.long_side)):
-        due = t0 + k / a.fps
-        if a.seconds and due - t0 > a.seconds:
+    for t_clip, bgr in iter_frames(a.video, a.fps, a.long_side):
+        due = t0 + t_clip
+        if a.seconds and t_clip > a.seconds:
             break
         await asyncio.sleep(max(0.0, due - time.monotonic()))
         if time.monotonic() >= next_ping:
@@ -464,12 +473,13 @@ async def _run_webrtc(a, live_id: str, phone: Phone, http, headers: dict) -> Non
         raise RunError(f"webrtc needs `uv sync --extra live` ({e})") from e
 
     q: asyncio.Queue = asyncio.Queue(maxsize=2)
+    t0 = time.monotonic()
 
     class Track(VideoStreamTrack):
-        async def recv(self):
-            pts, base = await self.next_timestamp()
+        async def recv(self):  # pts 用真的送出時間（90 kHz），不用 aiortc 預設的 30 fps 節拍
             frame = av.VideoFrame.from_ndarray(await q.get(), format="bgr24")
-            frame.pts, frame.time_base = pts, base
+            frame.pts = round((time.monotonic() - t0) * 90000)
+            frame.time_base = Fraction(1, 90000)
             return frame
 
     ice = (await http.get("/api/live/rtc/ice", headers=headers)).json().get("iceServers", [])
@@ -479,7 +489,7 @@ async def _run_webrtc(a, live_id: str, phone: Phone, http, headers: dict) -> Non
     pc.addTrack(Track())
     await pc.setLocalDescription(await pc.createOffer())  # aiortc 收齊候選位址才回
     body = {"live_id": live_id, **_desc(pc.localDescription), "rotate": None}
-    r = await http.post("/api/live/rtc/offer", json=body)
+    r = await http.post("/api/live/rtc/offer", json=body, headers=headers)
     r.raise_for_status()
     await pc.setRemoteDescription(RTCSessionDescription(**r.json()))
 
@@ -503,12 +513,20 @@ def _desc(d) -> dict:
 
 
 async def fetch_report_steps(http, headers: dict, events: list[dict]) -> list[dict]:
+    """拿不到就回空的（報告各站寫 TBD）；不能讓這一步弄丟已經收到的事件。"""
+    import httpx
+
     steps: list[dict] = []
     for ev in events:
         if ev.get("type") == "report_ready" and ev.get("job_id"):
-            r = await http.get(f"/api/jobs/{ev['job_id']}/events", headers=headers)
-            if r.status_code == 200 and isinstance(r.json(), list):
-                steps += [s for s in r.json() if s.get("phase") == "end"]
+            try:
+                r = await http.get(f"/api/jobs/{ev['job_id']}/events", headers=headers)
+                got = r.json() if r.status_code == 200 else []
+            except (httpx.HTTPError, ValueError) as e:
+                print(f"live_budget: job events unavailable ({type(e).__name__})", file=sys.stderr)
+                continue
+            if isinstance(got, list):
+                steps += [s for s in got if isinstance(s, dict) and s.get("phase") == "end"]
     return steps
 
 
@@ -532,7 +550,7 @@ async def play_phone(a) -> dict:
                 await _run_webrtc(a, live_id, phone, http, headers)
         finally:
             try:
-                await http.delete(f"/api/live/sessions/{live_id}")
+                await http.delete(f"/api/live/sessions/{live_id}", headers=headers)
             except httpx.HTTPError:
                 pass  # 收尾而已；場次閒置也會自己關
         steps = await fetch_report_steps(http, headers, phone.events)
@@ -595,6 +613,8 @@ def main(argv: list[str] | None = None) -> int:
         "--out", type=Path, help="raw JSON path (default: experiments/X7c_live_budget/raw/)"
     )
     a = ap.parse_args(argv)
+    if a.fps <= 0 or a.ping_every <= 0 or a.long_side <= 0:
+        ap.error("--fps, --ping-every and --long-side must be > 0")
 
     try:
         uplink = load_uplink(a.uplink) if a.uplink else None
