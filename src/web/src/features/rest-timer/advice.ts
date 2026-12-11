@@ -3,7 +3,6 @@ import type { RestAdvice } from '@contracts/rest_advice'
 import { api } from '@/lib/api/client'
 import { on } from '@/lib/events'
 import { defineStrings } from '@/lib/i18n'
-import { FALLBACK_REST_SEC } from './timer'
 
 /**
  * 倒數開始前先問休息建議（C1c 的 GET /api/sessions/{session_id}/rest）。
@@ -19,10 +18,14 @@ export type RestPlan =
   | { source: 'advice'; seconds: number; reason: Advice['reason']; velocityLossPct: number | null }
   | { source: 'default'; seconds: number }
 
-/** sessionId 有值就先問建議；問不到才呼叫 fallbackSeconds（目錄的預設秒數）。 */
+/**
+ * sessionId 有值就先問建議；問不到才呼叫 fallbackSeconds（目錄的預設秒數）。
+ * 目錄也讀不到時用 lastResortSec（呼叫的人給，例：timer.ts 的 FALLBACK_REST_SEC），倒數一定開得起來。
+ */
 export async function restPlan(
   sessionId: string | null,
   fallbackSeconds: () => Promise<number>,
+  lastResortSec: number,
   timeoutMs = ADVICE_TIMEOUT_MS,
 ): Promise<RestPlan> {
   if (sessionId) {
@@ -41,8 +44,7 @@ export async function restPlan(
       console.warn('[rest] 休息建議讀不到，用預設秒數', error)
     }
   }
-  // 目錄也讀不到時用寫死的預設，倒數一定開得起來
-  const seconds = await fallbackSeconds().catch(() => FALLBACK_REST_SEC)
+  const seconds = await fallbackSeconds().catch(() => lastResortSec)
   return { source: 'default', seconds }
 }
 
@@ -69,9 +71,13 @@ export const planStore = {
  * clearPlan() 在關掉倒數時呼叫，讓還在路上的結果作廢。
  */
 let planSeq = 0
-export async function planSeconds(sessionId: string | null, fallbackSeconds: () => Promise<number>): Promise<number> {
+export async function planSeconds(
+  sessionId: string | null,
+  fallbackSeconds: () => Promise<number>,
+  lastResortSec: number,
+): Promise<number> {
   const mine = ++planSeq
-  const plan = await restPlan(sessionId, fallbackSeconds)
+  const plan = await restPlan(sessionId, fallbackSeconds, lastResortSec)
   if (mine === planSeq) planStore.set(plan)
   return plan.seconds
 }

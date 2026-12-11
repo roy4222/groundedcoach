@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emit } from '@/lib/events'
 import { setSetting } from '@/lib/settings'
 import { ADVICE_TIMEOUT_MS, clearPlan, planSeconds, planStore, rememberJobSessions, restPlan, sessionForJob } from './advice'
-import { FALLBACK_REST_SEC } from './timer'
 
 // 休息建議的範例檔（C1c）：秒數、理由一律從這裡讀，測試不寫死。
 const fixtures = import.meta.glob<Record<string, unknown>>('../../../../../contracts/fixtures/rest_advice/*.json', {
@@ -14,6 +13,7 @@ const advice = fixtures['../../../../../contracts/fixtures/rest_advice/bicep_cur
   reason: { en: string; zh: string }
   basis: { velocity_loss_pct: number | null }
 }
+const LAST_RESORT_SEC = 90 // 目錄也讀不到時的秒數（呼叫的人給）
 const DEFAULT_SEC = 77 // 假的目錄預設值，跟範例檔的建議秒數不同才分得出用了哪個
 
 const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>()
@@ -37,7 +37,7 @@ afterEach(() => {
 describe('restPlan：倒數開始前先問休息建議', () => {
   it('端點正常：用建議秒數與理由，不讀目錄', async () => {
     fetchMock.mockReturnValue(respond(advice))
-    const plan = await restPlan('demo-bicep-0001', fallback)
+    const plan = await restPlan('demo-bicep-0001', fallback, LAST_RESORT_SEC)
     expect(plan).toEqual({
       source: 'advice',
       seconds: advice.seconds,
@@ -50,7 +50,7 @@ describe('restPlan：倒數開始前先問休息建議', () => {
 
   it('端點回 404：退回目錄的預設秒數，標成預設值', async () => {
     fetchMock.mockReturnValue(respond({ error: { code: 'not_found', message: 'no such session' } }, 404))
-    await expect(restPlan('demo-bicep-0001', fallback)).resolves.toEqual({ source: 'default', seconds: DEFAULT_SEC })
+    await expect(restPlan('demo-bicep-0001', fallback, LAST_RESORT_SEC)).resolves.toEqual({ source: 'default', seconds: DEFAULT_SEC })
     expect(fallback).toHaveBeenCalledOnce()
   })
 
@@ -62,7 +62,7 @@ describe('restPlan：倒數開始前先問休息建議', () => {
           init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))),
         ),
     )
-    const pending = restPlan('demo-bicep-0001', fallback)
+    const pending = restPlan('demo-bicep-0001', fallback, LAST_RESORT_SEC)
     await vi.advanceTimersByTimeAsync(ADVICE_TIMEOUT_MS - 1)
     expect(fallback).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
@@ -72,17 +72,17 @@ describe('restPlan：倒數開始前先問休息建議', () => {
   it('回應不合合約（少了 basis）：當作沒有建議', async () => {
     const { basis: _drop, ...bad } = advice
     fetchMock.mockReturnValue(respond(bad))
-    await expect(restPlan('demo-bicep-0001', fallback)).resolves.toEqual({ source: 'default', seconds: DEFAULT_SEC })
+    await expect(restPlan('demo-bicep-0001', fallback, LAST_RESORT_SEC)).resolves.toEqual({ source: 'default', seconds: DEFAULT_SEC })
   })
 
   it('建議和目錄都讀不到：用寫死的預設秒數，倒數照樣開得起來', async () => {
     fetchMock.mockReturnValue(respond({ error: { code: 'not_found', message: 'x' } }, 404))
     const broken = vi.fn(() => Promise.reject(new Error('catalog down')))
-    await expect(restPlan('demo-bicep-0001', broken)).resolves.toEqual({ source: 'default', seconds: FALLBACK_REST_SEC })
+    await expect(restPlan('demo-bicep-0001', broken, LAST_RESORT_SEC)).resolves.toEqual({ source: 'default', seconds: LAST_RESORT_SEC })
   })
 
   it('還沒有 session（剛錄完、還沒分析）：不打端點，直接用預設值', async () => {
-    await expect(restPlan(null, fallback)).resolves.toEqual({ source: 'default', seconds: DEFAULT_SEC })
+    await expect(restPlan(null, fallback, LAST_RESORT_SEC)).resolves.toEqual({ source: 'default', seconds: DEFAULT_SEC })
     expect(fetchMock).not.toHaveBeenCalled()
   })
 })
@@ -93,8 +93,8 @@ describe('planSeconds：晚到的舊結果不蓋掉新的', () => {
     fetchMock
       .mockReturnValueOnce(new Promise<Response>((r) => (releaseFirst = r)))
       .mockReturnValueOnce(respond({ ...advice, session_id: 'second', seconds: advice.seconds + 30 }))
-    const first = planSeconds('first', fallback)
-    await expect(planSeconds('second', fallback)).resolves.toBe(advice.seconds + 30)
+    const first = planSeconds('first', fallback, LAST_RESORT_SEC)
+    await expect(planSeconds('second', fallback, LAST_RESORT_SEC)).resolves.toBe(advice.seconds + 30)
     releaseFirst(new Response(JSON.stringify({ ...advice, session_id: 'first' }), { status: 200 }))
     await expect(first).resolves.toBe(advice.seconds)
     expect(planStore.get()).toMatchObject({ source: 'advice', seconds: advice.seconds + 30 })
@@ -103,7 +103,7 @@ describe('planSeconds：晚到的舊結果不蓋掉新的', () => {
   it('關掉倒數（clearPlan）後才回來的結果作廢', async () => {
     let release: (r: Response) => void = () => {}
     fetchMock.mockReturnValueOnce(new Promise<Response>((r) => (release = r)))
-    const pending = planSeconds('late', fallback)
+    const pending = planSeconds('late', fallback, LAST_RESORT_SEC)
     clearPlan()
     release(new Response(JSON.stringify(advice), { status: 200 }))
     await pending
