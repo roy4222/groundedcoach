@@ -589,9 +589,9 @@ CONTRACT_COACH_STATION = COACH_STATION.replace(
 
 
 def test_station_through_main_server_stubs_and_x16_fake_client(tmp_path, monkeypatch):
-    """主 server 用 D1a 的 build_main()：命名表上的 verifier_rewrite（提示詞）由 D1c 假站補上；
-    session_get_session 是真的（ROY-675），讀 runs/sessions 裡的合約範例 session。語言模型是 X16 的
-    FakeClient。Coach 草稿是合約範例注入三種錯句。"""
+    """主 server 用 D1a 的 build_main()：命名表上的 verifier_rewrite（提示詞）由 verifier 子站
+    （mcp/servers/verifier.py）提供；session_get_session 是真的（ROY-675），讀 runs/sessions 裡的
+    合約範例 session。語言模型是 X16 的 FakeClient。Coach 草稿是合約範例注入三種錯句。"""
     import shutil
 
     from groundedcoach.contracts import contracts_dir
@@ -630,10 +630,12 @@ def test_station_through_main_server_stubs_and_x16_fake_client(tmp_path, monkeyp
     calls = [(c.kind, c.name) for c in verify.tool_calls]
     assert ("tool", "session_get_session") in calls
     assert calls.count(("prompt", "verifier_rewrite")) == 2  # 次數句、稱讚句各取一次
-    # 送給語言模型的第一則訊息就是 D1c 假站回的提示詞
+    # 送給語言模型的第一則訊息就是 verifier 子站真的提示詞，帶原句
     first = sorted(messages[0]["content"] for _, messages in client.json_calls)
     print("prompt from main server:", first[0][:80])
-    assert len(first) == 2 and all(m.startswith("[stub] verifier_rewrite") for m in first)
+    assert len(first) == 2
+    assert all(m.startswith("You are the verifier of a fitness coach") for m in first)
+    assert all(any(text in m for m in first) for text in (case.bad_count, d6b3.BAD_PRAISE))
     got = _by_id(ctx.report)
     assert got["s1"]["text"] == case.fixed_count
     assert got["s1"]["verifier"]["status"] == "rewritten"
