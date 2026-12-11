@@ -5,6 +5,13 @@
 > holds them, plus the OpenRouter key. The generated block below says TBD until then. TBD means
 > "not measured", not zero.
 >
+> **Caveat: X0's per-rep cut is not accurate yet** (「X0 切每一下抽查 18%，數字僅供流程驗證」).
+> X0's 50-rep spot check, judged by Claude, found 18 % correct (bicep curl 27.6 %, squat 4.8 %;
+> target ≥ 90 %). Every X1b number depends on that cut, because the keyframes come from each rep.
+> Until the cut is fixed, any number here is for checking the pipeline only, and no conclusion is
+> drawn from it. `run.py` reads X0's `spotcheck/review.csv` and marks its own output provisional
+> while the accuracy is below 90 % (or unknown).
+>
 > How to rerun: [README.md](README.md) (Traditional Chinese). Format: `experiments/_template/RESULT.md`.
 
 ## Question
@@ -142,7 +149,8 @@ Proposed defaults are applied by hand after the run (the script never edits sour
 
 ## Conclusion
 
-TBD until the real run. The Choice subsection of the generated block will name the primary,
+TBD until the real run, and no conclusion while the result is provisional (see the caveat at the
+top). The Choice subsection of the generated block will name the primary,
 the fallback and the fewest keyframes, with the rule that decided it.
 
 Limits known in advance:

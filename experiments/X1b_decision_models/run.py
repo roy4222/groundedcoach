@@ -47,6 +47,9 @@ import numpy as np
 from groundedcoach.config import load_settings
 from groundedcoach.counting.features import counter_feature, frame_features
 from groundedcoach.errors import GCError
+from groundedcoach.evalkit.cache import FORMAT_VERSION, cache_path, video_sha256
+from groundedcoach.evalkit.cache import _load as load_cached_track  # X0 沒有公開的「只讀不算」
+from groundedcoach.evalkit.spotcheck import score_review
 from groundedcoach.exercises import load_plugin
 from groundedcoach.judge.models import CANNOT_TELL, FrameRef, ProviderAnswer, ProviderReply
 from groundedcoach.judge.models import is_visibility as _is_visibility
@@ -75,7 +78,7 @@ VIEWS = ("front", "side", "diagonal")
 VIEW_TO_QUESTION = {"front": "front", "side": "side", "diagonal": "34"}  # 題庫的視角寫法
 STRATEGIES = {1: ("bottom",), 2: ("bottom", "mid"), 3: ("bottom", "mid", "top")}  # D2a3
 MANIFEST_FIELDS = ("subject", "exercise", "quality", "view", "split", "rel")
-CACHE_FORMAT = 1  # X0 evalkit/cache.py 的 FORMAT_VERSION
+SEGMENT_MIN = 0.9  # X0 票面：切每一下的 50 下抽查目標 ≥90%；沒達到，這裡的數字只能驗流程
 BAD_SHARE = 0.5  # 同 X2：判得了的下裡 ≥ 一半有錯 ⇒ 影片判壞
 MIN_PER_CLASS = 5  # 同 X2：一格的好、壞影片各少於這個數 ⇒ TBD；train 少於這個數就不校正
 MIN_TEST_VIDEOS = 20  # 票面：一個動作的 test 影片少於 20 支不下結論
@@ -201,33 +204,17 @@ def time_roles(t_start: float, t_end: float) -> dict[str, float]:
     return {"bottom": t_start + 0.5 * d, "mid": t_start + 0.75 * d, "top": t_end}
 
 
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
 def load_track(
     video: Path, cache_dir: Path, backend: str, max_fps: float | None
 ) -> list[FramePose] | None:
-    """X0 的姿勢快取（鍵＝影片 sha256＋max_fps）；沒有、對不上、壞掉都回 None。"""
-    sha = sha256_file(video)
-    tag = "all" if not max_fps else f"{max_fps:g}"
-    path = cache_dir / backend / f"{sha[:24]}_fps-{tag}.npz"
+    """X0 的姿勢快取（evalkit.cache，鍵＝格式＋姿勢模型＋影片 sha256＋max_fps）；沒有或對不上回 None。"""
+    sha = video_sha256(video)
+    key = {"format": FORMAT_VERSION, "backend": backend, "video_sha256": sha, "max_fps": max_fps}
     try:
-        with np.load(path, allow_pickle=False) as z:
-            meta = json.loads(str(z["meta"]))
-            kps, fidx, ts = z["keypoints"], z["frame_idx"], z["t_sec"]
-        key = meta["key"]
-        want = {"format": CACHE_FORMAT, "backend": backend, "video_sha256": sha, "max_fps": max_fps}
-        if any(key.get(k) != v for k, v in want.items()):
-            return None
-        w, h = int(meta["frame_w"]), int(meta["frame_h"])
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, EOFError):
-        return None  # 沒有、壞掉、格式不對：照時間估
-    return [FramePose(int(fidx[i]), float(ts[i]), kps[i], w, h) for i in range(len(fidx))]
+        track = load_cached_track(cache_path(cache_dir, backend, sha, max_fps), key)
+    except GCError:  # 姿勢模型名不能當資料夾名
+        return None
+    return list(track.poses()) if track is not None else None
 
 
 def extract_keyframes(
@@ -304,6 +291,47 @@ def extract_keyframes(
     picks_path.write_text(json.dumps({**done, **times}, indent=1, sort_keys=True), "utf-8")
     plan.picks.update(i["pick"] for i in times.values())
     return want
+
+
+def read_spotcheck(path: Path, videos: list[Video]) -> dict[str, Any] | None:
+    """X0 切每一下的抽查（spotcheck/review.csv）：全部和每個動作的正確率。沒有檔回 None。"""
+    if not path.is_file():
+        return None
+    overall = score_review(path)  # 順便驗 verdict 只有 ok／wrong／空白
+    ex_of = {v.rel: v.exercise for v in videos}
+    per: dict[str, Counter] = {}
+    with path.open(newline="", encoding="utf-8") as fh:
+        for row in csv.DictReader(fh):
+            verdict = (row.get("verdict") or "").strip().lower()
+            if verdict in ("ok", "wrong"):
+                per.setdefault(ex_of.get(row.get("rel") or "", "unknown"), Counter())[verdict] += 1
+    by_ex = {
+        ex: {
+            "ok": c["ok"],
+            "wrong": c["wrong"],
+            "accuracy": round(c["ok"] / (c["ok"] + c["wrong"]), 3),
+        }
+        for ex, c in sorted(per.items())
+    }
+    return {**overall, "by_exercise": by_ex}
+
+
+def provisional_reason(spot: dict[str, Any] | None, decides: tuple[str, ...]) -> str | None:
+    """切每一下還不準（或不知道準不準）⇒ 回原因：每個數字都靠每一下挑的關鍵幀，只能驗流程、不下結論。"""
+    if spot is None:
+        return "X0 rep-segmentation spot check (spotcheck/review.csv) not found, so its accuracy is unknown"
+    accs = [spot["accuracy"]] + [spot["by_exercise"].get(ex, {}).get("accuracy") for ex in decides]
+    if all(a is not None and a >= SEGMENT_MIN for a in accs):
+        return None
+
+    def pct(a: float | None) -> str:
+        return "unknown" if a is None else f"{a:.1%}"
+
+    parts = ", ".join(f"{ex} {pct(d['accuracy'])}" for ex, d in spot["by_exercise"].items())
+    return (
+        f"X0 rep-segmentation spot check: {pct(spot['accuracy'])} correct"
+        f"{f' ({parts})' if parts else ''}, below the {SEGMENT_MIN:.0%} target"
+    )
 
 
 # ---- 問模型 ----
@@ -608,6 +636,12 @@ def _prf(s: dict[str, Any] | None) -> str:
 
 def render(res: dict[str, Any]) -> str:
     L = [BEGIN, ""]
+    if res.get("provisional"):
+        L += [
+            "> **Provisional: pipeline check only. Do not draw conclusions from these numbers.** "
+            f"{res['provisional']}. Keyframes come from X0's per-rep cut, so every number below depends on it.",
+            "",
+        ]  # fmt: skip
     if res.get("mock"):
         L += [
             "> **MOCK RUN** — fake HTTP answers, not evidence. Real numbers come from a run with the API key.",
@@ -677,6 +711,10 @@ def render(res: dict[str, Any]) -> str:
             L.append(f"| {ex} | {c['model']} | {c['k']} | {row} |")
     sel = res["selection"]
     L += ["", "### Choice (train only)", ""]
+    if res.get("provisional"):
+        L.append(
+            "- **Provisional** (see the note at the top): the rule ran, but this is not a decision."
+        )
     if sel["status"] != "ok":
         L.append(f"TBD: {sel['reason']}")
     else:
@@ -688,6 +726,8 @@ def render(res: dict[str, Any]) -> str:
     L += ["", "### Proposed defaults (applied by hand; before → after)", "", "| Setting | Before | Proposed |", "|---|---|---|"]  # fmt: skip
     for k, (a, b) in res["proposed_settings"].items():
         L.append(f"| `{k}` | {a} | {b} |")
+    if res.get("provisional"):
+        L += ["", "Do not apply these while the result is provisional."]
     sp = res["spend"]
     L += [
         "",
@@ -995,6 +1035,7 @@ def main(
         dups = {rel for g in summary["duplicate_content"] for rel in g}
         videos = read_manifest(x0 / "manifest.csv")
         reps_by_rel = read_reps(x0 / "reps.csv")
+        spot = read_spotcheck(x0 / "spotcheck" / "review.csv", videos)
         base_th = dataclasses.replace(load_judge_settings(), runs_dir=work, exercises_dir=ex_dir)
         or_settings = dataclasses.replace(
             load_openrouter_settings(judge=base_th),
@@ -1037,6 +1078,8 @@ def main(
 
     res = score_all(plans, skipped, exercises, order, models, ks, base_th, or_settings.pins)
     res.update(mock=bool(args.mock), reps_per_video=args.reps_per_video, seed=args.seed, pose_backend=pose["backend"])  # fmt: skip
+    res["x0_spotcheck"] = spot
+    res["provisional"] = provisional_reason(spot, DECIDES)
     res["x2"] = read_x2(Path(args.x2_results), [p.exercise for p in plans])
     res["_digest"] = hashlib.sha256(_dump(res).encode("utf-8")).hexdigest()
     results_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1064,6 +1107,8 @@ def main(
     sel = res["selection"]
     print(f"x1b: live={run['live_calls']} cache={run['cache_hits']} not_run={run['not_run']} "
           f"spent=US${run['spent_usd']:.4f} stopped_by_budget={run['stopped_by_budget']}")  # fmt: skip
+    if res["provisional"]:
+        print(f"x1b: PROVISIONAL：{res['provisional']}；數字僅供流程驗證，不下結論、不改預設值")
     if sel["status"] == "ok":
         print(f"x1b: primary={sel['primary']} fallback={sel['fallback']}")
     else:

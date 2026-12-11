@@ -22,6 +22,8 @@ import numpy as np
 import pytest
 
 from groundedcoach.config import EXERCISES_DIR
+from groundedcoach.evalkit.cache import FORMAT_VERSION, PoseTrack, cache_path, video_sha256
+from groundedcoach.evalkit.cache import _save as save_track
 from groundedcoach.judge.models import FrameRef, ProviderAnswer, ProviderReply
 from groundedcoach.judge.settings import JudgeSettings
 from groundedcoach.schema import FramePose
@@ -480,24 +482,25 @@ def test_keyframes_use_pose_cache_when_present(env, monkeypatch):
     )
 
 
-def test_load_track_rejects_wrong_key(tmp_path):
+def test_load_track_reads_x0_cache_and_rejects_wrong_key(tmp_path):
     video = tmp_path / "v.avi"
     _video(video, (0, 0, 255), seconds=0.5)
-    sha = run.sha256_file(video)
-    folder = tmp_path / "movenet_thunder"
-    folder.mkdir()
-    meta = {"key": {"format": 1, "backend": "movenet_thunder", "video_sha256": sha, "max_fps": None}, "frame_w": 256, "frame_h": 256}  # fmt: skip
-    arrays = {
-        "keypoints": np.zeros((2, 17, 3)),
-        "frame_idx": np.arange(2),
-        "t_sec": np.array([0.0, 0.1]),
+    sha = video_sha256(video)
+    key = {
+        "format": FORMAT_VERSION,
+        "backend": "movenet_thunder",
+        "video_sha256": sha,
+        "max_fps": None,
     }
-    np.savez(folder / f"{sha[:24]}_fps-all.npz", meta=json.dumps(meta), **arrays)
-    assert len(run.load_track(video, tmp_path, "movenet_thunder", None)) == 2
+    track = PoseTrack(np.zeros((2, 17, 3)), np.arange(2), np.array([0.0, 0.1]), np.zeros(2), 256, 256, 10.0, {"key": key, "compute_sec": 0.1, "video_name": "v.avi"})  # fmt: skip
+    path = cache_path(tmp_path, "movenet_thunder", sha, None)
+    path.parent.mkdir()
+    save_track(path, track)  # X0 自己的寫法
+    poses = run.load_track(video, tmp_path, "movenet_thunder", None)
+    assert poses is not None and [p.t_sec for p in poses] == [0.0, 0.1]
     assert run.load_track(video, tmp_path, "movenet_thunder", 15) is None  # fps 不同：找不到檔
-    meta["key"]["backend"] = "other"
-    np.savez(folder / f"{sha[:24]}_fps-all.npz", meta=json.dumps(meta), **arrays)
-    assert run.load_track(video, tmp_path, "movenet_thunder", None) is None
+    assert run.load_track(video, tmp_path, "other", None) is None
+    assert run.load_track(video, tmp_path, "../bad", None) is None  # 姿勢模型名不能當資料夾名
 
 
 def test_sample_reps_is_stable_per_video():
@@ -580,3 +583,39 @@ def test_only_bicep_curl_decides(env, monkeypatch):
     assert not res["exercises"]["bicep_curl"]["decides"] and res["selection"]["status"] == "TBD"
     assert res["configs"]["gemini_1f"]["exercises"]["bicep_curl"]["test"]["all"]["f1"] == 1.0
     assert "reference only" in (env["out"] / "RESULT.md").read_text("utf-8")
+
+
+def _review(env, verdicts: list[str]) -> None:
+    """X0 的抽查表（spotcheck/review.csv）：前幾支影片的第 1 下照順序填 verdict。"""
+    rows = list(csv.DictReader((env["x0"] / "manifest.csv").open(encoding="utf-8")))
+    (env["x0"] / "spotcheck").mkdir(exist_ok=True)
+    with (env["x0"] / "spotcheck" / "review.csv").open("w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(
+            fh, fieldnames=["id", "rel", "rep", "t_start", "t_end", "counted", "verdict", "note"]
+        )
+        w.writeheader()
+        for i, (row, v) in enumerate(zip(rows, verdicts, strict=False), 1):
+            w.writerow({"id": i, "rel": row["rel"], "rep": 1, "t_start": 0, "t_end": 0.6, "counted": True, "verdict": v, "note": ""})  # fmt: skip
+
+
+def test_bad_x0_segmentation_marks_everything_provisional(env, capsys):
+    """主腦 12/11：X0 切每一下抽查 18%，用到每一下的數字只能驗流程、不下結論。"""
+    _review(env, ["ok"] * 5 + ["wrong"] * 13)  # 5/18 ≈ 27.8%
+    args = [*env["args"], "--models", "gemini", "--frames", "1"]
+    assert run.main(args, transport=FakeAPI().transport(), api_key=lambda: KEY) == 0
+    res = _results(env)
+    assert res["x0_spotcheck"]["accuracy"] == 0.278 and res["x0_spotcheck"]["by_exercise"]["bicep_curl"]["ok"] == 5  # fmt: skip
+    assert "27.8% correct (bicep_curl 27.8%), below the 90% target" in res["provisional"]
+    md = (env["out"] / "RESULT.md").read_text("utf-8")
+    assert "**Provisional: pipeline check only." in md and "Do not apply these while" in md
+    assert "PROVISIONAL" in capsys.readouterr().out
+
+
+def test_no_spotcheck_is_provisional_and_a_good_one_is_not(env):
+    args = [*env["args"], "--models", "gemini", "--frames", "1"]
+    assert run.main(args, transport=FakeAPI().transport(), api_key=lambda: KEY) == 0
+    assert "not found" in _results(env)["provisional"]
+    _review(env, ["ok"] * 19 + ["wrong"])  # 95%
+    assert run.main(args, transport=FakeAPI().transport(), api_key=lambda: KEY) == 0
+    assert _results(env)["provisional"] is None
+    assert "Provisional" not in (env["out"] / "RESULT.md").read_text("utf-8")
