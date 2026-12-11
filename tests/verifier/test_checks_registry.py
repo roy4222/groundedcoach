@@ -1,0 +1,326 @@
+"""D6b1 步驟 1：查核項一條一個檔；順序、定案規則、外層狀態對照表。"""
+
+from __future__ import annotations
+
+import json
+import textwrap
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from groundedcoach.config import EXERCISES_DIR
+from groundedcoach.counting.rules import load_exercise
+from groundedcoach.errors import GCError
+from groundedcoach.verifier.checks import CHECKS_DIR, CheckContext, list_checks, load_checks
+from groundedcoach.verifier.outcome import (
+    REASON_CODES,
+    STATUS_OF_VERDICT,
+    ClaimStatus,
+    to_status,
+)
+from groundedcoach.verifier.rules_verifier import (
+    CHECKS,
+    ClaimVerdict,
+    run_checks,
+    verify_claim,
+)
+
+FIX = Path(__file__).parent.parent / "fixtures"
+
+# 期中 rules_verifier.py:160-190 寫死的順序；拆檔後必須一樣。
+MIDTERM_ORDER = [
+    (1, "count"),
+    (2, "unobservable_topic"),
+    (3, "view"),
+    (4, "rule_exists"),
+    (5, "evidence"),
+    (6, "praise"),
+]
+
+
+@pytest.fixture
+def curl_session():
+    return json.loads((FIX / "session_sample.json").read_text(encoding="utf-8"))
+
+
+@pytest.fixture(scope="module")
+def curl_rules():
+    return load_exercise("bicep_curl", EXERCISES_DIR)
+
+
+def _claim(**kw) -> dict:
+    base = {"id": "t", "text": "", "type": "form", "evidence": [], "rule_id": None, "joint": None}
+    base.update(kw)
+    return base
+
+
+def _write(d: Path, name: str, body: str) -> Path:
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / name
+    p.write_text(textwrap.dedent(body), encoding="utf-8")
+    return p
+
+
+DUMMY = """
+    ID = "dummy"
+    APPLIES_TO = None
+
+    def run(claim, ctx):
+        return "unsupported", "dummy always says unsupported"
+"""
+
+
+# ---- 1. 拆完的順序和期中一樣 ----
+def test_builtin_order_matches_midterm():
+    got = [(c.num, c.id) for c in list_checks()]
+    assert got[: len(MIDTERM_ORDER)] == MIDTERM_ORDER
+    nums = [n for n, _ in got]
+    assert nums == sorted(nums)
+    assert CHECKS == list_checks()
+
+
+def test_applies_to_matches_midterm():
+    by_id = {c.id: c.applies_to for c in list_checks()}
+    assert by_id["count"] == frozenset({"count"})
+    assert by_id["rule_exists"] == frozenset({"form", "safety"})
+    assert by_id["praise"] == frozenset({"encouragement"})
+    for cid in ("unobservable_topic", "view", "evidence"):
+        assert by_id[cid] is None
+
+
+# ---- 2. 加查核項只加檔 ----
+def test_extra_check_file_appends_last(tmp_path, curl_session, curl_rules):
+    _write(tmp_path, "c9_dummy.py", DUMMY)
+    base = list_checks()
+    more = list_checks(extra_dirs=[tmp_path])
+    assert len(more) == len(base) + 1
+    assert (more[-1].num, more[-1].id) == (9, "dummy")
+    assert [c.id for c in more[:-1]] == [c.id for c in base]
+    # 內建清單沒被汙染
+    assert list_checks() == base
+
+    ok = _claim(evidence=[{"rep": 1, "field": "min_elbow", "value": 52}])
+    ctx = CheckContext(session=curl_session, rules=curl_rules)
+    assert run_checks(ok, ctx, base).verdict == "supported"
+    ctx = CheckContext(session=curl_session, rules=curl_rules)
+    v = run_checks(ok, ctx, more)
+    assert (v.verdict, v.check) == ("unsupported", "dummy")
+
+
+def test_number_order_is_numeric_not_lexical(tmp_path):
+    _write(tmp_path, "c10_late.py", DUMMY.replace('"dummy"', '"late"'))
+    _write(tmp_path, "c9_dummy.py", DUMMY)
+    ids = [c.id for c in list_checks(extra_dirs=[tmp_path])]
+    assert ids[-2:] == ["dummy", "late"]
+
+
+def test_files_without_number_are_ignored(tmp_path):
+    _write(tmp_path, "helpers.py", "X = 1\n")
+    _write(tmp_path, "cx_bad.py", DUMMY)
+    assert list_checks(extra_dirs=[tmp_path]) == list_checks()
+
+
+# ---- 3. 順序與定案規則：第一個不是 supported 的就定案 ----
+def test_first_non_supported_wins_c2_over_c5(curl_session, curl_rules):
+    # 同時違反 C2（手腕看不到）與 C5（min_elbow 說 99，表上 52）
+    c = _claim(
+        text="Keep your wrist neutral", evidence=[{"rep": 1, "field": "min_elbow", "value": 99}]
+    )
+    v = verify_claim(c, curl_session, curl_rules)
+    assert (v.verdict, v.check) == ("unobservable", "unobservable_topic")
+    # 拿掉 C2 的觸發字，同一句就落到 C5
+    c["text"] = "Keep your elbow tucked"
+    v = verify_claim(c, curl_session, curl_rules)
+    assert (v.verdict, v.check) == ("contradicted", "evidence")
+
+
+def test_supported_does_not_stop_the_chain(tmp_path, curl_session, curl_rules):
+    # C1 回 supported 不定案；後面的 dummy 照樣跑
+    _write(tmp_path, "c9_dummy.py", DUMMY)
+    ctx = CheckContext(session=curl_session, rules=curl_rules)
+    v = run_checks(_claim(type="count", text="2 reps"), ctx, list_checks(extra_dirs=[tmp_path]))
+    assert (v.verdict, v.check) == ("unsupported", "dummy")
+    assert ctx.count_grounded is True
+
+
+def test_count_grounded_lives_on_context(curl_session, curl_rules):
+    # C1 對過 summary 的 count 句，C5 不再要求 evidence（期中 rules_verifier.py:155,166,183）
+    ctx = CheckContext(session=curl_session, rules=curl_rules)
+    v = run_checks(_claim(type="count", text="You did 2 reps"), ctx, list_checks())
+    assert (v.verdict, v.check) == ("supported", "all")
+    assert ctx.count_grounded is True
+
+
+def test_supported_detail_unchanged(curl_session, curl_rules):
+    c = _claim(evidence=[{"rep": 1, "field": "min_elbow", "value": 52}])
+    v = verify_claim(c, curl_session, curl_rules)
+    assert v.detail == f"passed C1-C{list_checks()[-1].num}"
+
+
+# ---- 4. 三個已知會被擋的輸入仍被擋 ----
+def test_known_blocked_inputs(curl_session, curl_rules):
+    invented = _claim(
+        rule_id="elbow_bend_30deg", evidence=[{"rep": 1, "field": "min_elbow", "value": 52}]
+    )
+    praise = _claim(type="encouragement", text="Perfect form on every rep!")
+    wrong_count = _claim(type="count", text="You did 5 reps")
+    got = [verify_claim(c, curl_session, curl_rules) for c in (invented, praise, wrong_count)]
+    for v in got:
+        print(v)
+    assert [(v.verdict, v.check) for v in got] == [
+        ("unsupported", "rule_exists"),
+        ("contradicted", "praise"),
+        ("contradicted", "count"),
+    ]
+
+
+def test_verify_claim_takes_judge_results(tmp_path, curl_session, curl_rules):
+    _write(
+        tmp_path,
+        "c9_judge.py",
+        """
+        ID = "judge_echo"
+        APPLIES_TO = None
+
+        def run(claim, ctx):
+            return "unsupported", f"judge={ctx.judge_results!r}"
+        """,
+    )
+    c = _claim(evidence=[{"rep": 1, "field": "min_elbow", "value": 52}])
+    plain = verify_claim(c, curl_session, curl_rules)
+    with_judge = verify_claim(c, curl_session, curl_rules, judge_results={"q1": 0.9})
+    assert plain == with_judge  # 內建查核項都不看 judge_results
+    ctx = CheckContext(session=curl_session, rules=curl_rules, judge_results={"q1": 0.9})
+    v = run_checks(c, ctx, list_checks(extra_dirs=[tmp_path]))
+    assert v.detail == "judge={'q1': 0.9}"
+
+
+def test_check_can_give_reason_code(tmp_path, curl_session, curl_rules):
+    _write(
+        tmp_path,
+        "c9_coded.py",
+        """
+        ID = "coded"
+        APPLIES_TO = ["form"]
+
+        def run(claim, ctx):
+            return "contradicted", "why", "special_code"
+        """,
+    )
+    checks = list_checks(extra_dirs=[tmp_path])
+    c = _claim(evidence=[{"rep": 1, "field": "min_elbow", "value": 52}])
+    v = run_checks(c, CheckContext(session=curl_session, rules=curl_rules), checks)
+    assert (v.check, v.reason_code) == ("coded", "special_code")
+    assert to_status(v) == ClaimStatus("needs_action", "special_code")
+    # APPLIES_TO 不含 safety ⇒ 不跑
+    s = _claim(type="safety", text="Stop if it hurts")
+    v = run_checks(s, CheckContext(session=curl_session, rules=curl_rules), checks)
+    assert v.verdict == "supported"
+
+
+# ---- 5. 外層狀態對照表 ----
+@pytest.mark.parametrize(
+    ("verdict", "status"),
+    [
+        ("supported", "verified"),
+        ("contradicted", "needs_action"),
+        ("unsupported", "needs_action"),
+        ("unobservable", "needs_action"),
+    ],
+)
+def test_status_table(verdict, status):
+    assert STATUS_OF_VERDICT[verdict] == status
+    v = ClaimVerdict("x", verdict, "count", "")
+    s = to_status(v)
+    assert s.status == status
+    assert s.reason_code == (None if status == "verified" else f"count_{verdict}")
+
+
+@pytest.mark.parametrize(
+    ("check", "verdict", "code"),
+    [
+        ("count", "contradicted", "count_contradicted"),
+        ("unobservable_topic", "unobservable", "unobservable_topic_unobservable"),
+        ("view", "unobservable", "view_unobservable"),
+        ("rule_exists", "unsupported", "rule_exists_unsupported"),
+        ("evidence", "contradicted", "evidence_contradicted"),
+        ("evidence", "unsupported", "evidence_unsupported"),
+        ("praise", "contradicted", "praise_contradicted"),
+    ],
+)
+def test_reason_code_table(check, verdict, code):
+    s = to_status(ClaimVerdict("x", verdict, check, ""))
+    assert s == ClaimStatus("needs_action", code)
+    assert code in REASON_CODES
+
+
+def test_midterm_fixture_outputs_all_have_known_codes(curl_session, curl_rules):
+    out = json.loads((FIX / "verifier" / "coach_output_curl.json").read_text(encoding="utf-8"))
+    for c in out["claims"]:
+        s = to_status(verify_claim(c, curl_session, curl_rules))
+        assert s.reason_code is None or s.reason_code in REASON_CODES
+
+
+def test_unknown_verdict_raises():
+    with pytest.raises(GCError):
+        to_status(ClaimVerdict("x", "maybe", "count", ""))  # type: ignore[arg-type]
+
+
+# ---- 6. 載入時就擋：編號重複、缺名稱、ID 重複 ----
+def test_duplicate_number_fails_at_load(tmp_path):
+    _write(tmp_path, "c5_a.py", DUMMY.replace('"dummy"', '"a"'))
+    _write(tmp_path, "c5_b.py", DUMMY.replace('"dummy"', '"b"'))
+    with pytest.raises(GCError) as ei:
+        load_checks([tmp_path])
+    assert "c5" in str(ei.value)
+    assert "c5_a.py" in str(ei.value) and "c5_b.py" in str(ei.value)
+    with pytest.raises(GCError):
+        list_checks(extra_dirs=[tmp_path])
+
+
+def test_number_clash_with_builtin_fails(tmp_path):
+    _write(tmp_path, "c5_mine.py", DUMMY)
+    with pytest.raises(GCError) as ei:
+        list_checks(extra_dirs=[tmp_path])
+    assert "c5_evidence.py" in str(ei.value) and "c5_mine.py" in str(ei.value)
+
+
+def test_missing_names_fail_at_load(tmp_path):
+    _write(tmp_path, "c9_half.py", 'ID = "half"\n')
+    with pytest.raises(GCError) as ei:
+        load_checks([tmp_path])
+    assert "APPLIES_TO" in str(ei.value) and "run" in str(ei.value)
+
+
+def test_duplicate_id_fails_at_load(tmp_path):
+    _write(tmp_path, "c9_x.py", DUMMY.replace('"dummy"', '"count"'))
+    with pytest.raises(GCError) as ei:
+        list_checks(extra_dirs=[tmp_path])
+    assert "count" in str(ei.value)
+
+
+def test_applies_to_must_be_list_not_str(tmp_path):
+    _write(tmp_path, "c9_x.py", DUMMY.replace("APPLIES_TO = None", 'APPLIES_TO = "form"'))
+    with pytest.raises(GCError):
+        load_checks([tmp_path])
+
+
+def test_builtin_dir_is_the_checks_package():
+    assert {c.path.parent for c in list_checks()} == {CHECKS_DIR}
+
+
+# ---- C2 讀規則檔的選填 unobservable_keywords ----
+def test_c2_reads_rule_file_keywords(curl_session):
+    rules = SimpleNamespace(
+        exercise="goblet_squat",
+        form_checks=[],
+        unobservable=["elbow_knee_contact"],
+        unobservable_keywords={"elbow_knee_contact": ["elbows inside", "手肘碰膝"]},
+    )
+    v = verify_claim(_claim(text="手肘碰膝蓋了"), curl_session, rules)
+    assert (v.verdict, v.check) == ("unobservable", "unobservable_topic")
+    # 沒帶這欄：退回代號本身的字
+    rules.unobservable_keywords = None
+    v = verify_claim(_claim(text="elbow knee contact"), curl_session, rules)
+    assert v.check == "unobservable_topic"
