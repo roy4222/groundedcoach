@@ -67,7 +67,7 @@ Skipped stations (and stations without `ms`) are not counted; a segment with no 
 The script sends `consent_cloud=true` by default (so the cloud decision and report models run) and records it in the raw JSON.
 
 A run is `FAKE` (kept in the raw JSON, left out of the tables and the conclusion) when any of these
-holds: a stub MCP call, the fixture runner, a fixture report or session, the report written without a
+holds: a stub MCP call, the fixture runner or the contract mock server (`health.runner` is `fixture` or `mock`), a fixture report or session, the report written without a
 language model (`llm_fallback`), no verifier (`verified_by` is null), a fake pose backend or a fake
 decision model.
 

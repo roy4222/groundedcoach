@@ -16,7 +16,8 @@
            或 upload 與 queue 重疊：queue 從伺服器的 upload end 起算，upload 算到發起端收到 202，
            兩段重疊「202 回程」那一小段（約半個來回）。
 
-假站（FAKE）：stub 的 MCP 呼叫（tool_calls[].stub 或 mcp_call 事件的 stub）、fixture runner／報告／session、報告沒用語言模型（llm_fallback）、
+假站（FAKE）：stub 的 MCP 呼叫（tool_calls[].stub 或 mcp_call 事件的 stub）、fixture runner、
+合約 mock server（health.runner 是 mock）、fixture 報告／session、報告沒用語言模型（llm_fallback）、
 沒跑查核（verified_by 是 null）、fake 姿勢後端或決策模型。FAKE 的那次不算進分段表；全部都 FAKE 時
 分段表照算但標 FAKE（不能當證據）。
 
@@ -92,6 +93,7 @@ STAGE_SEGMENTS: dict[str, str] = {
     "save": "persist",
 }
 SERVER_UPLOAD_STAGE = "upload"  # 伺服器記的上傳（收到請求到存好檔）；只放進 raw，不進表
+FAKE_RUNNERS = ("fixture", "mock")  # D1e 的 fixture runner、合約的 mock server（health.runner）
 DONE_STEP = "done"  # API 在工作結束時發的最後一則事件（合約 C1）
 LABEL_RE = re.compile(r"^[a-z0-9_]{1,40}$")
 DEFAULT_LABEL = "clip"
@@ -295,8 +297,9 @@ def fake_reasons(
 ) -> list[str]:
     """stub 看兩處：工作狀態的 tool_calls[].stub，和 mcp_call 事件的 stub（ROY-727 加，PM 12/11 定）。"""
     reasons: list[str] = []
-    if (health or {}).get("runner") == "fixture":
-        reasons.append("runner:fixture")
+    runner = (health or {}).get("runner")
+    if runner in FAKE_RUNNERS:
+        reasons.append(f"runner:{runner}")
     for stage in status.get("stages") or []:
         for call in stage.get("tool_calls") or []:
             if call.get("stub"):

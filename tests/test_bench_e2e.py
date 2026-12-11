@@ -117,6 +117,7 @@ REPORT = _fixture("report/all_verified.json")
 SESSION = _fixture("session/bicep_curl.json")
 SESSION["source"]["type"] = "upload"
 SESSION["model"]["pose"] = "mediapipe_full"
+HEALTH = _fixture("health/ok.json")
 JUDGE = "typesafe/jev-1 (openrouter)"  # 範例報告檢查列的決策模型
 
 
@@ -168,8 +169,8 @@ class FakeApi:
             self.polls = 0
             return httpx.Response(202, json={"job_id": self.job_id})
         if path == "/api/health":
-            info = {"status": "ok", "commit": "abc1234", "version": "0.1.0"}
-            return httpx.Response(200, json={**info, "hostname": HOSTNAME, "runner": self.runner})
+            info = {**HEALTH, "commit": "abc1234", "hostname": HOSTNAME, "runner": self.runner}
+            return httpx.Response(200, json=info)
         if path == f"/api/jobs/{self.job_id}":
             self.polls += 1
             if self.polls <= self.polls_running:
@@ -223,6 +224,7 @@ def _bench(api: FakeApi, video: Path, *extra: str, out: Path | None = None) -> i
         ("event[]", EVENTS),
         ("report", REPORT),
         ("session", SESSION),
+        ("health", HEALTH),
         ("job_status", STATION_DONE),
         ("event[]", STATION_EVENTS),
     ],
@@ -347,6 +349,12 @@ def test_fake_reasons_cover_each_fake_station() -> None:
         "session:fixture",
         "pose:fake",
     ]
+
+
+def test_contract_mock_server_counts_as_fake() -> None:
+    """合約的 mock server（npm --prefix contracts run mock）health.runner 是 mock。"""
+    assert HEALTH["runner"] == "mock"
+    assert bench_e2e.fake_reasons(DONE, REPORT, SESSION, HEALTH)[:1] == ["runner:mock"]
 
 
 def test_stub_flag_on_mcp_call_event_is_fake() -> None:
