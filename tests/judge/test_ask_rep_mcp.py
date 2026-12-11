@@ -253,6 +253,7 @@ def test_bad_inputs_are_tool_errors(judge_env, call_tool):
         ({"question_ids": ["no_such_q"]}, "unknown question_ids"),
         ({"exercise": "squat"}, "不是 squat"),
         ({"rep": 0}, "從 1 起"),
+        ({"question_ids": []}, "question_ids 不能是空的"),
     ]
     for over, expect in cases:
         res = call_tool(judge_env.args(**over))
@@ -270,3 +271,61 @@ def test_keyframe_ref_outside_runs_dir_is_rejected(judge_env, call_tool):
     path.write_text(json.dumps(session), "utf-8")
     res = call_tool(judge_env.args())
     assert res.is_error and "相對路徑" in res.content[0].text
+
+
+# ---- 拍攝角度：不適用的題目不問 -------------------------------------------------------
+
+
+def _set_rep_view(judge_env, rep: int, view: str) -> None:
+    path = judge_env.runs_dir / "sessions" / "demo-bicep-0001.json"
+    session = json.loads(path.read_text("utf-8"))
+    next(r for r in session["reps"] if r["rep"] == rep)["view"] = view
+    path.write_text(json.dumps(session), "utf-8")
+
+
+def test_questions_for_other_views_are_not_asked(judge_env, ask):
+    _set_rep_view(judge_env, 2, "front")  # 判斷題都只適用側面、3/4 側面
+    got = _by_id(ask(judge_env.args()))
+    assert all(got[q]["judgeable"] for q in VISIBILITY)
+    for q in FORM:
+        r = got[q]
+        assert (r["judgeable"], r["reason"], r["used_frames"], r["model"]) == (
+            False,
+            "view_not_supported",
+            [],
+            None,
+        )
+    row = _last_log(judge_env)
+    assert row["question_ids"] == VISIBILITY and row["outcome"] == "ok"
+
+
+def test_unknown_view_asks_everything(judge_env, ask):
+    _set_rep_view(judge_env, 2, "unknown")
+    assert all(r["judgeable"] for r in ask(judge_env.args()))
+
+
+def test_off_view_question_keeps_its_reason_when_the_model_fails(judge_env, ask):
+    _set_rep_view(judge_env, 2, "front")
+    judge_env.script({"error": "should not be called"})
+    results = ask(judge_env.args(question_ids=["trunk_swing"]))
+    # 可見性題適用正面，照問 → 假模型丟錯；判斷題不適用
+    assert {r["question_id"]: r["reason"] for r in results} == {
+        "body_in_frame": "provider_error",
+        "arm_visible": "provider_error",
+        "trunk_swing": "view_not_supported",
+    }
+
+
+def test_broken_session_or_fake_script_is_a_tool_error(judge_env, call_tool):
+    path = judge_env.runs_dir / "sessions" / "demo-bicep-0001.json"
+    good = path.read_text("utf-8")
+    path.write_text("[]", "utf-8")
+    res = call_tool(judge_env.args())
+    assert res.is_error and "不是合法的 session JSON 物件" in res.content[0].text
+
+    path.write_text(good, "utf-8")
+    for script, expect in [([1, 2], "要是 JSON 物件"), ({"delay_s": "slow"}, "delay_s 要是數字")]:
+        judge_env.script(script)
+        res = call_tool(judge_env.args())
+        assert res.is_error and expect in res.content[0].text, res.content[0].text
+    assert judge_env.log_lines() == []

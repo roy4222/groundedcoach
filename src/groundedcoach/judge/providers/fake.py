@@ -42,15 +42,24 @@ class FakeProvider(JudgeProvider):
     name = "fake"
 
     def __init__(self, script: dict[str, Any] | None = None):
-        script = dict(script or {})
+        script = {} if script is None else script
+        if not isinstance(script, dict):
+            raise GCError("假模型腳本要是 JSON 物件")
         unknown = set(script) - SCRIPT_KEYS
         if unknown:
             raise GCError(
                 f"假模型腳本有不認得的鍵：{sorted(unknown)}（只收 {sorted(SCRIPT_KEYS)}）"
             )
-        self.answers: dict[str, dict[str, float]] = dict(script.get("answers") or {})
-        self.delay_s = float(script.get("delay_s") or 0)
-        self.error: str | None = script.get("error")
+        answers, delay, error = script.get("answers"), script.get("delay_s"), script.get("error")
+        if not isinstance(answers, (dict, type(None))):
+            raise GCError("假模型腳本的 answers 要是物件（題號 → 各選項機率）")
+        if isinstance(delay, bool) or not isinstance(delay, (int, float, type(None))):
+            raise GCError("假模型腳本的 delay_s 要是數字")
+        if not isinstance(error, (str, type(None))):
+            raise GCError("假模型腳本的 error 要是字串或 null")
+        self.answers: dict[str, Any] = dict(answers or {})
+        self.delay_s = float(delay or 0)
+        self.error: str | None = error
 
     @classmethod
     def from_settings(cls, settings: JudgeSettings) -> FakeProvider:

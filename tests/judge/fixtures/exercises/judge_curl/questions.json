@@ -50,7 +50,7 @@
       "maps_to_rule": "trunk_swing",
       "source": "https://arxiv.org/abs/2006.11718",
       "source_read_at": "2026-10-29",
-      "applicable_views": ["side"]
+      "applicable_views": ["side", "34"]
     }
   ]
 }

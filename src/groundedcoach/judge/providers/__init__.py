@@ -59,7 +59,12 @@ def available() -> dict[str, type[JudgeProvider]]:
     for info in sorted(pkgutil.iter_modules(__path__), key=lambda m: m.name):
         if info.name.startswith("_"):
             continue
-        module = importlib.import_module(f"{__name__}.{info.name}")
+        try:
+            module = importlib.import_module(f"{__name__}.{info.name}")
+        except Exception as e:  # noqa: BLE001 — 壞檔一律指出檔名，MCP 層才轉得成 ToolError
+            raise GCError(
+                f"judge provider {info.name}.py: 載入失敗：{type(e).__name__}: {e}"
+            ) from e
         cls = getattr(module, "PROVIDER", None)
         if not (isinstance(cls, type) and issubclass(cls, JudgeProvider)):
             raise GCError(f"judge provider {info.name}.py: 缺 PROVIDER（JudgeProvider 子類別）")

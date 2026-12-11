@@ -64,7 +64,10 @@ def append(runs_dir: Path, row: dict[str, Any]) -> None:
     key = load_settings().api_key
     if key and key in line:
         raise GCError("judge call log: 這一列含金鑰，拒寫")  # 訊息不帶金鑰本身
-    append_locked(log_path(runs_dir), line + "\n")
+    try:
+        append_locked(log_path(runs_dir), line + "\n")
+    except OSError as e:
+        raise GCError(f"judge call log: 寫不進去（{type(e).__name__}）") from None
 
 
 def read_all(runs_dir: Path) -> list[dict[str, Any]]:

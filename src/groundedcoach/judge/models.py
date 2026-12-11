@@ -19,6 +19,7 @@ NOT_VISIBLE = "not_visible"  # 可見性題低於門檻，整下不可判
 TIMEOUT = "timeout"  # 模型逾時
 PROVIDER_ERROR = "provider_error"  # 模型丟錯
 BAD_RESPONSE = "bad_response"  # 模型回了，但缺題或機率不合格式
+VIEW_NOT_SUPPORTED = "view_not_supported"  # 這題不適用這一下的拍攝角度，沒問（同 C1 的代碼）
 
 
 def options(q: Question) -> tuple[str, ...]:

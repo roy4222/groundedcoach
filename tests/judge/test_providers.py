@@ -72,6 +72,15 @@ def test_broken_provider_files_name_the_file(extra_providers):
         available()
 
 
+def test_provider_file_that_fails_to_import_names_the_file(extra_providers, tmp_path):
+    extra_providers("broken")
+    path = next(p for p in providers.__path__ if p.startswith(str(tmp_path)))
+    with open(f"{path}/broken.py", "a", encoding="utf-8") as f:
+        f.write("\nimport no_such_sdk_for_judge\n")
+    with pytest.raises(GCError, match="broken.py: 載入失敗：ModuleNotFoundError"):
+        available()
+
+
 def test_provider_file_without_provider_class(extra_providers):
     extra_providers("bad", cls="None")
     with pytest.raises(GCError, match="bad.py: 缺 PROVIDER"):

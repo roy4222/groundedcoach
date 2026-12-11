@@ -22,6 +22,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+import anyio
+
 from groundedcoach.errors import GCError
 from groundedcoach.judge import call_log
 from groundedcoach.judge.models import (
@@ -30,6 +32,7 @@ from groundedcoach.judge.models import (
     NOT_VISIBLE,
     PROVIDER_ERROR,
     TIMEOUT,
+    VIEW_NOT_SUPPORTED,
     FrameRef,
     JudgeResult,
     ProviderAnswer,
@@ -54,9 +57,21 @@ def _load_session(runs_dir: Path, session_id: str) -> dict[str, Any]:
     if not ID_RE.match(session_id) or not path.is_file():
         raise GCError(f"session not found: {session_id}")
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
-        raise GCError(f"session {session_id}: 不是合法的 JSON") from None
+        data = None
+    if not isinstance(data, dict):
+        raise GCError(f"session {session_id}: 不是合法的 session JSON 物件")
+    return data
+
+
+def _rep_view(session: dict[str, Any], rep: int) -> str | None:
+    """這一下的拍攝角度（C1 reps[].view，沒有就用 summary.dominant_view）；unknown 算不知道。"""
+    reps = session.get("reps") if isinstance(session.get("reps"), list) else []
+    row = next((r for r in reps if isinstance(r, dict) and r.get("rep") == rep), None)
+    summary = session.get("summary") if isinstance(session.get("summary"), dict) else {}
+    view = row.get("view") if row is not None else summary.get("dominant_view")
+    return view if isinstance(view, str) and view != "unknown" else None
 
 
 def _resolve_frames(
@@ -66,7 +81,8 @@ def _resolve_frames(
         raise GCError("keyframe_ids 不能是空的")
     if len(set(keyframe_ids)) != len(keyframe_ids):
         raise GCError(f"keyframe_ids 有重複：{list(keyframe_ids)}")
-    by_id = {k.get("id"): k for k in session.get("keyframes") or [] if isinstance(k, dict)}
+    keyframes = session.get("keyframes") if isinstance(session.get("keyframes"), list) else []
+    by_id = {k["id"]: k for k in keyframes if isinstance(k, dict) and isinstance(k.get("id"), str)}
     root = runs_dir.resolve()
     frames = []
     for kid in keyframe_ids:
@@ -94,6 +110,8 @@ def _select_questions(
     by_id = {q.question_id: q for q in bank}
     if question_ids is None:
         wanted = [q.question_id for q in bank]
+    elif not question_ids:
+        raise GCError("question_ids 不能是空的；要問全部題目就不要給")
     else:
         unknown = [qid for qid in question_ids if qid not in by_id]
         if unknown:
@@ -242,24 +260,35 @@ async def ask_rep(
         raise GCError(f"session {session_id} 的動作是 {session.get('exercise')}，不是 {exercise}")
     frames = _resolve_frames(session, s.runs_dir, rep, keyframe_ids)
     std = load_standards(exercise, s.exercises_dir)
-    visibility, form = _select_questions(std.questions, exercise, question_ids)
+    all_visibility, all_form = _select_questions(std.questions, exercise, question_ids)
+    # 這個角度不適用的題目不問（例：只適用側面的題目遇到正面拍的那一下）
+    view = _rep_view(session, rep)
+    off_view = [
+        q.question_id
+        for q in all_visibility + all_form
+        if view is not None and view not in q.applicable_views
+    ]
+    visibility = [q for q in all_visibility if q.question_id not in off_view]
+    form = [q for q in all_form if q.question_id not in off_view]
     asked = visibility + form
     provider = provider or get_provider(s)
     used = [f.id for f in frames]
 
     reply: ProviderReply | None = None
-    outcome: str = PROVIDER_ERROR
+    outcome: str = VIEW_NOT_SUPPORTED  # 全部題目都不適用時不呼叫模型
     error_type: str | None = None
-    t0 = time.perf_counter()
-    try:
-        reply = await asyncio.wait_for(
-            provider.ask(frames, _context(exercise, rep, frames), asked), timeout=s.timeout_s
-        )
-    except (asyncio.TimeoutError, TimeoutError):
-        outcome, error_type = TIMEOUT, "TimeoutError"
-    except Exception as e:  # noqa: BLE001 — 模型的任何錯都降級成不可判，不讓整條流程失敗
-        outcome, error_type = PROVIDER_ERROR, type(e).__name__
-    latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+    latency_ms = 0.0
+    if asked:
+        t0 = time.perf_counter()
+        try:
+            reply = await asyncio.wait_for(
+                provider.ask(frames, _context(exercise, rep, frames), asked), timeout=s.timeout_s
+            )
+        except (asyncio.TimeoutError, TimeoutError):
+            outcome, error_type = TIMEOUT, "TimeoutError"
+        except Exception as e:  # noqa: BLE001 — 模型的任何錯都降級成不可判，不讓整條流程失敗
+            outcome, error_type = PROVIDER_ERROR, type(e).__name__
+        latency_ms = round((time.perf_counter() - t0) * 1000, 1)
 
     if reply is not None and not (
         isinstance(reply, ProviderReply) and isinstance(reply.answers, dict)
@@ -271,36 +300,39 @@ async def ask_rep(
     else:
         model = reply.model
         results, outcome = _judge(rep, visibility, form, reply, s, used, latency_ms)
+    by_qid = {r.question_id: r for r in results}
+    results = [
+        by_qid.get(q.question_id) or _blank(rep, q, _kind(q), VIEW_NOT_SUPPORTED, [], 0.0, None)
+        for q in all_visibility + all_form
+    ]
 
-    call_log.append(
-        s.runs_dir,
-        {
-            "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "provider": provider.name,
-            "model": model,
-            "upstream": reply.upstream if reply else None,
-            "session_id": session_id,
-            "exercise": exercise,
-            "rep": rep,
-            "question_ids": [q.question_id for q in asked],
-            "keyframe_ids": used,
-            "latency_ms": latency_ms,
-            "cost_usd": reply.cost_usd if reply else None,
-            "outcome": outcome,
-            "error_type": error_type,
-            "results": [
-                {
-                    "question_id": r.question_id,
-                    "choice": r.choice,
-                    "probabilities": r.probabilities,
-                    "raw_confidence": _raw_confidence(reply, r.question_id),
-                    "verdict": r.verdict,
-                    "judgeable": r.judgeable,
-                }
-                for r in results
-            ],
-        },
-    )
+    row = {
+        "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "provider": provider.name,
+        "model": model,
+        "upstream": reply.upstream if reply else None,
+        "session_id": session_id,
+        "exercise": exercise,
+        "rep": rep,
+        "question_ids": [q.question_id for q in asked],
+        "keyframe_ids": used,
+        "latency_ms": latency_ms,
+        "cost_usd": reply.cost_usd if reply else None,
+        "outcome": outcome,
+        "error_type": error_type,
+        "results": [
+            {
+                "question_id": r.question_id,
+                "choice": r.choice,
+                "probabilities": r.probabilities,
+                "raw_confidence": _raw_confidence(reply, r.question_id),
+                "verdict": r.verdict,
+                "judgeable": r.judgeable,
+            }
+            for r in results
+        ],
+    }
+    await anyio.to_thread.run_sync(call_log.append, s.runs_dir, row)  # 寫檔會等鎖，不卡事件迴圈
     return [r.to_dict() for r in results]
 
 
