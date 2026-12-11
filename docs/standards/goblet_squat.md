@@ -109,7 +109,7 @@ PM 代 Boss 12/11 定：不用 YouTube 片（Mac mini、fenris 下載都被 YouT
 | MoveNet＋crop 追蹤（ROY-731 改前；當時的產品路徑 `gc analyze`） | 10 | 13 |
 | 同上，Mac mini 12/11 驗收（計次程式同一版） | 11 | 12 |
 | 關掉 crop（每幀全幀推論），計次設定不變 | 12 | 15 |
-| MoveNet＋crop 追蹤，ROY-731 改後（框涵蓋最近 3 秒的可信點） | 14 | 14 |
+| MoveNet＋crop 追蹤，ROY-731 改後（框涵蓋最近 3 秒的可信點） | 14 | 15 |
 
 **偏少的原因是共用的 crop 追蹤器（`vision/tracker.py`），不是計次門檻。** ROY-731 已修（見本節最後）。
 #49 起上傳預設改用 MediaPipe（不走 crop 追蹤），上表都是 MoveNet Thunder（`GC_POSE_BACKEND=movenet`）。
@@ -133,27 +133,27 @@ PM 代 Boss 12/11 定：不用 YouTube 片（Mac mini、fenris 下載都被 YouT
 
 要讓 crop 追蹤也 ≤ 1 下，要修 crop 追蹤器。它是共用的視覺層、每個動作都會受影響，PM 代 Boss 12/11 決定另開 **ROY-731** 修。
 
-ROY-731 的修法：框改照「最近 `hold_sec`＝3 秒內所有可信的點」的範圍算，不是只看當幀。腿被擋時框不縮；
-一下動作的站直和蹲到底都在框裡，模型在框邊把腳放錯位置時，真的腳仍在框裡、下一幀找得回來。
-兩支片腳踝被裁在框外的幀數：做得好 88 → 0、做得不好 31 → 0。改後差的那 1 下都不是框的問題：
-做得好那支 12.0 秒那下底部膝角被馬賽克帶偏 0.4 秒、切成兩下（全幀推論也有同一段跳動）；
-做得不好那支片頭半下被算進去、18.6／20.6 秒黏成一下（全幀也一樣），31.0 秒那下在片尾最後一幀才站直、沒結束。
-`hold_sec` 換 1.5、6 秒時兩支是 13／15、13／15，都 ≤ 1 下（不是只對這兩支片調出來的值）。
+ROY-731 的修法：框改照「最近 `hold_sec`＝3 秒內可信的點」的範圍算，不是只看當幀；每個點的位置上下各去掉
+`trim_pct`＝5 %，一兩幀抓錯的點撐不大框。腿被擋時框不縮；一下動作的站直和蹲到底都在框裡，模型在框邊把腳放錯
+位置時，真的腳仍在框裡、下一幀找得回來。兩支片腳踝被裁在框外的幀數：做得好 88 → 0、做得不好 31 → 0。
+做得好那支多的 1 下不是框的問題：12.0 秒那下底部膝角被馬賽克帶偏 0.4 秒、切成兩下（全幀推論也有同一段跳動）。
+做得不好那支和全幀一樣：片頭半下被算進去、18.6／20.6 秒黏成一下，總數剛好 15。
+`hold_sec` 換 1.5、6 秒時兩支都是 13／15，都 ≤ 1 下（不是只對這兩支片調出來的值）。
 慢測試 `test_counts_within_one_rep_end_to_end` 已拿掉 xfail，分 `movenet`（crop 追蹤）、`default`（照設定的後端）兩種跑。
 
 規則觸發（MoveNet＋crop 追蹤，fenris）：做得不好那支 13 下計入，`depth_shallow` 4 下、`trunk_lean` 1 下；
 做得好那支 10 下計入，`trunk_lean` 10 下、`depth_shallow` 3 下、`hip_rise_first` 1 下（徒手蹲，見上面說明）。
 好動作被標 `depth_shallow`、`trunk_lean` 就照實記，不在這張票調門檻（等 X2）。
-ROY-731 改後：做得不好那支 14 下計入，`depth_shallow` 4、`trunk_lean` 2；做得好那支 14 下計入，`depth_shallow` 10、`trunk_lean` 11
-（全幀推論 4、11）。`depth_shallow` 的門檻 15 度剛好在每下最低大腿角的中間，同一下在框差一點點的兩次跑法間差到 5–10 度，
-所以這個數會跳（`hold_sec` 1.5、6 秒都是 6 下）；門檻等 X2 校正。
+ROY-731 改後：做得不好那支 15 下計入，`depth_shallow` 6、`trunk_lean` 1（全幀 6、3）；做得好那支 14 下計入，
+`depth_shallow` 7、`trunk_lean` 11、`hip_rise_first` 1（全幀 4、11、1）。`depth_shallow` 的門檻 15 度剛好在每下最低
+大腿角的中間，同一下在框差一點點的兩次跑法間差到 5–10 度，所以這個數會跳（`hold_sec` 1.5、6 秒：6、5 下）；門檻等 X2 校正。
 
 ### 跑法
 
 ```bash
 export GC_MENDELEY_DIR="<資料集根目錄>"   # 底下有 squat/good/side/…
 export GC_MODEL_DIR="<放 115T/ 的那一層>"
-uv run pytest -q tests/exercises/test_goblet_squat_mendeley.py   # fenris：5 passed, 4 skipped（MediaPipe 缺 libGLESv2）
+uv run pytest -q tests/exercises/test_goblet_squat_mendeley.py   # fenris：5 passed, 3 skipped（MediaPipe 缺 libGLESv2）
 GC_POSE_BACKEND=movenet uv run gc analyze "$GC_MENDELEY_DIR/squat/bad/side/subject_001_squat_bad_side.mp4" --exercise goblet_squat
 ```
 

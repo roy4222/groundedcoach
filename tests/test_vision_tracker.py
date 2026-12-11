@@ -296,6 +296,66 @@ def test_box_shrinks_at_the_bottom_without_hold():
     assert all(p.crop_box[0] > OCC_MAIN[0] for p in bottoms), [p.crop_box for p in bottoms]
 
 
+class _StrayWrist:
+    """包一個模型：指定的那幾次推論把左腕放到輸入的右緣、信心 0.9（模型偶爾一兩幀抓錯點）。"""
+
+    input_size = 192
+
+    def __init__(self, inner, frames):
+        self.inner, self.frames, self.calls = inner, set(frames), -1
+
+    def infer(self, rgb_square: np.ndarray) -> np.ndarray:
+        self.calls += 1
+        kp = self.inner.infer(rgb_square)
+        if self.calls in self.frames:
+            kp = kp.copy()
+            kp[KP["left_wrist"]] = (0.5, 0.99, 0.9)
+        return kp
+
+
+def _run_stray(cfg: TrackerConfig, frames, n: int = 150):
+    tr = PrimaryPersonTracker(_StrayWrist(FakeOcclusionModel(), frames), cfg)
+    scene = _occ_scene(False)
+    return [tr.process(scene, i, i / 30) for i in range(n)]
+
+
+def test_stray_points_do_not_stretch_the_box():
+    """一兩幀抓到框邊的錯點（倒影常在那裡）：框不往那邊撐大，也不會一路撐到倒影。"""
+    poses = _run_stray(TrackerConfig(), {60, 61})
+    right = poses[59].crop_box[3]
+    assert all(p.crop_box[3] <= right + 0.01 for p in poses[60:]), right
+
+
+@pytest.mark.parametrize("cfg", [TrackerConfig(), TrackerConfig(hold_sec=0)])
+def test_stray_points_do_not_lead_to_the_mirror(cfg):
+    """預設和改前（hold_sec=0）：抓錯兩幀之後軀幹都留在主角身上。"""
+    poses = _run_stray(cfg, {60, 61})
+    assert all(0.45 <= _torso_x(p.keypoints) <= 0.55 for p in poses), cfg
+
+
+def test_stray_points_known_failure_without_trim():
+    """已知會失敗的輸入：trim_pct=0 時錯點留在 hold_sec 裡，框一路撐到倒影、被倒影帶走。"""
+    poses = _run_stray(TrackerConfig(trim_pct=0), {60, 61})
+    assert _torso_x(poses[-1].keypoints) > 0.85
+
+
+def test_time_going_back_forgets_old_points():
+    """同一個追蹤器接著跑下一支片（t 從 0 重來）：上一支片看過的腿不留在框裡。"""
+    tr = PrimaryPersonTracker(FakeOcclusionModel(), TrackerConfig())
+    for i in range(60):  # 第一支片 10–12 秒：全身
+        tr.process(_occ_scene(False), i, 10 + i / 30)
+    for i in range(10):  # 第二支片從 0 秒起：腿一直被擋
+        tr.process(_occ_scene(True), i, i / 30)
+    ankle_y = OCC_MAIN[0] + 0.99 * (OCC_MAIN[2] - OCC_MAIN[0])
+    assert tr.crop_box[2] < ankle_y  # 只照第二支片看得到的上半身算
+
+
+@pytest.mark.parametrize("hold", [0, -1])
+def test_hold_sec_zero_or_negative_uses_current_frame_only(hold):
+    _, poses = _run_occlusion(TrackerConfig(hold_sec=hold), range(10, 30))
+    assert all(p.crop_box is not None for p in poses[1:])
+
+
 # ---- AC-07（slow）----
 
 SANDBURG = "squat/squat_34front_air_squat_sandburg_yt-_cejdPlc4qw.mp4"

@@ -67,6 +67,10 @@ def run(tmp_path_factory: pytest.TempPathFactory) -> Run:
                     backend = MoveNetBackend(ps, fps)
             except GCError as e:
                 pytest.skip(f"pose backend not available: {e}")
+            if how == "default" and isinstance(backend, MoveNetBackend):
+                backend.close()  # 設定本來就是 MoveNet（例 GC_POSE_BACKEND=movenet）：共用那份結果
+                cache[key, how] = get(key, "movenet")
+                return cache[key, how]
             if how == "movenet_full":
                 backend.tracker = PrimaryPersonTracker(
                     backend.model, TrackerConfig(lost_frames=0), KeypointSmoother()
@@ -94,7 +98,7 @@ def test_counter_within_one_rep_when_legs_stay_in_view(run: Run, key: str):
 @pytest.mark.parametrize("key", ["good", "bad"])
 def test_counts_within_one_rep_end_to_end(run: Run, key: str, how: str):
     """整條路徑和人眼差 ≤ 1 下。movenet：fenris 改前 10／13、13／15（腿被擋時 crop 框縮到上半身），
-    ROY-731 改後 14／13、14／15；default：照設定建的後端（產品路徑）。"""
+    ROY-731 改後 14／13、15／15；default：照設定建的後端（產品路徑）。"""
     res, human = run(key, how)
     n = res.session["summary"]["reps_counted"]
     assert abs(n - human) <= 1, f"{key}: 程式 {n}、人眼 {human}"
