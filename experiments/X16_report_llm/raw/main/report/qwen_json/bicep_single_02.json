@@ -1,0 +1,155 @@
+{
+ "task": "report",
+ "config": "qwen_json",
+ "case": "bicep_single",
+ "i": 2,
+ "messages_sha256": "d264b439b5cc37fc740cc7ea6aeb008803a30ce2eb92d1f1525d3cee8e20fbe8",
+ "request": {
+  "model": "qwen/qwen4-35b-a3b",
+  "response_format": {
+   "type": "json_schema",
+   "json_schema": {
+    "name": "report",
+    "strict": true,
+    "schema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "overview",
+      "fix",
+      "good",
+      "next_set"
+     ],
+     "properties": {
+      "overview": {
+       "type": "string"
+      },
+      "fix": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "rule_id",
+         "reps",
+         "text"
+        ],
+        "properties": {
+         "rule_id": {
+          "type": "string"
+         },
+         "reps": {
+          "type": "array",
+          "items": {
+           "type": "integer"
+          }
+         },
+         "text": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "good": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "rule_id",
+        "text"
+       ],
+       "properties": {
+        "rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      },
+      "next_set": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "focus_rule_id",
+        "text"
+       ],
+       "properties": {
+        "focus_rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "reasoning": {
+   "enabled": false
+  },
+  "provider": {
+   "require_parameters": true,
+   "data_collection": "deny"
+  },
+  "max_tokens": 1500,
+  "temperature": 0.2
+ },
+ "started_at": "2026-12-11T01:07:19+00:00",
+ "latency_s": 2.442,
+ "http_status": 200,
+ "response": {
+  "id": "gen-1796951239-jOFTV8vpXKXPOYL8TuJm",
+  "object": "chat.completion",
+  "created": 1796951239,
+  "model": "qwen/qwen4-35b-a3b",
+  "provider": "Darkbloom",
+  "system_fingerprint": null,
+  "service_tier": null,
+  "choices": [
+   {
+    "index": 0,
+    "logprobs": null,
+    "finish_reason": "stop",
+    "native_finish_reason": "stop",
+    "message": {
+     "role": "assistant",
+     "content": "{\"overview\":\"You completed 7 counted reps over 12 seconds from a 3/4 side view, with 1 rep rejected for partial range of motion.\",\"fix\":[{\"rule_id\":\"trunk_swing\",\"reps\":[2],\"text\":\"Your trunk swung 12° on rep 2, exceeding the 10° limit. Brace your core and keep your body still; move only at the elbow.\"}],\"good\":{\"rule_id\":\"trunk_swing\",\"text\":\"Most reps showed excellent trunk stability, with swing well under the 10° threshold — reps 1 and 3 stayed at 4° and 3° respectively.\"},\"next_set\":{\"focus_rule_id\":\"trunk_swing\",\"text\":\"Focus on eliminating any torso movement throughout the full curl, especially as fatigue builds toward the end of the set.\"}}",
+     "refusal": null,
+     "reasoning": null
+    }
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 1744,
+   "completion_tokens": 174,
+   "total_tokens": 1918,
+   "cost": 6.6912e-05,
+   "is_byok": false,
+   "prompt_tokens_details": {
+    "cached_tokens": 0,
+    "cache_write_tokens": 0,
+    "audio_tokens": 0,
+    "video_tokens": 0
+   },
+   "cost_details": {
+    "upstream_inference_cost": 6.6912e-05,
+    "upstream_inference_prompt_cost": 4.1856e-05,
+    "upstream_inference_completions_cost": 2.5056e-05
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 0,
+    "image_tokens": 0,
+    "audio_tokens": 0
+   }
+  }
+ },
+ "error": null
+}

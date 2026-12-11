@@ -1,0 +1,13 @@
+{
+ "sha256": "42910603fba3f728d67bebb3bba3d0d3e7f1befdc592b1f281b7773e1ba57c43",
+ "messages": [
+  {
+   "role": "system",
+   "content": "You fix one sentence of a fitness report. A checker blocked the sentence for the given reason. Rewrite it as ONE short English sentence that keeps the coaching intent but states only the given facts. Do not add numbers, codes or advice that are not in the facts."
+  },
+  {
+   "role": "user",
+   "content": "{\n \"blocked_sentence\": \"Rep 3 failed the low_confidence check, so fix your low_confidence form.\",\n \"reason\": \"code_in_text: 'low_confidence' is a reject reason of the rep counter, not a form rule, and codes must not appear in sentences\",\n \"facts\": {\n  \"exercise\": \"bicep_curl\",\n  \"rep\": 3,\n  \"counted\": false,\n  \"reject_reason\": \"low_confidence\",\n  \"meaning\": \"the camera could not see the joints clearly for this rep\"\n }\n}"
+  }
+ ]
+}
