@@ -227,6 +227,24 @@ def test_push_leaves_an_app_dir_it_did_not_make_alone(
     assert "push: install" not in r.stdout
 
 
+def test_push_keeps_output_written_into_app_after_the_push(
+    mini_repo: Path, home: Path, fake_ssh: Path
+):
+    """app/ 裡有 push 之後才寫進去的檔（例：量測輸出）→ 停下來，不搬成 app.prev、更不會下次刪掉。"""
+    assert _push(mini_repo, home, fake_ssh).returncode == 0
+    app = home / "fitness_coach" / "gc-final" / "app"
+    out = app / "deploy" / "raw.csv"
+    out.write_text("measured\n")
+    later = (app / ".gc_commit").stat().st_mtime + 5
+    os.utime(out, (later, later))
+    r = _push(mini_repo, home, fake_ssh)
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert "files were written into ~/fitness_coach/gc-final/app after it was pushed" in r.stderr
+    assert "~/fitness_coach/gc-final/app/deploy/raw.csv" in r.stderr
+    assert out.read_text() == "measured\n"
+    assert not (home / "fitness_coach" / "gc-final" / "app.prev").exists()
+
+
 def test_push_warns_that_uncommitted_changes_are_not_sent(
     mini_repo: Path, home: Path, fake_ssh: Path
 ):

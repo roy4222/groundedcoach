@@ -79,15 +79,25 @@ if [ "$MODE" = probe ]; then
 fi
 
 # Unpack into a fresh staging dir, then swap it in: no stale files from older commits survive.
-# app/ and app.prev/ are only moved or deleted when push.sh made them (they hold .gc_commit);
-# anything else in their place (someone's manual copy) stops the push untouched.
+# app/ and app.prev/ are only moved or deleted when push.sh made them (they hold .gc_commit) and
+# nobody wrote files into them since (e.g. a benchmark's raw output); otherwise the push stops and
+# touches nothing.
 # The marker is touched before writing, so `find <dir> -newer .install_marker` covers this step.
 UNPACK="$(
   cat <<EOF
 set -e
 for d in $R/app $R/app.prev; do
-  if [ -e "\$d" ] && [ ! -f "\$d/.gc_commit" ]; then
-    echo "push: refuse: ~/\${d#"\$HOME"/} was not made by push.sh (no .gc_commit); move it away first" >&2
+  [ -e "\$d" ] || continue
+  show="~/\${d#"\$HOME"/}"
+  if [ ! -f "\$d/.gc_commit" ]; then
+    echo "push: refuse: \$show was not made by push.sh (no .gc_commit); move it away first" >&2
+    exit 2
+  fi
+  new=\$(find "\$d" -type f -newer "\$d/.gc_commit" -not -path '*/__pycache__/*' | head -n 5)
+  if [ -n "\$new" ]; then
+    echo "push: refuse: files were written into \$show after it was pushed (output someone may need):" >&2
+    printf '%s\n' "\$new" | sed "s|^\$HOME/|  ~/|" >&2
+    echo "push: copy them out of \$show and remove them, then push again" >&2
     exit 2
   fi
 done
