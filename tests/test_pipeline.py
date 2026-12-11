@@ -16,7 +16,12 @@ from groundedcoach.config import REPO_ROOT, Settings
 from groundedcoach.counting.features import frame_features
 from groundedcoach.counting.session import assert_no_image
 from groundedcoach.pipeline import POSES_CSV_FIELDS, analyze_video, new_session_id
-from groundedcoach.schema import REP_ROW_FIELDS, SESSION_FIELDS, FramePose
+from groundedcoach.schema import (
+    REP_ROW_FIELDS,
+    SESSION_EXTRA_FIELDS,
+    SESSION_FIELDS,
+    FramePose,
+)
 from groundedcoach.vision.fake_pose import FakeSinePose, curl_keypoints
 
 KIMMERLE = "bicep_curl/bicep_curl_34side_dumbbell_kimmerle_yt-P8MNX2ocp2U.mp4"
@@ -71,7 +76,9 @@ def test_fake_pose_pipeline_counts_five(synthetic, fake_settings):
     res = analyze_video(synthetic, "bicep_curl", settings=fake_settings)
     s = json.loads(res.json_path.read_text())
     assert res.json_path == fake_settings.runs_dir / "sessions" / f"{s['session_id']}.json"
-    assert tuple(s) == SESSION_FIELDS
+    # 期中 10 鍵在前；別的模組掛上的觀察者多出的鍵只能是允許清單裡的（ROY-684）
+    assert tuple(s)[: len(SESSION_FIELDS)] == SESSION_FIELDS
+    assert set(tuple(s)[len(SESSION_FIELDS) :]) <= set(SESSION_EXTRA_FIELDS)
     assert s["summary"]["reps_counted"] == 5
     assert s["summary"]["reps_rejected"] == 0
     assert s["counter_mode"] == "hysteresis"

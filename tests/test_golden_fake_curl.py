@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 from groundedcoach.config import REPO_ROOT
+from groundedcoach.schema import SESSION_EXTRA_FIELDS, SESSION_FIELDS
 from tests.test_pipeline import make_synthetic_video
 
 GOLDEN = REPO_ROOT / "tests" / "fixtures" / "golden" / "fake_curl_session.json"
@@ -30,5 +31,9 @@ def test_fake_curl_session_matches_golden(tmp_path: Path):
     assert r.returncode == 0, r.stderr
     got = json.loads(r.stdout)
     del got["session_id"], got["perf"]
+    # 期末新增的鍵（觀察者掛上去的）不比：除 session_id、perf、新增的鍵以外逐鍵相同（ROY-684 驗收 2）
+    assert set(got) - set(SESSION_FIELDS) <= set(SESSION_EXTRA_FIELDS)
+    for k in SESSION_EXTRA_FIELDS:
+        got.pop(k, None)
     assert got == json.loads(GOLDEN.read_text(encoding="utf-8"))
     assert list(got) == list(json.loads(GOLDEN.read_text(encoding="utf-8")))  # key 順序也一樣

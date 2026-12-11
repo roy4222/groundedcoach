@@ -190,8 +190,16 @@ def _processor(settings, observers=(), rep_gates=(), fps: float = 30.0) -> Frame
     )
 
 
-def _strip(session: dict) -> dict:
-    return {k: v for k, v in session.items() if k not in ("session_id", "perf")}
+def _midterm(session: dict) -> dict:
+    """這張負責的期中 10 鍵（去 session_id、perf）。別的模組掛上去多出的鍵不比。"""
+    return {k: session[k] for k in SESSION_FIELDS if k not in ("session_id", "perf")}
+
+
+def _assert_layout(session: dict) -> None:
+    """期中 10 鍵在前、順序不變；後面多出的鍵（觀察者給的）只能是允許清單裡的。"""
+    keys = tuple(session)
+    assert keys[: len(SESSION_FIELDS)] == SESSION_FIELDS
+    assert set(keys[len(SESSION_FIELDS) :]) <= set(SESSION_EXTRA_FIELDS)
 
 
 def test_frame_by_frame_equals_analyze_video(video13, fake_settings, golden):
@@ -208,8 +216,9 @@ def test_frame_by_frame_equals_analyze_video(video13, fake_settings, golden):
     assert [r.to_dict() for r in res.rows] == [r.to_dict() for r in batch.rows]
     # 和期中程式產的基準檔逐下相同（起訖時間、flags、每個量測值），不是自己比自己
     assert [r.to_dict() for r in res.rows] == golden["reps"]
-    assert _strip(res.session) == golden == _strip(batch.session)
-    assert list(_strip(batch.session)) == list(golden)  # 鍵的順序也一樣
+    assert _midterm(res.session) == golden == _midterm(batch.session)
+    assert list(_midterm(batch.session)) == list(golden)  # 鍵的順序也一樣
+    _assert_layout(batch.session)
 
 
 KIMMERLE = (
@@ -242,7 +251,8 @@ def test_real_video_frame_by_frame_equals_analyze_video(
     key = [(r.rep, r.counted, r.t_start, r.t_end, r.flags) for r in res.rows]
     assert key == [(r.rep, r.counted, r.t_start, r.t_end, r.flags) for r in batch.rows]
     assert [r.to_dict() for r in res.rows] == [r.to_dict() for r in batch.rows]
-    assert _strip(res.session) == _strip(batch.session)
+    assert _midterm(res.session) == _midterm(batch.session)
+    _assert_layout(batch.session)
 
 
 def test_live_push_gives_each_rep_row_without_finish(fake_settings, golden):
@@ -272,16 +282,18 @@ def test_core_output_is_not_a_complete_session_yet(video13, fake_settings):
     """分析核心的輸出還不是完整的 Session（PM 12/11 回覆）：只有期中 10 鍵加觀察者給的鍵。
 
     C1 合約必填的 schema_version、user_id、created_at、keyframes、media 等，
-    由存檔那一站補齊後再驗合約；這裡不補、也不拿合約驗。
+    由存檔那一站補齊後再驗合約；這裡不補、也不拿合約驗。只看核心本身（不掛觀察者）。
     """
-    s = analyze_video(video13, "bicep_curl", settings=fake_settings).session
+    s = analyze_video(
+        video13, "bicep_curl", settings=fake_settings, observers=[], rep_gates=[]
+    ).session
     assert tuple(s) == SESSION_FIELDS
     assert not set(s) & set(SESSION_EXTRA_FIELDS)  # 合約要的新鍵一個都還沒有
 
 
 def test_analyze_video_perf_has_pose_and_count_totals(video13, fake_settings):
     s = analyze_video(video13, "bicep_curl", settings=fake_settings).session
-    assert tuple(s) == SESSION_FIELDS  # 沒有觀察者、沒給 user_id ⇒ 和期中一樣 10 鍵
+    _assert_layout(s)
     assert tuple(s["perf"]) == SESSION_PERF_FIELDS + SESSION_PERF_EXTRA_FIELDS
     assert all(isinstance(v, float) and v > 0 for v in s["perf"].values())
 
@@ -322,7 +334,8 @@ def test_observer_gets_every_frame_every_rep_and_finish_keys(video13, fake_setti
 
 def test_user_id_goes_into_session(video13, fake_settings):
     s = analyze_video(video13, "bicep_curl", settings=fake_settings, user_id="u-001").session
-    assert tuple(s)[10:] == ("user_id",) and s["user_id"] == "u-001"
+    _assert_layout(s)
+    assert "user_id" in tuple(s)[10:] and s["user_id"] == "u-001"
 
 
 def test_observer_can_set_media(fake_settings):
@@ -441,7 +454,8 @@ def plugin_mod(tmp_path, monkeypatch):
     return "gc_test_plugin"
 
 
-def test_registry_lists_later_tickets_and_none_exist_yet():
+def test_registry_lists_later_tickets():
+    """登記清單是這張定的；各模組在不在由各自的票負責（存在就載入，見下一條）。"""
     assert fp.OBSERVER_REGISTRY == (
         "groundedcoach.vision.keyframes:KeyframeObserver",
         "groundedcoach.analysis.series:SeriesObserver",
@@ -449,9 +463,6 @@ def test_registry_lists_later_tickets_and_none_exist_yet():
         "groundedcoach.vision.framing:FramingObserver",
     )
     assert fp.GATE_REGISTRY == ("groundedcoach.counting.set_bounds:SetBoundary",)
-    ctx = fp.AnalysisContext(session_id="s", exercise="bicep_curl", rules=None, counter_mode="x")
-    assert fp.load_registered(fp.OBSERVER_REGISTRY, ctx) == []
-    assert fp.load_registered(fp.GATE_REGISTRY, ctx) == []
 
 
 def test_registry_loads_only_existing_modules(plugin_mod):
@@ -546,7 +557,9 @@ def test_core_output_fits_contract_once_persist_fills_the_rest(video13, fake_set
     缺的只有存檔那一站補的頂層鍵與每下的 metrics／rule_checks。"""
     import jsonschema
 
-    s = analyze_video(video13, "bicep_curl", settings=fake_settings).session
+    s = analyze_video(
+        video13, "bicep_curl", settings=fake_settings, observers=[], rep_gates=[]
+    ).session  # 只驗核心本身；觀察者給的鍵由各自的票驗
     root = json.loads(CONTRACT_SESSION.read_text(encoding="utf-8"))
     v = jsonschema.Draft202012Validator(root)
     missing = {e.message for e in v.iter_errors(s) if not e.absolute_path}
