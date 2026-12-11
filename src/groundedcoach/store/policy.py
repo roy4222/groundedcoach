@@ -61,7 +61,9 @@ POLICY_FIELDS = (
     "escalate_joints", "cautions", "rest_multiplier", "fallback", "value_status",
 )  # fmt: skip
 
-_TOP_KEYS = {"$comment", "value_status", "fallback_level", "levels", "injuries"}
+_TOP_KEYS = {"$comment", "sources", "value_status", "fallback_level", "levels", "injuries"}
+_SOURCE_KEYS = {"url", "pubmed", "title", "quote", "accessed", "read_from"}
+_SOURCE_REQUIRED = {"url", "title", "quote", "accessed"}
 _LEVEL_KEYS = {
     "max_to_fix", "tone", "report_min_severity", "rest_multiplier", "cautions", "basis", "why",
 }  # fmt: skip
@@ -121,10 +123,50 @@ def _check_keys(obj: Any, allowed: set[str], where: str, required: set[str]) -> 
     return obj
 
 
-def _check_basis(entry: dict, where: str) -> None:
+def check_sources(sources: Any, where: str, error: type[GCError]) -> set[str]:
+    """出處清單：每筆要有 http(s) 網址、標題、原文（非空字串陣列）、讀取日期；回網址的集合。
+
+    policy 表與休息表共用（error 是各自的例外類別）。表裡用到的出處網址都要列在這裡，
+    才不會出現「依據是自己編的網址」。
+    """
+    if not isinstance(sources, list):
+        raise error(f"{where}: 要是陣列")
+    urls: set[str] = set()
+    for i, src in enumerate(sources):
+        at = f"{where}[{i}]"
+        if not isinstance(src, dict):
+            raise error(f"{at}: 要是物件")
+        extra = sorted(set(src) - _SOURCE_KEYS)
+        missing = sorted(_SOURCE_REQUIRED - set(src))
+        if extra or missing:
+            raise error(f"{at}: 多了 {extra}、少了 {missing}")
+        if not isinstance(src["url"], str) or not _HTTP_URL_RE.match(src["url"]):
+            raise error(f"{at}.url: 要是 http(s) 網址")
+        quote = src["quote"]
+        if not (isinstance(quote, list) and quote and all(isinstance(q, str) and q for q in quote)):
+            raise error(f"{at}.quote: 要附原文（非空字串陣列）")
+        for key in sorted(set(src) - {"url", "quote"}):
+            if not isinstance(src[key], str) or not src[key].strip():
+                raise error(f"{at}.{key}: 要是字串")
+        urls.add(src["url"])
+    return urls
+
+
+def check_text(obj: dict, key: str, where: str, error: type[GCError]) -> None:
+    """說明類的欄位（why、$comment）有寫就要是非空字串：不能拿它藏物件（例：門檻）。"""
+    if key in obj and not (isinstance(obj[key], str) and obj[key].strip()):
+        raise error(f"{where}.{key}: 要是字串，拿到 {type(obj[key]).__name__}")
+
+
+def _check_basis(entry: dict, where: str, urls: set[str]) -> None:
+    check_text(entry, "why", where, PolicyTableError)
     basis = entry.get("basis")
-    if basis == PROPOSED or (isinstance(basis, str) and _HTTP_URL_RE.match(basis)):
+    if basis == PROPOSED:
         return
+    if isinstance(basis, str) and _HTTP_URL_RE.match(basis):
+        if basis in urls:
+            return
+        raise PolicyTableError(f"{where}.basis: {basis!r} 沒有列在 sources（要附原文）")
     raise PolicyTableError(
         f"{where}.basis: 每條調整都要有依據：出處網址或 proposed，拿到 {basis!r}"
     )
@@ -135,13 +177,13 @@ def _check_choice(value: Any, choices: tuple[str, ...], where: str) -> None:
         raise PolicyTableError(f"{where}: 要是 {'、'.join(choices)} 之一，拿到 {value!r}")
 
 
-def _check_cautions(cautions: Any, where: str) -> None:
+def _check_cautions(cautions: Any, where: str, urls: set[str]) -> None:
     if not isinstance(cautions, list):
         raise PolicyTableError(f"{where}: 要是陣列")
     for i, c in enumerate(cautions):
         at = f"{where}[{i}]"
         _check_keys(c, _CAUTION_KEYS, at, {"exercises", "text"})
-        _check_basis(c, at)
+        _check_basis(c, at, urls)
         ex = c["exercises"]
         if ex != "*" and not (
             isinstance(ex, list)
@@ -154,9 +196,9 @@ def _check_cautions(cautions: Any, where: str) -> None:
             raise PolicyTableError(f"{at}.text: en、zh 都要是非空字串")
 
 
-def _check_level(entry: Any, where: str) -> None:
+def _check_level(entry: Any, where: str, urls: set[str]) -> None:
     _check_keys(entry, _LEVEL_KEYS, where, _LEVEL_KEYS - {"why", "basis"})
-    _check_basis(entry, where)
+    _check_basis(entry, where, urls)
     n = entry["max_to_fix"]
     lo, hi = MAX_TO_FIX_RANGE
     if isinstance(n, bool) or not isinstance(n, int) or not lo <= n <= hi:
@@ -167,27 +209,29 @@ def _check_level(entry: Any, where: str) -> None:
     lo_m, hi_m = REST_MULTIPLIER_RANGE
     if isinstance(m, bool) or not isinstance(m, int | float) or not lo_m <= m <= hi_m:
         raise PolicyTableError(f"{where}.rest_multiplier: 要是 {lo_m}–{hi_m} 的數字，拿到 {m!r}")
-    _check_cautions(entry["cautions"], f"{where}.cautions")
+    _check_cautions(entry["cautions"], f"{where}.cautions", urls)
 
 
-def _check_injury(entry: Any, where: str) -> None:
+def _check_injury(entry: Any, where: str, urls: set[str]) -> None:
     _check_keys(entry, _INJURY_KEYS, where, _INJURY_KEYS - {"why", "basis"})
-    _check_basis(entry, where)
+    _check_basis(entry, where, urls)
     joints = entry["escalate_joints"]
     if not isinstance(joints, list):
         raise PolicyTableError(f"{where}.escalate_joints: 要是陣列")
     for j in joints:
         _check_choice(j, JOINTS, f"{where}.escalate_joints")
-    _check_cautions(entry["cautions"], f"{where}.cautions")
+    _check_cautions(entry["cautions"], f"{where}.cautions", urls)
 
 
 def check_table(raw: Any) -> dict:
     """檢查整張表；合格就原樣回傳，不合格丟 PolicyTableError（訊息帶 JSON 路徑）。"""
     table = _check_keys(raw, _TOP_KEYS, "$", _TOP_KEYS - {"$comment"})
+    check_text(table, "$comment", "$", PolicyTableError)
+    urls = check_sources(table["sources"], "$.sources", PolicyTableError)
     _check_choice(table["value_status"], VALUE_STATUSES, "$.value_status")
     levels = _check_keys(table["levels"], set(LEVELS), "$.levels", set(LEVELS))
     for level, entry in levels.items():
-        _check_level(entry, f"$.levels.{level}")
+        _check_level(entry, f"$.levels.{level}", urls)
     _check_choice(table["fallback_level"], LEVELS, "$.fallback_level")
     injuries = table["injuries"]
     if not isinstance(injuries, dict):
@@ -195,7 +239,7 @@ def check_table(raw: Any) -> dict:
     for area, entry in injuries.items():
         if not _EXERCISE_RE.match(str(area)):  # 傷病部位和動作 id 一樣是小寫英數底線
             raise PolicyTableError(f"$.injuries: 部位名 {area!r} 要是小寫英數與底線")
-        _check_injury(entry, f"$.injuries.{area}")
+        _check_injury(entry, f"$.injuries.{area}", urls)
     return table
 
 

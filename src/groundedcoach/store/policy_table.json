@@ -1,5 +1,6 @@
 {
-  "$comment": "D5a3（ROY-647）個人化策略表：使用者背景只改「報幾個錯、口吻、報到哪個嚴重度、注意事項、休息倍率」，不改任何規則門檻（12/10 決定 13）。每條調整都要有 basis：出處網址，或 proposed（提案值，還沒有出處）。why 寫這個值是怎麼來的。載入時檢查：缺 basis、多了表沒定義的鍵、出現門檻類的鍵（threshold、value、規則 id…）一律報錯。",
+  "$comment": "D5a3（ROY-647）個人化策略表：使用者背景只改「報幾個錯、口吻、報到哪個嚴重度、注意事項、休息倍率」，不改任何規則門檻（12/10 決定 13）。每條調整都要有 basis：出處網址（要列在 sources 並附原文），或 proposed（提案值，還沒有出處）。why 寫這個值是怎麼來的。載入時檢查：缺 basis、多了表沒定義的鍵、出現門檻類的鍵（threshold、value、規則 id…）一律報錯。",
+  "sources": [],
   "value_status": "proposed",
   "fallback_level": "beginner",
   "levels": {

@@ -233,6 +233,68 @@ def test_unknown_non_threshold_key_is_also_rejected(tmp_path: Path) -> None:
         policy.load_table(path)
 
 
+# ── 審查第 1 輪 S3、S4：why 只能是字串；網址依據要列在 sources 並附原文 ───────────────
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda t: t["levels"]["beginner"].update(why={"upper_arm_swing": {"value": 45}}),
+        lambda t: t["injuries"]["shoulder"].update(why=["x"]),
+        lambda t: t["injuries"]["shoulder"]["cautions"][0].update(why=45),
+        lambda t: t.update({"$comment": {"threshold": 45}}),
+    ],
+    ids=["level-why-object", "injury-why-list", "caution-why-number", "comment-object"],
+)
+def test_free_text_fields_must_be_strings(tmp_path: Path, edit) -> None:
+    path = table_copy(tmp_path, edit)
+    with pytest.raises(policy.PolicyTableError, match="要是字串"):
+        policy.load_table(path)
+
+
+SOURCE = {
+    "url": "https://doi.org/10.1249/MSS.0b013e3181915670",
+    "title": "ACSM position stand 2009",
+    "quote": ["...using 1- to 2-min rest periods between sets..."],
+    "accessed": "2026-12-11",
+}
+
+
+def test_url_basis_must_be_listed_in_sources(tmp_path: Path) -> None:
+    made_up = table_copy(
+        tmp_path, lambda t: t["levels"]["advanced"].update(basis="https://made.up/anything")
+    )
+    with pytest.raises(policy.PolicyTableError, match="沒有列在 sources"):
+        policy.load_table(made_up)
+
+    def listed(t: dict) -> None:
+        t["sources"] = [SOURCE]
+        t["levels"]["advanced"]["basis"] = SOURCE["url"]
+
+    sub = tmp_path / "listed"
+    sub.mkdir()
+    assert (
+        policy.load_table(table_copy(sub, listed))["levels"]["advanced"]["basis"] == SOURCE["url"]
+    )
+
+
+@pytest.mark.parametrize(
+    ("edit", "match"),
+    [
+        (lambda t: t.update(sources=[{**SOURCE, "quote": []}]), r"sources\[0\]\.quote: 要附原文"),
+        (
+            lambda t: t.update(sources=[{**SOURCE, "url": "made.up"}]),
+            r"sources\[0\]\.url: 要是 http",
+        ),
+        (lambda t: t.pop("sources"), r"\$: 缺 sources"),
+    ],
+    ids=["source-without-quote", "source-url-not-http", "no-sources-key"],
+)
+def test_sources_need_a_url_and_a_quote(tmp_path: Path, edit, match: str) -> None:
+    with pytest.raises(policy.PolicyTableError, match=match):
+        policy.load_table(table_copy(tmp_path, edit))
+
+
 # ── MCP：profile_get_policy（經主 server 掛載後的名字） ────────────────────────────────
 
 STAND_IN = """\
