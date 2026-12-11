@@ -49,7 +49,7 @@ from groundedcoach.schema.coach import (
 from groundedcoach.verifier.checks.c4_rule_exists import REJECT_REASONS
 
 LANGS = ("en", "zh")
-SCHEMA_VERSION = "1.0"  # 合約 C1 的 SCHEMA_VERSION
+SCHEMA_VERSION = "1.1"  # 合約 C1 的 SCHEMA_VERSION（測試會對匯出檔的 const）
 MAX_TO_FIX = 3  # 合約上限
 BEGINNER_MAX_TO_FIX = 2
 DEFAULT_LEVEL = "beginner"  # policy 沒給 level 時（C1c：沒填背景＝新手）
@@ -1028,6 +1028,7 @@ class CoachDraft:
                     "verified_by": None,
                     "prompt_ref": None,
                     "llm_fallback": True,
+                    "model": None,
                 }
             ),
             "policy": self._policy_out(),
