@@ -1,6 +1,6 @@
-# <NNN>_<name>: <one-line title>
+# <ID>_<name>: <one-line title>
 
-> Copy this folder to `experiments/<NNN>_<name>/` and fill every section.
+> Copy this folder to `experiments/<ID>_<name>/` (e.g. `X1a_decision_probe`) and fill every section.
 > Keep all four sections even if one is short. Write `TBD` for anything not measured yet.
 
 ## Question

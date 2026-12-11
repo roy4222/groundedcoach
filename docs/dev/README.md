@@ -35,4 +35,4 @@
 
 ## 實驗結果：`experiments/`
 
-一個實驗一個資料夾 `experiments/<NNN>_<名>/`，結果寫成 `RESULT.md`（英文），照 `experiments/_template/RESULT.md`：Question、Setup（machine、network、versions、date、commit）、Numbers（沒量到寫 `TBD`）、Conclusion。規則見 `experiments/README.md`。
+一個實驗一個資料夾 `experiments/<代號>_<名>/`（例 `X1a_decision_probe`；沒有代號用三位數流水號），結果寫成 `RESULT.md`（英文），照 `experiments/_template/RESULT.md`：Question、Setup（machine、network、versions、date、commit）、Numbers（沒量到寫 `TBD`）、Conclusion。規則見 `experiments/README.md`。
