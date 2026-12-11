@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import pytest
 
+from groundedcoach.config import EXERCISES_DIR
+from groundedcoach.errors import GCError
+from groundedcoach.standards.loader import load_standards
 from groundedcoach.stream.engine.cue_policy import CuePolicy, CueSettings
 from tests.stream_cues.stub_engine import StubEngine
 from tests.stream_cues.toy import check, row, toy_rules_doc
@@ -233,5 +236,23 @@ def test_set_end_lists_every_suppression_and_next_set_starts_fresh():
 
 def test_row_of_other_exercise_rejected():
     policy = CuePolicy("toy", toy_rules_doc(), settings=CueSettings())
-    with pytest.raises(ValueError, match="exercise"):
+    with pytest.raises(GCError, match="exercise"):
         policy.on_rep({**row(1, "rule_a"), "exercise": "squat"})
+
+
+def test_missing_side_skips_joint_check_instead_of_blocking():
+    eng = run([row(i, "rule_a", side=None) for i in (1, 2)])
+    assert cued(eng) == [("rule_a", 2)]
+
+
+def test_midterm_row_without_upper_arm_value_is_no_value():
+    """期中的每下資料沒有 upper_arm_range_deg：上臂晃動觸發了也不說（no_value），等 D2d 的 rule_checks 帶值。"""
+    doc = load_standards("bicep_curl", EXERCISES_DIR).rules_doc()
+    policy = CuePolicy("bicep_curl", doc, settings=CueSettings())
+    rows = [{**row(i, view="side"), "exercise": "bicep_curl", "flags": ["upper_arm_swing"]}
+            for i in (1, 2, 3)]  # fmt: skip
+    eng = StubEngine(policy).run_rows(rows)
+    assert eng.cues() == []
+    assert eng.suppressed() == [
+        {"rule_id": "upper_arm_swing", "reason": "no_value", "reps": [2, 3]}
+    ]

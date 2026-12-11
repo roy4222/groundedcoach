@@ -84,6 +84,9 @@ def major_rules(exercise: str, rules_doc: dict) -> tuple[str, ...]:
     return tuple(rid for rid in sev if rid in listed)
 
 
+_SIDES = {"left": ("left",), "right": ("right",), "both": ("left", "right")}
+
+
 def _as_dict(row: Any) -> dict:
     return row.to_dict() if hasattr(row, "to_dict") else dict(row)
 
@@ -102,7 +105,7 @@ class CuePolicy:
 
     def __init__(self, exercise: str, rules_doc: dict, *, settings: CueSettings | None = None):
         if rules_doc.get("exercise", exercise) != exercise:
-            raise ValueError(f"rules_doc is for {rules_doc['exercise']!r}, not {exercise!r}")
+            raise GCError(f"rules_doc is for {rules_doc['exercise']!r}, not {exercise!r}")
         self.exercise = exercise
         self.settings = settings or load_cue_settings()
         self.rules = {r["rule_id"]: r for r in rules_doc["rules"]}
@@ -129,8 +132,8 @@ class CuePolicy:
             return (
                 "view_mismatch" if check.get("reason") == "view_not_supported" else "unobservable"
             )
-        if check is None and "visible_joints" in row:
-            sides = ("left", "right") if row.get("side") == "both" else (row.get("side"),)
+        sides = _SIDES.get(row.get("side"))
+        if check is None and "visible_joints" in row and sides:
             seen = set(row["visible_joints"])
             if any(f"{s}_{j}" not in seen for s in sides for j in rule["required_joints"]):
                 return "unobservable"
@@ -159,10 +162,13 @@ class CuePolicy:
         return {"feature": f, "value": v, "op": o, "threshold": t, "source": rule["source"]["url"]}
 
     def on_rep(self, row: Any, *, now: float | None = None) -> list[dict]:
-        """一下結束：回這一下要送的 cue 事件（多半是空的）。now 和 row 的 t_end 同一個時鐘。"""
+        """一下結束：回這一下要送的 cue 事件（多半是空的）。
+
+        now＝引擎偵測到這一下完成的時間，和 row 的 t_end 同一個時鐘；沒給就不做 stale 檢查。
+        """
         r = _as_dict(row)
         if r.get("exercise") != self.exercise:
-            raise ValueError(f"row exercise {r.get('exercise')!r} != policy {self.exercise!r}")
+            raise GCError(f"row exercise {r.get('exercise')!r} != policy {self.exercise!r}")
         if not r.get("counted", True):
             return []  # 沒算進次數的一下：不判斷，也不打斷連續
         rep = r["rep"]
