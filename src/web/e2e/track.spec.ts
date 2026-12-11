@@ -89,7 +89,7 @@ test('打開「手腕軌跡」後影片上有軌跡線，已播放的部分上�
   expect(played.yellow).toBeGreaterThan(0)
   expect(unplayed.ink).toBeGreaterThan(0)
   expect(unplayed.yellow).toBe(0)
-  await page.screenshot({ path: info.outputPath('track-available.png') })
+  await page.screenshot({ path: info.outputPath('track-available.png'), fullPage: true })
 
   // 播到下放：頂點也上色了
   await seekTo(page, r1.phases.find((p: { name: string }) => p.name === 'descent').t_start + 0.3)
@@ -132,7 +132,7 @@ test('先紅後綠：track.available 是 false 時顯示「未提供」與原因
   await expect(panel.locator('table')).toHaveCount(0)
   await expect(page.getByRole('alert')).toHaveCount(0)
   expect((await drawnPath(page)).path).toEqual({})
-  await page.screenshot({ path: info.outputPath('track-unavailable.png') })
+  await page.screenshot({ path: info.outputPath('track-unavailable.png'), fullPage: true })
 
   // 有資料時（同一個畫面重新載入、改回範例）：照常有軌跡與秒數
   await mockApi(page, makeData(), { video: true })
