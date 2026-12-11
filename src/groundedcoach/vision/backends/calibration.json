@@ -1,0 +1,17 @@
+{
+  "conf_min": {
+    "proposed_value": 0.3,
+    "by_backend": {
+      "mediapipe": {
+        "value": 0.3,
+        "value_status": "proposed",
+        "evidence": "ROY-670 (D2b): 0.3 reproduces the D2b result page tables exactly"
+      },
+      "mediapipe_heavy": {
+        "value": 0.3,
+        "value_status": "proposed",
+        "evidence": "ROY-670 value; heavy is calibrated separately in ROY-714 (PM 2026-12-11, via ROY-687)"
+      }
+    }
+  }
+}

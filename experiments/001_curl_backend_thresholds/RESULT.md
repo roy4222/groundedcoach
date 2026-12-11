@@ -23,9 +23,9 @@ Agreement alone is not the goal: two backends that never fire also agree 100 %.
 | date | TBD |
 | commit | TBD |
 
-Inputs: the 9 midterm CC BY clips used by ROY-670 (list in `docs/standards/SOURCES.md`; not in the repo).
-Pose backends: MediaPipe full (default) and MoveNet Thunder. `conf_min` stays 0.3 for MediaPipe (ROY-670).
-Changing `conf_min` is out of scope for this page unless the PM approves it; it would also need all three ROY-670 tables re-run.
+Inputs: the 9 midterm CC BY clips used by ROY-670 (list in `docs/standards/SOURCES.md`; not in the repo),
+and the fixed test clip (`GC_FIXED_CLIP`; private, never named in the repo).
+Pose backends: MediaPipe full (default), MediaPipe heavy, MoveNet Thunder. MediaPipe `conf_min` starts at 0.3 (ROY-670).
 
 Command(s), copied exactly when run:
 
@@ -66,6 +66,18 @@ No hostnames, user names or video files.
    Below that, a changed value stays `proposed`. This page then says "insufficient sample" and draws no conclusion.
    PM confirmed this on 2026-12-11 (ROY-714 comment 15b9a351). `counting/calibration.py` rejects `calibrated` with `n` < 20.
 
+**MediaPipe `conf_min` per model (PM 2026-12-11, moved here from ROY-687, comment 3cfb5448).**
+
+- Record: `src/groundedcoach/vision/backends/calibration.json`, one entry per model (`mediapipe` for full/lite, `mediapipe_heavy`).
+  `conf_min` belongs to the pose model and is shared by every exercise. After ROY-684, the backend's value overrides `rules.json` `counter.conf_min`.
+- Ground truth: human rep counts. That is the fixed test clip (6 reps, confirmed by Boss 2026-12-11), plus the 9 CC BY clips if ROY-712 has human counts.
+  `n` = the number of human-counted reps used. The fixed clip alone is 6 reps, so the value stays `proposed`.
+- Known numbers (ROY-670 / ROY-687, Mac mini):
+  - Fixed clip: heavy counts 4 reps at 0.3 and 6 at 0.2; full counts 8 at both (5 with ROY-687's set bounds).
+  - 9 clips, full: counts are identical at 0.2 and 0.3. Table 2 trunk_swing drops from 80 % to 76 % at 0.2.
+- Do not change the default model or the default `conf_min` to reach 6 reps (PM).
+- Any value change re-runs all three ROY-670 tables (counts, rule agreement, view ratios), before and after.
+
 **Re-running ROY-670 table 2.**
 
 - Agreement counts aligned reps where both backends judged the rule.
@@ -91,6 +103,15 @@ Hits against ground truth (labelled reps the backend judged; `unclear` and not-a
 | elbow_flare | MoveNet Thunder | TBD | TBD | 0.35 | TBD | TBD | TBD |
 
 elbow_flare labels on the 8 kimmerle reps (not applicable, 3/4 view): TBD.
+
+MediaPipe `conf_min` (rep counts vs human counts; all three ROY-670 tables re-run for every value tried):
+
+| Model | conf_min | Fixed clip reps (truth 6) | 9 clips: reps within 1 of truth | Table 2 lowest curl agreement (%) | value_status | Notes |
+|---|---|---|---|---|---|---|
+| mediapipe heavy | 0.3 | 4 (ROY-687) | TBD | TBD | proposed | TBD |
+| mediapipe heavy | 0.2 | 6 (ROY-687) | TBD | TBD | TBD | TBD |
+| mediapipe full | 0.3 | 8, or 5 with set bounds (ROY-687) | TBD | 80 (ROY-670) | proposed | TBD |
+| mediapipe full | 0.2 | 8, or 5 with set bounds (ROY-687) | TBD | 76 (ROY-670) | TBD | TBD |
 
 Raw files: `labels.csv`, per-rep feature CSVs per backend — TBD.
 

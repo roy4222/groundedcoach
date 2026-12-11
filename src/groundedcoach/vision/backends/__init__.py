@@ -27,7 +27,7 @@ class PoseBackend(Protocol):
 
     name: str  # 寫進 session.model.pose，例如 movenet_thunder
     view_thresholds: ViewThresholds  # 這個後端的正面與側面比值門檻
-    conf_min: float  # 這個後端自己的關節可信門檻
+    conf_min: float  # 這個後端自己的關節可信門檻；建構時用 vision.calibration.backend_conf_min 取（ROY-714）
 
     def process(self, rgb_frame: np.ndarray, frame_idx: int, t_sec: float) -> FramePose:
         """一幀 RGB（H, W, 3）uint8 → FramePose；人物鎖定與平滑都在後端裡。"""

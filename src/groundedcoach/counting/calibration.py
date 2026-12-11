@@ -103,6 +103,11 @@ def _check_backend(tag: str, fc: dict, entry: Any) -> list[str]:
     return problems
 
 
+def check_backend_entry(tag: str, entry: Any) -> list[str]:
+    """一筆沒有 or 條件的後端門檻（vision/calibration.py 的 conf_min 也用）。"""
+    return _check_backend(tag, {}, entry)
+
+
 def validate_calibration(data: Any, rules: ExerciseRules, where: str) -> list[str]:
     """回傳問題清單（空＝合法）。也檢查和 rules.json 對得上（版本、規則順序、提案值）。"""
     if not isinstance(data, dict):
