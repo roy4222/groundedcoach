@@ -3,9 +3,9 @@
 
 Pose inference runs once per (video, backend); the recorded poses are replayed so "before" and
 "after" count exactly the same keypoints through the product flow (pipeline.analyze_video).
-"Before" uses a temporary copy of the exercises folder with squat's side_policy set back to
-"best"; "after" uses the repo's rules. Curl rules use "min" and are not touched, so curl rows
-must come out identical (that is a check, not a result).
+"Before" passes analyze_video(rules=...) a copy of the repo rules with squat's side_policy set
+back to "best"; "after" uses the repo's rules as they are. Curl rules use "min" and are not
+touched, so curl rows must come out identical (that is a check, not a result).
 
   uv run python experiments/D2b_squat_side/run.py --videos $GC_VIDEO_DIR \
       --backends mediapipe,movenet [--exercise squat] [--out experiments/D2b_squat_side/raw]
@@ -21,17 +21,17 @@ error (one line, no traceback; the rows finished so far are still written to cou
 from __future__ import annotations
 
 import argparse
+import copy
 import csv
 import dataclasses
-import json
 import os
-import shutil
 import sys
 import tempfile
 from collections import Counter
 from pathlib import Path
 
 from groundedcoach.config import Settings
+from groundedcoach.counting.rules import ExerciseRules, load_exercise
 from groundedcoach.errors import GCError
 from groundedcoach.pipeline import analyze_video
 from groundedcoach.schema import FramePose
@@ -110,14 +110,12 @@ class Replay:
         """Nothing to free."""
 
 
-def before_exercises(src: Path, dst: Path) -> Path:
-    """Copy of the exercises folder with squat's side_policy put back to "best"."""
-    shutil.copytree(src, dst, ignore=shutil.ignore_patterns("__pycache__"))
-    p = dst / "squat" / "rules.json"
-    data = json.loads(p.read_text(encoding="utf-8"))
-    data["counter"]["side_policy"] = BEFORE_POLICY
-    p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    return dst
+def before_rules(after: ExerciseRules) -> ExerciseRules:
+    """The repo rules with squat's side_policy put back to "best" (other exercises unchanged)."""
+    rules = copy.deepcopy(after)
+    if rules.exercise == "squat":
+        rules.counter["side_policy"] = BEFORE_POLICY
+    return rules
 
 
 def _summary(res) -> tuple[int, int, str]:
@@ -130,22 +128,20 @@ def _summary(res) -> tuple[int, int, str]:
     )
 
 
-def run_one(video: Path, exercise: str, backend: str, base: Settings, ex_before: Path, a) -> dict:
+def run_one(video: Path, exercise: str, backend: str, base: Settings, a) -> dict:
+    rules_after = load_exercise(exercise, base.exercises_dir)
+    rules_before = before_rules(rules_after)
     fps = probe(video).fps
     rec = Recorder(make_backend(backend, settings=load_pose_settings(base), fps=fps))
     try:
         before = analyze_video(
-            video,
-            exercise,
-            settings=dataclasses.replace(base, exercises_dir=ex_before),
-            pose_model=rec,
-            max_fps=a.max_fps,
+            video, exercise, settings=base, backend=rec, rules=rules_before, max_fps=a.max_fps
         )
     finally:
         rec.close()
-    after = analyze_video(video, exercise, settings=base, pose_model=Replay(rec), max_fps=a.max_fps)
-    rules_after = json.loads((base.exercises_dir / exercise / "rules.json").read_text("utf-8"))
-    rules_before = json.loads((ex_before / exercise / "rules.json").read_text("utf-8"))
+    after = analyze_video(
+        video, exercise, settings=base, backend=Replay(rec), rules=rules_after, max_fps=a.max_fps
+    )
     cb, rb, sb = _summary(before)
     ca, ra, sa = _summary(after)
     return {
@@ -154,11 +150,11 @@ def run_one(video: Path, exercise: str, backend: str, base: Settings, ex_before:
         "backend": backend,
         "model_pose": after.session["model"]["pose"],
         "frames": len(rec.poses),
-        "policy_before": rules_before["counter"]["side_policy"],
+        "policy_before": rules_before.counter["side_policy"],
         "counted_before": cb,
         "rejected_before": rb,
         "sides_before": sb,
-        "policy_after": rules_after["counter"]["side_policy"],
+        "policy_after": rules_after.counter["side_policy"],
         "counted_after": ca,
         "rejected_after": ra,
         "sides_after": sa,
@@ -205,11 +201,10 @@ def main(argv: list[str] | None = None) -> int:
     error = None
     with tempfile.TemporaryDirectory(prefix="gc-d2b-side-") as tmp:
         base = dataclasses.replace(Settings(), runs_dir=Path(tmp) / "runs")
-        ex_before = before_exercises(base.exercises_dir, Path(tmp) / "exercises_before")
         try:
             for ex, rel in todo:
                 for be in [b.strip() for b in a.backends.split(",") if b.strip()]:
-                    r = run_one(root / rel, ex, be, base, ex_before, a)
+                    r = run_one(root / rel, ex, be, base, a)
                     print(
                         f"{r['video']} {r['model_pose']}: {r['counted_before']} -> {r['counted_after']}",
                         flush=True,

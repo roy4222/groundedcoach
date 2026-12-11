@@ -11,13 +11,13 @@ from __future__ import annotations
 
 import json
 import math
-import shutil
 from pathlib import Path
 
 import cv2
 import numpy as np
 import pytest
 
+from groundedcoach.analysis import FrameProcessor
 from groundedcoach.config import EXERCISES_DIR, Settings
 from groundedcoach.counting.features import (
     DEFAULT_SIDE_CONF_MARGIN,
@@ -229,11 +229,11 @@ def test_movenet_like_deepest_same_as_best():
     assert n_min > REPS  # 這就是不直接改用 "min" 的原因
 
 
-# ---- 走產品流程 analyze_video（姿勢後端換成回放合成關鍵點）----
+# ---- 走產品流程：ROY-684 的逐幀核心 FrameProcessor 與 analyze_video（姿勢後端換成回放）----
 
 
 class ReplayBackend:
-    """照 PoseBackend 的介面回放一串 FramePose；conf_min 照 ROY-684 會改讀後端的值。"""
+    """照 PoseBackend 的介面回放一串 FramePose；FrameProcessor 用後端的 conf_min（ROY-684）。"""
 
     name = "replay_mediapipe_like"
     view_thresholds = DEFAULT_VIEW_THRESHOLDS
@@ -262,24 +262,28 @@ def _video(path: Path, n_frames: int) -> Path:
     return path
 
 
-def _exercises_with(root: Path, policy: str) -> Path:
-    """複製一份動作資料夾，只把深蹲的 side_policy 換掉（改前／改後用同一份程式比）。"""
-    d = root / "exercises"
-    shutil.copytree(EXERCISES_DIR, d, ignore=shutil.ignore_patterns("__pycache__"))
-    p = d / "squat" / "rules.json"
-    data = json.loads(p.read_text(encoding="utf-8"))
-    data["counter"]["side_policy"] = policy
-    p.write_text(json.dumps(data), encoding="utf-8")
-    return d
+@pytest.mark.parametrize(("policy", "want"), [(None, REPS), ("best", 0)])
+def test_frame_processor_mediapipe_like(policy, want):
+    """即時模式也走這條：一幀一幀 push，不經過影片檔。"""
+    poses = mediapipe_like()
+    proc = FrameProcessor("squat", _rules(policy), ReplayBackend(poses), observers=(), rep_gates=())
+    blank = np.zeros((H, W, 3), np.uint8)
+    outs = [proc.push(blank, p.frame_idx, p.t_sec) for p in poses]
+    reps = [o.rep for o in outs if o.rep is not None and o.rep.counted]
+    assert len(reps) == want
+    if policy is None:
+        bottom = min(outs, key=lambda o: o.value if o.value is not None else 999.0)
+        assert bottom.side == "left" and bottom.value == pytest.approx(69.0, abs=0.5)
 
 
 @pytest.mark.parametrize(("policy", "want"), [(None, REPS), ("best", 0)])
 def test_pipeline_mediapipe_like(tmp_path, policy, want):
     poses = mediapipe_like()
     video = _video(tmp_path / "squat.mp4", len(poses))
-    kw = {"exercises_dir": _exercises_with(tmp_path, policy)} if policy else {}
-    settings = Settings(data_dir=tmp_path, runs_dir=tmp_path / "runs", pose_model="fake", **kw)
-    res = analyze_video(video, "squat", settings=settings, pose_model=ReplayBackend(poses))
+    settings = Settings(data_dir=tmp_path, runs_dir=tmp_path / "runs", pose_model="fake")
+    res = analyze_video(
+        video, "squat", settings=settings, backend=ReplayBackend(poses), rules=_rules(policy)
+    )
     s = res.session
     assert s["summary"]["reps_counted"] == want
     if policy is None:
