@@ -85,6 +85,7 @@ def test_builtin_plugins_load():
         "bent_over_row",
         "bicep_curl",
         "goblet_squat",
+        "lateral_raise",
         "shoulder_press",
         "squat",
     ]
@@ -109,6 +110,7 @@ def test_new_exercise_is_just_a_folder(toy_dir):
         "bent_over_row",
         "bicep_curl",
         "goblet_squat",
+        "lateral_raise",
         "shoulder_press",
         "squat",
     ]
