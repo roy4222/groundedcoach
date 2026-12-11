@@ -8,20 +8,25 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sys
 import threading
+import time
+import types
 
 import pytest
 
+from groundedcoach.config import Settings
+from groundedcoach.counting.rules import load_exercise
 from groundedcoach.errors import GCError
 from groundedcoach.stream import engine as engine_mod
-from groundedcoach.stream.engine import LiveCountEngine
+from groundedcoach.stream.engine import CUE_POLICY_MODULE, LiveCountEngine
 from groundedcoach.stream.engine import session as session_mod
 from groundedcoach.stream.engine.finalize import ReportUnavailable
 from groundedcoach.stream.engine.session import LiveSet
 from tests.stream_engine.c1f import assert_c1f, event_problems
-from tests.stream_engine.fakes import FakeLiveContext, feed, stop
+from tests.stream_engine.fakes import FakeLiveContext, Frame, feed, stop
 from tests.stream_engine.helpers import FakeReports, make_engine, run_live, saved_sessions
-from tests.stream_engine.synth import curl_frames, empty_frames
+from tests.stream_engine.synth import AngleImageBackend, curl_frames, empty_frames
 
 END_SET = {"type": "end_set"}
 
@@ -111,8 +116,8 @@ def test_timing_is_counted_from_ctx_t0_like_the_event_t(runs_dir):
         assert 0 <= tm["t_recv"] <= tm["t_pose_done"] <= tm["t_emit"], tm
         assert abs(tm["t_emit"] - e["t"]) < 0.05, (tm, e["t"])
     # t_recv 就是那一幀收到的時間減掉 t0
-    recv = {round(f.t_recv - ctx.t0, 4) for f in ctx.taken}
-    assert all(round(e["timing"]["t_recv"], 4) in recv for e in reps)
+    recv = {round(f.t_recv - ctx.t0, 3) for f in ctx.taken}
+    assert all(e["timing"]["t_recv"] in recv for e in reps)
 
 
 # ---------------------------------------------------------------- stats、error
@@ -221,7 +226,8 @@ def test_report_keeps_going_after_the_live_session_is_stopped(runs_dir):
 
 
 def test_stop_while_a_rep_is_being_counted_still_announces_it(runs_dir, monkeypatch):
-    """取消時工作執行緒正好算完一下：那一下照樣送 rep_counted，set_end 的 count 對得上。"""
+    """取消時工作執行緒正好算完一下：那一下照樣送 rep_counted，set_end 的 count 對得上。
+    等工作執行緒的這段時間，事件迴圈不能被卡住（同一個迴圈還有 API、其他連線）。"""
     reached, release = threading.Event(), threading.Event()
     real = LiveSet._push
 
@@ -241,11 +247,22 @@ def test_stop_while_a_rep_is_being_counted_still_announces_it(runs_dir, monkeypa
         feeder = asyncio.create_task(feed(ctx, _reps(3), 30))
         assert await asyncio.to_thread(reached.wait, 20)
         feeder.cancel()
-        threading.Timer(0.2, release.set).start()
-        await stop(ctx, task)
-        return ctx
+        ticks: list[float] = []
 
-    ctx = asyncio.run(go())
+        async def ticker():
+            while True:
+                ticks.append(time.monotonic())
+                await asyncio.sleep(0.01)
+
+        tick_task = asyncio.create_task(ticker())
+        threading.Timer(0.3, release.set).start()
+        await stop(ctx, task)
+        tick_task.cancel()
+        ticks.append(time.monotonic())  # 收尾期間一次都沒跑到的話，間隔就是整段收尾時間
+        return ctx, max(b - a for a, b in zip(ticks, ticks[1:], strict=False))
+
+    ctx, max_gap = asyncio.run(go())
+    assert max_gap < 0.15, f"收尾時事件迴圈被卡了 {max_gap:.2f} 秒"
     assert [e["count"] for e in ctx.of_type("rep_counted")] == [1, 2, 3]
     end = _only(ctx, "set_end")
     assert (end["reason"], end["count"]) == ("closed", 3)
@@ -286,6 +303,59 @@ def test_stop_while_saving_still_sends_set_end_once(runs_dir, monkeypatch):
     assert saves == [end["session_id"]] and len(saved_sessions(runs_dir)) == 1
     assert reports.finished == [end["session_id"]]
     assert_c1f(ctx.events)
+
+
+def test_stop_when_saving_fails_logs_and_does_not_retry(runs_dir, monkeypatch, caplog):
+    """按停止時存檔失敗：只記 log，不再試（C1f 在 closed 前沒有可送的；已知限制）。"""
+    writes: list[str] = []
+
+    def broken_write(session, runs_dir):
+        writes.append(session["session_id"])
+        raise OSError("disk full")
+
+    monkeypatch.setattr(session_mod, "write_session", broken_write)
+    engine = make_engine(runs_dir, set_end_sec=60)
+    with caplog.at_level(logging.ERROR, logger=engine_mod.__name__):
+        ctx = asyncio.run(run_live(engine, [("frames", (_reps(2), 30))]))
+    assert ctx.types()[-2:] == ["rep_counted", "closed"]
+    assert len(writes) == 1 and "disk full" in caplog.text
+
+
+def test_live_set_takes_no_frames_after_seal_but_can_still_be_saved(runs_dir):
+    """seal 之後還在排隊的 push 會被擋掉（不會多算一下），存檔照常；重複存只寫一次。"""
+    app = Settings(data_dir=runs_dir.parent, runs_dir=runs_dir)
+    rules = load_exercise("bicep_curl", app.exercises_dir)
+    cur = LiveSet(index=1, exercise="bicep_curl", rules=rules, backend=AngleImageBackend(),
+                  app_settings=app, opened=True)  # fmt: skip
+    frame = Frame(t_recv=time.monotonic(), bgr=_reps(1)[0])
+    cur.push(frame)
+    cur.seal()
+    with pytest.raises(GCError, match="no more frames"):
+        cur.push(frame)
+    cur.save("demo_live")
+    cur.save("demo_live")
+    assert [p.stem for p in saved_sessions(runs_dir)] == [cur.session_id]
+
+
+def test_bad_cues_suppressed_from_the_cue_policy_is_dropped_not_sent(runs_dir, monkeypatch, caplog):
+    """插槽給的 cues_suppressed 不合 C1f（手機會整則擋掉 set_end）：送空陣列並記 log。"""
+
+    class BadPolicy:
+        def on_rep(self, row, now):
+            return []
+
+        def on_set_end(self):
+            return {"cues_suppressed": [{"rule_id": "trunk_swing", "reason": "late", "reps": [9]}]}
+
+    mod = types.ModuleType(CUE_POLICY_MODULE)
+    mod.create = lambda ctx: BadPolicy()
+    monkeypatch.setitem(sys.modules, CUE_POLICY_MODULE, mod)
+    engine = make_engine(runs_dir, set_end_sec=60)
+    steps = [("frames", (_reps(2), 30)), ("control", END_SET), ("wait", 0.3)]
+    with caplog.at_level(logging.WARNING, logger=engine_mod.__name__):
+        ctx = asyncio.run(run_live(engine, steps))
+    assert _only(ctx, "set_end")["cues_suppressed"] == []
+    assert "cues_suppressed" in caplog.text
 
 
 # ---------------------------------------------------------------- 整段時間軸、入口

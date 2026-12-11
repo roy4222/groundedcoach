@@ -150,9 +150,9 @@ def test_cue_policy_gets_detection_time_as_now(runs_dir, fake_cue_module):
     (policy,) = _RecordingPolicy.instances
     reps = ctx.of_type("rep_counted")
     # now 是 monotonic 原值（和 t_recv 同一個時鐘）；timing 是從 ctx.t0 起算
-    assert [round(n - ctx.t0, 4) for n in policy.nows] == [e["timing"]["t_pose_done"] for e in reps]
+    assert [round(n - ctx.t0, 3) for n in policy.nows] == [e["timing"]["t_pose_done"] for e in reps]
     for now, e in zip(policy.nows, reps, strict=True):
-        assert e["timing"]["t_recv"] <= round(now - ctx.t0, 4) <= e["timing"]["t_emit"]
+        assert e["timing"]["t_recv"] <= round(now - ctx.t0, 3) <= e["timing"]["t_emit"]
 
 
 def test_cue_policy_errors_do_not_stop_counting(runs_dir, monkeypatch):

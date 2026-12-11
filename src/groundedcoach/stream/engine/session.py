@@ -5,8 +5,9 @@
   - 這一組「開始了沒」：第一組從場次一開始就算；之後的組要等第一下算進去才算開始
     （休息時手機再送一次 end_set，不會變成一個空組）；
   - 存檔：finish → write_session（原子寫入 $GC_RUNS_DIR/sessions/<session_id>.json）。
-push、save、discard 會在工作執行緒裡跑（姿勢分析很重）；引擎被取消時，工作執行緒裡的那一個還在跑，
-所以三個都拿同一把鎖，存了或丟了之後不能再 push，save 重複呼叫只寫一次（settle 用來等它們做完）。
+push、save、discard 會在工作執行緒裡跑（姿勢分析很重）；引擎被取消時，工作執行緒裡的那一個還在跑
+（或還在排隊），所以都拿同一把鎖：seal 之後、存了或丟了之後不能再 push；save 重複呼叫只寫一次，
+存失敗過就不再試（FrameProcessor 可能已經 finish 一半）。
 """
 
 from __future__ import annotations
@@ -54,7 +55,9 @@ class LiveSet:
         self.app_settings = app_settings
         self.opened = opened
         self.closed = False  # 已經存了或丟了：之後不能再 push
+        self.sealed = False  # 不再收幀（引擎被取消）：之後不能再 push，還能存或丟
         self.saved = False  # session 已寫檔
+        self.save_failed = False
         self._lock = threading.Lock()  # push、save、discard 不能同時碰 FrameProcessor 與關鍵幀
         self.counted = 0
         self.n_frames = 0
@@ -84,14 +87,15 @@ class LiveSet:
     def push(self, frame) -> FrameOutput:
         """一幀 → FrameOutput（在工作執行緒裡跑：解碼、轉 RGB、姿勢、計次）。"""
         with self._lock:
-            if self.closed:
-                raise GCError(f"live set {self.session_id} is already saved or discarded")
+            if self.closed or self.sealed:
+                raise GCError(f"live set {self.session_id} takes no more frames")
             return self._push(frame)
 
-    def settle(self) -> None:
-        """等工作執行緒裡進行中的 push、save 做完（引擎被取消時用：之後 counted、saved 才是最終值）。"""
+    def seal(self) -> None:
+        """不再收幀（引擎被取消時用）：等進行中的 push、save 做完，還在排隊的 push 之後會被擋掉；
+        之後 counted、saved 就是最終值。"""
         with self._lock:
-            pass
+            self.sealed = True
 
     def _push(self, frame) -> FrameOutput:
         rgb = cv2.cvtColor(frame.as_bgr(), cv2.COLOR_BGR2RGB)
@@ -111,8 +115,14 @@ class LiveSet:
         """組 session 並寫檔（寫檔前 assert_no_image）。已經存過就不再寫。之後這一組不能再 push。"""
         with self._lock:
             if not self.saved:
-                res = self.proc.finish(live_source(), self.last_t, user_id=user_id)
-                write_session(res.session, self.app_settings.runs_dir)
+                if self.save_failed:
+                    raise GCError(f"live set {self.session_id}: an earlier save failed")
+                try:
+                    res = self.proc.finish(live_source(), self.last_t, user_id=user_id)
+                    write_session(res.session, self.app_settings.runs_dir)
+                except BaseException:
+                    self.save_failed = True
+                    raise
                 self.saved = True
             self.closed = True
 
