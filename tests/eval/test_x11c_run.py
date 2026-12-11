@@ -122,12 +122,37 @@ def test_video_level_prf():
         row(session_id="good2", label="good", flagged=False, p_yes=0.1),
         row(session_id="cc", category="midterm_cc", label="", flagged=True),  # 不算
     ]
-    got = M.video_prf(rows, "trunk_swing")
+    # 答案從跑成功的 Mendeley 影片來：bad3、good3 沒有任何列（沒數到下），也要算，算「沒被標」
+    videos = {"bad1": "bad", "bad2": "bad", "bad3": "bad",
+              "good1": "good", "good2": "good", "good3": "good"}  # fmt: skip
+    got = M.video_prf(rows, "trunk_swing", videos)
     r, m = got["rule"], got["model"]
-    assert (r["tp"], r["fp"], r["fn"], r["n_bad"], r["n_good"]) == (1, 1, 1, 2, 2)
-    assert r["precision"] == 0.5 and r["recall"] == 0.5 and r["f1"] == 0.5
-    assert (m["tp"], m["fp"], m["fn"]) == (1, 0, 1) and m["precision"] == 1.0
-    assert M.video_prf([row(category="midterm_cc")], None) is None
+    assert (r["tp"], r["fp"], r["fn"], r["n_bad"], r["n_good"]) == (1, 1, 2, 3, 3)
+    assert r["precision"] == 0.5 and r["recall"] == 1 / 3
+    assert (m["tp"], m["fp"], m["fn"]) == (1, 0, 2) and m["precision"] == 1.0
+    assert M.video_prf(rows, None, {}) is None
+    # 這批列都沒有模型結果 ⇒ 模型那欄空著，不是 0
+    no_model = [replace(x, has_model=False, p_yes=None) for x in rows]
+    assert M.video_prf(no_model, None, videos)["model"] is None
+
+
+def test_mendeley_videos_come_from_records():
+    def rec(sid, cat, label, ex="squat"):
+        return col.Record(sid, col.Sample(f"{sid}.mp4", ex, cat, label=label),
+                          {}, {"exercise": ex}, {}, False)  # fmt: skip
+
+    recs = [rec("a", "mendeley", "bad"), rec("b", "mendeley", "good"), rec("c", "midterm_cc", "")]
+    assert M.mendeley_videos(recs) == {"a": ("squat", "bad"), "b": ("squat", "good")}
+
+
+def test_limit_per_group_keeps_each_stratum():
+    S = col.Sample
+    mend = [S(f"{ex}{q}{i}.mp4", ex, "mendeley", label=q)
+            for ex in ("squat", "bicep_curl") for q in ("good", "bad") for i in range(3)]  # fmt: skip
+    got = M.limit_per_group(mend, 1, lambda s: (s.exercise, s.label))
+    assert [s.video for s in got] == ["squatgood0.mp4", "squatbad0.mp4",
+                                      "bicep_curlgood0.mp4", "bicep_curlbad0.mp4"]  # fmt: skip
+    assert M.limit_per_group(mend, None, lambda s: s.category) == mend
 
 
 def test_mendeley_samples_exclude_duplicates_and_failures(tmp_path):
@@ -169,6 +194,13 @@ def test_clef_flash_without_provider_lock_is_excluded(tmp_path):
         {"session_id": "s", "model": "cloudflare/clef-flash", "upstream": "DeepInfra"},
         {"session_id": "s", "model": "cloudflare/clef-flash", "upstream": "Cloudflare [cache]"},
         {"session_id": "s", "model": "google/gemini-decision-1", "upstream": "Google"},
+        # 備援、快取的尾巴都拿掉；沒有供應商的不算一家
+        {
+            "session_id": "s",
+            "model": "cloudflare/clef-flash",
+            "upstream": "DeepInfra [fallback from google/gemini-decision-1] [cache]",
+        },
+        {"session_id": "s", "model": "cloudflare/clef-flash", "upstream": None},
     ]
     (run / "judge_calls.jsonl").write_text("\n".join(json.dumps(c) for c in calls))
     st = M.clef_status(run)

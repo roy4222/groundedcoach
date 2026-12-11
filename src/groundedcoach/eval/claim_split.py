@@ -3,15 +3,17 @@
 只用固定規則，不用語言模型，同一段文字切幾次都一樣（句子、編號、類型、數字都相同）：
 
 1. 先照換行切。每行去掉 Markdown 標題（#）、引用（>）、清單符號（-、*、+、•、1.、1)、1、），
-   再去掉粗體／斜體／程式碼記號（**、__、`）。
-2. 一行再照句號切：英文 . ! ? 後面接空白才切（小數點 7.2、縮寫 e.g. 不切）；
+   再去掉粗體／斜體／程式碼記號（* 和 _ 連在字的頭尾才算，例 **好**、*好*、__好__；`）。
+   字中間的 _（snake_case）、算式的 *（3 * 4、2*3）不動。
+2. 一行再照句號切：英文 . ! ? 後面接空白才切（小數點 7.2、縮寫 e.g.、(e.g. 不切）；
    中文 。！？ 一律切；英文 ! ? 後面直接接中文也切。分號不切。
 3. 丟掉沒有字母、數字、中文的片段（例：---）；丟掉標題（Markdown 標題行，或以冒號結尾、
    不超過 6 個英文字或 12 個中文字的片段，例「Form:」）。
 4. 其餘每段是一句，依出現順序編號 s1、s2…
 5. 類型照 TYPE_RULES 的順序找關鍵字，第一個中的就是：稱讚字（encouragement，和 C6 同一張表）→
    count → safety → tempo → form → encouragement；都沒中是 other（查核不要求證據，只跑看不到的項目）。
-6. 數字：句中所有阿拉伯數字（含小數、負號），照出現順序。
+6. 數字：句中所有阿拉伯數字（含小數；負號只認前面不是字母數字的 -），照出現順序。
+   中文緊接的數字也算（你做了6下 → 6）；3x10 → 3、10；3-5 → 3、5。
 
 類型規則會直接影響攔截率（查核項依類型決定要不要證據），所以結果頁要把 `describe_rules()` 印出來。
 """
@@ -27,13 +29,19 @@ _CJK = r"㐀-鿿豈-﫿"
 _HEADING_LINE = re.compile(r"^\s*#{1,6}\s+")
 _QUOTE = re.compile(r"^\s*>+\s*")
 _LIST_MARK = re.compile(r"^\s*(?:[-*+•·●▪]\s+|\d{1,3}[.)]\s+|\d{1,3}、\s*|[(（]\d{1,3}[)）]\s*)")
-_EMPHASIS = re.compile(r"\*\*|__|`")
+# * 和 _：前面不是英數字、後面接字（開頭）；或前面是字、後面不是英數字（結尾）。
+_EMPHASIS = re.compile(r"(?<![A-Za-z0-9])[*_]+(?=\S)|(?<=\S)[*_]+(?![A-Za-z0-9])|`")
 # 英文句尾：. ! ? （可帶引號或括號）後面接空白；或 ! ? 後面直接接中文。中文句尾一律切。
 _EN_END = re.compile(rf"[.!?]+[\"'”’)\]]*(?=\s)|[!?]+(?=[{_CJK}])")
 _ZH_END = re.compile(r"[。！？]+[」』”’）)]*")
 _ABBREVIATIONS = ("e.g.", "i.e.", "vs.", "approx.", "etc.", "mr.", "ms.", "dr.")
+_ABBREV_END = re.compile(
+    r"(?<![A-Za-z])(?:" + "|".join(re.escape(a[:-1]) for a in _ABBREVIATIONS) + r")\.$",
+    re.IGNORECASE,
+)
 _HAS_CONTENT = re.compile(rf"[A-Za-z0-9{_CJK}]")
-_NUMBER = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?")
+# 前面不是數字或小數點（中文、x、- 後面的數字都算）；負號前面要不是英數字（3-5 不是 -5）。
+_NUMBER = re.compile(r"(?<![0-9.])(?:(?<![A-Za-z0-9])-)?\d+(?:\.\d+)?")
 HEADING_MAX_WORDS = 6
 HEADING_MAX_CJK = 12
 
@@ -218,8 +226,7 @@ def _clean_line(line: str) -> tuple[str, bool]:
 
 
 def _ends_with_abbreviation(piece: str) -> bool:
-    low = piece.lower()
-    return any(low.endswith(" " + a) or low == a for a in _ABBREVIATIONS)
+    return _ABBREV_END.search(piece) is not None
 
 
 def _split_line(line: str) -> list[str]:
@@ -307,14 +314,16 @@ def describe_rules() -> str:
         "Sentence split (fixed rules, no language model):",
         "",
         "1. Split on line breaks. Drop Markdown headings (`#`), quotes (`>`), list markers "
-        "(`-`, `*`, `+`, `•`, `1.`, `1)`, `1、`) and emphasis (`**`, `__`, backticks).",
+        "(`-`, `*`, `+`, `•`, `1.`, `1)`, `1、`) and emphasis (`*`/`_` at the start or end of a "
+        "word, e.g. `**good**`, `*good*`; backticks). `_` inside a word and `*` in `3 * 4` stay.",
         "2. Split each line after `.`, `!`, `?` followed by a space (not decimals like 7.2, "
         f"not {', '.join(_ABBREVIATIONS)}), after `。！？`, and after `!`/`?` followed by Chinese. "
         "Semicolons do not split.",
         "3. Drop pieces with no letter, digit or Chinese character, and headings "
         f"(ending with a colon, at most {HEADING_MAX_WORDS} English words or {HEADING_MAX_CJK} "
         "Chinese characters).",
-        "4. Number the rest s1, s2, … in order. Numbers = every Arabic number in the sentence.",
+        "4. Number the rest s1, s2, … in order. Numbers = every Arabic number in the sentence, "
+        "also right after Chinese (`做了6下` → 6); `3x10` → 3, 10; `3-5` → 3, 5.",
         "",
         "Sentence type = the first rule below whose keyword matches (English: case-insensitive, "
         "whole word; Chinese: substring). No match = `other` (the verifier asks no evidence, "

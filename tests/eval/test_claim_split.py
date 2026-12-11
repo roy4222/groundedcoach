@@ -73,6 +73,16 @@ def test_split_points_and_cleanup():
         ("Summary:\nRep count: 6 reps total.", ["Rep count: 6 reps total."]),
         ("", []),
         ("   \n\n---\n***", []),
+        # 括號裡的縮寫不切
+        (
+            "Brace first (e.g. tighten the core) then lift.",
+            ["Brace first (e.g. tighten the core) then lift."],
+        ),
+        ("Compare left vs. right. Then rest.", ["Compare left vs. right.", "Then rest."]),
+        # 單個 * 和 _ 的強調也拿掉；字中間的 _、算式的 * 不動
+        ("Keep a *tight* core. _Slowly_ lower.", ["Keep a tight core.", "Slowly lower."]),
+        ("Set rep_count to 3 * 4 or 2*3.", ["Set rep_count to 3 * 4 or 2*3."]),
+        ("做得*很*好。", ["做得很好。"]),
     ],
 )
 def test_split_rules(text, expected):
@@ -118,6 +128,21 @@ def test_numbers_in_order():
     assert numbers("rep 3 at 34 degrees, -2.5 then 0.74") == [3, 34, -2.5, 0.74]
     assert isinstance(numbers("6 reps")[0], int)
     assert numbers("no digits") == []
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("你做了6下", [6]),  # 中文緊接數字
+        ("第2下的手肘", [2]),
+        ("3x10 reps", [3, 10]),
+        ("3-5 reps", [3, 5]),  # 範圍不是負數
+        ("-5 degrees", [-5]),
+        ("rep 7.2", [7.2]),
+    ],
+)
+def test_numbers_edge_cases(text, expected):
+    assert numbers(text) == expected
 
 
 def test_to_claim_is_a_midterm_claim_without_evidence():

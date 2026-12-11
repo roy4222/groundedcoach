@@ -33,6 +33,7 @@ import json
 import random
 import sys
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -67,9 +68,12 @@ from groundedcoach.verifier.rules_verifier import verify_claim  # noqa: E402
 RAW = HERE / "raw"
 RESULT = HERE / "RESULT.md"
 LABELS = REPO_ROOT / "eval" / "labels" / "system1_claims.csv"
+PRIVATE_LABELS = "system1_claims.csv"  # Boss 的句子：raw/<run>/private/ 底下，不進 repo
 LABEL_FIELDS = ("sentence_id", "session_id", "sentence", "is_wrong", "error_type", "annotator")
 BEGIN = "<!-- X11b:BEGIN run.py 產生，不要手改 -->"
 END = "<!-- X11b:END -->"
+BOSS_BEGIN = "<!-- X11b-BOSS:BEGIN run.py 有私有資料時才更新 -->"
+BOSS_END = "<!-- X11b-BOSS:END -->"
 NO_EVIDENCE = "evidence_unsupported"  # 只因為沒帶證據被擋（System 1 的 form／tempo 句一定會中）
 TYPE_DISAGREE = "(annotators disagree on type)"
 SPOTCHECK_N = 10
@@ -176,11 +180,20 @@ def read_labels(path: Path) -> dict[str, dict[str, Label]]:
     return dict(out)
 
 
-def label_problems(labels: dict[str, dict[str, Label]], sents: list[dict]) -> list[str]:
-    """標註對不上這一輪的句子（編號不存在，或句子原文不同）⇒ 列出來；有就不算表。"""
+def label_problems(
+    labels: dict[str, dict[str, Label]], sents: list[dict], private_ids: Iterable[str] = ()
+) -> list[str]:
+    """標註對不上這一輪的句子（編號不存在，或句子原文不同）⇒ 列出來；有就不算表。
+
+    private_ids：Boss 的句子編號。它們的標註要放 raw/<run>/private/（不進 repo），放錯檔另外講。
+    """
     by_id = {s["sentence_id"]: s for s in sents}
+    private = set(private_ids)
     probs = []
     for sid, per in sorted(labels.items()):
+        if sid in private:
+            probs.append(f"{sid}: 是 Boss 影片的句子，標註要放 raw/<run>/private/{PRIVATE_LABELS}")
+            continue
         if sid not in by_id:
             probs.append(f"{sid}: 這一輪沒有這一句")
             continue
@@ -337,6 +350,7 @@ def table2(records: list[Any]) -> dict[str, Any]:
             rec.sample.category,
             {
                 "sessions": 0,
+                "llm_fallback": 0,
                 "claims": 0,
                 "verified": 0,
                 "rewritten": 0,
@@ -347,6 +361,9 @@ def table2(records: list[Any]) -> dict[str, Any]:
             },
         )
         row["sessions"] += 1
+        if (rec.report.get("meta") or {}).get("llm_fallback"):
+            row["llm_fallback"] += 1  # 語言模型沒回、用內建訊息：不是 System 2 寫的，句子不算
+            continue
         claims = [c for c in rec.report.get("claims") or [] if isinstance(c, dict)]
         row["claims"] += len(claims)
         for c in claims:
@@ -523,6 +540,7 @@ def render(res: dict[str, Any]) -> str:
             [
                 "Source",
                 "Sessions",
+                "LLM fallback (not counted)",
                 "Outbound sentences",
                 "verified",
                 "rewritten",
@@ -534,6 +552,7 @@ def render(res: dict[str, Any]) -> str:
                 [
                     cat,
                     r["sessions"],
+                    r["llm_fallback"],
                     r["claims"],
                     r["verified"],
                     r["rewritten"],
@@ -543,7 +562,7 @@ def render(res: dict[str, Any]) -> str:
                 ]
                 for cat, r in t2.items()
             ]
-            or [["TBD"] * 8],
+            or [["TBD"] * 9],
         ),
     ]
     return "\n".join(out)
@@ -726,9 +745,13 @@ def compute(run_dir: Path, labels_path: Path, *, allow_fake: bool, exercises_dir
     if fake and not allow_fake:
         records = [r for r in records if not r.fake]
     public = [r for r in records if not r.private]
+    private = [r for r in records if r.private]
     sents = sentences_for(public, exercises_dir)
+    psents = sentences_for(private, exercises_dir)
     labels = read_labels(labels_path)
-    problems = label_problems(labels, sents)
+    problems = label_problems(labels, sents, (s["sentence_id"] for s in psents))
+    plabels = read_labels(run_dir / "private" / PRIVATE_LABELS)
+    problems += label_problems(plabels, psents)
     if problems:
         raise GCError("標註對不上這一輪的句子：\n  " + "\n  ".join(problems[:20]))
     t1 = table1(sents, labels)
@@ -744,10 +767,16 @@ def compute(run_dir: Path, labels_path: Path, *, allow_fake: bool, exercises_dir
         "blocked_by_type": dict(Counter(s["type"] for s in sents if s["blocked"])),
         "table1": t1,
         "table2": table2(public),
-        "private_sessions": sum(r.private for r in records),
+        "private_sessions": len(private),
         "_records": records,
         "_sentences": sents,
         "_labels": labels,
+        "_private": {
+            "sentences": psents,
+            "labels": plabels,
+            "table1": table1(psents, plabels),
+            "table2": table2(private),
+        },
     }
 
 
@@ -759,12 +788,17 @@ def write_outputs(run_dir: Path, res: dict, result_md: Path | None) -> str:
     (run_dir / "label_sheet.md").write_text(label_sheet(public, sents), encoding="utf-8")
     (run_dir / "spotcheck.md").write_text(spotcheck(sents, labels), encoding="utf-8")
     private = [r for r in records if r.private]
-    if private:  # Boss 的句子：同樣的表，只寫在 private/（不進 repo）
-        psents = sentences_for(private, load_settings().exercises_dir)
-        write_sentences(run_dir / "private" / "sentences.csv", psents, labels)
-        write_to_label(run_dir / "private" / "to_label.csv", psents)
-        (run_dir / "private" / "label_sheet.md").write_text(
-            label_sheet(private, psents), encoding="utf-8"
+    priv = res["_private"]
+    if private:  # Boss 的句子：同樣的檔，只寫在 private/（不進 repo），結果頁只寫數字
+        pdir = run_dir / "private"
+        write_sentences(pdir / "sentences.csv", priv["sentences"], priv["labels"])
+        write_to_label(pdir / "to_label.csv", priv["sentences"])
+        (pdir / "label_sheet.md").write_text(
+            label_sheet(private, priv["sentences"]), encoding="utf-8"
+        )
+        pdata = {"table1": priv["table1"], "table2": priv["table2"], "sessions": len(private)}
+        (pdir / "results.json").write_text(
+            json.dumps(pdata, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
         )
     data = {k: v for k, v in res.items() if not k.startswith("_")}
     (run_dir / "results.json").write_text(
@@ -773,7 +807,25 @@ def write_outputs(run_dir: Path, res: dict, result_md: Path | None) -> str:
     block = render(res)
     if result_md is not None:
         col.update_between(result_md, BEGIN, END, block + "\n\n" + describe_rules())
+        if private:
+            col.update_between(result_md, BOSS_BEGIN, BOSS_END, boss_summary(res))
     return block
+
+
+def boss_summary(res: dict) -> str:
+    """Boss 的影片：只有數字（句數、兩人一致的句數、攔截率、誤擋率、System 2 根據率）。"""
+    priv = res["_private"]
+    t1, o = priv["table1"], priv["table1"]["overall"]
+    grounded = sum(r["grounded"] for r in priv["table2"].values())
+    total = sum(r["grounding_total"] for r in priv["table2"].values())
+    return (
+        f"Boss videos (private, numbers only; run `{res['meta'].get('run_id', 'TBD')}`): "
+        f"{res['private_sessions']} session(s), {t1['n_sentences']} System 1 sentences, "
+        f"{t1['n_agreed']} with both annotators agreeing; intercept rate "
+        f"{_fmt_rate(o['wrong_blocked'], o['wrong'])}; false-block rate "
+        f"{_fmt_rate(o['right_blocked'], o['right'])}; System 2 grounding "
+        f"{_fmt_rate(grounded, total)}."
+    )
 
 
 def _parser() -> argparse.ArgumentParser:

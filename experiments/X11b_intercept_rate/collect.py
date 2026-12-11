@@ -325,14 +325,43 @@ def collect(
     return {"public": public, "private": private, "failed": failed}
 
 
+SECRET_FLAGS = ("--api",)  # 服務位址：可能是內網 IP 或通道網址，不寫進 repo
+
+
+def _safe_value(flag: str | None, value: str) -> str:
+    if flag in SECRET_FLAGS:
+        return "<api>"
+    if "://" in value:
+        return "<url>"
+    if "/" in value or "\\" in value:
+        return Path(value.replace("\\", "/")).name  # 路徑只留檔名（機器上的資料夾名不進 repo）
+    return value
+
+
+def safe_argv(argv: Iterable[str]) -> list[str]:
+    """寫進 meta.json 的指令：API 位址換成 <api>、網址換成 <url>、路徑只留檔名；--a=b 和 --a b 都管。"""
+    out: list[str] = []
+    prev: str | None = None
+    for arg in argv:
+        if arg.startswith("--") and "=" in arg:
+            flag, value = arg.split("=", 1)
+            out.append(f"{flag}={_safe_value(flag, value)}")
+            prev = None
+        elif arg.startswith("--"):
+            out.append(arg)
+            prev = arg
+        else:
+            out.append(_safe_value(prev, arg))
+            prev = None
+    return out
+
+
 def write_meta(run_dir: Path, **extra: Any) -> None:
     """第一次跑寫整份；同一輪再跑一批（例：Boss 的影片分開跑）只接在 passes 後面，不蓋掉第一批。"""
     entry = {
         "date_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "commit": git_commit(),
-        "command": " ".join(
-            ["python", *[Path(a).name if a.startswith("/") else a for a in sys.argv]]
-        ),
+        "command": " ".join(["python", *safe_argv(sys.argv)]),
         **extra,
     }
     meta = read_meta(run_dir)

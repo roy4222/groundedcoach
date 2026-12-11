@@ -35,7 +35,7 @@ Inputs:
 - Videos: the 9 midterm CC BY clips (5 bicep curl, 4 squat) in [`samples_midterm_cc.csv`](samples_midterm_cc.csv); sources, authors and licenses in `docs/standards/SOURCES.md` (YouTube CC BY 3.0). Files stay on the Mac mini data disk, not in the repo. Boss's own clip is added only if the file exists (`category=boss`); its outputs go to `raw/<run>/private/` (git-ignored) and are not in the public tables.
 - Each video runs once through the public API with `compare=true` (contract C1: `POST /api/jobs`, then `GET /api/sessions/{id}` and `/report`). The report's `system1.text` is the System 1 original text; `claims` are the System 2 sentences.
 - Midterm verification log (18 sentences, 13 confirmed wrong): old output from 2026-10-30 that cannot be rerun; not included yet. TBD whether to add it as a separate, clearly marked batch once it is in `docs/verification/midterm/`.
-- Labels: `eval/labels/system1_claims.csv`, one row per sentence per annotator (`sentence_id, session_id, sentence, is_wrong, error_type, annotator`). Two annotators label independently from `label_sheet.md` (session data only, no verdicts). Error types are the five codes in `src/groundedcoach/schema/vlog.py` (`ERROR_TYPES`).
+- Labels: `eval/labels/system1_claims.csv`, one row per sentence per annotator (`sentence_id, session_id, sentence, is_wrong, error_type, annotator`). Labels of Boss's sentences go to `raw/<run>/private/system1_claims.csv` (same columns, not in the repo). Two annotators label independently from `label_sheet.md` (session data only, no verdicts). Error types are the five codes in `src/groundedcoach/schema/vlog.py` (`ERROR_TYPES`).
 
 Method:
 
@@ -43,12 +43,19 @@ Method:
 - Gold label: only sentences that **both** annotators label, and label the same way, are in the main numbers (PM decision on Linear, 2026-12-11). Sentences they disagree on are listed with the verdict; each annotator's own rates are shown too. Sentences with one annotator are not in the main numbers.
 - Grounding rate (Table 2) uses the D6b3 definition (PM 2026-12-11): `to_fix` and `did_well` sentences of type form or tempo that carry a rule_id or a model probability and non-empty evidence.
 - Sessions that used a stub, a fake language model or a fake decision model are left out (`collect.fake_reasons`).
+- Reports where the language model failed and the built-in fallback message was used (`meta.llm_fallback`) are counted in Table 2 but their sentences are not.
 
 ## Numbers
 
 <!-- X11b:BEGIN run.py 產生，不要手改 -->
 TBD — not run yet. Needs the Mac mini run (real models) and two annotators' labels.
 <!-- X11b:END -->
+
+Boss's own clip (private; numbers only, sentences and labels stay in `raw/<run>/private/`):
+
+<!-- X11b-BOSS:BEGIN run.py 有私有資料時才更新 -->
+TBD — only if Boss's clip is run.
+<!-- X11b-BOSS:END -->
 
 Raw files (per run, `raw/<run>/`): `meta.json`, `samples.csv`, `sessions/<session_id>/{sample,job,session,report}.json` (each session's raw output), `llm_calls.jsonl` and `judge_calls.jsonl` (calls of these sessions), `failures.jsonl`, `sentences.csv` (every sentence: type, numbers, verdict, check, labels), `to_label.csv`, `label_sheet.md`, `spotcheck.md` (10 sentences for the reviewer), `results.json`.
 

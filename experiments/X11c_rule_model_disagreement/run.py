@@ -34,9 +34,10 @@ import argparse
 import csv
 import importlib.util
 import json
+import re
 import sys
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -326,14 +327,20 @@ def cause(r: Row, high: float, low: float) -> str:
 # ---- Clef-flash 鎖供應商 ----------------------------------------------------------------------
 
 
+_BRACKETED = re.compile(r"\s*\[[^\]]*\]")
+
+
 def clef_status(run_dir: Path, private: bool = False) -> dict[str, Any]:
     base = run_dir / "private" if private else run_dir
     calls = col.read_jsonl(base / "judge_calls.jsonl")
     ups = sorted(
         {
-            str(c.get("upstream") or "").replace(" [cache]", "")
+            up
             for c in calls
             if CLEF in str(c.get("model") or "")
+            # 「 [cache]」「 [fallback from X]」這類尾巴都拿掉，只比供應商本身
+            for up in [_BRACKETED.sub("", str(c.get("upstream") or "")).strip()]
+            if up and up != "None"
         }
     )
     if not calls:
@@ -377,22 +384,44 @@ def prf(truth: list[bool], pred: list[bool]) -> dict[str, Any]:
     }
 
 
-def video_prf(rows: list[Row], rule_id: str | None) -> dict[str, dict[str, Any]] | None:
-    """Mendeley 影片級：一支影片只要有一下被標就算「有問題」。rule_id=None 是任一條規則。"""
-    by_video: dict[str, list[Row]] = defaultdict(list)
-    for r in rows:
-        if r.category == "mendeley" and r.label in ("good", "bad"):
-            by_video[r.session_id].append(r)
-    if not by_video:
+def mendeley_videos(records: Iterable[Any]) -> dict[str, tuple[str, str]]:
+    """跑成功的 Mendeley 影片：session_id → (動作, good/bad)。影片級的答案從這裡來，不從檢查列來。"""
+    return {
+        rec.session_id: (rec.session.get("exercise") or rec.sample.exercise, rec.sample.label)
+        for rec in records
+        if rec.sample.category == "mendeley" and rec.sample.label in ("good", "bad")
+    }
+
+
+def video_prf(
+    rows: list[Row], rule_id: str | None, videos: Mapping[str, str]
+) -> dict[str, Any] | None:
+    """Mendeley 影片級：一支影片只要有一下被標就算「有問題」。rule_id=None 是任一條規則。
+
+    videos：這個動作的 Mendeley 影片 session_id → good/bad。沒有任何列的影片（沒數到下、
+    這條規則都量不到）也算，算「沒被標」。這批列裡沒有模型結果 ⇒ 模型那欄是 None。
+    """
+    if not videos:
         return None
-    truth, by_rule, by_model = [], [], []
+    flagged_rule: set[str] = set()
+    flagged_model: set[str] = set()
     hi, lo = CURRENT
-    for vrows in by_video.values():
-        mine = [r for r in vrows if rule_id is None or r.rule_id == rule_id]
-        truth.append(vrows[0].label == "bad")
-        by_rule.append(any(r.flagged is True for r in mine))
-        by_model.append(any(model_state(r, hi, lo) == "yes" for r in mine))
-    return {"rule": prf(truth, by_rule), "model": prf(truth, by_model)}
+    mine = [r for r in rows if r.session_id in videos and (rule_id is None or r.rule_id == rule_id)]
+    for r in mine:
+        if r.flagged is True:
+            flagged_rule.add(r.session_id)
+        if model_state(r, hi, lo) == "yes":
+            flagged_model.add(r.session_id)
+    sids = sorted(videos)
+    truth = [videos[s] == "bad" for s in sids]
+    return {
+        "rule": prf(truth, [s in flagged_rule for s in sids]),
+        "model": (
+            prf(truth, [s in flagged_model for s in sids])
+            if any(r.has_model for r in mine)
+            else None
+        ),
+    }
 
 
 def _agree_counts(rows: list[Row]) -> dict[str, int]:
@@ -406,7 +435,15 @@ def _agree_counts(rows: list[Row]) -> dict[str, int]:
     }
 
 
-def table1(rows: list[Row]) -> list[dict[str, Any]]:
+def table1(
+    rows: list[Row], videos: Mapping[str, tuple[str, str]] | None = None
+) -> list[dict[str, Any]]:
+    """videos：mendeley_videos() 的結果（影片級 P/R/F1 的答案）；沒給就沒有影片級那欄。"""
+    videos = videos or {}
+
+    def labels_of(ex: str) -> dict[str, str]:
+        return {sid: lab for sid, (e, lab) in videos.items() if e == ex}
+
     out = []
     keys = sorted({(r.exercise, r.rule_id) for r in rows})
     for ex, rid in keys:
@@ -427,7 +464,7 @@ def table1(rows: list[Row]) -> list[dict[str, Any]]:
                 cat: _agree_counts([r for r in mine if r.category == cat])
                 for cat in sorted({r.category for r in mine})
             },
-            "mendeley_video": video_prf(mine, rid),
+            "mendeley_video": video_prf(mine, rid, labels_of(ex)),
         }
         out.append(row)
     for ex in sorted({r.exercise for r in rows}):
@@ -446,7 +483,7 @@ def table1(rows: list[Row]) -> list[dict[str, Any]]:
                     cat: _agree_counts([r for r in mine if r.category == cat])
                     for cat in sorted({r.category for r in mine})
                 },
-                "mendeley_video": video_prf(mine, None),
+                "mendeley_video": video_prf(mine, None, labels_of(ex)),
             }
         )
     return out
@@ -838,7 +875,7 @@ def compute(run_dir: Path, records: list[Any], *, private: bool, exercises_dir: 
         "n_excluded": len(rows) - len(kept),
         "consistency": consistency(kept),
         "samples": sample_counts(records, kept),
-        "table1": table1(kept),
+        "table1": table1(kept, mendeley_videos(records)),
         "table2": table2(kept),
         "table3": table3(kept),
     }
@@ -891,6 +928,20 @@ def _boss_summary(run_dir: Path) -> str:
     )
 
 
+def limit_per_group(samples: list[Any], n: int | None, key: Callable[[Any], Any]) -> list[Any]:
+    """每組（key 一樣的）照原本順序留前 n 支；n=None 全留。"""
+    if n is None:
+        return list(samples)
+    seen: Counter[Any] = Counter()
+    out = []
+    for s in samples:
+        k = key(s)
+        if seen[k] < n:
+            out.append(s)
+            seen[k] += 1
+    return out
+
+
 def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="X11c rule vs decision model disagreement (ROY-686)")
     p.add_argument("--from-cache", action="store_true", help="只從 raw/ 重算，不打 API")
@@ -906,7 +957,12 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--mendeley-x0", type=Path, default=None, help="ROY-609 X0 的輸出資料夾")
     p.add_argument("--mendeley-root", type=Path, default=None, help="Mendeley 解壓後的根目錄")
     p.add_argument("--mendeley-split", choices=["all", "train", "test"], default="all")
-    p.add_argument("--limit", type=int, default=None, help="每個來源最多跑幾支（試跑用）")
+    p.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="試跑用：每個來源最多跑幾支；Mendeley 是每個動作 × good/bad 各幾支",
+    )
     p.add_argument("--machine", default=None)
     p.add_argument("--run", default=None)
     p.add_argument("--raw-dir", type=Path, default=RAW)
@@ -929,13 +985,15 @@ def main(argv: list[str] | None = None) -> int:
                 raise GCError("要打 API 跑影片時要給 --api；只重算請加 --from-cache")
             samples: list[Any] = []
             skipped: dict[str, int] = {}
+            listed: list[Any] = []
             for path in args.samples:
-                samples += col.read_samples(path)[: args.limit]
+                listed += col.read_samples(path)
+            samples += limit_per_group(listed, args.limit, lambda s: s.category)
             if args.mendeley_x0:
                 if not args.mendeley_root:
                     raise GCError("給了 --mendeley-x0 也要給 --mendeley-root（影片在哪）")
                 mend, skipped = mendeley_samples(args.mendeley_x0, split=args.mendeley_split)
-                samples += mend[: args.limit]
+                samples += limit_per_group(mend, args.limit, lambda s: (s.exercise, s.label))
             if not samples:
                 raise GCError("沒有任何樣本：給 --samples 或 --mendeley-x0")
             run_dir = Path(args.raw_dir) / (args.run or col.new_run_id())

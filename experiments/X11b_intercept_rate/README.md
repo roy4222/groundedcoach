@@ -28,6 +28,8 @@
    （hallucination、logic_error、prompt_injection、context_loss、counting_error）、`annotator` 填自己的名字。
    兩人不要討論。每人約 1 小時。
 3. 兩份的資料列（不要表頭）接到 `eval/labels/system1_claims.csv` 後面。
+4. Boss 的句子：用 `raw/<run>/private/label_sheet.md`、`private/to_label.csv`，標完接到
+   `raw/<run>/private/system1_claims.csv`（同樣欄位，要有表頭；不進 repo）。放進公開那份會結束碼 2。
 
 ## 3. 算表、抽查
 
@@ -35,7 +37,9 @@
 uv run python experiments/X11b_intercept_rate/run.py --from-cache
 ```
 
-- 不打 API、不呼叫模型；同一個 commit 跑幾次數字都一樣。會更新 `RESULT.md` 兩個標記之間的表。
+- 不打 API、不呼叫模型；同一個 commit 跑幾次數字都一樣。會更新 `RESULT.md` 標記之間的表；
+  有 Boss 的影片才更新 X11b-BOSS 那段（只有數字）。
+- 語言模型沒回、用內建訊息的報告（`meta.llm_fallback`）表 2 另列一欄，句子不算。
 - 標註的句子編號或原文和這一輪對不上 ⇒ 結束碼 2，列出是哪幾句。
 - 主數字只算兩人都標、而且意見一致的句子（PM 12/11）；不一致的另列，附兩人各自的數字。
 - reviewer 照 `raw/<run>/spotcheck.md`（固定種子抽 10 句）核對標註和裁定，最後一欄寫 OK 或問題。

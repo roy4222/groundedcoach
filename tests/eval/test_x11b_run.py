@@ -23,13 +23,14 @@ SENTS = {
 }
 
 
-def labels_csv(path: Path, rows: list[tuple[str, str, str, str]]) -> Path:
+def labels_csv(path: Path, rows: list[tuple[str, str, str, str]], session: str = SID) -> Path:
     """rows：(句號, is_wrong, error_type, 標註者)。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="", encoding="utf-8") as fh:
         wr = csv.writer(fh)
         wr.writerow(M.LABEL_FIELDS)
         for sid, wrong, etype, who in rows:
-            wr.writerow([f"{SID}:{sid}", SID, SENTS[sid], wrong, etype, who])
+            wr.writerow([f"{session}:{sid}", session, SENTS[sid], wrong, etype, who])
     return path
 
 
@@ -46,7 +47,7 @@ TWO_ANNOTATORS = [
 
 
 def run(tmp_path: Path, labels: Path | None, *extra: str) -> tuple[int, Path]:
-    res = result_md(tmp_path, (M.BEGIN, M.END))
+    res = result_md(tmp_path, (M.BEGIN, M.END), (M.BOSS_BEGIN, M.BOSS_END))
     argv = ["--from-cache", "--raw-dir", str(tmp_path / "raw"), "--result", str(res), *extra]
     argv += ["--labels", str(labels or tmp_path / "none.csv")]
     return M.main(argv), res
@@ -84,7 +85,9 @@ def test_tables_from_cache(tmp_path, capsys):
     assert (t2["grounded"], t2["grounding_total"]) == (2, 2)
     text = res_md.read_text("utf-8")
     assert "Intercept rate | 100.0% (1/1)" in text and "False-block rate | 50.0% (1/2)" in text
-    assert "hand-written text stays" in text and "\nold\n" not in text
+    public, boss = text.split(M.BOSS_BEGIN)
+    assert "hand-written text stays" in text and "\nold\n" not in public
+    assert boss.startswith("\nold\n")  # 沒有 Boss 的影片：那段不動
     assert "Sentence type = the first rule" in text  # 切句與類型規則寫進結果頁
     assert "Cohen's kappa" in capsys.readouterr().out
 
@@ -207,6 +210,39 @@ def test_private_sessions_stay_out_of_public_tables(tmp_path):
     assert r["sessions_by_category"] == {"midterm_cc": 1} and r["private_sessions"] == 1
     assert "boss-0001" not in res_md.read_text("utf-8")
     assert (tmp_path / "raw" / RUN_ID / "private" / "to_label.csv").is_file()
+
+
+def test_boss_labels_live_in_private(tmp_path, capsys):
+    write_session(tmp_path / "raw", SID, system1=TEXT)
+    write_session(tmp_path / "raw", "boss-0001", system1=TEXT, private=True,
+                  sample={"category": "boss"})  # fmt: skip
+    # 放進公開那份 ⇒ 擋下來，講要放哪裡
+    public = labels_csv(tmp_path / "l.csv", TWO_ANNOTATORS, session="boss-0001")
+    rc, _ = run(tmp_path, public)
+    assert rc == 2 and "raw/<run>/private/system1_claims.csv" in capsys.readouterr().err
+    # 放在 private/ ⇒ 算 Boss 的表，結果頁只有數字
+    labels_csv(tmp_path / "raw" / RUN_ID / "private" / M.PRIVATE_LABELS, TWO_ANNOTATORS,
+               session="boss-0001")  # fmt: skip
+    rc, res_md = run(tmp_path, labels_csv(tmp_path / "l.csv", TWO_ANNOTATORS))
+    assert rc == 0
+    priv = json.loads((tmp_path / "raw" / RUN_ID / "private" / "results.json").read_text("utf-8"))
+    assert priv["table1"]["n_agreed"] == 3 and priv["table1"]["overall"]["wrong_blocked"] == 1
+    assert results(tmp_path)["table1"]["n_agreed"] == 3  # 公開的表不受影響
+    text = res_md.read_text("utf-8")
+    assert "Boss videos (private" in text and "intercept rate 100.0% (1/1)" in text
+    assert "boss-0001" not in text and "Keep your back straight" not in text.split("Boss videos")[1]
+
+
+def test_llm_fallback_reports_are_counted_not_their_sentences(tmp_path):
+    rep = load_json("report/with_system1.json")
+    rep["meta"]["llm_fallback"] = True
+    write_session(tmp_path / "raw", SID, system1=TEXT)
+    write_session(tmp_path / "raw", "demo-fallback", report=rep)
+    rc, res_md = run(tmp_path, None)
+    assert rc == 0
+    t2 = results(tmp_path)["table2"]["midterm_cc"]
+    assert (t2["sessions"], t2["llm_fallback"], t2["claims"]) == (2, 1, 5)
+    assert "LLM fallback (not counted)" in res_md.read_text("utf-8")
 
 
 def test_gold_status():
@@ -377,3 +413,13 @@ def test_second_pass_keeps_the_first_meta(tmp_path):
     assert meta["run_id"] == "run" and meta["n_samples"] == 9
     assert [p["n_samples"] for p in meta["passes"]] == [1]
     assert not any(part.startswith("/") for part in meta["command"].split())
+
+
+def test_meta_command_hides_hosts_and_paths():
+    got = col.safe_argv(
+        ["experiments/X11b_intercept_rate/run.py", "--api", "http://203.0.113.20:8000",
+         "--api=https://x.trycloudflare.com", "--video-dir=/srv/data/clips",
+         "--samples", "/mnt/someone/boss.csv", "--machine", "Mac mini M4", "--lang", "en"]
+    )  # fmt: skip
+    assert got == ["run.py", "--api", "<api>", "--api=<api>", "--video-dir=clips",
+                   "--samples", "boss.csv", "--machine", "Mac mini M4", "--lang", "en"]  # fmt: skip

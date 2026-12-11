@@ -20,7 +20,7 @@ uv run python experiments/X11c_rule_model_disagreement/run.py --api <服務網�
   --samples experiments/X11b_intercept_rate/samples_midterm_cc.csv --machine "Mac mini M4"
 ```
 
-- 先用 `--limit 3` 試跑（每個來源 3 支），看表出得來、`FAKE` 沒出現，再全跑。
+- 先用 `--limit 3` 試跑（期中 CC BY、Boss 各 3 支；Mendeley 每個動作的 good、bad 各 3 支），看表出得來、`FAKE` 沒出現，再全跑。
 - 彎舉、深蹲可用的 Mendeley 影片約 275 支（扣掉重複的）；每下 1 次決策模型呼叫，
   12/10 實測每次 0.00002–0.00014 美元，幾千下合計約 0.5 美元內，在 Boss 同意的上限內。
 - Boss 的影片：另做一份樣本清單（`category` 填 `boss`），**分開跑一次**：服務重開、
