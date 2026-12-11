@@ -1,8 +1,8 @@
 """deploy/pi（ROY-658 步驟 2）：start.sh／stop.sh／status.sh 與 scripts/health。
 
-用假的後端測（D1e 的 groundedcoach.api 合併前也能跑）：暫存 HOME 底下建
-~/fitness_coach/gc-final/.venv/bin/python（指到目前的 Python），GC_BACKEND_MODULE 換成
-測試寫的小 HTTP server，它回 /api/health，並把收到的環境變數寫進 runs/env.json。
+大多用假的後端測：暫存 HOME 底下建 ~/fitness_coach/gc-final/.venv/bin/python（指到目前的
+Python），GC_BACKEND_MODULE 換成測試寫的小 HTTP server，它回 /api/health，並把收到的環境變數寫進
+runs/env.json。test_real_backend_* 用 D1e 真的 groundedcoach.api（.venv 指到目前的 venv）。
 每個測試結束時只停自己啟動的那個 PID。
 """
 
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import signal
 import socket
 import subprocess
@@ -55,7 +56,9 @@ class H(BaseHTTPRequestHandler):
 HTTPServer(("127.0.0.1", int(os.environ["GC_API_PORT"])), H).serve_forever()
 '''
 
-NAMESPACES = {"judge": 3, "standards": 4, "vision": 2}
+# 照 D1e 真的 /api/health：每個掛載的 namespace 都列，值是工具數；standards 只有 resource 範本，
+# 所以是 0 個工具（掛著、但沒有工具）。
+NAMESPACES = {"judge": 1, "standards": 0, "vision": 2}
 
 
 def _free_port() -> int:
@@ -158,9 +161,9 @@ def test_start_status_health_stop(env):
     assert s.returncode == 0, s.stdout + s.stderr
     assert f"running pid={pid}" in s.stdout and "health=200" in s.stdout
 
-    h = health(env)  # 預設：servers/*.py 宣告的 namespace
+    h = health(env, "--expect", "judge,standards,vision")
     assert h.returncode == 0, h.stdout
-    assert "namespace judge: 3 tools" in h.stdout and "namespace standards: 4 tools" in h.stdout
+    assert "namespace judge: 1 tools" in h.stdout and "namespace standards: 0 tools" in h.stdout
 
     t = sh("stop.sh", env)
     assert t.returncode == 0 and f"stopped pid={pid}" in t.stdout
@@ -180,9 +183,9 @@ def test_start_twice_keeps_the_first(env):
 def test_health_checks_the_running_commit(env):
     r = sh("start.sh", {**env, "GC_COMMIT": "abc1234def"})
     assert r.returncode == 0, r.stderr
-    h = health(env, "--commit", "abc1234")
+    h = health(env, "--commit", "abc1234", "--expect", "judge")
     assert h.returncode == 0, h.stdout
-    h = health(env, "--commit", "fff9999")
+    h = health(env, "--commit", "fff9999", "--expect", "judge")
     assert h.returncode == 1 and "commit differs: running abc1234def" in h.stdout
 
 
@@ -334,12 +337,32 @@ def test_health_red_then_green(env):
     assert health(env, "--expect", "judge").returncode == 0  # --expect 優先於環境變數
 
 
-def test_health_zero_tools_counts_as_missing(env):
-    assert (
-        sh("start.sh", {**env, "FAKE_NAMESPACES": '{"judge": 0, "standards": 4}'}).returncode == 0
-    )
-    r = health(env, "--expect", "judge,standards")
-    assert r.returncode == 1 and "missing: judge (0 tools)" in r.stdout
+def test_health_name_alone_means_mounted_even_with_zero_tools(env):
+    """Prompt 或 resource 專用的子 server（coach、standards）沒有工具，照樣算在。"""
+    assert sh("start.sh", env).returncode == 0
+    r = health(env, "--expect", "standards")
+    assert r.returncode == 0, r.stdout
+
+
+def test_health_minimum_tool_count(env):
+    """name:N＝至少 N 個工具。經 proxy 掛的子 server 斷線時名字還在、工具變 0，要靠這個抓。"""
+    fake = {**env, "FAKE_NAMESPACES": '{"judge": 0, "standards": 4}'}
+    assert sh("start.sh", fake).returncode == 0
+    r = health(env, "--expect", "judge:1,standards")
+    assert r.returncode == 1, r.stdout
+    assert "missing: judge (0 tools, want at least 1)" in r.stdout
+    assert health(env, "--expect", "standards:4").returncode == 0
+    r = health(env, "--expect", "standards:5")
+    assert r.returncode == 1 and "missing: standards (4 tools, want at least 5)" in r.stdout
+    assert health(env, GC_HEALTH_EXPECT="judge:1").returncode == 1
+
+
+def test_health_bad_expect_item_is_a_usage_error(env):
+    assert sh("start.sh", env).returncode == 0
+    for bad in ("judge:x", "judge:-1", "Judge", "judge:"):
+        r = health(env, "--expect", bad)
+        assert r.returncode == 2, (bad, r.stdout, r.stderr)
+        assert "bad expect item" in r.stderr, bad
 
 
 def test_health_default_expectation_reads_the_servers_dir(env, tmp_path):
@@ -354,9 +377,58 @@ def test_health_default_expectation_reads_the_servers_dir(env, tmp_path):
     assert "expect: extra, judge" in r.stdout and "missing: extra" in r.stdout
 
 
+def test_health_default_expectation_ignores_how_many_tools(env, tmp_path):
+    servers = tmp_path / "servers"
+    servers.mkdir()
+    (servers / "standards.py").write_text('NAMESPACE = "standards"\n')
+    assert sh("start.sh", env).returncode == 0
+    r = health(env, GC_MCP_SERVERS_DIR=str(servers))
+    assert r.returncode == 0, r.stdout
+
+
 def test_health_unreachable_and_not_200(env):
     r = health(env)  # 沒啟動
     assert r.returncode == 2 and "cannot reach" in r.stdout
     assert sh("start.sh", {**env, "FAKE_STATUS": "500"}).returncode == 1  # start 等不到 200
     r = health(env)
     assert r.returncode == 2 and "-> 500" in r.stdout
+
+
+# ---- D1e 真的後端（groundedcoach.api） -------------------------------------------------------
+
+
+@pytest.fixture
+def real_env(env):
+    """同一個暫存根目錄，但 .venv 指到目前的 venv、模組用預設的 groundedcoach.api。"""
+    venv = _root(env) / ".venv"
+    shutil.rmtree(venv)  # 只刪 env fixture 自己在暫存目錄建的那個
+    venv.symlink_to(Path(sys.prefix), target_is_directory=True)
+    e = {k: v for k, v in env.items() if k not in ("GC_BACKEND_MODULE", "PYTHONPATH")}
+    e.update(GC_START_TIMEOUT="90", GC_COMMIT="0123456789abcdef0123456789abcdef01234567")
+    yield e
+    pidfile = _root(e) / "run" / "gc-backend.pid"
+    if pidfile.exists():
+        subprocess.run(["bash", str(DEPLOY / "stop.sh")], env=e, capture_output=True, timeout=60)
+    venv.unlink()  # 只拿掉連結，不動它指到的 venv
+
+
+def test_real_backend_start_health_stop(real_env):
+    r = sh("start.sh", real_env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "api open: no env file" in r.stdout
+    pid = _pid(r.stdout.splitlines()[-1])
+
+    h = health(real_env, "--commit", real_env["GC_COMMIT"])  # 預設清單：servers/*.py 宣告的
+    assert h.returncode == 0, h.stdout
+    assert f"commit: {real_env['GC_COMMIT']}" in h.stdout
+    assert f"host: {socket.gethostname()}" in h.stdout
+    for ns in ("coach", "judge", "standards"):
+        assert f"namespace {ns}: " in h.stdout, h.stdout
+
+    red = health(real_env, GC_HEALTH_EXPECT="judge,standards,no_such_server")
+    assert red.returncode == 1 and "missing: no_such_server (not mounted)" in red.stdout
+
+    t = sh("stop.sh", real_env)
+    assert t.returncode == 0 and f"stopped pid={pid}" in t.stdout, t.stdout + t.stderr
+    assert not _alive(pid)
+    assert sh("status.sh", real_env).stdout.strip() == "not running"

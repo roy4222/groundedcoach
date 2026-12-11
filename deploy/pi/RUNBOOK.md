@@ -15,7 +15,7 @@ ssh "$GC_PI_SSH" 'bash ~/fitness_coach/gc-final/app/deploy/pi/stop.sh'     # sto
 | `start.sh` | 0 started or already running; 1 failed (port taken, not installed, died, no health); 2 bad root; 3 managed by systemd |
 | `status.sh` | 0 running and health 200; 1 running, health not 200; 3 not running |
 | `stop.sh` | 0 stopped or not running; 2 the pidfile's pid is another program now (nothing sent) |
-| `scripts/health` | 0 every expected namespace has tools (and the commit matches); 1 missing or wrong commit; 2 unreachable or bad response |
+| `scripts/health` | 0 every expected namespace is mounted (and the commit matches); 1 missing, too few tools, or wrong commit; 2 unreachable, bad response, or bad expect item |
 
 ## Host prerequisites
 
@@ -52,11 +52,15 @@ reused pid has a different start time). It never stops anything by name.
 
 ## Health: why a list of names
 
-FastMCP 4.0.3 drops the tools of a mounted sub-server that went away, without an error. A 200
-from `/api/health` therefore proves little. `scripts/health` compares the namespaces and tool
-counts in the answer with an expected list: `--expect a,b,c`, else `GC_HEALTH_EXPECT`, else every
-`NAMESPACE` declared in `src/groundedcoach/mcp/servers/*.py`. A namespace with 0 tools counts as
-missing.
+A 200 from `/api/health` proves little, so `scripts/health` compares the answer's namespaces
+(and their tool counts) with an expected list: `--expect a,b,c`, else `GC_HEALTH_EXPECT`, else
+every `NAMESPACE` declared in `src/groundedcoach/mcp/servers/*.py`. Each item is one of:
+
+- `name`: mounted, i.e. `/api/health` lists it. 0 tools is fine: `coach` has only prompts and
+  `standards` only resource templates.
+- `name:N`: mounted with at least N tools. Use this for a sub-server mounted through a proxy
+  (another host): when it goes away, FastMCP 4.0.3 keeps the name and silently drops its tools,
+  without an error. Example: `GC_HEALTH_EXPECT=judge,standards,vision:2`.
 
 ```
 $ GC_HEALTH_EXPECT=judge,standards,no_such_server scripts/health --url http://127.0.0.1:8080

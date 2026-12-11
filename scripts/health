@@ -6,13 +6,16 @@
 Calls GET <url>/api/health and prints the commit, the host and one line per namespace with its
 tool count. Expected namespaces: --expect, else GC_HEALTH_EXPECT, else every NAMESPACE declared in
 the sub-server folder (GC_MCP_SERVERS_DIR, default src/groundedcoach/mcp/servers next to this
-script). A namespace counts only with at least one tool: FastMCP 4.0.3 silently drops the tools of
-a sub-server that went away, so "200" alone proves nothing.
+script). A "200" alone proves nothing, so every expected name is checked against the answer:
+  name     mounted: /api/health lists it (0 tools is fine: coach has only prompts, standards only
+           resource templates)
+  name:N   mounted with at least N tools. Use it for a sub-server mounted through a proxy: when it
+           goes away, FastMCP 4.0.3 keeps the name and silently drops its tools, without an error.
 --commit: the running commit must start with it (or it with the running one).
 
-Exit: 0 everything expected is there (and the commit matches); 1 something is missing or the
-commit differs; 2 unreachable, not 200, or not the expected JSON. Standard library only, so the
-host's python3 runs it without a venv.
+Exit: 0 everything expected is there (and the commit matches); 1 something is missing, has too
+few tools, or the commit differs; 2 unreachable, not 200, not the expected JSON, or a bad expect
+item. Standard library only, so the host's python3 runs it without a venv.
 """
 
 from __future__ import annotations
@@ -29,6 +32,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 SERVERS_DIR = REPO / "src" / "groundedcoach" / "mcp" / "servers"
 _NAMESPACE = re.compile(r"""^NAMESPACE\s*=\s*["']([a-z][a-z0-9_]*)["']""", re.MULTILINE)
+_EXPECT_ITEM = re.compile(r"^([a-z][a-z0-9_]*)(?::([0-9]+))?$")  # D1a's namespace rule, then :N
 
 
 def declared_namespaces(servers_dir: Path) -> list[str]:
@@ -45,6 +49,17 @@ def declared_namespaces(servers_dir: Path) -> list[str]:
 
 def _split(text: str) -> list[str]:
     return [x.strip() for x in text.split(",") if x.strip()]
+
+
+def parse_expect(items: list[str]) -> list[tuple[str, int]]:
+    """`name` -> (name, 0); `name:N` -> (name, N). Raises ValueError naming the bad item."""
+    out = []
+    for item in items:
+        m = _EXPECT_ITEM.match(item)
+        if not m:
+            raise ValueError(item)
+        out.append((m.group(1), int(m.group(2) or 0)))
+    return out
 
 
 def expected(args: argparse.Namespace) -> tuple[list[str], str]:
@@ -93,6 +108,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--commit", help="the commit the backend must run (prefix match)")
     p.add_argument("--timeout", type=float, default=10.0, help="seconds (default 10)")
     args = p.parse_args(argv)
+    items, source = expected(args)
+    try:
+        want = parse_expect(items)
+    except ValueError as e:
+        print(
+            f"health: bad expect item {str(e)!r} in {source} (use name or name:N, name like judge)",
+            file=sys.stderr,
+        )
+        return 2
 
     try:
         data = fetch(args.url, args.timeout)
@@ -109,14 +133,19 @@ def main(argv: list[str] | None = None) -> int:
     for ns in sorted(counts):
         print(f"namespace {ns}: {counts[ns]} tools")
 
-    want, source = expected(args)
-    print(f"expect: {', '.join(want) or '(none)'}  (from {source})")
+    print(f"expect: {', '.join(items) or '(none)'}  (from {source})")
     problems = 0
-    for ns in want:
+    for ns, least in want:
         n = counts.get(ns)
-        if not isinstance(n, int) or n < 1:
-            print(f"missing: {ns} " + ("(not mounted)" if n is None else f"({n} tools)"))
-            problems += 1
+        if n is None:
+            print(f"missing: {ns} (not mounted)")
+        elif not isinstance(n, int) or isinstance(n, bool):
+            print(f"missing: {ns} (tool count is {n!r}, not a number)")
+        elif n < least:
+            print(f"missing: {ns} ({n} tools, want at least {least})")
+        else:
+            continue
+        problems += 1
     if args.commit:
         a, b = args.commit.strip().lower(), commit.lower()
         if not (a and (a.startswith(b) or b.startswith(a)) and min(len(a), len(b)) >= 7):
