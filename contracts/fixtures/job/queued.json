@@ -1,0 +1,19 @@
+{
+  "job_id": "job-demo-0001",
+  "state": "queued",
+  "created_at": "2026-12-11T09:29:20+08:00",
+  "total_ms": null,
+  "session_id": null,
+  "error": null,
+  "stages": [
+    {"id": "upload", "name": {"en": "Upload", "zh": "上傳"}, "state": "pending", "started_at": null, "ms": null, "progress": null, "mcp_tool": null, "tool_calls": [], "error": null},
+    {"id": "ingest", "name": {"en": "Read video", "zh": "讀影片"}, "state": "pending", "started_at": null, "ms": null, "progress": null, "mcp_tool": null, "tool_calls": [], "error": null},
+    {"id": "pose", "name": {"en": "Pose", "zh": "骨架"}, "state": "pending", "started_at": null, "ms": null, "progress": null, "mcp_tool": "vision_pose_video", "tool_calls": [], "error": null},
+    {"id": "count", "name": {"en": "Count reps", "zh": "計次"}, "state": "pending", "started_at": null, "ms": null, "progress": null, "mcp_tool": null, "tool_calls": [], "error": null},
+    {"id": "standards", "name": {"en": "Standards", "zh": "動作標準"}, "state": "pending", "started_at": null, "ms": null, "progress": null, "mcp_tool": "standards_get_rules", "tool_calls": [], "error": null},
+    {"id": "judge", "name": {"en": "Form judge", "zh": "決策模型"}, "state": "pending", "started_at": null, "ms": null, "progress": null, "mcp_tool": "judge_ask", "tool_calls": [], "error": null},
+    {"id": "coach", "name": {"en": "Coach", "zh": "教練"}, "state": "pending", "started_at": null, "ms": null, "progress": null, "mcp_tool": "coach_write_report", "tool_calls": [], "error": null},
+    {"id": "verify", "name": {"en": "Verify", "zh": "查核"}, "state": "pending", "started_at": null, "ms": null, "progress": null, "mcp_tool": "verifier_check_claims", "tool_calls": [], "error": null},
+    {"id": "persist", "name": {"en": "Save"}, "state": "pending", "started_at": null, "ms": null, "progress": null, "mcp_tool": null, "tool_calls": [], "error": null}
+  ]
+}
