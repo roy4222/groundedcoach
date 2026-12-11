@@ -4,8 +4,11 @@
 `GC_LIVE_ENGINE` 填模組路徑，那個模組要有 `make_engine() -> LiveEngine`；每一場新建一個引擎，
 所以同一場斷線續接時引擎狀態（例：已經數到幾下）延續，換一場就從頭。
 `run` 不該自己結束：正常回來或丟例外，總機都發 error（engine_error）再 closed（error）。
-這場被結束（superseded、idle、expired、stopped、shutdown）時，引擎的工作被取消：`next_frame()`
-那裡丟 CancelledError，要收尾就用 try/finally（最多等 2 秒）。
+這場被結束（superseded、idle、expired、stopped、shutdown）時，總機先取消引擎的工作（`next_frame()`
+那裡丟 CancelledError），最多等 2 秒讓它收尾；這段時間 `ctx.emit` 的照常送出，之後才送 closed。
+C1f 要「這一組有算到就照 set_end 收尾」（reason 是 closed）：在 except CancelledError／finally 裡
+同步 emit，再把 CancelledError 丟回去。
+C1f 的 timing（t_recv、t_pose_done、t_emit）和事件的 t 同一條時間軸：用 `frame.t_recv - ctx.t0`。
 
 事件一則一個 dict，格式照 C1f（ROY-623）的 LiveEvent；`seq`、`t` 不用填，總機會蓋（填了也會被蓋掉）。
 """
@@ -14,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import time
 from collections.abc import Callable
 from typing import Any, Protocol, runtime_checkable
 
@@ -53,6 +57,7 @@ class LiveContext:
     `controls` 是手機送來的控制訊息的 asyncio.Queue，滿了丟最舊的。總機已經驗過格式、回過 ping，
     進得來的只有 C1f 的 `{"type": "end_set"}`（重複送只算一次是引擎的事）。
     `stats()` 回 C1f 的 {received, dropped, fps}，和 GET /api/live/sessions/{live_id} 的 stats 同一份。
+    `t0` 是建立場次的 time.monotonic()（事件的 t 從這裡起算；沒給就取建立 ctx 的時間）。
     """
 
     def __init__(
@@ -65,6 +70,7 @@ class LiveContext:
         controls: asyncio.Queue,
         emit: Callable[[dict], None],
         stats: Callable[[], dict],
+        t0: float | None = None,
     ) -> None:
         self.exercise = exercise
         self.user_id = user_id
@@ -73,6 +79,7 @@ class LiveContext:
         self._slot = slot
         self._emit = emit
         self.stats = stats
+        self.t0 = time.monotonic() if t0 is None else t0
 
     async def next_frame(self, timeout: float | None = None) -> Frame | None:
         """等下一張比上次拿的新的幀（中間的已被蓋掉）。timeout 秒內沒有回 None；沒給就一直等。"""

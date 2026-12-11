@@ -330,6 +330,109 @@ def test_new_attach_sends_superseded_to_the_old_handle_and_ends_it():
     assert types(new) == ["hello"] and new[0][1]["resumed"] is True and new[0][1]["seq"] == 3
 
 
+class FinishEngine:
+    """C1f：場次結束時這一組有算到就照 set_end 收尾（reason closed）。取消路上同步 emit，再丟回取消。"""
+
+    def __init__(self, linger: float = 0.0) -> None:
+        self.count, self.linger = 0, linger
+
+    async def run(self, ctx) -> None:
+        try:
+            while True:
+                if await ctx.next_frame() is not None:
+                    self.count += 1
+                    ctx.emit({"type": "rep_counted", "set": 1, "count": self.count, "timing": None})
+        except asyncio.CancelledError:
+            await asyncio.sleep(self.linger)  # 收尾要一點時間（例：存檔）
+            if self.count:
+                end = {"set": 1, "count": self.count, "session_id": "live-1", "reason": "closed"}
+                ctx.emit({"type": "set_end", **end, "cues_suppressed": []})
+            raise
+
+
+@pytest.mark.parametrize("how", ["stopped", "superseded"])
+def test_closing_lets_the_engine_finish_the_set_before_closed(how):
+    async def go():
+        t = FakeTransport()
+        hub = LiveHub(settings(), transports={"ws": t}, engine_factory=lambda: FinishEngine(0.2))
+        s = await hub.create("bicep_curl", "demo")
+        h = await hub.attach(s.live_id, "ws")
+        await push_paced(h, 3, gap=0.05)
+        start = time.monotonic()
+        if how == "stopped":
+            closing = asyncio.ensure_future(hub.close(s.live_id, "stopped"))  # DELETE
+        else:
+            closing = asyncio.ensure_future(hub.create("bicep_curl", "demo"))
+        await asyncio.sleep(0.05)
+        try:  # 收尾中不能再接上
+            await hub.attach(s.live_id, "ws")
+            refused = None
+        except LiveError as e:
+            refused = e.code
+        await closing
+        out = (await collect(h), refused, s.state, t.closed, time.monotonic() - start)
+        await hub.aclose()
+        return out
+
+    evs, refused, state, transport_closed, took = asyncio.run(go())
+    assert types(evs) == ["hello", "rep_counted", "rep_counted", "rep_counted", "set_end", "closed"]
+    assert evs[-2][1]["reason"] == "closed" and evs[-2][1]["count"] == 3
+    assert evs[-1][1]["reason"] == how
+    assert [ev["seq"] for _, ev in evs] == [1, 2, 3, 4, 5, 6]
+    assert refused == "live_closed" and state == "closed" and transport_closed
+    assert 0.2 <= took < 1.0
+
+
+def test_an_engine_that_ignores_cancel_is_cut_off_after_CLEANUP_SEC(monkeypatch):
+    monkeypatch.setattr(hub_mod, "CLEANUP_SEC", 0.2)
+
+    class Stubborn:
+        async def run(self, ctx) -> None:
+            while True:
+                try:
+                    await ctx.next_frame()
+                except asyncio.CancelledError:
+                    pass  # 吞掉取消、繼續跑
+
+    async def go():
+        hub = LiveHub(settings(), transports={"ws": FakeTransport()}, engine_factory=Stubborn)
+        s = await hub.create("bicep_curl", "demo")
+        h = await hub.attach(s.live_id, "ws")
+        start = time.monotonic()
+        await hub.close(s.live_id, "stopped")
+        took = time.monotonic() - start
+        out = (await collect(h, timeout=0.5), s.state, took)
+        await hub.aclose()
+        return out
+
+    evs, state, took = asyncio.run(go())
+    assert types(evs) == ["hello", "closed"]  # 沒有多一則 engine_error
+    assert state == "closed" and took < 1.0
+
+
+def test_close_still_happens_when_the_caller_is_cancelled():
+    async def go():
+        t = FakeTransport()
+        hub = LiveHub(settings(), transports={"ws": t}, engine_factory=lambda: FinishEngine(0.3))
+        s = await hub.create("bicep_curl", "demo")
+        await hub.attach(s.live_id, "ws")
+        caller = asyncio.ensure_future(hub.close(s.live_id, "stopped"))
+        await asyncio.sleep(0.05)
+        caller.cancel()  # 例：DELETE 的連線斷了
+        await asyncio.gather(caller, return_exceptions=True)
+        for _ in range(50):
+            if t.closed:
+                break
+            await asyncio.sleep(0.02)
+        out = (s.state, s.close_reason, t.closed, hub.current)
+        await hub.aclose()
+        return s, out
+
+    s, (state, reason, closed, current) = asyncio.run(go())
+    assert (state, reason, current) == ("closed", "stopped", None)
+    assert closed == [s.live_id]
+
+
 def test_engine_error_unknown_event_or_engine_return_closes_with_error():
     class Boom:
         async def run(self, ctx) -> None:
@@ -516,8 +619,11 @@ def test_a_create_that_fails_leaves_the_running_session_alone():
 
 
 def test_engine_sees_the_same_counts_as_GET():
+    seen_t0: list[float] = []
+
     class StatsEngine:
         async def run(self, ctx) -> None:
+            seen_t0.append(ctx.t0)
             while True:
                 await ctx.next_frame()
                 await asyncio.sleep(0.1)  # 慢，讓幀被蓋掉
@@ -532,9 +638,10 @@ def test_engine_sees_the_same_counts_as_GET():
         evs = await collect(h, timeout=0.1)
         public = s.public()
         await hub.aclose()
-        return evs, public
+        return evs, public, s.t0
 
-    evs, public = asyncio.run(go())
+    evs, public, t0 = asyncio.run(go())
+    assert seen_t0 == [t0]  # C1f 的 timing 用 frame.t_recv - ctx.t0，和事件的 t 同一條時間軸
     last = [ev for _, ev in evs if ev["type"] == "stats"][-1]
     assert set(last) == {"type", "seq", "t", "received", "dropped", "fps"}
     assert last["received"] == public["stats"]["received"] == 10

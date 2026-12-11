@@ -20,6 +20,8 @@
 
 場次規則：
 - 一次一場：create 先把現在那一場關掉（closed，superseded），並呼叫它的傳輸的 close。
+- 結束一場（error 以外）：先取消引擎、最多等 CLEANUP_SEC 秒讓它收尾，這段時間它發的事件照送
+  （C1f：這一組有算到就先 set_end，reason 是 closed），之後才送 closed。收尾中不能再 attach。
 - 同一場再 attach（續接或換傳輸）：舊 handle 先收到 closed（superseded）再結束事件流，這場沒關
   （session.state 不是 closed）；新的拿到 hello（resumed=true）。引擎不重建。
 - 接著卻 GC_LIVE_STALL_SEC 秒沒幀 → stalled；GC_LIVE_IDLE_CLOSE_SEC 秒沒幀 → closed（idle）。
@@ -154,6 +156,9 @@ class LiveSession:
         self._recent: deque[float] = deque()
         self._attached_once = False
         self._tasks: list[asyncio.Task] = []
+        self._engine_task: asyncio.Task | None = None
+        self._closing: str | None = None  # 收尾中（等引擎收尾）的結束原因
+        self._done = asyncio.Event()  # 收尾做完（已經 closed）
 
     @property
     def fps(self) -> float:
@@ -270,9 +275,8 @@ class LiveHub:
         engine = self.engine_factory()  # 先建好新引擎；建不起來就不動現在那一場
         if not isinstance(engine, LiveEngine):
             raise GCError(f"live engine {engine!r} has no async run(ctx)")
-        old = self.current
-        if old is not None:
-            self._shut(old, "superseded")
+        while self.current is not None:  # 舊的先收尾再 closed（superseded）；同時建兩場，後到的贏
+            await self._close(self.current, "superseded")
         s = LiveSession(self, secrets.token_urlsafe(16), exercise, user_id)  # 128 位元
         ctx = LiveContext(
             exercise=exercise,
@@ -282,11 +286,11 @@ class LiveHub:
             controls=s.controls,
             emit=s.emit,
             stats=s.counts,
+            t0=s.t0,
         )
-        s._tasks = [self._spawn(self._run_engine(s, engine, ctx)), self._spawn(self._watch(s))]
+        s._engine_task = self._spawn(self._run_engine(s, engine, ctx))
+        s._tasks = [s._engine_task, self._spawn(self._watch(s))]
         self.current = s
-        if old is not None:
-            await self._cleanup(old)
         return s
 
     async def attach(self, live_id: str, transport_name: str) -> LiveHandle:
@@ -295,10 +299,12 @@ class LiveHub:
         s = self.get(live_id)
         if s is None:
             raise LiveError("live_not_found", "unknown live_id")
-        if s.state == "closed":
-            raise LiveError("live_closed", f"live session is closed ({s.close_reason})")
+        if s.state == "closed" or s._closing is not None:
+            raise LiveError(
+                "live_closed", f"live session is closed ({s.close_reason or s._closing})"
+            )
         if s.handle is not None:
-            # 新連線先關舊的：舊手機收到 closed（superseded）就不要重連（C1f 沒規定，ROY-640 要的）
+            # 新連線先關舊的：舊連線收到 closed（superseded）就不要重連（C1f「同一個 live_id 再接上」）
             s.handle._deliver(s.stamp(event("closed", reason="superseded")))
             s.handle._end()
         s.handle, s.transport, s.state = LiveHandle(s), transport_name, "live"
@@ -336,8 +342,33 @@ class LiveHub:
             s.handle, s.state, s.quiet_since = None, "disconnected", time.monotonic()
 
     async def _close(self, s: LiveSession, reason: str) -> None:
-        if self._shut(s, reason):
+        """先讓引擎收尾（error 以外），再 closed、收拾。同一場又被關，後到的等先到的關完。"""
+        if s.state == "closed":
+            return
+        if s._closing is not None:
+            await s._done.wait()
+            return
+        s._closing = reason
+        try:
+            if reason != "error":
+                await self._finish_engine(s)
+        except BaseException:  # 呼叫的人被取消：照樣關掉，收拾交給背景
+            if self._shut(s, reason):
+                self._spawn(self._cleanup(s))
+            s._done.set()
+            raise
+        shut = self._shut(s, reason)
+        s._done.set()
+        if shut:
             await self._cleanup(s)
+
+    async def _finish_engine(self, s: LiveSession) -> None:
+        """取消 run()，最多等 CLEANUP_SEC 秒；它在取消路上 emit 的（例：set_end）會在 closed 之前送出。"""
+        t = s._engine_task
+        if t is None or t.done() or t is asyncio.current_task():
+            return
+        t.cancel()
+        await asyncio.wait([t], timeout=CLEANUP_SEC)
 
     def _shut(self, s: LiveSession, reason: str) -> bool:
         """同步：發 closed、狀態改 closed、取消背景工作、丟掉影格。已經關了回 False。"""
@@ -388,6 +419,8 @@ class LiveHub:
             raise
         except Exception as e:
             msg = " ".join(f"{type(e).__name__}: {e}".split())[:200]
+        if s._closing is not None:  # 總機要它停（它吞掉了取消）：不算引擎出錯
+            return
         s.emit(event("error", code="engine_error", message=msg))
         await self._close(s, "error")
 
