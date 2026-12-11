@@ -50,6 +50,7 @@ API 的規則（非同步、上傳限制、錯誤代碼、守門、mock 情境�
 | rest_advice | `contracts/schema/rest_advice.schema.json` | RestAdvice |
 | limits | `contracts/schema/limits.schema.json` | Limits |
 | health | `contracts/schema/health.schema.json` | Health |
+| live_event | `contracts/schema/live_event.schema.json` | LiveEvent（即時的一則事件；來源檔 `src/live.ts`，前端 import `@groundedcoach/contracts/live`；端點與流程見 `api.md`「即時」） |
 
 `validate` 也認 schema 名本身（例：`ProgressEventList`、`JobCreated`、`ErrorResponse`）。`$defs` 另外放了給別處單獨引用的子定義：`rep_row`、`keyframe`（session）、`sentence`、`check_row`（report）、`track`（series）。
 
