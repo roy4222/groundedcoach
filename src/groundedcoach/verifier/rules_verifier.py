@@ -72,7 +72,7 @@ def verify_claim(
     tol_rel: float = 0.1,
 ) -> ClaimVerdict:
     """rules 的門檻要和產生這個 session 旗標的一樣（C7 拿它判）：用
-    counting.calibration.rules_for_backend(rules, session["model"]["pose"], exercises_dir)
+    counting.calibration.rules_for_session(rules, session, exercises_dir)
     換成那個姿勢後端的門檻（ROY-714）。"""
     ctx = CheckContext(
         session=session,

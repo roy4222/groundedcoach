@@ -113,7 +113,7 @@ PM 12/11：**校正值只寫 `calibration.json`，`rules.json` 不動**（`value
   - `calibrated` 時還要有 `n`：對真值算命中的下數，至少 20。不到 20 門檻可以改，但維持 `proposed`（PM 12/11，ROY-714）。
   - 規則有 `or` 條件時，每筆也要有 `or`：`[{"feature": …, "value": …}]`，特徵和順序和 `rules.json` 一樣。
   - 同一條規則可以同時有 `calibrated` 和 `by_backend`（X2 只換 `calibrated`，其他鍵照留），分析時以 `by_backend` 為準；`rules.json` 的門檻是出處給的（`value_status: source`）就不能分後端。
-  - 換門檻的地方：計次標旗標（`FrameProcessor`，上傳和即時共用）和上傳流程的查核（`agents/stations/60_verify.py`），兩邊用同一組。
+  - 換門檻的地方：計次標旗標（`FrameProcessor`，上傳和即時共用）、上傳流程的查核（`agents/stations/60_verify.py`）、經 MCP 查一句話（`verifier_check_claim`，`mcp/servers/verifier.py`），三處用同一組。查核的兩處都呼叫 `rules_for_session`（依 `session.model.pose` 換）。
 - 檢查在 `src/groundedcoach/counting/calibration.py`：版本、規則順序、提案值對不上，或格式不對，分析時就報錯（結束碼 2）。
   `uv run pytest tests/counting/test_calibration.py -q` 會檢查 repo 裡每個 `calibration.json`。
 

@@ -32,7 +32,7 @@ from groundedcoach.agents.verifier_agent import (
     vlog_rows,
 )
 from groundedcoach.config import load_settings
-from groundedcoach.counting.calibration import rules_for_backend
+from groundedcoach.counting.calibration import rules_for_session
 from groundedcoach.counting.rules import ExerciseRules, load_exercise
 from groundedcoach.errors import GCError
 from groundedcoach.verifier.grounding import grounding
@@ -76,12 +76,10 @@ def _rules(ctx: JobContext, session: dict) -> ExerciseRules:
         raise StationError("no_exercise", "job has no exercise")
     exercises_dir = load_settings().exercises_dir
     try:
-        rules = load_exercise(str(exercise), exercises_dir)
-        # ROY-714：門檻換成這份 session 的姿勢後端那組（calibration.json 的 by_backend），
-        # 和計次時標旗標用的一樣，同一下才不會判得不一樣
-        model = session.get("model")
-        pose = model.get("pose") if isinstance(model, dict) else None
-        return rules_for_backend(rules, pose, exercises_dir)
+        # ROY-714：門檻換成這份 session 的姿勢後端那組（calibration.json 的 by_backend）
+        return rules_for_session(
+            load_exercise(str(exercise), exercises_dir), session, exercises_dir
+        )
     except GCError as exc:
         # 訊息帶規則資料夾的路徑：事件裡只放代碼與固定說明，細節進本機 log
         logger.warning("verify: %s", exc)

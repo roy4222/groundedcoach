@@ -230,3 +230,14 @@ def apply_backend(
 def rules_for_backend(rules: ExerciseRules, pose: str | None, exercises_dir: Path) -> ExerciseRules:
     """load_calibration ＋ apply_backend。pose 用 session.model.pose（後端的 name）。"""
     return apply_backend(rules, load_calibration(rules, exercises_dir), pose)
+
+
+def rules_for_session(rules: ExerciseRules, session: Any, exercises_dir: Path) -> ExerciseRules:
+    """rules_for_backend，pose 取自 session.model.pose；舊 session 沒有 model 就用 rules.json。
+
+    查核一句話的地方（60 Verify、MCP 的 verifier_check_claim）都用這個，和計次時標旗標
+    （FrameProcessor）用同一組門檻，同一下才不會判得不一樣。
+    """
+    model = session.get("model") if isinstance(session, dict) else None
+    pose = model.get("pose") if isinstance(model, dict) else None
+    return rules_for_backend(rules, pose if isinstance(pose, str) else None, exercises_dir)
