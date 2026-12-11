@@ -1,21 +1,40 @@
-# X4c — pose model speed on Raspberry Pi 5 (ROY-668)
+# X4c_pi_pose: pose model speed on Raspberry Pi 5 (ROY-668)
 
-> **Section 1 is pure inference.** It times only "RGB frame in → keypoints out". It does **not** include video decode, tracking, smoothing, rep counting or MCP, so it is **not** an end-to-end number. Section 2 (product pipeline, step 2) measures end to end.
+> **The step 1 part of this page is pure inference.** It times only "RGB frame in → keypoints out". It does **not** include video decode, tracking, smoothing, rep counting or MCP, so it is **not** an end-to-end number. Step 2 (product pipeline, end to end) is TBD.
+>
+> Format: `experiments/_template/RESULT.md`. Each section has a step 1 part and a step 2 part.
 
-## 1. Pure inference (step 1)
+## Question
 
-### 1.1 Setup
+**Step 1 (pure inference).** Can a Raspberry Pi 5 run MediaPipe Pose Landmarker heavy and full, and MoveNet Thunder, fast enough for upload mode (pose stage of a 60 s clip within a proposed 90 s budget) and for live mode (≥ 15 fps)? The answer picks the upload model, the live model and the core count. lite and Lightning are reference rows. The decision rules are fixed in Setup, before the numbers.
 
-| item | value |
+**Step 2 (end to end).** The same questions through the product pipeline, plus live load at 15 fps and a ≥ 10-minute soak. TBD: waits for X4a step 2, D2a1, D2a2, D2b and D1f (see ROY-668).
+
+## Setup
+
+### Step 1
+
+| Item | Value |
 |---|---|
-| Machine | Raspberry Pi 5 Model B Rev 1.1 (hostname `robot`), aarch64, 4 cores, 16 GB RAM (`MemTotal` 16607600 kB) |
-| OS | Debian GNU/Linux 13 (trixie), kernel `6.18.34+rpt-rpi-2712`; `vcgencmd version` 2025/11/27 |
-| Python | 3.13.5, in the measurement venv `~/fitness_coach/gc-final/.bench-venv` (built by `run_all.sh`; **not** the product venv) |
-| Packages (`pip freeze` in that venv) | `mediapipe==1.3.0`, `onnxruntime==1.32.0`, `opencv-python-headless==5.1.0.95`, `opencv-contrib-python==5.1.0.95` (pulled in by mediapipe; both ship `cv2`, same version), `numpy==2.5.5` |
-| Network | none during measurement (everything local on the Pi) |
-| Other load | load average 0.00 0.07 0.10 just before run 1 (`2026-12-11.env.txt`); run 2 started right after run 1 |
-| Date | 2026-12-11, run 1 01:05–01:28 UTC, run 2 01:28–01:50 UTC |
-| Scripts commit | run 1: `07a2bbd` · run 2 (tables below): `c2a590a` · Mac parity: `1aeae92`. `bench_infer.py` differs between them only in the whole-clip `rep_t_s` note (added in `c2a590a`) and the `GC_BENCH_HOST` label (added in `1aeae92`); `run_all.sh` changes are housekeeping (empty CSV first, board line, `GC_BENCH_SANITY`). Review round 1 changed only error-text scrubbing, the exit code of short rows, CSV line ends and the pinned versions in `run_all.sh`; the timed code path is unchanged. |
+| machine | Raspberry Pi 5 Model B Rev 1.1, aarch64 (Cortex-A76), 4 cores, 16 GB RAM (`MemTotal` 16607600 kB). Load average 0.00 0.07 0.10 just before run 1 (`2026-12-11.env.txt`); run 2 started right after run 1. |
+| network | n/a (everything local on the Pi) |
+| versions | Debian GNU/Linux 13 (trixie), kernel `6.18.34+rpt-rpi-2712`, `vcgencmd version` 2025/11/27. Python 3.13.5 in the measurement venv `~/fitness_coach/gc-final/.bench-venv` (built by `run_all.sh`; **not** the product venv). `pip freeze`: `mediapipe==1.3.0`, `onnxruntime==1.32.0`, `opencv-python-headless==5.1.0.95`, `opencv-contrib-python==5.1.0.95` (pulled in by mediapipe; both ship `cv2`, same version), `numpy==2.5.5`. Models in the table below. |
+| date | 2026-12-11; run 1 01:05–01:28 UTC, run 2 01:28–01:50 UTC |
+| commit | run 1: `07a2bbd` · run 2 (the tables in Numbers): `c2a590a` · Mac parity: `1aeae92`. `bench_infer.py` differs between them only in the whole-clip `rep_t_s` note (added in `c2a590a`) and the `GC_BENCH_HOST` label (added in `1aeae92`); `run_all.sh` changes are housekeeping (empty CSV first, board line, `GC_BENCH_SANITY`). Review round 1 changed only error-text scrubbing, the exit code of short rows, CSV line ends, the trailing space in the env file, the host label and the pinned versions in `run_all.sh`; the timed code path is unchanged. |
+
+Command(s) used, copied exactly. On the Mac mini, for both runs:
+
+```bash
+ssh $GC_PI_SSH 'cd ~/fitness_coach/gc-final/app && timeout 4200 bash experiments/X4c_pi_pose/infer/run_all.sh; echo "run_all_rc=$?"'
+```
+
+Mac mini parity run, from the repo root. `T` is a temporary directory with a venv of the same versions and the same model files; `V` is the path of `fixed_clip`; `OUT` is the CSV.
+
+```bash
+for spec in mediapipe:heavy mediapipe:full mediapipe:lite movenet:thunder movenet:lightning; do GC_BENCH_HOST=mac-mini GC_BENCH_ENV=/nonexistent "$T/venv/bin/python" experiments/X4c_pi_pose/infer/bench_infer.py --backend ${spec%%:*} --variant ${spec#*:} --threads 4 --video "$V" --label fixed_clip --frames 0 --warmup 0 --role mac_parity --models-dir $T/models --out "$OUT"; done
+```
+
+Inputs. Code goes to `~/fitness_coach/gc-final/app/` as `git archive HEAD` (X4a's `push.sh` once it lands).
 
 Models (in `~/fitness_coach/gc-final/models/`, not in the repo):
 
@@ -34,17 +53,35 @@ Videos (not in the repo; only aliases and hashes are recorded):
 | `fixed_clip` | close-up dumbbell curl from the project owner (portrait) | H.264 | 1080×1920 | 30 | 42.5 s | 1276 | `63191d7b42913d969932821437d067adc89590e1de7788c62c7cbe5dce6b9d37` |
 | `ccby_curl_1` | CC BY curl clip from the midterm test set (3/4 side view) | H.264 | 1280×720 | 23.98 | 35.1 s | 841 | `a1e1e0db220f199240566e5601725c04fb85998d149aab4f547bb6c5556e9d5f` |
 
-Raw data in `infer/raw/`:
+#### How to rerun
 
-| file | what |
-|---|---|
-| `2026-12-11_092820.csv`, `.vcgencmd.txt`, `.env.txt`, `.log` | run 2 — the tables below (file stamps are Pi local time, UTC+8; `run_ts` in the CSV is UTC) |
-| `2026-12-11.csv`, `.vcgencmd.txt`, `.env.txt`, `.log` | run 1 — same matrix, used for the repeatability check (1.5) |
-| `2026-12-11.mac_parity.csv` | Mac mini, same script, whole `fixed_clip` — behaviour parity only (1.6); its speed columns are **not** Pi evidence |
+Prerequisites on the Pi (none of them in the repo): model files in `~/fitness_coach/gc-final/models/` (names in the Models table above), the two clips, and `~/fitness_coach/gc-final/private/bench.env` with
 
-The three CSVs were written with CRLF line ends and converted to LF in review round 1. The content is otherwise byte-identical: the sha256 of the CR-stripped file is the same before and after.
+```sh
+GC_BENCH_VIDEO=<path of fixed_clip>
+GC_BENCH_LABEL=fixed_clip
+GC_BENCH_VIDEOS="fixed_clip=<path>,ccby_curl_1=<path>"
+```
 
-### 1.2 Method
+- One row (MoveNet Thunder, 4 threads, `fixed_clip`). `$GC_BENCH_VIDEO` is empty on the Pi side, so the script falls back to `bench.env`:
+
+  ```sh
+  ssh $GC_PI_SSH 'cd ~/fitness_coach/gc-final/app && ~/fitness_coach/gc-final/.bench-venv/bin/python experiments/X4c_pi_pose/infer/bench_infer.py --backend movenet --variant thunder --video $GC_BENCH_VIDEO --frames 300 --threads 4'
+  ```
+
+- Offline tests of the helpers (counter, env file, path scrubbing, exit codes, LF), on any machine. `scripts/verify` does not collect them, because they are outside `tests/`:
+
+  ```sh
+  uv run pytest experiments/X4c_pi_pose/infer/test_bench_infer.py -q
+  ```
+
+- Whole matrix (about 23 minutes; writes `infer/raw/<date>.csv` on the Pi, exit 0 when every required row is `ok`):
+
+  ```sh
+  ssh $GC_PI_SSH 'cd ~/fitness_coach/gc-final/app && bash experiments/X4c_pi_pose/infer/run_all.sh'
+  ```
+
+#### Method
 
 - One run = one model × one core count × one video. Frames are read in order from the start of the clip: 30 warm-up frames, then 300 timed frames. MediaPipe runs in VIDEO mode (`num_poses=1`, default confidences) — the mode the product will use. Timestamps increase strictly.
 - **ms** = wall time per frame of "RGB frame → keypoints". MediaPipe: `mp.Image` + `detect_for_video`. MoveNet: letterbox resize + `session.run` (same letterbox and session options as `src/groundedcoach/vision/pose.py`); `run_ms_p50` is `session.run` alone. Decode (OpenCV FFmpeg backend with `CAP_PROP_N_THREADS=1`, checked on the Pi: 1 instead of the default 4, so no decoder threads run during inference) and BGR→RGB are outside the timer.
@@ -58,7 +95,7 @@ The three CSVs were written with CRLF line ends and converted to LF in review ro
 - **detected %** (sanity only, not accuracy): MediaPipe = a pose was returned; MoveNet = the product tracker's "trusted person" rule (torso mean score ≥ 0.3).
 - **reps** (sanity only, whole clip): elbow < 70° = top, > 140° = bottom, 3 consecutive frames to switch, shoulder/elbow/wrist visibility ≥ 0.3 on the more visible arm; a rep = bottom → top.
 
-### 1.3 Decision rules (written before the tables; proposed, not calibrated)
+#### Decision rules (written before the numbers; proposed, not calibrated)
 
 Fixed before the full matrix ran; at that point only two smoke runs (heavy on 2 cores, Thunder on 4 cores, 30–60 frames) had been seen. The budget and thresholds come from the ticket.
 
@@ -70,7 +107,15 @@ Fixed before the full matrix ran; at that point only two smoke runs (heavy on 2 
 2. **Live mode.** A model "holds" if its inference fps ≥ 15 with **2 cores**, on the slower of the two videos (the other 2 cores are left for decode, transport and the server). Priority: heavy, full, Thunder; use the first that holds. If none holds, check ≥ 10 fps with the same rows; if none holds that either, report to the lead. lite and Lightning are reference only: on 12/10 both miscounted the fixed clip on the Mac mini (lite +2 reps, Lightning 0 reps).
 3. The priority above rests on **one video** (the Mac mini 12/10 count on `fixed_clip`). It is not an accuracy result.
 
-### 1.4 Results (run 2)
+### Step 2
+
+TBD.
+
+## Numbers
+
+### Step 1
+
+#### Speed, run 2
 
 All 20 speed rows and 5 sanity rows ended `status=ok`. `get_throttled` was `throttled=0x0` before and after every run in both rounds; the hottest reading after a run was 60.4 °C. Each run lasts at most about 3.5 minutes, so this is **not** a soak test (step 2 does ≥ 10 minutes).
 
@@ -104,7 +149,7 @@ All 20 speed rows and 5 sanity rows ended `status=ok`. `get_throttled` was `thro
 | MediaPipe lite (ref) | 4 (`taskset:0-3`) | 28.62 | 28.93 | 34.82 | n/a | 100.0 | 106 | 263 | 50.5 → 52.7 | 0x0 → 0x0 | ok |
 | MoveNet Lightning (ref) | 4 (`ort_intra:4`) | 18.59 | 22.79 | 52.42 | 14.26 | 100.0 | 259 | 147 | 50.5 → 54.9 | 0x0 → 0x0 | ok |
 
-### 1.5 Repeatability (run 1 vs run 2)
+#### Repeatability (run 1 vs run 2)
 
 Same matrix, run back to back (run 1 on `07a2bbd`, run 2 on `c2a590a`; the timed code path is the same). Largest difference in ms p50: **1.6 %**.
 
@@ -131,7 +176,7 @@ Same matrix, run back to back (run 1 on `07a2bbd`, run 2 on `c2a590a`; the timed
 | MediaPipe lite (ref) | 4 | `ccby_curl_1` | 28.63 | 28.62 | -0.0 % |
 | MoveNet Lightning (ref) | 4 | `ccby_curl_1` | 18.89 | 18.59 | -1.6 % |
 
-### 1.6 Sanity check: same model behaviour on the Pi as on the Mac mini
+#### Sanity check: same model behaviour on the Pi as on the Mac mini
 
 Whole `fixed_clip` (1276 frames, no warm-up excluded), 4 cores, run 2. The Mac mini column is the **same script and the same model files** (sha256 above) in a temporary venv with the same versions (`mediapipe 1.3.0`, `onnxruntime 1.32.0`, `cv2 5.1.0`, Python 3.13.12), file `2026-12-11.mac_parity.csv`. The Mac run was repeated three times (only the last is kept, after the host label fix); detected % and reps were identical each time. The last column is the 12/10 Mac mini note from the ticket. Its script and its frame window were not kept. The 12/10 note describes its detected % as frames "within the exercise interval"; that is our reading of the note, not something this repo can prove. So it is not directly comparable.
 
@@ -150,7 +195,27 @@ Reading:
 - **MediaPipe heavy finds the same six reps** at the same times (±0.3 s) on both machines. The Pi adds two extra counts at 11.6 s and 29.8 s, each about one second after a real rep: the simple counter flips across its 70°/140° thresholds on slightly different landmarks. full and lite also differ by one count each (Pi 11 vs 10, 12 vs 11). So MediaPipe's output on the Pi is close to, but not bit-identical with, the Mac mini's, although the model files are the same (presumably different CPU kernels; not checked). This counter is a sanity check only and is not robust to that; it says nothing about the product counter.
 - With this counter, Lightning counts 6 on both machines, not the 12/10 "0 reps". The 12/10 counts came from a different script, so lite and Lightning stay reference-only as the ticket says.
 
-### 1.7 Conclusion by the rules in 1.3
+#### Raw files
+
+Raw data in `infer/raw/`:
+
+| file | what |
+|---|---|
+| `2026-12-11_092820.csv`, `.vcgencmd.txt`, `.env.txt`, `.log` | run 2 — the tables below (file stamps are Pi local time, UTC+8; `run_ts` in the CSV is UTC) |
+| `2026-12-11.csv`, `.vcgencmd.txt`, `.env.txt`, `.log` | run 1 — same matrix, used for the repeatability table |
+| `2026-12-11.mac_parity.csv` | Mac mini, same script, whole `fixed_clip` — behaviour parity only (sanity table); its speed columns are **not** Pi evidence |
+
+The three CSVs were written with CRLF line ends and converted to LF in review round 1. The content is otherwise byte-identical: the sha256 of the CR-stripped file is the same before and after.
+
+In the two Pi CSVs the `host` column is a relabelled tag: the Pi's hostname was replaced with `pi5` in review round 1, and no other cell changed. The data is the same. New runs write `$GC_BENCH_HOST`, or a generic `<os>-<arch>` label, never the hostname. On a Pi 5, `run_all.sh` sets `pi5`.
+
+### Step 2
+
+TBD. Tables planned: upload path, live load at 15 fps, ≥ 10-minute soak.
+
+## Conclusion
+
+### Step 1, by the decision rules in Setup
 
 | model | 4-core mean ms per video | slower | est. pose stage, 60 s clip @ 30 fps (1800 fr) | 60 s clip @ 60 fps, no cap (3600 fr) | info: @ 15 fps (900 fr) | 2-core fps per video | slower |
 |---|---|---:|---:|---:|---:|---|---:|
@@ -171,49 +236,21 @@ The rule uses 1800 frames (a 60 s clip at 30 fps). The 60 fps column is what an 
 
 Caveats the lead should see:
 
-1. **full's upload margin is tiny, and it assumes ≤ 30 fps.** The 86 s is a lower bound (inference only) for a 30 fps clip; at 60 fps with no cap it is ≈ 173 s (see the correction in 1.3). Decoding a 1080×1920 clip, tracking and counting come on top, so step 2 may well put full over 90 s at 30 fps. Levers if it does (none measured here): sample at 15 fps (full ≈ 43 s, heavy ≈ 138 s by the same arithmetic), run several MediaPipe workers in parallel since one instance uses only one core, or host on the Mac mini.
+1. **full's upload margin is tiny, and it assumes ≤ 30 fps.** The 86 s is a lower bound (inference only) for a 30 fps clip; at 60 fps with no cap it is ≈ 173 s (see the correction under Decision rules in Setup). Decoding a 1080×1920 clip, tracking and counting come on top, so step 2 may well put full over 90 s at 30 fps. Levers if it does (none measured here): sample at 15 fps (full ≈ 43 s, heavy ≈ 138 s by the same arithmetic), run several MediaPipe workers in parallel since one instance uses only one core, or host on the Mac mini.
 2. **The rule picks full, but full is the model that miscounted the known clip.** Accuracy is out of scope for this ticket. Still, on `fixed_clip` (6 true reps) the simple counter gives full 11 on the Pi and 10 on the Mac mini, against 6 for Thunder and 6–8 for heavy, consistent with the 12/10 note (full 11). If the B block's real counter shows the same, the priority order heavy → full → Thunder may need Boss's review. This is one clip only.
-   - Where full's extra counts are (Pi, 1.6): four before the first real rep (2.9, 4.3, 4.7, 6.4 s) and one after the last (38.3 s). Inside the exercise part (about 10–34 s) full counts exactly six (10.5, 14.1, 19.0, 23.8, 28.7, 33.5 s), within 0.2 s of Thunder. So full's problem on this clip is counting before the set starts and after it ends, which points at the rep start/end boundaries (B block).
+   - Where full's extra counts are (Pi, sanity table in Numbers): four before the first real rep (2.9, 4.3, 4.7, 6.4 s) and one after the last (38.3 s). Inside the exercise part (about 10–34 s) full counts exactly six (10.5, 14.1, 19.0, 23.8, 28.7, 33.5 s), within 0.2 s of Thunder. So full's problem on this clip is counting before the set starts and after it ends, which points at the rep start/end boundaries (B block).
    - heavy is different: its two extra counts on the Pi (11.6 s, 29.8 s) fall inside the exercise part, about one second after a real rep, so they are double counts.
    - Downstream: if the product counter also counts outside the start/end boundaries, an upload report based on full could nearly double the count on a clip like this one (11 vs 6). The ticket that sets the default model should check that first.
 3. **full's p95 jumps on `fixed_clip`** (68 ms vs 43 ms p50) but not on `ccby_curl_1` (41.8 vs 41.3). Detection is 69 % on that window of `fixed_clip` and 100 % on `ccby_curl_1`. A likely reason, not measured: MediaPipe re-runs its person detector when tracking is lost. Live mode will see the spikes on clips like that one.
 4. The priority order and the sanity check rest on **one video with known reps** (`fixed_clip`).
 
-### 1.8 TBD and not measured
+Limits and what is not measured:
 
 - Nothing in the step-1 matrix is TBD: all required rows (heavy, full, Thunder × 2/4 cores × 2 videos) and reference rows (lite, Lightning) were measured.
 - Not measured here, on purpose: decode, tracking, counting, MCP, live input at 15 fps and the 10-minute soak (all step 2); accuracy (ROY-609 / ROY-610 / D2b); MediaPipe with several parallel workers.
 
-### 1.9 How to rerun
+Next: step 2 measures the product pipeline end to end on the Pi once its prerequisites are merged. The 30 fps cap question goes to the ticket that owns the CLI and settings.
 
-Prerequisites on the Pi (none of them in the repo): model files in `~/fitness_coach/gc-final/models/` (names in 1.1), the two clips, and `~/fitness_coach/gc-final/private/bench.env` with
+### Step 2
 
-```sh
-GC_BENCH_VIDEO=<path of fixed_clip>
-GC_BENCH_LABEL=fixed_clip
-GC_BENCH_VIDEOS="fixed_clip=<path>,ccby_curl_1=<path>"
-```
-
-The code goes to `~/fitness_coach/gc-final/app/` as `git archive HEAD` (X4a's `push.sh` once it lands).
-
-- One row (MoveNet Thunder, 4 threads, `fixed_clip`). `$GC_BENCH_VIDEO` is empty on the Pi side, so the script falls back to `bench.env`:
-
-  ```sh
-  ssh $GC_PI_SSH 'cd ~/fitness_coach/gc-final/app && ~/fitness_coach/gc-final/.bench-venv/bin/python experiments/X4c_pi_pose/infer/bench_infer.py --backend movenet --variant thunder --video $GC_BENCH_VIDEO --frames 300 --threads 4'
-  ```
-
-- Offline tests of the helpers (counter, env file, path scrubbing, exit codes, LF), on any machine. `scripts/verify` does not collect them, because they are outside `tests/`:
-
-  ```sh
-  uv run pytest experiments/X4c_pi_pose/infer/test_bench_infer.py -q
-  ```
-
-- Whole matrix (about 23 minutes; writes `infer/raw/<date>.csv` on the Pi, exit 0 when every required row is `ok`):
-
-  ```sh
-  ssh $GC_PI_SSH 'cd ~/fitness_coach/gc-final/app && bash experiments/X4c_pi_pose/infer/run_all.sh'
-  ```
-
-## 2. Product pipeline end to end (step 2)
-
-TBD — step 2 waits for X4a step 2, D2a1, D2a2, D2b and D1f (see ROY-668). Tables planned: upload path, live load at 15 fps, ≥ 10-minute soak.
+TBD.

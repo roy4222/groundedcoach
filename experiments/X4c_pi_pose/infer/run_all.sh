@@ -52,6 +52,10 @@ WARMUP="${GC_BENCH_WARMUP:-30}"
 TIMEOUT="${GC_BENCH_TIMEOUT:-300}"
 COOLDOWN="${GC_BENCH_COOLDOWN:-15}"
 SANITY="${GC_BENCH_SANITY:-1}"  # 0 = skip the whole-clip sanity pass (quick checks only)
+# host column label: never the real hostname (bench_infer.py falls back to <os>-<arch>)
+case "$(tr -d '\0' < /proc/device-tree/model 2>/dev/null)" in
+  "Raspberry Pi 5"*) export GC_BENCH_HOST="${GC_BENCH_HOST:-pi5}" ;;
+esac
 REQUIRED="mediapipe:heavy mediapipe:full movenet:thunder"
 REFERENCE="mediapipe:lite movenet:lightning"
 THREADS="2 4"

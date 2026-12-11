@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import importlib.util
 import math
+import platform
+import socket
 import sys
 from pathlib import Path
 
@@ -105,3 +107,12 @@ def test_csv_rows_use_lf(tmp_path):
     data = out.read_bytes()
     assert b"\r" not in data
     assert data.count(b"\n") == 3  # header + 2 rows
+
+
+def test_host_label_never_uses_the_real_hostname(monkeypatch):
+    monkeypatch.setattr(socket, "gethostname", lambda: "secret-host.local")
+    monkeypatch.setattr(platform, "node", lambda: "secret-host.local")
+    monkeypatch.delenv("GC_BENCH_HOST", raising=False)
+    assert "secret-host" not in bi.host_label()
+    monkeypatch.setenv("GC_BENCH_HOST", "pi5")
+    assert bi.host_label() == "pi5"

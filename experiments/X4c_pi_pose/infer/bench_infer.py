@@ -11,7 +11,7 @@ No tracking, smoothing, counting or MCP is timed: this is NOT an end-to-end numb
 Video: --video, else $GC_BENCH_VIDEO, else GC_BENCH_VIDEO in the private env file
 ($GC_BENCH_ENV, default <deploy root>/private/bench.env). Output and CSV only carry the label
 (--label / $GC_BENCH_LABEL / the env file) and the sha256, never the path.
-Host column: $GC_BENCH_HOST if set (use a generic name when the hostname is personal).
+Host column: $GC_BENCH_HOST, else a generic <os>-<arch> label (never the real hostname).
 Threads: movenet = onnxruntime intra-op threads (inter 1, spinning off, same as the product);
 mediapipe 1.3.0 has no thread option, so the run re-execs itself under `taskset -c 0-(N-1)`.
 Temperature / throttling are read through groundedcoach.eval.pi_probe (call only).
@@ -28,9 +28,9 @@ import hashlib
 import importlib
 import math
 import os
+import platform
 import resource
 import shutil
-import socket
 import subprocess
 import sys
 import time
@@ -255,6 +255,12 @@ def pin_cores(threads: int, allow_exec: bool) -> str:
     return f"taskset:{got[0]}-{got[-1]}"
 
 
+def host_label() -> str:
+    """$GC_BENCH_HOST, else a generic `<os>-<arch>` label; never the real hostname (the repo
+    goes public and hostnames can carry account names)."""
+    return os.environ.get("GC_BENCH_HOST") or f"{platform.system().lower()}-{platform.machine()}"
+
+
 def rss_peak_mb() -> float:
     r = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     return r / (1024 * 1024) if sys.platform == "darwin" else r / 1024
@@ -382,7 +388,7 @@ def base_row(a, label: str) -> dict[str, str]:
     row = dict.fromkeys(FIELDS, TBD)
     row.update(
         run_ts=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        host=os.environ.get("GC_BENCH_HOST") or socket.gethostname(),  # label override
+        host=host_label(),
         commit=commit_id(),
         versions=versions(),
         role=a.role,
