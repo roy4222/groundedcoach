@@ -62,7 +62,7 @@ const P = {
   transport: q.get("transport") === "ws" ? "ws" : "webrtc",
   synthetic: q.get("synthetic") === "1",
   facing: q.get("facing") === "user" ? "user" : "environment",
-  width: +q.get("width") || 640, height: +q.get("height") || 480, fps: +q.get("fps") || 15,
+  width: Math.max(4 * COLS, +q.get("width") || 640), height: +q.get("height") || 480, fps: +q.get("fps") || 15,
   codec: (q.get("codec") || "").toLowerCase(), relay: q.get("relay") === "1",
   exercise: q.get("exercise") || "bicep_curl",
 };
@@ -244,7 +244,10 @@ async function pollBackend() {
   try {
     const s = await api("GET", `/api/live/sessions/${encodeURIComponent(S.liveId)}`, null, false);
     S.backend = s.stats ? { frames_received: s.stats.received, fps: s.stats.fps, frames_dropped: s.stats.dropped } : s;
-    if (s.state === "closed" && !S.state.startsWith("closed")) S.state = `closed (${s.closed_reason || s.close_reason})`;
+    if (s.state === "closed" && !S.state.startsWith("closed")) {
+      S.state = `closed (${s.closed_reason || s.close_reason})`;
+      teardown(false);
+    }
   } catch (e) { /* the session may be gone after stop */ }
 }
 

@@ -155,3 +155,37 @@ def test_echoes_go_through_the_real_live_hub():
     assert events[0]["type"] == "hello"
     echoes = [e for e in events if e["type"] == "probe_echo"]
     assert [e["t_encoded"] for e in echoes] == [500, 501, 502]
+
+
+def test_session_end_waits_for_the_running_pose_frame_before_closing_it():
+    """總機結束一場會取消引擎；process() 在執行緒裡還沒跑完時不能先 close()。"""
+    import threading
+
+    log: list[str] = []
+    started = threading.Event()
+
+    class SlowPose:
+        def process(self, rgb, frame_idx, t_sec):
+            started.set()
+            time.sleep(0.3)
+            log.append("process done")
+
+        def close(self):
+            log.append("close")
+
+    class OneFrameCtx(FakeCtx):
+        async def next_frame(self, timeout=None):
+            if self.frames:
+                return self.frames.pop(0)
+            await asyncio.Event().wait()  # 之後沒有幀：等到被取消
+
+    async def scenario():
+        engine = probe_engine.ProbeEngine(pose=SlowPose())
+        task = asyncio.create_task(engine.run(OneFrameCtx([FakeFrame(1.0, jpeg=_clock_jpeg(9))])))
+        await asyncio.to_thread(started.wait, 5)
+        task.cancel()  # 像總機一樣在 process() 中途取消
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(scenario())
+    assert log == ["process done", "close"]

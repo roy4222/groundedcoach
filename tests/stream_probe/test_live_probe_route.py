@@ -131,3 +131,12 @@ def test_full_app_with_guard_404_then_200_and_upload_needs_the_demo_code(tmp_pat
         r = c.post("/api/live/probe/results", json=RESULT, headers=auth)
         assert r.status_code == 201, r.text
         assert (tmp_path / r.json()["file"]).is_file()
+
+
+def test_a_bad_size_limit_gives_a_structured_error(client, monkeypatch, tmp_path):
+    monkeypatch.setenv("GC_LIVE_PROBE", "1")
+    monkeypatch.setenv("GC_PROBE_RESULT_MAX_KB", "512k")
+    r = client.post("/api/live/probe/results", json=RESULT)
+    assert r.status_code == 500
+    assert "GC_PROBE_RESULT_MAX_KB" in r.json()["error"]["message"]
+    assert not (tmp_path / "probe").exists()

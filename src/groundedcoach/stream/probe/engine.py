@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import threading
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -70,6 +71,8 @@ class ProbeEngine:
     def __init__(self, pose: Any | None = None) -> None:
         self.pose = pose
         self.frames = 0
+        self._pose_lock = threading.Lock()  # 收尾時不能在 process() 跑到一半就 close()
+        self._pose_closed = False
 
     async def run(self, ctx: LiveContext) -> None:
         try:
@@ -80,6 +83,13 @@ class ProbeEngine:
                 ctx.emit(await self._echo(frame))
         finally:
             if self.pose is not None:
+                # 被取消時執行緒裡可能還在跑 process()：在執行緒裡等它做完再關
+                await asyncio.to_thread(self._close_pose)
+
+    def _close_pose(self) -> None:
+        with self._pose_lock:
+            if not self._pose_closed:
+                self._pose_closed = True
                 self.pose.close()
 
     async def _echo(self, frame) -> dict:
@@ -95,7 +105,9 @@ class ProbeEngine:
             return None, None
         t_encoded = decode_clock(bgr)
         if self.pose is not None:
-            self.pose.process(bgr[..., ::-1].copy(), n, frame.t_recv)
+            with self._pose_lock:
+                if not self._pose_closed:
+                    self.pose.process(bgr[..., ::-1].copy(), n, frame.t_recv)
         return t_encoded, bgr.shape
 
 

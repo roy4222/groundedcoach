@@ -9,8 +9,10 @@
 # 矩陣：傳輸（ws＝WebSocket 傳 JPEG、webrtc 分 h264／vp8）× 解析度（640x480、1280x720）× 幀率（15、30），共 12 格。
 # Pi 的後端要用探針引擎（GC_LIVE_ENGINE=groundedcoach.stream.probe.engine）；有沒有同時跑姿勢模型由後端的
 # GC_PROBE_POSE 決定，第二個參數只是寫進檔名的標籤。
-# 每格有時間上限（秒數＋90），整個矩陣跑完就結束，不留背景程序。
-# 結束碼：0 每一格都成功；1 有格子失敗（表上是 TBD，原因看 raw/<標籤>_<格>.log）；2 參數錯。
+# 每格有時間上限（秒數＋90；用 timeout 或 macOS coreutils 的 gtimeout，都沒有就只靠 live_replay 自己的時限），
+# 整個矩陣跑完就結束，不留背景程序。最後的表只列這一次跑的格子；失敗的格子整列 TBD。
+# 結束碼：0 每一格都成功；1 有格子失敗（原因看 raw/<標籤>_<格>.log）；2 參數錯。
+# 寫法相容 macOS 內建的 bash 3.2（set -u 下不展開空陣列）。
 set -u
 cd "$(dirname "$0")/../.."
 RAW=experiments/X6b_live_loopback/raw
@@ -24,15 +26,25 @@ usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 [ -n "${GC_DEMO_CODE:-}" ] || echo "run_matrix: GC_DEMO_CODE is empty (only works if the backend runs with GC_API_OPEN=1)"
 [[ "$LABEL" =~ ^[a-z0-9_-]+$ ]] || usage
 mkdir -p "$RAW"
+TIMEOUT=$(command -v timeout || command -v gtimeout || true)
+[ -n "$TIMEOUT" ] || echo "run_matrix: no timeout/gtimeout; relying on live_replay's own deadlines"
 
 failed=0
+ran=""  # 這一次跑的格子的 JSON 路徑（空白分隔；格名沒有空白）
 cell() {  # cell <名> <秒數> <live_replay 參數…>
-  local name=$1 secs=$2
+  local name=$1 secs=$2 out="$RAW/${LABEL}_$1.json"
   shift 2
   echo "== $LABEL $name (${secs}s)"
-  timeout --kill-after=10 $((${secs%.*} + 90)) \
+  rm -f "$out"  # 失敗時不留舊的數字
+  ran="$ran $out"
+  if [ -n "$TIMEOUT" ]; then
+    "$TIMEOUT" -k 10 $((${secs%.*} + 90)) \
+      uv run --extra live python scripts/live_replay.py --url "$GC_BASE" --seconds "$secs" \
+      --out "$out" "$@" >"$RAW/${LABEL}_${name}.log" 2>&1
+  else
     uv run --extra live python scripts/live_replay.py --url "$GC_BASE" --seconds "$secs" \
-    --out "$RAW/${LABEL}_${name}.json" "$@" >"$RAW/${LABEL}_${name}.log" 2>&1
+      --out "$out" "$@" >"$RAW/${LABEL}_${name}.log" 2>&1
+  fi
   local rc=$?
   tail -n 2 "$RAW/${LABEL}_${name}.log"
   if [ "$rc" != 0 ]; then
@@ -57,17 +69,17 @@ case "$MODE" in
     ;;
   soak)
     transport=${3:-webrtc} codec=${4:-h264} size=${5:-640x480} fps=${6:-15}
-    extra=()
-    [ "$transport" = webrtc ] && extra=(--codec "$codec")
-    tag=$transport
-    [ "$transport" = webrtc ] && tag="webrtc-$codec"
-    cell "soak_${tag}_${size}_${fps}" "$SOAK_SECONDS" --transport "$transport" "${extra[@]}" \
-      --width "${size%x*}" --height "${size#*x}" --fps "$fps" --clock
+    if [ "$transport" = webrtc ]; then
+      cell "soak_webrtc-${codec}_${size}_${fps}" "$SOAK_SECONDS" --transport webrtc --codec "$codec" \
+        --width "${size%x*}" --height "${size#*x}" --fps "$fps" --clock
+    else
+      cell "soak_${transport}_${size}_${fps}" "$SOAK_SECONDS" --transport "$transport" \
+        --width "${size%x*}" --height "${size#*x}" --fps "$fps" --clock
+    fi
     ;;
   *) usage ;;
 esac
 
-shopt -s nullglob
-files=("$RAW/${LABEL}"_*.json)
-[ ${#files[@]} -gt 0 ] && uv run python scripts/live_replay.py --table "${files[@]}"
+# shellcheck disable=SC2086  # $ran 是空白分隔的路徑清單，故意拆開
+uv run python scripts/live_replay.py --table $ran
 exit $failed

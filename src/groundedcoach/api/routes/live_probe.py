@@ -99,7 +99,10 @@ def _check(result: object) -> str | None:
 
 async def save_result(request: Request) -> Response:
     _require_enabled()
-    limit = max_bytes()
+    try:
+        limit = max_bytes()
+    except GCError as e:
+        return _error(500, "internal", f"probe is misconfigured: {e}")
     raw = await _read_limited(request, limit)
     if raw is None:
         return _error(413, "too_large", f"result is larger than {limit} bytes")

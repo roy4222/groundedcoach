@@ -35,7 +35,7 @@ import cv2
 import httpx
 import numpy as np
 
-from groundedcoach.stream.probe.clock import MODULUS, stamp_clock
+from groundedcoach.stream.probe.clock import COLS, MODULUS, stamp_clock
 
 JPEG_QUALITY = 70  # WebSocket 模式每幀的 JPEG 品質，和診斷頁（0.7）一樣
 DRAIN_SEC = 1.5  # 停止送之後再等多久收回還在路上的 probe_echo
@@ -111,6 +111,7 @@ class Recorder:
         self.seconds = seconds
         self.created = self.start = time.monotonic()
         self.until = self.start + seconds
+        self.stopped: float | None = None  # 停止送的時間（提早斷線時比 until 早）
         self.sent = 0
         self.echoes: list[dict] = []
         self.unreadable = 0
@@ -178,6 +179,7 @@ async def run_ws(base: str, live_id: str, src: FrameSource, fps: int, rec: Recor
             rec.sent += 1
             tick += 1 / fps
             await asyncio.sleep(max(0.0, tick - time.monotonic()))
+        rec.stopped = time.monotonic()
         await asyncio.sleep(DRAIN_SEC)
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError, Exception):
@@ -244,6 +246,7 @@ async def run_webrtc(
             await asyncio.sleep(0.05)
         while time.monotonic() < rec.until and pc.connectionState not in ("failed", "closed"):
             await asyncio.sleep(0.2)
+        rec.stopped = time.monotonic()
         await asyncio.sleep(DRAIN_SEC)
         return {"path": _candidate_path(transceiver), "connection": pc.connectionState}
     finally:
@@ -270,7 +273,7 @@ def _versions() -> dict:
 
 
 def _counts(status: dict) -> dict:
-    """D7b1 的狀態欄位（frames_received…）或 C1f 的 stats 物件（received…）都收。"""
+    """D7b1 的狀態欄位（frames_received…）或 C1f 的 stats 物件（received…）都收；拿不到的是 None。"""
     s = status.get("stats") or {}
     return {
         "frames_received": status.get("frames_received", s.get("received")),
@@ -302,18 +305,24 @@ async def replay(args: argparse.Namespace) -> dict:
                 with contextlib.suppress(httpx.HTTPError, ValueError):
                     polls.append(_counts((await client.get(status_path)).json()))
 
+        final = _counts({})
         poller = asyncio.create_task(poll())
         try:
             if args.transport == "ws":
                 link = await run_ws(base, live_id, src, args.fps, rec)
             else:
                 link = await run_webrtc(client, live_id, src, args.fps, args.codec, rec)
-        finally:
+        finally:  # 收尾出錯不能蓋掉原本的錯；場次已經不在就當作拿不到（None），不當成 0
             poller.cancel()
-            final = _counts((await client.get(status_path)).json())
-            await client.delete(status_path)
+            with contextlib.suppress(httpx.HTTPError, ValueError):
+                r = await client.get(status_path)
+                if r.status_code == 200:
+                    final = _counts(r.json())
+            with contextlib.suppress(httpx.HTTPError):
+                await client.delete(status_path)
     elapsed = time.monotonic() - rec.start
-    received = final["frames_received"] or 0
+    window = min(args.seconds, max(1e-3, (rec.stopped or time.monotonic()) - rec.start))
+    received = final["frames_received"]
     return {
         "transport": args.transport,
         "codec": args.codec if args.transport == "webrtc" else "jpeg",
@@ -324,13 +333,14 @@ async def replay(args: argparse.Namespace) -> dict:
         "source": str(args.video.name) if args.video else "clock",
         "connect_s": round(rec.start - rec.created, 2),
         "elapsed_s": round(elapsed, 1),
+        "send_window_s": round(window, 2),
         "frames_sent": rec.sent,
         "frames_received": received,
-        "sent_fps": round(rec.sent / args.seconds, 2),
-        "received_fps": round(received / args.seconds, 2),
-        "echo_fps": round((len(rec.echoes) + rec.unreadable) / args.seconds, 2),
+        "sent_fps": round(rec.sent / window, 2),
+        "received_fps": None if received is None else round(received / window, 2),
+        "echo_fps": round((len(rec.echoes) + rec.unreadable) / window, 2),
         "frames_dropped": final["frames_dropped"],
-        "frames_lost": max(0, rec.sent - received),
+        "frames_lost": None if received is None else max(0, rec.sent - received),
         "unreadable": rec.unreadable,
         "latency_ms": summarize([e["rtt_ms"] for e in rec.echoes]),
         "server_ms": summarize([round((e["t_done"] - e["t_recv"]) * 1000, 1) for e in rec.echoes]),
@@ -387,15 +397,16 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, help="完整結果寫成 JSON")
     args = ap.parse_args(argv)
 
-    if args.table:
+    if args.table:  # 檔案不存在（那一格失敗）就印一列 TBD
         print(TABLE_HEADER)
         for f in args.table:
-            print(table_row(json.loads(f.read_text(encoding="utf-8")), f.stem))
+            res = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else {}
+            print(table_row(res, f.stem))
         return 0
     if not args.url:
         ap.error("--url is required (or --table)")
-    if not (16 <= args.width <= 4096 and 16 <= args.height <= 4096 and 1 <= args.fps <= 60):
-        ap.error("width/height must be 16–4096 and fps 1–60")
+    if not (4 * COLS <= args.width <= 4096 and 16 <= args.height <= 4096 and 1 <= args.fps <= 60):
+        ap.error(f"width must be {4 * COLS}–4096, height 16–4096 and fps 1–60")
     if args.seconds <= 0:
         ap.error("--seconds must be > 0")
 

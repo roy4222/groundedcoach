@@ -101,7 +101,9 @@ def test_table_mode_prints_tbd_for_missing_numbers(tmp_path, capsys):
     }
     (tmp_path / "pose_webrtc-h264_640x480_15.json").write_text(json.dumps(good))
     (tmp_path / "pose_ws_640x480_15.json").write_text(json.dumps({"transport": "ws"}))
-    assert live_replay.main(["--table", *sorted(map(str, tmp_path.glob("*.json")))]) == 0
+    files = sorted(map(str, tmp_path.glob("*.json")))
+    missing = str(tmp_path / "pose_ws_1280x720_30.json")  # 這一格失敗、沒寫出 JSON
+    assert live_replay.main(["--table", *files, missing]) == 0
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].startswith("| run | transport |")
     assert lines[2] == (
@@ -109,6 +111,7 @@ def test_table_mode_prints_tbd_for_missing_numbers(tmp_path, capsys):
         "| 0 | 1 | 55.2 | 0 |"
     )
     assert re.fullmatch(r"\| pose_ws_640x480_15 \| ws \|( TBD \|)+", lines[3])
+    assert re.fullmatch(r"\| pose_ws_1280x720_30 \|( TBD \|)+", lines[4])
 
 
 @pytest.mark.parametrize(
@@ -116,6 +119,7 @@ def test_table_mode_prints_tbd_for_missing_numbers(tmp_path, capsys):
     [
         [],
         ["--url", "http://x", "--fps", "0"],
+        ["--url", "http://x", "--width", "64"],  # 時間碼最少要 100 像素寬
         ["--url", "http://x", "--seconds", "0"],
         ["--url", "http://x", "--clock", "--video", "a.mp4"],
         ["--url", "http://x", "--transport", "sctp"],
