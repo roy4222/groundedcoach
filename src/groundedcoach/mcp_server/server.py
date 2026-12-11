@@ -73,7 +73,7 @@ def check_claim(
     claim_type: str = "form",
     evidence: list[dict] | None = None,
 ) -> dict:
-    """Check a coach claim against a session with the rule-based verifier (C1-C6)."""
+    """Check a coach claim against a session with the rule-based verifier (verifier/checks)."""
     args = {
         "session_id": session_id,
         "claim_text": claim_text,
