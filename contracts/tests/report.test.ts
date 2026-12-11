@@ -134,6 +134,33 @@ test("system1.text 可以到 8000 字（ROY-666），超過或放影像就擋", 
   assert.equal(parse(Report, r).success, false, "base64 要擋");
 });
 
+// 單選題（ROY-606）：probability＝題庫標成「有」的選項機率加總；cannot_tell 很高時是 uncertain，不是 no
+function withChoiceRow(probs: Record<string, number>, pYes: number, verdict: string) {
+  const r = load("report/all_verified.json");
+  const row = r.reps[0].checks[0]; // r1:upper_arm_swing，規則沒標
+  Object.assign(row.model, {
+    question_id: "q_upper_arm_swing_level", choice: Object.entries(probs).sort((a, b) => b[1] - a[1])[0]![0],
+    probabilities: probs, probability: pYes, verdict,
+  });
+  row.cross_check = verdict === "no"
+    ? { status: "agree", reason_code: null, can_say: true }
+    : { status: "rule_only", reason_code: "model_uncertain", can_say: false };
+  row.outcome = verdict === "no" ? "ok" : "undecidable";
+  return r;
+}
+
+test("單選題：cannot_tell 0.95 時 verdict 是 uncertain，不被擋（PR #20 ROY-606）", () => {
+  const r = withChoiceRow({ none: 0.03, slight: 0.01, large: 0.01, cannot_tell: 0.95 }, 0.02, "uncertain");
+  const res = parse(Report, r);
+  assert.equal(res.success, true, res.error?.issues.map((i) => i.message).join("\n"));
+});
+
+test("單選題：「沒有」加總 ≥ 0.7 是 no；「有」的加總沒到 0.7 卻寫 yes 就擋", () => {
+  assert.equal(parse(Report, withChoiceRow({ none: 0.9, slight: 0.04, large: 0.01, cannot_tell: 0.05 }, 0.05, "no")).success, true);
+  assert.equal(parse(Report, withChoiceRow({ none: 0.4, slight: 0.3, large: 0.2, cannot_tell: 0.1 }, 0.5, "yes")).success, false);
+  assert.equal(parse(Report, withChoiceRow({ none: 0.4, slight: 0.3, large: 0.2, cannot_tell: 0.1 }, 0.5, "no")).success, false);
+});
+
 test("決策模型結果範例：ok 的三種題型與逾時都過", () => {
   const files = ["noul_ok.json", "choice_ok.json", "score_null_confidence.json", "timeout.json"];
   for (const f of files) {

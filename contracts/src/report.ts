@@ -157,7 +157,10 @@ export const CheckRow = z
         question_text: Str,
         choice: Choice.nullable(),
         probabilities: Probabilities.nullable(),
-        /** 裁定用的機率：「是」那個答案的機率（noul 題就是 probabilities["true"]）；不用 confidence。 */
+        /**
+         * 裁定用的機率：「有這個錯」的機率；不用 confidence。是非題（noul）就是 probabilities["true"]；
+         * 單選題是題庫標成「有」的選項機率加總（哪些選項算有、算沒有由題庫定；cannot_tell 兩邊都不算）。
+         */
         probability: Ratio01.nullable(),
         threshold_yes: Ratio01,
         threshold_no: Ratio01,
@@ -193,8 +196,18 @@ export const CheckRow = z
       if (pTrue !== undefined && m.probability !== pTrue) issue(["probability"], `probability 要等於 probabilities.true（${pTrue}）`);
       const p = m.probability;
       if (m.judgeable && p !== null && m.verdict !== null) {
-        const want = p >= m.threshold_yes ? "yes" : p <= m.threshold_no ? "no" : "uncertain";
-        if (m.verdict !== want) issue(["verdict"], `probability ${p} 照門檻 ${m.threshold_no}／${m.threshold_yes} 應該是 ${want}`);
+        if (pTrue !== undefined) {
+          // 是非題：≥ threshold_yes 是 yes、≤ threshold_no 是 no、中間 uncertain
+          const want = p >= m.threshold_yes ? "yes" : p <= m.threshold_no ? "no" : "uncertain";
+          if (m.verdict !== want) issue(["verdict"], `probability ${p} 照門檻 ${m.threshold_no}／${m.threshold_yes} 應該是 ${want}`);
+        } else {
+          // 單選題（ROY-606）：probability＝題庫標成「有」的選項加總；「沒有」的加總 ≥ threshold_yes 才是 no，
+          // 所以 no 時 probability 一定 ≤ threshold_no；cannot_tell 很高時兩邊都不到門檻，是 uncertain
+          if ((m.verdict === "yes") !== p >= m.threshold_yes)
+            issue(["verdict"], `單選題「有」的機率加總 ${p}：≥ ${m.threshold_yes} 才是 yes，反過來也一樣`);
+          if (m.verdict === "no" && p > m.threshold_no)
+            issue(["verdict"], `單選題「有」的機率加總 ${p} 超過 ${m.threshold_no}，不能是 no`);
+        }
       }
     }
     if (c.check_id !== `r${c.rep}:${c.rule_id}`)
