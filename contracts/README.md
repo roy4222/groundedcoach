@@ -43,6 +43,7 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 - `schema/fixtures.manifest.json`：每份範例檔用哪個匯出檔（`schema_file`）的哪個 `$defs`（`def`）驗、是合法範例還是壞檔（`valid`）。壞檔另有 `expect`（擋下原因一定會出現的字）和 `json_schema_blocks`。`contract_check --all-fixtures` 讀這份，不用讀 TS。
 - `json_schema_blocks: false` 的壞檔，只有下面「JSON Schema 驗不到的規則」擋得住；只讀 JSON Schema 的驗證會放過它。要連這些一起驗，呼叫 `npm --prefix contracts run validate -- <名字> <檔案>`。
 - 清單由 `export` 產生，`check` 會確認它是最新的。
+- Python `jsonschema` 預設不驗 `format`（時間、日期）。驗的時候要開 `format_checker=FormatChecker()`，結果才和清單一致。
 
 ### JSON Schema 驗不到的規則（只有 Zod refine，`validate` 才驗得到）
 
@@ -50,7 +51,7 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 - **JobStatus**：站的 `ms`、`started_at`、`error` 和 `state` 對得上；job 的 `total_ms`、`session_id`、`error` 和 `state` 對得上；queued 時每站 pending、done 時每站 done 或 skipped、failed 時沒有 running；`progress.current ≤ total`。
 - **ProgressEvent**：`ms` 只有 end、mcp_call 有；start、progress 的 `state` 是 running；progress 事件要有 `progress`；`kind`、`name`、`ok` 只有 mcp_call 有，成功 done、失敗 failed；failed／timeout ⇔ 有 `error`。清單：`seq` 連續、同一個 job。
 - **JudgeResult**：機率至少兩個選項、加總 1 ± 0.02；`status` 和 `choice`、`probabilities`、`verdict`、`judgeable` 對得上；`choice` 是選項之一；不可判 ⇔ not_visible；題型和形狀對得上（noul 的鍵是 true／false，score 的 choice 是數字）；verdict 和 true 的機率同方向。
-- **Report**：`basis.kind` 和 `rule`、`model` 對得上；form 類句子要有根據；不是 verified 要有 `reason_code`、rewritten ⇔ 有原句；檢查列的 `check_id` 和 `rep`、`rule_id` 對得上，`probability`＝`probabilities.true`、`verdict` 照門檻，`cross_check` 和 `model` 有無對得上；每一下 `n_issues`＝fix 列數、有 fix 才是 fix；`system1.text` 是 null 要有 `error`；句子 id 不重複（含 `removed`）；四段指到的句子存在、`section` 一致；`to_fix` 不重複、不超過 `policy.max_to_fix`；`reps` 筆數＝`reps_counted`、`rep` 不重複；`check_id` 不重複；`claims`、`removed`、`omitted` 的 `check_ids` 指得到。
+- **Report**：`basis.kind` 和 `rule`、`model` 對得上；form 類句子要有根據；不是 verified 要有 `reason_code`、rewritten ⇔ 有原句；檢查列的 `check_id` 和 `rep`、`rule_id` 對得上，`probability`＝`probabilities.true`、`verdict` 照門檻，`cross_check` 和 `model` 有無對得上；每一下 `n_issues`＝fix 列數、有 fix 才是 fix；`system1.text` 是 null 要有 `error`；句子 id 不重複（含 `removed`）；四段指到的句子存在、`section` 一致；`to_fix` 不重複、不超過 `policy.max_to_fix`；`reps` 筆數＝`reps_counted`、`rep` 不重複；`check_id` 不重複；`claims`、`removed`、`omitted` 的 `check_ids` 指得到；`summary`、`next_set_tip` 等於概況句、下一組句；重點規則與要改的句子要有 fix 列；說出口的句子不拿 `can_say: false` 的列當根據；`basis.rule.value`、`rank_reason.n_reps` 和檢查列對得上。
 
 ## 規則
 
@@ -61,7 +62,7 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 - **時間**：ISO 8601，要帶時區（`Z` 或 `+08:00`）。
 - **期中欄位只增不改**：session 的期中 10 鍵、每一下的期中 18 欄留在最前面、順序不變，新鍵接在後面。
 - **JSON Schema 只驗形狀**。跨欄位的規則（例：`state` 是 failed 才有 `error`、事件 `seq` 要連續、關鍵幀的 `rep` 要在 `reps` 裡）寫在 Zod 的 refine，匯不進 JSON Schema。要連這些一起驗，用 `npm run validate`。
-- 範例檔全是合成數值，不放真人影片路徑。範例裡的 MCP 名字（`judge_ask` 等）只是示意，正式名字看 MCP 命名表（C1g）。
+- 範例檔全是合成數值，不放真人影片路徑。各概念的範例各自示範，數字不保證彼此一致（例：`report/rule_model_disagree.json` 用另一個 session_id `demo-bicep-0003`）。範例裡的 MCP 名字（`judge_ask` 等）只是示意，正式名字看 MCP 命名表（C1g）。
 
 ## 欄位重點
 
@@ -84,7 +85,8 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 - `sections`：`overview`（概況句＋次數、視角、時長、取景）、`to_fix`（句子 id，最多 3 個，也不能超過 `policy.max_to_fix`）、`did_well`（句子 id 或 null）、`next_set`（句子 id、`focus_rule_id`、`rest_sec`、`rest_basis`）。段落指到的句子，`section` 要和段落一致。
 - 每句＝期中 7 鍵＋`section`、`check_ids`、`basis`、`keyframes`、`certainty`、`rank_reason`、`verifier`。form 類句子一定要有 `basis.rule` 或 `basis.model`。不是 verified 的句子要有 `reason_code`；rewritten 要留 `original_text`。
 - `reps[]`：筆數等於 `sections.overview.reps_counted`。每列 `check_id`＝`r<第幾下>:<rule_id>`，全報告不重複；句子的 `check_ids` 要指得到。`n_issues`＝outcome 是 fix 的列數；有 fix 才是 `status: fix`。
-- 檢查清單的 `model.probability`＝「是」那個答案的機率（noul 題就是 `probabilities.true`）；`verdict` 照它和 `threshold_yes`／`threshold_no` 判。`reps[].rep`、`to_fix`、句子 id（含 `removed`）都不能重複；`removed`、`omitted` 的 `check_ids` 也要指得到。
+- `verdict` 的意思是「有沒有這個錯」：yes＝有、no＝沒有。檢查清單的 `model.probability`＝「有這個錯」那個答案的機率（noul 題就是 `probabilities.true`；choice、score 題哪個選項算「有錯」由題庫定）；`verdict` 照它和 `threshold_yes`／`threshold_no` 判。
+- 說出口的話要和檢查清單一致：`summary`、`next_set_tip` 照抄概況句、下一組句的 `text`；`focus_rule_id` 和 to_fix、next_set 段句子根據的規則，至少要有一列 outcome 是 fix；不是 undecidable 的句子，`check_ids` 指到的列都要 `can_say: true`；`basis.rule.value` 要是某一列的值；`rank_reason.n_reps`＝`check_ids` 涵蓋的下數。`reps[].rep`、`to_fix`、句子 id（含 `removed`）都不能重複；`removed`、`omitted` 的 `check_ids` 也要指得到。
 - `system1`：沒帶 compare 時是 null；有的話 `text` 是 null 就要有 `error`。
 
 **JudgeResult**（`src/judge.ts`，匯出檔與範例目錄叫 `judge_result`）

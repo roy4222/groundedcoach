@@ -51,6 +51,16 @@ test("五份報告範例各有它該有的樣子", () => {
   assert.ok(rows.every((c: any) => c.outcome === "undecidable"));
 });
 
+test("晃動無法判斷的兩份報告：摘要、下一組、重點規則都不再把晃動當確定的事（PR #20 審查 r1）", () => {
+  for (const name of ["with_undecidable", "rule_model_disagree"]) {
+    const r = load(`report/${name}.json`);
+    assert.notEqual(r.sections.next_set.focus_rule_id, "trunk_swing", name);
+    for (const text of [r.summary, r.next_set_tip]) assert.doesNotMatch(text, /torso|swing/i, `${name}: ${text}`);
+    const next = r.claims.find((c: any) => c.id === r.sections.next_set.sentence_id);
+    assert.notEqual(next.rule_id, "trunk_swing", name);
+  }
+});
+
 test("範例清單：每份範例都在，壞檔都標了 JSON Schema 擋不擋得住", async () => {
   const man = JSON.parse(readFileSync(join(FIX, "..", "schema", "fixtures.manifest.json"), "utf8"));
   const listed = new Set(man.fixtures.map((e: any) => e.fixture));

@@ -1,5 +1,5 @@
 {
-  "summary": "Six clean-range curls; the torso started to swing from rep 4.",
+  "summary": "You completed 6 counted reps; 1 movement after the set was not counted.",
   "claims": [
     {
       "id": "s1",
@@ -21,7 +21,7 @@
       "id": "s2",
       "text": "Keep your torso still: it swung on reps 4 to 6.",
       "type": "form",
-      "evidence": [{"rep": 4, "field": "trunk_swing_deg", "value": 12.6}, {"rep": 5, "field": "trunk_swing_deg", "value": 14.2}, {"rep": 6, "field": "trunk_swing_deg", "value": 9.4}],
+      "evidence": [{"rep": 4, "field": "trunk_swing_deg", "value": 12.6}, {"rep": 5, "field": "trunk_swing_deg", "value": 14.2}],
       "rule_id": "trunk_swing",
       "joint": "trunk",
       "required_view": ["side", "34"],
@@ -117,7 +117,7 @@
     }
   ],
   "cannot_judge": [{"topic": "elbow_flare", "reason": "Elbow flare needs a front view; this video is a three-quarter view."}, {"topic": "grip_type", "reason": "The pose model has no finger points."}],
-  "next_set_tip": "Keep your torso still and lower the weight slowly.",
+  "next_set_tip": "Next set: keep your elbows pinned and your torso still. Rest 90 seconds first.",
   "lang": "en",
   "schema_version": "1.0",
   "session_id": "demo-bicep-0001",

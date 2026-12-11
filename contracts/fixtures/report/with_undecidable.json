@@ -1,5 +1,5 @@
 {
-  "summary": "Six clean-range curls; the torso started to swing from rep 4.",
+  "summary": "You completed 6 counted reps; 1 movement after the set was not counted.",
   "claims": [
     {
       "id": "s1",
@@ -21,7 +21,7 @@
       "id": "s2",
       "text": "We could not confirm the torso swing on reps 4 to 6 from the video.",
       "type": "form",
-      "evidence": [{"rep": 4, "field": "trunk_swing_deg", "value": 12.6}, {"rep": 5, "field": "trunk_swing_deg", "value": 14.2}, {"rep": 6, "field": "trunk_swing_deg", "value": 9.4}],
+      "evidence": [{"rep": 4, "field": "trunk_swing_deg", "value": 12.6}, {"rep": 5, "field": "trunk_swing_deg", "value": 14.2}],
       "rule_id": "trunk_swing",
       "joint": "trunk",
       "required_view": ["side", "34"],
@@ -85,15 +85,15 @@
     },
     {
       "id": "s5",
-      "text": "Next set: keep your elbows pinned and your torso still. Rest 90 seconds first.",
-      "type": "form",
-      "evidence": [],
-      "rule_id": "trunk_swing",
-      "joint": "trunk",
-      "required_view": ["side", "34"],
+      "text": "Next set: lower the weight more slowly, taking about one second. Rest 90 seconds first.",
+      "type": "tempo",
+      "evidence": [{"rep": 5, "field": "metrics.tempo_eccentric_sec", "value": 0.74}],
+      "rule_id": "eccentric_fast",
+      "joint": "elbow",
+      "required_view": null,
       "section": "next_set",
-      "check_ids": [],
-      "basis": {"kind": "rule", "rule": {"rule_id": "trunk_swing", "feature": "trunk_swing_deg", "op": ">", "threshold": 10, "value": 12.6, "value_status": "proposed", "source_url": "https://arxiv.org/abs/2006.11718"}, "model": null},
+      "check_ids": ["r5:eccentric_fast"],
+      "basis": {"kind": "rule", "rule": {"rule_id": "eccentric_fast", "feature": "eccentric_sec", "op": "<", "threshold": 0.8, "value": 0.74, "value_status": "proposed", "source_url": "https://arxiv.org/abs/2006.11718"}, "model": null},
       "keyframes": [],
       "certainty": "suggestion",
       "rank_reason": null,
@@ -101,7 +101,7 @@
     }
   ],
   "cannot_judge": [{"topic": "elbow_flare", "reason": "Elbow flare needs a front view; this video is a three-quarter view."}, {"topic": "grip_type", "reason": "The pose model has no finger points."}],
-  "next_set_tip": "Keep your torso still and lower the weight slowly.",
+  "next_set_tip": "Next set: lower the weight more slowly, taking about one second. Rest 90 seconds first.",
   "lang": "en",
   "schema_version": "1.0",
   "session_id": "demo-bicep-0001",
@@ -190,7 +190,7 @@
     "overview": {"sentence_id": "s1", "reps_counted": 6, "reps_rejected": 1, "view": "34", "duration_sec": 21.0, "framing_ok": true},
     "to_fix": ["s2", "s3"],
     "did_well": "s4",
-    "next_set": {"sentence_id": "s5", "focus_rule_id": "trunk_swing", "rest_sec": 90, "rest_basis": "Hypertrophy range, moderate load: 60-120 s (NSCA); proposed value."}
+    "next_set": {"sentence_id": "s5", "focus_rule_id": "eccentric_fast", "rest_sec": 90, "rest_basis": "Hypertrophy range, moderate load: 60-120 s (NSCA); proposed value."}
   },
   "reps": [
     {

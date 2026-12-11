@@ -301,6 +301,36 @@ export const Report = z
           if (!checkIds.has(id)) issue([key, i, "check_ids", j], `${id} 不在 reps[].checks 裡`);
         }),
       );
+    // 說出口的話要和檢查清單一致（D6b4：規則和模型對不上就不講）
+    const rows = new Map(r.reps.flatMap((rep) => rep.checks.map((c) => [c.check_id, c] as const)));
+    const fixRules = new Set(r.reps.flatMap((rep) => rep.checks.filter((c) => c.outcome === "fix").map((c) => c.rule_id)));
+    const focus = s.next_set.focus_rule_id;
+    if (focus !== null && !fixRules.has(focus))
+      issue(["sections", "next_set", "focus_rule_id"], `${focus} 沒有任何一列 outcome＝fix，不能當下一組的重點`);
+    r.claims.forEach((c, i) => {
+      const b = c.basis.rule;
+      if (b && b.value !== null && !r.reps.some((rep) => rep.checks.some((x) => x.rule_id === b.rule_id && x.rule.value === b.value)))
+        issue(["claims", i, "basis", "rule", "value"], `basis.rule.value ${b.value} 對不到任何一列 ${b.rule_id} 的值`);
+      const nReps = new Set(c.check_ids.map((id) => rows.get(id)?.rep)).size;
+      if (c.rank_reason && c.check_ids.length > 0 && c.rank_reason.n_reps !== nReps)
+        issue(["claims", i, "rank_reason", "n_reps"], `n_reps 是 ${c.rank_reason.n_reps}，check_ids 涵蓋 ${nReps} 下`);
+      const st = c.verifier.status;
+      if (st === "undecidable") return;
+      c.check_ids.forEach((id, j) => {
+        if (rows.get(id)?.cross_check.can_say === false)
+          issue(["claims", i, "check_ids", j], `${id} 的 can_say 是 false，${st} 的句子不能拿它當根據`);
+      });
+      const rid = c.basis.rule?.rule_id;
+      if ((c.section === "to_fix" || c.section === "next_set") && rid && !fixRules.has(rid))
+        issue(["claims", i, "basis", "rule", "rule_id"], `${rid} 沒有任何一列 outcome＝fix，${st} 的句子不能叫人改它`);
+    });
+    // 期中的 summary、next_set_tip 照抄查核過的概況句、下一組句，不另寫沒查核的話
+    const textOf = (id: string | null) => (id === null ? undefined : r.claims[ids.get(id) ?? -1]?.text);
+    const ov = textOf(s.overview.sentence_id);
+    if (ov !== undefined && r.summary !== ov) issue(["summary"], "summary 要等於概況句（sections.overview 指到的句子）的 text");
+    const ns = textOf(s.next_set.sentence_id);
+    if (ns !== undefined && r.next_set_tip !== ns)
+      issue(["next_set_tip"], "next_set_tip 要等於下一組句（sections.next_set 指到的句子）的 text");
   });
 
 export const schemas = { Report, sentence: Sentence, check_row: CheckRow };
@@ -339,4 +369,11 @@ export const fixtures: FixtureManifest = {
   "invalid/to_fix_duplicate.json": { schema: "Report", expect: "同一句不能在 to_fix 出現兩次" },
   "invalid/removed_id_clash.json": { schema: "Report", expect: "$.removed[0].id: 句子 id s1 和其他句子重複" },
   "invalid/omitted_bad_check_id.json": { schema: "Report", expect: "$.omitted[0].check_ids[0]: r99:upper_arm_swing 不在" },
+  "invalid/focus_rule_not_fix.json": { schema: "Report", expect: "$.sections.next_set.focus_rule_id: elbow_flare 沒有任何一列 outcome＝fix" },
+  "invalid/verified_sentence_on_cannot_say_rows.json": { schema: "Report", expect: "r1:trunk_swing 的 can_say 是 false，verified 的句子不能拿它當根據" },
+  "invalid/next_set_rule_not_fix.json": { schema: "Report", expect: "$.claims[4].basis.rule.rule_id: trunk_swing 沒有任何一列 outcome＝fix" },
+  "invalid/summary_not_overview_text.json": { schema: "Report", expect: "$.summary: summary 要等於概況句" },
+  "invalid/next_set_tip_not_sentence.json": { schema: "Report", expect: "$.next_set_tip: next_set_tip 要等於下一組句" },
+  "invalid/basis_value_not_in_rows.json": { schema: "Report", expect: "basis.rule.value 99 對不到任何一列 trunk_swing 的值" },
+  "invalid/n_reps_mismatch.json": { schema: "Report", expect: "$.claims[1].rank_reason.n_reps: n_reps 是 5，check_ids 涵蓋 3 下" },
 };
