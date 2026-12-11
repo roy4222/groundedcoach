@@ -9,11 +9,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import {
   type Concept,
+  buildManifest,
   buildSchemaFile,
   FIXTURES,
   formatIssues,
   listJson,
   loadConcepts,
+  MANIFEST_PATH,
   parse,
   ROOT,
   readJson,
@@ -37,11 +39,13 @@ function checkConcept(c: Concept) {
   const listed = new Set(Object.keys(c.fixtures));
 
   for (const f of onDisk)
-    if (!listed.has(f)) fail(`${c.name}/${f}`, ["沒有列在 src/" + c.name + ".ts 的 fixtures，不知道要用哪個 schema 驗"]);
+    if (!listed.has(f)) fail(`${c.name}/${f}`, [`沒有列在 src/${c.file} 的 fixtures，不知道要用哪個 schema 驗`]);
 
   for (const ep of c.endpoints) {
     if (ep.response !== null && !(ep.response in c.schemas))
       fail(`${ep.method} ${ep.path}`, [`回應 schema ${ep.response} 不在 schemas 裡`]);
+    if (ep.request !== undefined && ep.request !== "multipart" && !Object.hasOwn(c.schemas, ep.request))
+      fail(`${ep.method} ${ep.path}`, [`請求 schema ${ep.request} 不在 schemas 裡（JSON body 填 schema 名，上傳填 "multipart"）`]);
     for (const f of ep.fixtures) {
       const spec = c.fixtures[f];
       if (spec !== ep.response)
@@ -106,6 +110,11 @@ function checkConcept(c: Concept) {
 const concepts = await loadConcepts();
 for (const x of schemaIndex(concepts).conflicts) fail("schema 名", [x]);
 for (const c of concepts) checkConcept(c);
+{
+  const rel = relative(ROOT, MANIFEST_PATH);
+  if (!existsSync(MANIFEST_PATH)) fail(rel, ["還沒匯出：跑 npm run export 並提交"]);
+  else if (readFileSync(MANIFEST_PATH, "utf8") !== buildManifest(concepts)) fail(rel, ["和 src 不一致：跑 npm run export 並提交"]);
+}
 for (const d of listJson(FIXTURES)) {
   const top = d.split("/")[0];
   if (d.split("/").length < 2 || !concepts.some((c) => c.name === top))

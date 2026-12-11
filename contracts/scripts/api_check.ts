@@ -16,7 +16,7 @@
  * 結束碼：0 全部 PASS（選配端點回 404 記 SKIP）；1 有 FAIL 或必要端點沒驗到；2 用法錯誤。
  */
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import type { Endpoint } from "../src/common.ts";
 import { ErrorResponse } from "../src/common.ts";
@@ -56,7 +56,8 @@ const timeoutMs = Number(values.timeout) || 15000;
 /** 每種回應能提供哪些路徑參數。 */
 const HARVEST: Record<string, (b: any) => Record<string, unknown>> = {
   Catalog: (b) => ({ exercise: b?.exercises?.find((e: any) => e?.status === "available")?.id }),
-  History: (b) => ({ session_id: b?.sessions?.[0]?.session_id }),
+  // 最新的一組可能還在分析或失敗了（report_available: false），GET /api/sessions/{id} 會 404：挑有報告的。
+  History: (b) => ({ session_id: b?.sessions?.find?.((s: any) => s?.report_available === true)?.session_id }),
   JobCreated: (b) => ({ job_id: b?.job_id }),
   Session: (b) => ({ keyframe_id: b?.keyframes?.[0]?.id }),
 };
@@ -76,7 +77,7 @@ type Probe = { c: Concept; ep: Endpoint; params: string[] };
 const label = (ep: Endpoint) => `${ep.method.padEnd(4)} ${ep.path}`;
 
 function videoBytes(): Uint8Array {
-  const p = typeof values.video === "string" ? join(process.env.INIT_CWD ?? process.cwd(), values.video) : join(ROOT, "mock/assets/pattern.mp4");
+  const p = typeof values.video === "string" ? resolve(process.env.INIT_CWD ?? process.cwd(), values.video) : join(ROOT, "mock/assets/pattern.mp4");
   if (existsSync(p)) return new Uint8Array(readFileSync(p));
   if (typeof values.video === "string") {
     console.error(`api:check: 找不到影片 ${p}`);
@@ -130,8 +131,10 @@ async function probe(p: Probe, vals: Record<string, string>) {
   let text: string;
   try {
     res = await call(ep.method, path, body, ct);
-    text = ep.response === null ? "" : await res.text();
-    if (ep.response === null) await res.arrayBuffer();
+    // 二進位端點只在狀態對的時候丟掉 body；狀態不對時讀成文字，才印得出錯誤原因。
+    const binaryOk = ep.response === null && res.status === ep.status;
+    text = binaryOk ? "" : await res.text();
+    if (binaryOk) await res.arrayBuffer();
   } catch (e) {
     fail++;
     const err = e as Error & { cause?: { code?: string } };
@@ -169,7 +172,7 @@ async function probe(p: Probe, vals: Record<string, string>) {
       if (typeof v === "string" && v !== "" && known[k] === undefined) known[k] = v;
   const r = parse(c.schemas[ep.response]!, data);
   const problems = r.success ? [] : formatIssues(r.error);
-  for (const k of ["user_id", "session_id", "job_id"])
+  for (const k of ["user_id", "session_id", "job_id", "exercise"])
     if (vals[k] !== undefined && p.params.includes(k) && data && typeof data === "object" && k in data && (data as any)[k] !== vals[k])
       problems.push(`$.${k}: 是 ${JSON.stringify((data as any)[k])}，路徑上是 ${vals[k]}`);
   if (problems.length) {
@@ -196,7 +199,7 @@ async function probeError() {
       return line("PASS", lbl, `404 ErrorResponse not_found`);
     }
     fail++;
-    const known_ = data?.error?.code in ERROR_CODES ? "" : "（代碼不在 src/errors.ts）";
+    const known_ = typeof data?.error?.code === "string" && Object.hasOwn(ERROR_CODES, data.error.code) ? "" : "（代碼不在 src/errors.ts）";
     line("FAIL", lbl, `要 404 與 {error:{code:"not_found"}}；實際 HTTP ${res.status}${known_}`, [describe(res.status, text)]);
   } catch (e) {
     fail++;
