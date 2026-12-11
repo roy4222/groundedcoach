@@ -1,8 +1,7 @@
 """GET｜PUT /api/users/{user_id}/profile（ROY-675 D5a 步驟 2）：真的開埠、真的落檔、重啟還在。
 
 API 子程序直接跑 `python -m groundedcoach.api`（真的 groundedcoach.store），用 orchestrator runner：
-這裡不跑分析，不需要合約的報告範例檔。不用 tests/api/conftest.py 的 ApiProcess：它會先裝
-D1e 的假報告存檔層（把 groundedcoach.store 整個換掉），是 ROY-675 合併前的鷹架。
+這裡不跑分析，不需要合約的報告範例檔；合約、資料都指到暫存資料夾。
 """
 
 from __future__ import annotations
@@ -25,13 +24,6 @@ from groundedcoach.mcp import build_main
 from tests.store._contract import all_files, contracts_copy, env_for, profile_example
 
 URL = "/api/users/{}/profile"
-
-
-@pytest.fixture(autouse=True)
-def report_store():
-    """蓋掉 tests/api/conftest.py 同名的 autouse fixture：那個會把 groundedcoach.store 換成 D1e 的
-    假存檔層（ROY-675 合併前的鷹架）；這個檔測的就是真的 store，不換。"""
-    return None
 
 
 @pytest.fixture
@@ -136,6 +128,23 @@ def test_put_get_restart_and_mcp_sees_the_same(dirs):
         api2.stop()
     assert again.status_code == 200 and again.json() == saved
     assert _mcp_get("demo") == saved  # MCP 和 API 讀同一份
+
+
+def test_put_contract_update_example_then_get(dirs):
+    """合約的 PUT body 範例（ProfileUpdate，update_example.json）→ 200；GET 回整份 UserProfile，
+    使用者填的 8 欄和範例相同，其他 4 欄由後端填。"""
+    update = profile_example("update_example", dirs.contracts)
+    api = _api(dirs).start()
+    try:
+        put = httpx.put(api.url + URL.format("demo"), json=update, timeout=10)
+        got = httpx.get(api.url + URL.format("demo"), timeout=10)
+    finally:
+        api.stop()
+    assert put.status_code == 200, put.text
+    assert got.status_code == 200 and got.json() == put.json()
+    saved = got.json()
+    assert {k: saved[k] for k in update} == update
+    assert saved["user_id"] == "demo" and saved["is_default"] is False and saved["updated_at"]
 
 
 def test_new_user_gets_the_default_with_is_default(dirs):

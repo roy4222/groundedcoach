@@ -3,8 +3,9 @@
 
   $GC_DATA_DIR/users/<user_id>/profile.json
 
-格式以合約 C1c 的 UserProfile 為準（groundedcoach.contracts.validate("user_profile", …)）。
-存檔時後端管的欄位一律用後端的值（PM 12/11 同意）：user_id 以網址／參數為準、updated_at 由後端填、
+格式以合約 C1c 為準：送進來的內容照 ProfileUpdate（PUT 的 body，使用者自己填的 8 欄）驗，
+存下和回出去的是 UserProfile（groundedcoach.contracts.validate）。送整份 UserProfile 也收：
+後端管的欄位一律用後端的值（PM 12/11 同意）：user_id 以網址／參數為準、updated_at 由後端填、
 is_default 改 false、is_demo 看是不是 3 位示範使用者。所以 GET 和送進來的內容只差這幾欄。
 沒填過背景的使用者回預設（新手、無傷病、is_default true），不是錯誤：流程不能因為沒填背景就停。
 """
@@ -19,13 +20,15 @@ from groundedcoach.errors import GCError
 from groundedcoach.schema.profile import (
     DEFAULT_PROFILE_VALUES,
     DEMO_USER_IDS,
+    SERVER_FIELDS,
     USER_PROFILE_FIELDS,
 )
 from groundedcoach.store.json_store import JsonStore
 from groundedcoach.store.sessions import check_user_id, now_iso
 from groundedcoach.store.settings import StoreSettings, load_store_settings
 
-SCHEMA_NAME = "user_profile"  # 合約的 --schema 名
+SCHEMA_NAME = "user_profile"  # 合約的 --schema 名：存下、回出去的整份
+UPDATE_SCHEMA_NAME = "profile_update"  # 使用者填的部分（PUT 的 body）
 PROFILE_KEY = "profile"
 
 
@@ -55,13 +58,18 @@ def default_profile(user_id: str, lang: str) -> dict:
 
 
 def prepare_profile(user_id: str, profile: Any, *, now: str | None = None) -> dict:
-    """要存的背景：補上後端管的欄位，再用合約驗。不合格丟 InvalidProfile，什麼都不寫。"""
+    """要存的背景：使用者填的部分照 ProfileUpdate 驗（少欄、多欄、超出範圍都指出欄位名），
+    補上後端管的欄位後再照 UserProfile 驗一次。不合格丟 InvalidProfile，什麼都不寫。"""
     check_user_id(user_id)
     if not isinstance(profile, dict):
         raise InvalidProfile([f"$: profile 要是 JSON 物件，拿到 {type(profile).__name__}"])
+    update = {k: v for k, v in profile.items() if k not in SERVER_FIELDS}
+    problems = contracts.validate(UPDATE_SCHEMA_NAME, update)
+    if problems:
+        raise InvalidProfile(problems)
     out = _ordered(
         {
-            **profile,
+            **update,
             "user_id": user_id,
             "updated_at": now or now_iso(),
             "is_demo": user_id in DEMO_USER_IDS,

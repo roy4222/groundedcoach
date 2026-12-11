@@ -41,7 +41,7 @@ MAX_LIST_LIMIT = 200
 TOP_ERRORS = 3  # 每組列幾個最常犯的錯
 
 INDEX_KEY = "index"
-# 合約 C1c 的 History 每一列（session_list 回 {"sessions": [...]}，新到舊）
+# 合約 C1c 的 History 每一列（session_list 回 {"user_id", "sessions": [...]}，新到舊）
 HISTORY_ROW_FIELDS = (
     "session_id", "created_at", "workout_date", "exercise", "set_index", "reps_counted",
     "top_errors", "report_available",
@@ -221,7 +221,7 @@ class SessionStore:
             item = {**row, "workout_date": group[0], "set_index": seen[group]}
             out.append({k: item.get(k) for k in HISTORY_ROW_FIELDS})
         out.reverse()
-        return {"sessions": out[:limit]}
+        return {"user_id": user_id, "sessions": out[:limit]}
 
 
 # ---- 公開介面（模組層；D1e 收尾、之後的 HTTP 端點用） ------------------------------------

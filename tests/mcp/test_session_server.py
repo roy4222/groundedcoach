@@ -327,13 +327,11 @@ def test_list_is_newest_first_with_workout_date_and_set_index(dirs):
         "report_available": True,
     }
     assert [r["session_id"] for r in _json(two)["sessions"]] == ["d2-curl-b", "d2-squat-a"]
-    assert _json(empty) == {"sessions": []}  # 沒有資料不是錯誤
+    assert _json(empty) == {"user_id": "nobody_yet", "sessions": []}  # 沒有資料不是錯誤
     assert bad_limit.is_error
 
 
 def test_list_rows_match_contract_history_when_exported(dirs):
-    if not contracts.has_schema("history", contracts_dir=dirs.contracts):
-        pytest.skip("合約還沒有 history schema（C1c 步驟 2）")
     _session_file(dirs.runs, "s1", "2026-12-09T10:00:00+08:00")
     report = sample_report("demo_novice", "s1", flagged=("trunk_swing",))
     _, listed = _calls(

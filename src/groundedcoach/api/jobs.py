@@ -366,9 +366,10 @@ class JobStore:
                     "total_ms": total_ms,
                     "stages": copy.deepcopy(status["stages"]),
                 }
+                uid = req["user_id"]  # 報告屬於上傳的人：和 session_id 一樣以 job 為準
                 try:
-                    self.reports.save(req["user_id"], sid, {**report, "session_id": sid,
-                                                            "trace": trace})  # fmt: skip
+                    self.reports.save(uid, sid, {**report, "session_id": sid, "user_id": uid,
+                                                 "trace": trace})  # fmt: skip
                 except Exception as e:
                     traceback.print_exc(file=sys.stderr)
                     state, error = "failed", report_save_error(e)

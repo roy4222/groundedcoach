@@ -1,7 +1,7 @@
 """D5a 測試共用：合約資料夾、示範資料、跑子程序的小工具。
 
-contracts_copy(dst)：複製 repo 的 contracts/（schema、fixtures、mcp、README），真的合約沒有的檔
-才從 _provisional_contract/ 補（C1c 合併前的 UserProfile）。測試把 GC_CONTRACTS_DIR 指到這份。
+contracts_copy(dst)：複製 repo 的 contracts/（schema、fixtures、mcp、README），
+測試把 GC_CONTRACTS_DIR 指到這份。
 """
 
 from __future__ import annotations
@@ -14,7 +14,6 @@ from pathlib import Path
 
 from groundedcoach.config import REPO_ROOT
 
-PROVISIONAL = Path(__file__).parent / "_provisional_contract"
 REAL = REPO_ROOT / "contracts"
 FIXTURES = REPO_ROOT / "tests" / "fixtures"
 MIDTERM_SESSION_ID = "sample-bicep-0001"  # tests/fixtures/mcp/runs/sessions/ 的期中範例
@@ -22,13 +21,6 @@ MIDTERM_SESSION_ID = "sample-bicep-0001"  # tests/fixtures/mcp/runs/sessions/ �
 
 def contracts_copy(dst: Path) -> Path:
     shutil.copytree(REAL, dst, ignore=shutil.ignore_patterns("node_modules", "*.ts", "tests"))
-    if (REAL / "schema" / "user_profile.schema.json").is_file():
-        return dst  # C1c 已合併：範例檔也以真的為準，不混臨時的
-    for src in sorted(PROVISIONAL.rglob("*.json")):
-        target = dst / src.relative_to(PROVISIONAL)
-        if not target.exists():
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, target)
     return dst
 
 

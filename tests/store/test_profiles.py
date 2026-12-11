@@ -11,6 +11,7 @@ from groundedcoach.schema.profile import (
     DEFAULT_PROFILE_VALUES,
     DEMO_USER_IDS,
     LEVELS,
+    PROFILE_UPDATE_FIELDS,
     SERVER_FIELDS,
     USER_ID_PATTERN,
     USER_PROFILE_FIELDS,
@@ -59,8 +60,11 @@ def test_fields_match_the_contract(cdir):
     props = schema.get("properties") or schema["$defs"]["UserProfile"]["properties"]
     assert set(props) == set(USER_PROFILE_FIELDS)
     assert set(FORM_FIELDS) <= set(USER_PROFILE_FIELDS)
-    assert props["user_id"]["pattern"] == USER_ID_PATTERN
+    patterns = [c.get("pattern") for c in props["user_id"].get("allOf", [props["user_id"]])]
+    assert USER_ID_PATTERN in patterns
     assert set(LEVELS) == set(props["level"]["enum"])
+    update = schema["$defs"]["ProfileUpdate"]["properties"]  # PUT 的 body
+    assert set(update) == set(PROFILE_UPDATE_FIELDS)
 
 
 def test_default_matches_the_contract_example(store, cdir):
@@ -100,6 +104,28 @@ def test_server_owned_fields_come_from_the_server(store, cdir):
     assert tuple(saved) == USER_PROFILE_FIELDS
     changed = {k for k in USER_PROFILE_FIELDS if saved[k] != example[k]}
     assert changed <= set(SERVER_FIELDS)
+
+
+def test_put_body_example_profile_update_is_accepted(store, cdir):
+    """合約的 PUT body（ProfileUpdate，update_example.json）：只有使用者填的 8 欄，後端補其他 4 欄。"""
+    update = profile_example("update_example", cdir)
+    assert set(update) == set(PROFILE_UPDATE_FIELDS)
+    saved = store.save("user_aaa", update)
+    assert {k: saved[k] for k in PROFILE_UPDATE_FIELDS} == update
+    assert saved["user_id"] == "user_aaa" and saved["is_default"] is False
+    assert saved["is_demo"] is False and saved["updated_at"]
+    assert contracts.validate("user_profile", saved) == []
+    assert store.get("user_aaa") == saved
+
+
+@pytest.mark.parametrize("missing", ["level", "injuries", "height_cm"])
+def test_missing_field_is_rejected_with_field_name(store, cdir, missing):
+    """ProfileUpdate 每欄都必填（不填就給 null）：少了就擋，訊息指出是哪個欄位，不寫檔。"""
+    update = {k: v for k, v in profile_example("update_example", cdir).items() if k != missing}
+    with pytest.raises(InvalidProfile) as e:
+        store.save("user_aaa", update)
+    assert missing in str(e.value)
+    assert not (store.settings.users_dir / "user_aaa").exists()
 
 
 def test_two_users_do_not_overwrite_each_other(store, cdir):

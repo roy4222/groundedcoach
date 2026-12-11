@@ -29,7 +29,6 @@ from groundedcoach.api.app import DEFAULT_ROUTES_DIR, create_app, discover_route
 from groundedcoach.api.jobs import JobStore
 from groundedcoach.config import REPO_ROOT
 from groundedcoach.errors import GCError
-from tests.api import fake_report_store
 from tests.api.conftest import (
     ApiProcess,
     LiveServer,
@@ -66,8 +65,8 @@ def test_upload_returns_202_then_done_and_report_passes_contract(
         rep = httpx.get(f"{srv.url}/api/sessions/{final['session_id']}/report")
         assert rep.status_code == 200
         # 報告正本經 ROY-675 的存檔函式存在 data/users/<user_id>/reports，不寫 runs/reports
-        assert fake_report_store.calls == [("demo", final["session_id"])]
         saved = report_store / "users" / "demo" / "reports" / f"{final['session_id']}.json"
+        assert sorted(report_store.glob("users/*/reports/*.json")) == [saved]  # 存了一次、存在 demo
         stored = json.loads(saved.read_text(encoding="utf-8"))
         for key in ("session_id", "user_id", "trace"):  # 只比 D1e 負責的鍵
             assert stored[key] == rep.json()[key], key

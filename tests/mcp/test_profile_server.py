@@ -16,6 +16,7 @@ from groundedcoach.config import REPO_ROOT
 from groundedcoach.mcp import build_main, list_components
 from groundedcoach.mcp.servers import profile as profile_server
 from groundedcoach.schema.profile import USER_PROFILE_FIELDS
+from groundedcoach.store.settings import StoreSettings
 from tests.store._contract import (
     all_files,
     contracts_copy,
@@ -113,9 +114,11 @@ def test_new_user_gets_default_not_an_error(dirs):
     example = default_profile_example(dirs.contracts)
     assert got["is_default"] is True and got["level"] == "beginner" and got["injuries"] == []
     assert tuple(got) == USER_PROFILE_FIELDS
-    assert {k: got[k] for k in got if k != "user_id"} == {
-        k: example[k] for k in example if k != "user_id"
+    # 合約的預設＝新手、無傷病、其他欄空；user_id 是誰就是誰，lang 跟後端的 GC_LANG
+    assert {k: got[k] for k in got if k not in ("user_id", "lang")} == {
+        k: example[k] for k in example if k not in ("user_id", "lang")
     }
+    assert got["lang"] == StoreSettings().lang
     assert all_files(dirs.data) == []
 
 

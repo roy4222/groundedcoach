@@ -21,6 +21,8 @@ USER_PROFILE_FIELDS = (
 
 # 後端管的欄位：存檔時一律用後端的值蓋掉（使用者填的是其他欄）
 SERVER_FIELDS = ("user_id", "updated_at", "is_demo", "is_default")
+# 使用者自己填的欄位＝合約的 ProfileUpdate（PUT 的 body）
+PROFILE_UPDATE_FIELDS = tuple(f for f in USER_PROFILE_FIELDS if f not in SERVER_FIELDS)
 
 # 沒填過背景的使用者：新手、無傷病，is_default 是 true（user_id、lang、is_demo 由後端補）
 DEFAULT_PROFILE_VALUES: dict[str, object] = {
