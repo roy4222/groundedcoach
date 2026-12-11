@@ -21,7 +21,8 @@ from fastmcp import Client
 from groundedcoach import contracts
 from groundedcoach.agents import JobContext, McpCaller, run_stations
 from groundedcoach.agents.base import ReadOnlyToolError, StationError
-from groundedcoach.agents.coach import LLM_SCHEMA, write_report
+from groundedcoach.agents.claims import build_candidates
+from groundedcoach.agents.coach import LLM_SCHEMA, check_text, write_report
 from groundedcoach.agents.orchestrator import load_stations
 from groundedcoach.config import Settings
 from groundedcoach.errors import GCError
@@ -100,10 +101,11 @@ def judge_results() -> list[dict]:
 
 
 @pytest.fixture(autouse=True)
-def clean_env(monkeypatch):
+def clean_env(monkeypatch, tmp_path):
     for name in list(os.environ):
         if name.startswith(("GC_LLM_", "GC_COACH_")):
             monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GC_RUNS_DIR", str(tmp_path / "runs"))  # 主 server 的稽核檔寫到暫存資料夾
 
 
 @pytest.fixture
@@ -409,3 +411,96 @@ def test_without_rest_advice_or_judge_results(servers_dir, stations_dir, tmp_pat
     assert records[0].status == "done", records[0].error
     assert_contract(ctx.report)
     assert ctx.report["sections"]["next_set"]["rest_sec"] is None
+
+
+# ---- 自查補的 -------------------------------------------------------------------------
+
+
+class _Reply:
+    def __init__(self, data):
+        self.data = data
+
+
+class _StubClient:
+    """不經 X16 的 schema 驗證，直接回任意形狀（模擬別的 client 或壞掉的輸出）。"""
+
+    def __init__(self, data):
+        self.data = data
+
+    async def achat_json(self, messages, **kw):
+        return _Reply(self.data)
+
+
+@pytest.mark.parametrize("data", [[], "just text", {"overview": "x", "sentences": "nope"}])
+def test_badly_shaped_model_output_falls_back(servers_dir, stations_dir, data):
+    ctx, records, _ = run_job(servers_dir, stations_dir, _StubClient(data))
+    assert records[0].status == "done", records[0].error
+    assert_contract(ctx.report)
+    assert ctx.report["meta"]["llm_fallback"] is True
+    draft = ctx.data["coach_draft"]
+    assert [c["text"] for c in ctx.report["claims"]] == [s.default_text for s in draft.sentences()]
+
+
+def test_reps_that_are_not_integers_count_as_changed(servers_dir, stations_dir, tmp_path):
+    def reply(messages, model):
+        out = rewrite_all()(messages, model)
+        out["sentences"][0]["reps"] = ["4", 5, 6]
+        return out
+
+    # 用 _StubClient 繞過 X16 的 schema（X16 會先把字串的 reps 擋成格式錯）
+    class Client2(_StubClient):
+        async def achat_json(self, messages, **kw):
+            return _Reply(reply(messages, "stub"))
+
+    ctx, records, _ = run_job(servers_dir, stations_dir, Client2(None))
+    rejected = [e for e in ctx.report["errors"] if e["code"] == "text_rejected"]
+    assert [e["message"].split(": ")[1] for e in rejected] == ["changed_reps"]
+    assert ctx.report["meta"]["llm_fallback"] is False
+
+
+@pytest.mark.parametrize(
+    ("text", "ok"),
+    [
+        ("Keep your body still on reps 4-6.", True),  # 4-6 是 4 和 6，不是 -6
+        ("Keep your body still: 0 swings next time.", False),  # 0 不在事實裡（機率 0.14 不放行 0）
+        ("Your torso tilted -5 degrees.", False),
+        ("Your torso swung 14 degrees on rep 5.", True),  # 14.2 四捨五入
+    ],
+)
+def test_number_check_edges(text, ok):
+    d = build_candidates(d2d_session(), load(RULES), judge_results(), policy("beginner"), rest())
+    trunk = next(c for c in d.to_fix if c.rule_id == "trunk_swing")
+    assert (check_text(trunk, text, d) is None) is ok
+
+
+def test_default_servers_dir_with_real_standards_and_stubs(tmp_path, monkeypatch):
+    """套件自己的子 server 資料夾（真的 standards、coach；其他由 D1c 假站回合約範例）跑一次 50 站。"""
+    import importlib
+
+    monkeypatch.setenv("GC_MCP_STUBS", "on")
+    station = importlib.import_module("groundedcoach.agents.stations.50_coach").station
+    monkeypatch.setattr(station, "client", fake_client(tmp_path, rewrite_all()))
+
+    async def main():
+        async with Client(build_main()) as c:
+            ctx = JobContext(
+                job_id=JOB,
+                user_id=USER,
+                session_id="demo-bicep-0001",
+                exercise="bicep_curl",
+                mcp=McpCaller(c, job_id=JOB),
+                data={"judge_results": judge_results(), "rest_advice": rest()},
+            )
+            stations = [s for s in load_stations() if s.name == "coach"]
+            assert stations
+            recs = await run_stations(ctx, mode="sequential")
+        return ctx, next(r for r in recs if r.name == "coach")
+
+    ctx, rec = asyncio.run(main())
+    assert rec.status == "done", rec.error
+    assert_contract(ctx.report)
+    assert ctx.report["meta"]["llm_fallback"] is False
+    assert {t.kind for t in rec.tool_calls} == {"tool", "resource", "prompt"}
+    assert any(
+        c["section"] == "to_fix" and c["rule_id"] == "trunk_swing" for c in ctx.report["claims"]
+    )

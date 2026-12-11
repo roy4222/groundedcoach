@@ -21,6 +21,11 @@ NAMING = ROOT / "contracts/mcp/coach.json"
 ARGS = {"session_id": "demo-bicep-0001", "user_id": "demo_novice"}
 
 
+@pytest.fixture(autouse=True)
+def runs_in_tmp(monkeypatch, tmp_path):
+    monkeypatch.setenv("GC_RUNS_DIR", str(tmp_path / "runs"))  # 主 server 的稽核檔寫到暫存資料夾
+
+
 def main_server():
     return build_main(settings=McpSettings(servers_dir=SERVERS_DIR))
 

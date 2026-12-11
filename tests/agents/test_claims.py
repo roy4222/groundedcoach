@@ -460,3 +460,62 @@ def test_cli_prints_grounded_ratio(tmp_path, capsys):
     assert rc == 0
     assert "grounded candidates: 2/2 (100%)" in text
     assert contracts.validate("report", json.loads(out.read_text())) == []
+
+
+# ---- 自查補的 -------------------------------------------------------------------------
+
+
+def test_beginner_quota_is_capped_even_if_policy_says_more(rules, judge):
+    pol = policy("beginner") | {"max_to_fix": 3}
+    d = build(d2d_session(), rules, judge, pol, rest())
+    assert d.policy.max_to_fix == 2 and len(d.to_fix) == 2
+    assert [o["reason"] for o in d.omitted] == ["over_quota"]
+
+
+def test_basis_uses_the_condition_that_fired(rules):
+    s = d2d_session()
+    for row in s["reps"]:  # 第 4、5 下改成 ok：trunk_swing 只剩第 6 下由「或」條件觸發
+        if row["rep"] in (4, 5):
+            for rc in row["rule_checks"]:
+                if rc["rule_id"] == "trunk_swing":
+                    rc.update(status="ok", triggered_by=None)
+    d = build(s, rules, [], policy("advanced"), rest())
+    trunk = next(c for c in d.to_fix if c.rule_id == "trunk_swing")
+    assert trunk.evidence == [{"rep": 6, "field": "shoulder_shift_norm", "value": 0.12}]
+    rb = trunk.basis["rule"]
+    assert (rb["feature"], rb["op"], rb["threshold"], rb["value"]) == (
+        "shoulder_shift_norm", ">", 0.1, 0.12,
+    )  # fmt: skip
+
+
+def test_did_well_basis_value_is_the_rep_closest_to_the_limit(rules):
+    rows = [legacy_row(i, upper_arm_range_deg=v) for i, v in ((1, 10.0), (2, 31.0), (3, 20.0))]
+    d = build(legacy_session(rows), rules, [], policy("beginner"))
+    assert d.did_well is not None and d.did_well.basis["rule"]["value"] == 31
+
+
+def test_null_counts_in_summary_fall_back_to_the_rows(rules):
+    s = legacy_session([legacy_row(1), legacy_row(2)])
+    s["summary"].update(reps_counted=None, reps_rejected=None)
+    d = build(s, rules, [], policy("beginner"))
+    assert (d.overview["reps_counted"], d.overview["reps_rejected"]) == (2, 0)
+
+
+@pytest.mark.parametrize("lang", ["en", "zh"])
+@pytest.mark.parametrize("pol", ["beginner", "injured", "advanced"])
+def test_every_built_in_text_passes_the_sentence_checks(rules, judge, pol, lang):
+    """內建訊息原樣照抄一定要過 Coach 的檢查（規則訊息自己帶數字也一樣）。"""
+    from groundedcoach.agents.coach import check_text
+
+    with_number = copy.deepcopy(rules)
+    for fc in with_number["form_checks"]:
+        if fc["id"] == "trunk_swing":
+            fc["message"] = {
+                "en": "Keep your torso within 10 degrees",
+                "zh": "軀幹晃動保持在 10 度內",
+            }
+    for r in (rules, with_number):
+        for session in (contract_session(), d2d_session()):
+            d = build(session, r, judge, policy(pol), rest(), lang=lang)
+            for s in [*d.sentences(), *d.omitted_sentences]:
+                assert check_text(s, s.default_text, d) is None, (s.id, s.default_text)

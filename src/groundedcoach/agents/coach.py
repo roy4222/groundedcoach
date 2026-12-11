@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Any
 
 from groundedcoach.agents.base import ReadOnlyMcpCaller, StationError
 from groundedcoach.agents.claims import (
+    NUMBER_RE,
     ClaimsError,
     CoachDraft,
     CoachSentence,
@@ -87,8 +88,9 @@ LLM_SCHEMA: dict[str, Any] = {
     },
 }
 
+# 代號只認帶底線的字（low_confidence、trunk_swing）：清單裡沒底線的代號（例 paused）是一般英文字，
+# 擋了會誤殺正常句子（"you paused at the top"）。清單外的底線字也擋（code_like：模型自編的代號）。
 _CODE_TOKEN = re.compile(r"[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+")
-_NUMBER = re.compile(r"\d+(?:\.\d+)?")
 _IMAGE = re.compile(r"base64,|^\s*(?:/9j/|iVBOR)")
 
 
@@ -189,8 +191,11 @@ def llm_messages(system_text: str, draft: CoachDraft) -> list[dict[str, Any]]:
 
 
 def _allowed(x: float, allowed: Sequence[float]) -> bool:
+    """等於事實裡的數字；或是它四捨五入到整數（事實 ≥ 1 才算，免得機率 0.3 放行「0」）、到小數一位。"""
     for a in allowed:
-        if abs(x - a) < 1e-9 or (x.is_integer() and x == round(a)) or round(x, 1) == round(a, 1):
+        if abs(x - a) < 1e-9 or round(x, 1) == round(a, 1):
+            return True
+        if x.is_integer() and abs(a) >= 1 and x == round(a):
             return True
     return False
 
@@ -206,7 +211,7 @@ def check_text(s: CoachSentence, text: Any, draft: CoachDraft) -> str | None:
     for tok in _CODE_TOKEN.findall(text):
         kind = "code_word" if tok.lower() in draft.forbidden_codes else "code_like"
         return f"{kind}:{tok}"
-    for m in _NUMBER.findall(text):
+    for m in NUMBER_RE.findall(text):
         if not _allowed(float(m), s.allowed_numbers):
             kind = "rest_sec_mismatch" if s.section == "next_set" else "number_not_in_facts"
             return f"{kind}:{m}"
@@ -222,7 +227,12 @@ def _echo_problem(s: CoachSentence, item: Mapping[str, Any]) -> str | None:
     if item.get("rule_id") != s.rule_id:
         return "changed_rule_id"
     reps = item.get("reps")
-    if reps is not None and sorted(reps) != sorted(s.reps):
+    if reps is None:
+        return None
+    ints = isinstance(reps, list) and all(
+        isinstance(r, int) and not isinstance(r, bool) for r in reps
+    )
+    if not ints or sorted(reps) != sorted(s.reps):
         return "changed_reps"
     return None
 
@@ -267,8 +277,13 @@ class _Applied:
     rejections: list[Rejection] = field(default_factory=list)
 
 
-def apply_llm_output(draft: CoachDraft, data: Mapping[str, Any]) -> _Applied:
-    """把語言模型的句子放進草稿（就地改 text）；沒過檢查的退回內建訊息。"""
+def apply_llm_output(draft: CoachDraft, data: Any) -> _Applied:
+    """把語言模型的句子放進草稿（就地改 text）；沒過檢查的退回內建訊息。
+
+    整份輸出形狀不對（不是物件、sentences 不是陣列…）丟 ValueError，呼叫端整份退回內建訊息。
+    """
+    if not isinstance(data, Mapping) or not isinstance(data.get("sentences") or [], list):
+        raise ValueError("model output is not an object with a sentences list")
     out = _Applied()
 
     def reject(s: CoachSentence, reason: str, llm_text: Any) -> None:
@@ -400,10 +415,12 @@ async def write_report(
                 ),
                 timeout=_llm_budget(),
             )
-        except (GCError, TimeoutError, asyncio.TimeoutError, OSError, ValueError) as e:
+            applied = apply_llm_output(draft, reply.data)
+        except Exception as e:  # 語言模型壞掉（逾時、格式、輸出形狀不對）也要有報告；取消照樣往上丟
+            for s in draft.sentences():
+                s.text = s.default_text
             errors.append({"code": "llm_failed", "message": _one_line(e), "rule_id": None})
         else:
-            applied = apply_llm_output(draft, reply.data)
             errors += applied.errors
             removed = applied.removed
             result.rejections = applied.rejections

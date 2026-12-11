@@ -271,7 +271,7 @@ def normalize_policy(policy: Mapping[str, Any] | None) -> Policy:
     limit = BEGINNER_MAX_TO_FIX if level == "beginner" else MAX_TO_FIX
     raw_max = p.get("max_to_fix")
     max_to_fix = raw_max if isinstance(raw_max, int) and not isinstance(raw_max, bool) else limit
-    max_to_fix = max(1, min(max_to_fix, MAX_TO_FIX))
+    max_to_fix = max(1, min(max_to_fix, limit))  # 新手最多 2、其他最多 3：policy 寫更多也不放寬
     min_sev = p.get("report_min_severity")
     cautions = tuple(c for c in p.get("cautions") or [] if isinstance(c, Mapping) and c.get("text"))
     return Policy(
@@ -502,12 +502,14 @@ def _basis(kind: str, rule: dict | None = None, model: dict | None = None) -> di
     return {"kind": kind, "rule": rule, "model": model}
 
 
-def _rule_basis(rule: Rule, value: float | None) -> dict[str, Any]:
+def _rule_basis(rule: Rule, value: float | None, cond: Cond | None = None) -> dict[str, Any]:
+    """cond：實際用到的條件（「或」條件觸發時，特徵、比較、門檻都照它寫，不和主要條件混）。"""
+    cond = cond or rule.primary
     return {
         "rule_id": rule.id,
-        "feature": rule.feature,
-        "op": rule.op,
-        "threshold": _plain(rule.value),
+        "feature": cond.feature,
+        "op": cond.op,
+        "threshold": _plain(cond.value),
         "value": _plain(value) if value is not None else None,
         "value_status": rule.value_status,
         "source_url": rule.source_url,
@@ -558,8 +560,12 @@ def _numbers(*groups: Iterable[Any]) -> tuple[float, ...]:
     return tuple(sorted(out))
 
 
+# 句子裡的數字：負號只在前面不是數字時才算（「4-6 下」是 4 和 6，不是 -6）
+NUMBER_RE = re.compile(r"(?:(?<![\d.])-)?\d+(?:\.\d+)?")
+
+
 def _numbers_in(text: str) -> list[float]:
-    return [float(m) for m in re.findall(r"\d+(?:\.\d+)?", text)]
+    return [float(m) for m in NUMBER_RE.findall(text)]
 
 
 # ---- 決策模型 -------------------------------------------------------------------------
@@ -797,8 +803,8 @@ def build_candidates(
 
     # ---- 概況、下一組 ----
     overview = {
-        "reps_counted": int(summary.get("reps_counted", len(counted))),
-        "reps_rejected": int(summary.get("reps_rejected", len(rejected))),
+        "reps_counted": _int_or(summary.get("reps_counted"), len(counted)),
+        "reps_rejected": _int_or(summary.get("reps_rejected"), len(rejected)),
         "rejected": [{"rep": r["rep"], "reason": r.get("reject_reason")} for r in rejected],
         "view": view,
         "duration_sec": float(summary.get("duration_sec") or 0.0),
@@ -840,6 +846,10 @@ def build_candidates(
     return draft
 
 
+def _int_or(x: Any, default: int) -> int:
+    return int(x) if _is_num(x) else default
+
+
 def _most_common(items: Iterable[Any]) -> Any:
     c = Counter(x for x in items if x)
     return c.most_common(1)[0][0] if c else None
@@ -877,13 +887,15 @@ def _fix_candidate(
     severity = _severity(rule, priority)
     cautions = _cautions_for(rule, pol) if priority else []
     evidence = [{"rep": f.rep, "field": f.field, "value": _plain(f.num)} for f in flagged]
-    worst = max(flagged, key=lambda f: abs((f.value or 0) - (f.cond.value if f.cond else 0)))
+    # basis 的值：主要條件觸發的下裡離門檻最遠的；只有「或」條件觸發時就在那些下裡挑（單位才一致）
+    same = [f for f in flagged if f.cond == rule.primary] or flagged
+    worst = max(same, key=lambda f: abs(f.num - f.cond.value) if f.cond else 0.0)
     model = None
     for jr in sorted(judge, key=lambda j: j.get("rep", 0)):
         if jr.get("rep") in reps and _judge_rule(jr, rs) == rule.id and _usable(jr):
             model = _model_basis(jr)
             break
-    basis = _basis("both" if model else "rule", _rule_basis(rule, worst.value), model)
+    basis = _basis("both" if model else "rule", _rule_basis(rule, worst.num, worst.cond), model)
     msg = _message(rule, lang)
     if lang == "en":
         text = f"{msg} ({_reps_text(reps, lang)})."
@@ -920,6 +932,7 @@ def _fix_candidate(
         [c.value for c in rule.conds],
         probs,
         [round(p * 100, 2) for p in probs],
+        _numbers_in(msg),
         *(_numbers_in(c) for c in cautions),
     )
     kf_ids = _keyframes_for(keyframes, reps)
@@ -977,7 +990,7 @@ def _did_well(
         rule = eligible[0]
         finds = sorted(by_rule[rule.id], key=lambda f: f.rep)
         values = [f.num for f in finds]
-        worst = max(finds, key=lambda f: abs(f.value or 0))
+        worst = min(finds, key=lambda f: abs(f.num - rule.value))  # 最接近門檻的那一下
         msg = _message(rule, lang)
         if lang == "en":
             text = f"All {n} counted reps met this cue: {_lc_first(msg)}."
@@ -1003,7 +1016,9 @@ def _did_well(
                 "values": [_plain(v) for v in values],
                 "reps_counted": n,
             },
-            allowed_numbers=_numbers([f.rep for f in finds], [n], values, [rule.value]),
+            allowed_numbers=_numbers(
+                [f.rep for f in finds], [n], values, [rule.value], _numbers_in(msg)
+            ),
             reps=[f.rep for f in finds],
         )
     text = (
@@ -1157,7 +1172,8 @@ def _next_set_sentence(
         basis=_basis("rule", dict(focus.basis["rule"])),
         certainty=focus.certainty,
         facts={"focus_cue": cue, "rest_sec": rest},
-        allowed_numbers=_numbers([rest] if rest is not None else []),
+        # 休息秒數之外，只准規則內建訊息本身帶的數字（內建訊息原樣照抄也要過）
+        allowed_numbers=_numbers([rest] if rest is not None else [], _numbers_in(cue)),
     )
 
 
