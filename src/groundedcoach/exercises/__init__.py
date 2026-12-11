@@ -42,13 +42,14 @@ from typing import Any
 from groundedcoach.config import load_settings
 from groundedcoach.counting.rules import ExerciseRules, exercise_rules_path, load_exercise
 from groundedcoach.counting.rules import list_exercises as _list_rules
+from groundedcoach.counting.set_bounds import METHOD as SET_BOUNDARY_METHOD
 from groundedcoach.errors import GCError
 from groundedcoach.schema import KP
 
 PLUGIN_FILE = "features.py"
 REQUIRED_ATTRS = ("JOINTS", "COUNTER_JOINTS", "CONCENTRIC", "frame_features", "rep_features")
 CONCENTRIC_VALUES = ("decreasing", "increasing")
-SET_BOUNDARY_DEFAULT = "shoulder_travel_and_height"  # 和 counting/set_bounds.METHOD 相同
+SET_BOUNDARY_DEFAULT = SET_BOUNDARY_METHOD  # 計次界線（D2d）的預設做法
 _ID_RE = re.compile(r"[A-Za-z0-9_-]+")  # 單一資料夾名；features.py 會被執行，不能帶路徑
 
 

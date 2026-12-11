@@ -279,3 +279,14 @@ def test_d2d_session_fits_contract():
         for e in jsonschema.Draft202012Validator(root).iter_errors(filled)
     ]
     assert errors == []
+
+
+def test_status_and_reason_codes_match_contract():
+    """rule_checks 的 status、reason 代碼和 C1 合約的 enum 一樣（後端的常數不能自己長出新值）。"""
+    from tests.analysis.test_frame_processor import CONTRACT_SESSION
+
+    root = json.loads(CONTRACT_SESSION.read_text(encoding="utf-8"))
+    props = root["$defs"]["rep_row"]["properties"]["rule_checks"]["items"]["properties"]
+    assert tuple(props["status"]["enum"]) == rule_checks.STATUSES
+    reason_enum = next(a["enum"] for a in props["reason"]["anyOf"] if "enum" in a)
+    assert tuple(reason_enum) == rule_checks.REASONS

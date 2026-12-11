@@ -669,6 +669,29 @@ def test_basis_uses_the_condition_that_fired(rules):
     assert (upper.basis["rule"]["value"], upper.basis["rule"]["triggered_by"]) == (38.5, "primary")
 
 
+def test_or_trigger_without_top_level_primary_value_gives_null(rules):
+    """或條件觸發、數據列頂層也沒有主條件值：basis.rule.value 是 null，不拿 rule_checks 的值頂替。
+
+    D2d（PM 12/11）：flagged 那筆記的是觸發的條件（shoulder_shift_norm 0.12），不是主條件的值。
+    """
+    s = contract_session()
+    for row in s["reps"]:
+        if row["rep"] in (4, 5):  # 同上一條：trunk_swing 只剩第 6 下由「或」條件觸發
+            for rc in row["rule_checks"]:
+                if rc["rule_id"] == "trunk_swing":
+                    rc.update(status="ok", triggered_by=None, value=8.0)
+            row["trunk_swing_deg"] = 8.0
+            row["flags"] = [f for f in row["flags"] if f != "trunk_swing"]
+        if row["rep"] == 6:
+            row["trunk_swing_deg"] = None  # 主條件的值量不到
+    d = build(s, rules, [], policy("advanced"), rest())
+    trunk = next(c for c in d.to_fix if c.rule_id == "trunk_swing")
+    rb = trunk.basis["rule"]
+    assert (rb["feature"], rb["value"], rb["triggered_by"]) == (
+        "trunk_swing_deg", None, "or:shoulder_shift_norm",
+    )  # fmt: skip
+
+
 def test_did_well_basis_value_is_the_rep_closest_to_the_limit(rules):
     rows = [legacy_row(i, trunk_swing_deg=v) for i, v in ((1, 3.0), (2, 8.5), (3, 6.0))]
     d = build(legacy_session(rows), rules, [], policy("beginner"))

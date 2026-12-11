@@ -180,7 +180,7 @@ class SetBoundary:
 
     # ---- 量測 ----
     def measure(self, event) -> RepShoulder | None:
-        """這一下的肩膀量測（給把關與實驗看數字用）。"""
+        """這一下的肩膀量測（把關用；測試也拿來看數字）。"""
         frames = [self._frames[t] for t, _ in event.window if t in self._frames]
         return rep_shoulder(frames, event.side)
 

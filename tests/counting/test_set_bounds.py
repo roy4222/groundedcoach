@@ -52,6 +52,21 @@ def test_pickup_and_putdown_are_outside_set():
     }
 
 
+def test_pct_of_first_recomputed_after_finalize():
+    """上傳模式回頭補判把第一下（拿啞鈴）退掉後，「和第一下比」的指標要改以第一個還算數的下為分母。
+
+    拿啞鈴那下比較快（1 秒），沒重算的話第 2 下的 peak_velocity_pct_of_first 會是 51 左右（審查 r1）。
+    """
+    res = run_frames(sequence(bend_rep(1.0), hold(0.5), curls(5), hold(0.5), bend_rep()))
+    reps = res.session["reps"]
+    assert _counted(res) == [False, True, True, True, True, True, False]
+    first = reps[1]["metrics"]
+    assert first["peak_velocity_pct_of_first"] == 100.0
+    assert first["rom_pct_of_first"] == 100.0
+    for r in reps[2:6]:  # 5 下一模一樣 ⇒ 都是 100
+        assert r["metrics"]["peak_velocity_pct_of_first"] == 100.0, r["rep"]
+
+
 def test_live_mode_judges_when_baseline_exists():
     """即時模式：一下做完當下判；前 3 下還沒有基準，先算、之後不改（開頭拿啞鈴那下照算）。"""
     res = run_frames(PICKUP_SET, source_type="live")
