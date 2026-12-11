@@ -1,0 +1,159 @@
+{
+ "task": "report",
+ "config": "deepseek_json_lock",
+ "case": "squat",
+ "i": 15,
+ "messages_sha256": "b10e799ea851c6e35aeeff2a8c2def1f84867fc87959c3719d4a4c6836447937",
+ "request": {
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "response_format": {
+   "type": "json_schema",
+   "json_schema": {
+    "name": "report",
+    "strict": true,
+    "schema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "overview",
+      "fix",
+      "good",
+      "next_set"
+     ],
+     "properties": {
+      "overview": {
+       "type": "string"
+      },
+      "fix": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "rule_id",
+         "reps",
+         "text"
+        ],
+        "properties": {
+         "rule_id": {
+          "type": "string"
+         },
+         "reps": {
+          "type": "array",
+          "items": {
+           "type": "integer"
+          }
+         },
+         "text": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "good": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "rule_id",
+        "text"
+       ],
+       "properties": {
+        "rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      },
+      "next_set": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "focus_rule_id",
+        "text"
+       ],
+       "properties": {
+        "focus_rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "reasoning": {
+   "enabled": false
+  },
+  "provider": {
+   "require_parameters": true,
+   "data_collection": "deny",
+   "order": [
+    "deepinfra/fp8"
+   ],
+   "allow_fallbacks": false
+  },
+  "max_tokens": 1500,
+  "temperature": 0.2
+ },
+ "started_at": "2026-12-11T01:11:26+00:00",
+ "latency_s": 2.271,
+ "http_status": 200,
+ "response": {
+  "id": "gen-1796951486-EayMEUmE4D0bpNfmYwq6",
+  "object": "chat.completion",
+  "created": 1796951486,
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "provider": "DeepInfra",
+  "system_fingerprint": null,
+  "service_tier": "default",
+  "choices": [
+   {
+    "index": 0,
+    "logprobs": null,
+    "finish_reason": "stop",
+    "native_finish_reason": "stop",
+    "message": {
+     "role": "assistant",
+     "content": "{\n  \"overview\": \"The set logged 3 counted reps with 1 rejected, but the rep data is for bicep curls rather than squats, so the squat form rules could not be evaluated.\",\n  \"fix\": [\n    {\n      \"rule_id\": \"depth_shallow\",\n      \"reps\": [],\n      \"text\": \"Squat depth could not be checked because no knee angle was recorded for these reps; record a squat set with the side or 3/4 view so min_knee is available.\"\n    },\n    {\n      \"rule_id\": \"trunk_lean\",\n      \"reps\": [],\n      \"text\": \"Torso lean could not be checked because max_trunk_tilt was not recorded; re-record the set as a squat so trunk tilt is measured.\"\n    },\n    {\n      \"rule_id\": \"hip_rise_first\",\n      \"reps\": [],\n      \"text\": \"Hip and chest rise timing could not be checked because hip_shoulder_rise_ratio was not recorded; capture a squat set to evaluate this.\"\n    }\n  ],\n  \"good\": {\n    \"rule_id\": null,\n    \"text\": \"The set was consistent: 3 reps were counted and the dominant 3/4 view was detected with view confidence 0.8.\"\n  },\n  \"next_set\": {\n    \"focus_rule_id\": \"depth_shallow\",\n    \"text\": \"Record a squat set from the side or 3/4 view so depth, torso lean and hip rise can be measured against the squat rules.\"\n  }\n}",
+     "refusal": null,
+     "reasoning": null
+    }
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 1431,
+   "completion_tokens": 330,
+   "total_tokens": 1761,
+   "cost": 0.00010341352,
+   "is_byok": false,
+   "prompt_tokens_details": {
+    "cached_tokens": 1408,
+    "cache_write_tokens": 0,
+    "audio_tokens": 0,
+    "video_tokens": 0
+   },
+   "cost_details": {
+    "upstream_inference_cost": 0.00010341352,
+    "upstream_inference_prompt_cost": 6.39352e-06,
+    "upstream_inference_completions_cost": 9.702e-05
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 0,
+    "image_tokens": 0,
+    "audio_tokens": 0
+   }
+  }
+ },
+ "error": null
+}
