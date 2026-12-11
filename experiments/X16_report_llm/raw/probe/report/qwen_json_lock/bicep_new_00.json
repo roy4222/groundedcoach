@@ -1,0 +1,158 @@
+{
+ "task": "report",
+ "config": "qwen_json_lock",
+ "case": "bicep_new",
+ "i": 0,
+ "messages_sha256": "85a26df2213c1b761989475d963ad7f4d65306d51170f0bb44a54f104fb824e1",
+ "request": {
+  "model": "qwen/qwen4-35b-a3b",
+  "response_format": {
+   "type": "json_schema",
+   "json_schema": {
+    "name": "report",
+    "strict": true,
+    "schema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "overview",
+      "fix",
+      "good",
+      "next_set"
+     ],
+     "properties": {
+      "overview": {
+       "type": "string"
+      },
+      "fix": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "rule_id",
+         "reps",
+         "text"
+        ],
+        "properties": {
+         "rule_id": {
+          "type": "string"
+         },
+         "reps": {
+          "type": "array",
+          "items": {
+           "type": "integer"
+          }
+         },
+         "text": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "good": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "rule_id",
+        "text"
+       ],
+       "properties": {
+        "rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      },
+      "next_set": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "focus_rule_id",
+        "text"
+       ],
+       "properties": {
+        "focus_rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "reasoning": {
+   "enabled": false
+  },
+  "provider": {
+   "require_parameters": true,
+   "data_collection": "deny",
+   "order": [
+    "alibaba"
+   ],
+   "allow_fallbacks": false
+  },
+  "max_tokens": 1500
+ },
+ "started_at": "2026-12-11T01:05:38+00:00",
+ "latency_s": 2.804,
+ "http_status": 200,
+ "response": {
+  "id": "gen-1796951138-svHfGsmGsoK0M2OB82Cm",
+  "object": "chat.completion",
+  "created": 1796951138,
+  "model": "qwen/qwen4-35b-a3b",
+  "provider": "Alibaba",
+  "system_fingerprint": null,
+  "service_tier": null,
+  "choices": [
+   {
+    "index": 0,
+    "logprobs": null,
+    "finish_reason": "stop",
+    "native_finish_reason": "stop",
+    "message": {
+     "role": "assistant",
+     "content": "{\n  \"overview\": \"You completed 4 counted reps in about 12 seconds on the right arm, with one rep rejected for not reaching full range of motion. Form was generally solid aside from a brief trunk swing and a short-range repetition.\",\n  \"fix\": [\n    {\n      \"rule_id\": \"trunk_swing\",\n      \"reps\": [2],\n      \"text\": \"On rep 2 your trunk swung 12 degrees, exceeding the 10-degree limit. Brace your core and keep your torso still so only the elbow joint moves.\"\n    },\n    {\n      \"rule_id\": \"elbow_flare\",\n      \"reps\": [3],\n      \"text\": \"Rep 3 was rejected because you did not fully extend (min elbow angle was 95 instead of curling to roughly 52–58 degrees as in your other reps). Focus on achieving full extension at the bottom.\"\n    }\n  ],\n  \"good\": {\n    \"rule_id\": \"upper_arm_swing\",\n    \"text\": \"Your upper arm stayed stable throughout the set with no excessive movement detected, meaning your elbows remained well tucked at your sides.\"\n  },\n  \"next_set\": {\n    \"focus_rule_id\": \"trunk_swing\",\n    \"text\": \"Keep your torso locked in place this set — imagine someone could push you sideways without you moving. Let the biceps do all the work at the elbow.\"\n  }\n}",
+     "refusal": null,
+     "reasoning": null
+    }
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 1779,
+   "completion_tokens": 323,
+   "total_tokens": 2102,
+   "cost": 0.00022302,
+   "is_byok": false,
+   "prompt_tokens_details": {
+    "cached_tokens": 0,
+    "cache_write_tokens": 0,
+    "audio_tokens": 0,
+    "video_tokens": 0
+   },
+   "cost_details": {
+    "upstream_inference_cost": 0.00022302,
+    "upstream_inference_prompt_cost": 0.00010674,
+    "upstream_inference_completions_cost": 0.00011628
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 0,
+    "image_tokens": 0,
+    "audio_tokens": 0
+   }
+  }
+ },
+ "error": null
+}
