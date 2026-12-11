@@ -9,8 +9,11 @@ import asyncio
 import dataclasses
 import hashlib
 import http.client
+import importlib
 import importlib.metadata
+import importlib.util
 import json
+import re
 import shutil
 import signal
 import socket
@@ -64,13 +67,14 @@ def test_upload_returns_202_then_done_and_report_passes_contract(
 
         rep = httpx.get(f"{srv.url}/api/sessions/{final['session_id']}/report")
         assert rep.status_code == 200
-        # 報告正本經 ROY-675 的存檔函式存在 data/users/<user_id>/reports，不寫 runs/reports
-        assert fake_report_store.calls == [("demo", final["session_id"])]
-        saved = report_store / "users" / "demo" / "reports" / f"{final['session_id']}.json"
-        stored = json.loads(saved.read_text(encoding="utf-8"))
-        for key in ("session_id", "user_id", "trace"):  # 只比 D1e 負責的鍵
-            assert stored[key] == rep.json()[key], key
+        # 報告正本經 ROY-675 的存檔函式存，不寫 runs/reports
         assert not (api_settings.runs_dir / "reports").exists()
+        if fake_report_store.is_active():  # 替身才看得到呼叫紀錄和檔案位置；真的存檔層只看 HTTP
+            assert fake_report_store.calls == [("demo", final["session_id"])]
+            saved = report_store / "users" / "demo" / "reports" / f"{final['session_id']}.json"
+            stored = json.loads(saved.read_text(encoding="utf-8"))
+            for key in ("session_id", "user_id", "trace"):  # 只比 D1e 負責的鍵
+                assert stored[key] == rep.json()[key], key
         assert contract_errors("report", rep.json()) == []
         assert rep.json()["session_id"] == final["session_id"]
         assert rep.json()["user_id"] == "demo"
@@ -130,6 +134,61 @@ def test_unknown_job_404(api_settings):
             assert r.status_code == 404, path
             assert r.json()["error"]["code"] == "not_found"
             assert contract_errors("error", r.json()) == []
+
+
+def _contract_error_codes(contracts_dir) -> dict[str, int | None]:
+    """contracts/src/errors.ts 的 ERROR_CODES：代碼 → HTTP 狀態（null＝只出現在 JobStatus）。"""
+    src = (contracts_dir / "src" / "errors.ts").read_text("utf-8")
+    block = src.split("export const ERROR_CODES = {", 1)[1].split("} as const", 1)[0]
+    pairs = re.findall(r"^\s+(\w+): \{ status: (\d+|null),", block, re.M)
+    assert pairs, "errors.ts 的格式變了，讀不到代碼表"
+    return {code: None if st == "null" else int(st) for code, st in pairs}
+
+
+def test_http_error_codes_are_in_contract_table(contracts_dir):
+    """API 回的 HTTP 錯誤只用合約代碼表（contracts/api.md §3）裡的代碼，狀態碼也要對上。"""
+    table = _contract_error_codes(contracts_dir)
+    used = {(st, code) for st, code in app_mod._HTTP_CODES.items()}
+    used |= {(500, "internal"), (400, "bad_request")}  # _http_error、_internal_error 的退路
+    api_dir = REPO_ROOT / "src" / "groundedcoach" / "api"
+    for py in api_dir.rglob("*.py"):
+        for st, code in re.findall(r'error_response\(\s*(\d+),\s*"(\w+)"', py.read_text("utf-8")):
+            used.add((int(st), code))
+    wrong = sorted((st, code) for st, code in used if table.get(code, -1) != st)
+    assert wrong == [], f"不在 contracts/src/errors.ts 或狀態碼對不上：{wrong}"
+
+
+def test_unknown_path_and_wrong_method_use_error_format(api_settings):
+    with LiveServer(create_app(api_settings)) as srv:
+        r404 = httpx.get(srv.url + "/api/no_such_endpoint")
+        r405 = httpx.delete(srv.url + "/api/jobs")
+    assert r404.status_code == 404 and r404.json()["error"]["code"] == "not_found"
+    assert r405.status_code == 405 and r405.json()["error"]["code"] == "method_not_allowed"
+    for r in (r404, r405):
+        assert contract_errors("error", r.json()) == []
+    assert r405.headers["allow"]  # 例外帶的標頭照留
+
+
+RATE_LIMITED = """
+from starlette.exceptions import HTTPException
+from starlette.routing import Route
+
+async def limited(request):
+    raise HTTPException(429, "slow down", headers={"Retry-After": "30"})
+
+routes = [Route("/api/limited", limited)]
+"""
+
+
+def test_error_keeps_exception_headers(api_settings, tmp_path):
+    """守門模組回 429 時 Retry-After 要留著（contracts/api.md §4）。"""
+    routes_dir = tmp_path / "routes"
+    shutil.copytree(DEFAULT_ROUTES_DIR, routes_dir, ignore=shutil.ignore_patterns("__pycache__"))
+    (routes_dir / "limited.py").write_text(RATE_LIMITED, encoding="utf-8")
+    with LiveServer(create_app(api_settings, routes_dir=routes_dir)) as srv:
+        r = httpx.get(srv.url + "/api/limited")
+    assert r.status_code == 429 and r.headers["retry-after"] == "30"
+    assert r.json() == {"error": {"code": "rate_limited", "message": "slow down"}}
 
 
 def test_traversal_job_id_404_without_reading_files(api_settings, monkeypatch):
@@ -358,7 +417,7 @@ def test_orchestrator_bad_mode_refuses_start(tmp_path):
 # ---- 報告存檔層（ROY-675）壞掉或還沒裝：job 標 failed，原因寫清楚 ----
 
 
-def test_report_store_missing_fails_job_and_report_503(api_settings, tiny_mp4, monkeypatch):
+def test_report_store_missing_fails_job_and_report_500(api_settings, tiny_mp4, monkeypatch):
     monkeypatch.setitem(sys.modules, "groundedcoach.store.sessions", None)  # import 會失敗
     with LiveServer(create_app(api_settings)) as srv:
         job_id = post_job(srv.url, tiny_mp4).json()["job_id"]
@@ -367,17 +426,105 @@ def test_report_store_missing_fails_job_and_report_503(api_settings, tiny_mp4, m
     assert final["state"] == "failed" and final["session_id"] is None
     assert final["error"]["code"] == "report_store_unavailable"
     assert contract_errors("job_status", final) == []
-    assert rep.status_code == 503 and rep.json()["error"]["code"] == "report_store_unavailable"
+    # HTTP 錯誤代碼只用 contracts/src/errors.ts 的表
+    assert rep.status_code == 500 and rep.json()["error"] == {
+        "code": "internal",
+        "message": "report store is not installed",
+    }
 
 
 def test_report_save_failure_fails_job(api_settings, tiny_mp4, monkeypatch):
     def boom(user_id, session_id, report):
         raise OSError("disk full")
 
-    monkeypatch.setattr(sys.modules["groundedcoach.store.sessions"], "save_report", boom)
+    # 替身或真的存檔層都一樣：import 進來再換掉 save_report
+    sessions = importlib.import_module("groundedcoach.store.sessions")
+    monkeypatch.setattr(sessions, "save_report", boom)
     with LiveServer(create_app(api_settings)) as srv:
         job_id = post_job(srv.url, tiny_mp4).json()["job_id"]
         final = poll_job(srv.url, job_id)[-1]
     assert final["state"] == "failed"
     assert final["error"] == {"code": "report_save_failed", "message": "disk full"}
     assert all(s["state"] in ("done", "skipped") for s in final["stages"])
+
+
+# ---- 替身只在真的存檔層不存在時才裝（ROY-675 加檔後不能被蓋掉）----
+
+REAL_SESSIONS = """
+CALLS = []
+_REPORTS = {}
+
+def save_report(user_id, session_id, report):
+    CALLS.append((user_id, session_id))
+    _REPORTS[session_id] = report
+
+def get_report(session_id):
+    return _REPORTS.get(session_id)
+"""
+
+
+@pytest.fixture
+def real_store_pkg(tmp_path, monkeypatch):
+    """模擬 ROY-675 照票面加了真的 groundedcoach.store（磁碟上的套件，含 profiles；可選 sessions）。"""
+    before = set(sys.modules)
+
+    def make(*, with_sessions: bool) -> types.ModuleType:
+        pkg_dir = tmp_path / "real_store"
+        pkg_dir.mkdir()
+        (pkg_dir / "__init__.py").write_text("", encoding="utf-8")
+        (pkg_dir / "profiles.py").write_text(
+            "def get_profile(user_id):\n    return {'user_id': user_id}\n", encoding="utf-8"
+        )
+        if with_sessions:
+            (pkg_dir / "sessions.py").write_text(REAL_SESSIONS, encoding="utf-8")
+        for name in [k for k in sys.modules if k.split(".")[:2] == ["groundedcoach", "store"]]:
+            monkeypatch.delitem(sys.modules, name)  # autouse 的 report_store 先裝的替身拿掉
+        spec = importlib.util.spec_from_file_location(
+            "groundedcoach.store",
+            pkg_dir / "__init__.py",
+            submodule_search_locations=[str(pkg_dir)],
+        )
+        real = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(real)
+        monkeypatch.setitem(sys.modules, "groundedcoach.store", real)
+        return real
+
+    yield make
+    for name in set(sys.modules) - before:  # 測試中 import 進來的 groundedcoach.store.* 清掉
+        if name.split(".")[:2] == ["groundedcoach", "store"]:
+            del sys.modules[name]
+
+
+def test_fake_store_does_not_replace_real_store(real_store_pkg):
+    real = real_store_pkg(with_sessions=True)
+    assert fake_report_store.real_store_exists()
+    assert fake_report_store.modules() == {}
+    fake_report_store.install()  # 子程序的 LAUNCH 也是呼叫它
+    assert sys.modules["groundedcoach.store"] is real
+    assert not fake_report_store.is_active()
+    sessions = importlib.import_module("groundedcoach.store.sessions")
+    assert sessions.__file__.endswith("real_store/sessions.py")
+    profiles = importlib.import_module("groundedcoach.store.profiles")  # 同套件的其他模組照樣在
+    assert profiles.get_profile("demo") == {"user_id": "demo"}
+
+
+def test_fake_store_only_fills_missing_sessions(real_store_pkg):
+    real = real_store_pkg(with_sessions=False)
+    fake_report_store.install()
+    assert sys.modules["groundedcoach.store"] is real  # 套件不蓋掉，只補 sessions
+    assert fake_report_store.is_active()
+    assert importlib.import_module("groundedcoach.store.profiles").get_profile("x")
+
+
+def test_real_store_is_used_end_to_end(real_store_pkg, api_settings, tiny_mp4):
+    real_store_pkg(with_sessions=True)
+    fake_report_store.install()  # 跟子程序的 LAUNCH 一樣先 install，真的在就不能被蓋掉
+    with LiveServer(create_app(api_settings)) as srv:
+        job_id = post_job(srv.url, tiny_mp4).json()["job_id"]
+        final = poll_job(srv.url, job_id)[-1]
+        rep = httpx.get(f"{srv.url}/api/sessions/{final['session_id']}/report")
+    assert final["state"] == "done", final["error"]
+    sessions = importlib.import_module("groundedcoach.store.sessions")
+    assert sessions.CALLS == [("demo", final["session_id"])]  # 存進真的存檔層，不是替身
+    assert fake_report_store.calls == []
+    assert rep.status_code == 200 and rep.json()["trace"]["job_id"] == job_id

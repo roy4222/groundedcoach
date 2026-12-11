@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from groundedcoach.errors import GCError
+from groundedcoach.verifier.arbitration import reason_codes as cross_model_reason_codes
 from groundedcoach.verifier.rules_verifier import ClaimVerdict
 
 Status = Literal["verified", "needs_action"]
@@ -34,6 +35,7 @@ REASON_CODES: dict[str, str] = {
     "reject_reason_as_rule": "把退件原因（如 low_confidence）當成規則代號",
     "evidence_below_threshold": "證據的數字沒有過那條規則的門檻",
     "evidence_crosses_threshold": "放在做得好的那一段，證據的數字卻過了門檻",
+    **cross_model_reason_codes(),  # C8（ROY-683）：正本在 verifier/arbitration_table.json
 }
 
 
