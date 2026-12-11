@@ -1,0 +1,13 @@
+{
+  "user_id": "demo_advanced",
+  "exercise": "bicep_curl",
+  "level": "advanced",
+  "max_to_fix": 3,
+  "tone": "direct",
+  "report_min_severity": "low",
+  "escalate_joints": [],
+  "cautions": [],
+  "rest_multiplier": 1.0,
+  "fallback": false,
+  "value_status": "proposed"
+}

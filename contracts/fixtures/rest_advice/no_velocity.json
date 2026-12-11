@@ -1,0 +1,14 @@
+{
+  "session_id": "demo-injured-20261207-1",
+  "seconds": 75,
+  "basis": {
+    "level": "intermediate",
+    "velocity_loss_pct": null,
+    "value_status": "proposed",
+    "source": null
+  },
+  "reason": {
+    "en": "Speed could not be measured for this set; using the default rest for your level.",
+    "zh": "這組量不到速度，先用你這個程度的預設休息時間。"
+  }
+}
