@@ -1,0 +1,36 @@
+{
+  "exercise": "fixture_curl",
+  "questions_version": "0.0.1",
+  "questions": [
+    {
+      "id": "arm_visible",
+      "type": "noul",
+      "instructions": "Fixture: are the shoulder, elbow and wrist of the working arm visible?",
+      "criteria": {"true": "all three joints visible", "false": "any joint hidden or cut off"},
+      "maps_to_rule": null,
+      "source": "https://www.acefitness.org/resources/everyone/blog/5241/4-upper-body-movements-for-beginners/",
+      "source_read_at": "2026-12-11",
+      "applicable_views": ["front", "side", "34"]
+    },
+    {
+      "id": "upper_arm_swing",
+      "type": "choice",
+      "instructions": "Fixture: how far does the upper arm swing forward?",
+      "criteria": {"none": "upper arm stays still", "slight": null, "large": null, "cannot_tell": null},
+      "maps_to_rule": "upper_arm_swing",
+      "source": "https://arxiv.org/abs/2006.11718",
+      "source_read_at": "2026-10-29",
+      "applicable_views": ["side", "34"]
+    },
+    {
+      "id": "control",
+      "type": "score",
+      "instructions": "Fixture: how controlled does the movement look?",
+      "criteria": ["uncontrolled", "partly controlled", "fully controlled"],
+      "maps_to_rule": "trunk_swing",
+      "source": "https://arxiv.org/abs/2006.11718",
+      "source_read_at": "2026-10-29",
+      "applicable_views": ["side"]
+    }
+  ]
+}
