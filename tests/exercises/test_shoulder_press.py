@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+from typing import Any
 
 import anyio
 import numpy as np
@@ -393,3 +394,82 @@ def test_rules_and_questions_readable_through_the_main_mcp(monkeypatch, tmp_path
     assert all(r["source"]["url"].startswith("https://") for r in got["rules"]["rules"])
     assert [q["question_id"] for q in got["questions"]["questions"]] == ["press_visible", *RULE_IDS]
     assert {s["url"] for s in got["sources"]["sources"]} == {ACE_45, ACE_71, NHS}
+
+
+# ---- 經 Form Judge（ROY-606，假模型）問題庫 ---------------------------------------------
+
+JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 60 + b"\xff\xd9"  # 假的小 JPEG；假模型不解碼
+
+
+def _judge(
+    monkeypatch, tmp_path, view: str, script: dict[str, Any] | None = None
+) -> dict[str, dict[str, Any]]:
+    """C1 的 session 範例改成肩推、第 2 下改成 view，經主 MCP 的 judge_ask_rep 問全部題目。"""
+    runs = tmp_path / "runs"
+    session = json.loads(
+        (REPO_ROOT / "contracts/fixtures/session/bicep_curl.json").read_text("utf-8")
+    )
+    session["exercise"] = EX
+    for row in session["reps"]:
+        if row["rep"] == 2:
+            row["view"] = view
+    for k in session["keyframes"]:
+        (runs / k["ref"]).parent.mkdir(parents=True, exist_ok=True)
+        (runs / k["ref"]).write_bytes(JPEG)
+    (runs / "sessions").mkdir(parents=True)
+    (runs / "sessions" / "press-0001.json").write_text(json.dumps(session), "utf-8")
+    for name in ("GC_JUDGE_PROVIDER", "GC_JUDGE_FAKE_SCRIPT", "GC_MCP_SERVERS_DIR"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GC_RUNS_DIR", str(runs))
+    monkeypatch.setenv("GC_EXERCISES_DIR", str(EXERCISES_DIR))
+    if script is not None:
+        (tmp_path / "script.json").write_text(json.dumps(script), "utf-8")
+        monkeypatch.setenv("GC_JUDGE_FAKE_SCRIPT", str(tmp_path / "script.json"))
+    args = {
+        "session_id": "press-0001",
+        "exercise": EX,
+        "rep": 2,
+        "keyframe_ids": ["rep2_bottom", "rep2_mid", "rep2_top"],
+    }
+
+    async def go():
+        async with Client(build_main()) as c:
+            return await c.call_tool("judge_ask_rep", args, raise_on_error=False)
+
+    res = anyio.run(go)
+    assert not res.is_error, res.content
+    assert res.structured_content is not None
+    return {r["question_id"]: r for r in res.structured_content["result"]}
+
+
+@pytest.mark.parametrize(
+    ("view", "judged"),
+    [
+        ("front", {"press_visible", "no_lockout", "uneven_arms"}),
+        ("side", {"press_visible", "lean_back", "drift_forward"}),
+        ("34", {"press_visible", "lean_back", "drift_forward"}),
+    ],
+)
+def test_form_judge_asks_only_the_questions_for_that_view(monkeypatch, tmp_path, view, judged):
+    """題庫接上 Form Judge：可見性題每個角度都問；判斷題照規則能判的角度問，其他回 view_not_supported。"""
+    from groundedcoach.judge.models import VIEW_NOT_SUPPORTED
+
+    got = _judge(monkeypatch, tmp_path, view)
+    assert list(got) == ["press_visible", *RULE_IDS]
+    assert {q for q, r in got.items() if r["judgeable"]} == judged
+    for q, r in got.items():
+        if q not in judged:
+            assert r["reason"] == VIEW_NOT_SUPPORTED, (q, r)
+    assert got["press_visible"]["kind"] == "visibility"
+    assert all(got[q]["verdict"] == "false" for q in judged - {"press_visible"})  # 假模型：沒毛病
+
+
+def test_form_judge_true_means_the_error_is_there(monkeypatch, tmp_path):
+    """判斷題「是」＝有這個錯；可見性「否」⇒ 判斷題都不可判。"""
+    got = _judge(
+        monkeypatch, tmp_path, "side", {"answers": {"lean_back": {"true": 0.9, "false": 0.1}}}
+    )
+    assert got["lean_back"]["verdict"] == "true" and got["drift_forward"]["verdict"] == "false"
+    blind = {"answers": {"press_visible": {"true": 0.1, "false": 0.9}}}
+    got = _judge(monkeypatch, tmp_path / "blind", "side", blind)
+    assert not got["lean_back"]["judgeable"] and not got["drift_forward"]["judgeable"]

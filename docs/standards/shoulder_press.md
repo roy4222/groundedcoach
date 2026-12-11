@@ -116,6 +116,7 @@
 
 - 可見性題「是」＝看得到；其他題「是」＝有這個錯（和規則觸發同一個方向）。
 - 可見性題是「是非題、不對到規則」（PM 12/11 定），不另加欄位。
+- 測試經主 MCP 的 `judge_ask_rep`（假模型）問過整個題庫：正面那一下只問 `no_lockout`、`uneven_arms`，側面、斜側面只問 `lean_back`、`drift_forward`，其他回 `view_not_supported`。
 
 ## 看不到的
 
