@@ -53,6 +53,9 @@ the token is always required for HTTP.
 - When a backend goes down (or rejects our token), fastmcp only logs a warning and its tools **silently disappear**
   from the list. `scripts/mcp_health.py` connects to each remote directly and reports it as `down`, with the
   reason (for example `HTTP 401 Unauthorized` or `All connection attempts failed`), and exits non-zero.
+- Every tool on a remote server must declare `readOnlyHint` (`@server.tool(annotations={"readOnlyHint": True})`,
+  or `False` for writes), like local ones. D1a's read-only guard checks the mounted list at startup, so a remote
+  tool without it makes the main server refuse to start, naming the tool and the remote URL.
 - Each proxied call opens a new connection to the backend. Latency is measured in X7a, not here.
 - Connecting to a backend times out after 5 seconds, so a machine that is off does not stall every list call for
   30 seconds. Reads keep the MCP default (300 seconds) because a remote tool may legitimately run long (for example
