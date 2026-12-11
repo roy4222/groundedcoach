@@ -3,11 +3,11 @@
 scripts/e2e_slice.sh 另開程序、真的開埠跑同一條路（那是驗收證據）；這裡同程序跑，給 pytest 抓回歸。
 報告與 session 都用真的存檔層 groundedcoach.store（D5a）。
 
-姿勢（vision）還是 D1c 假站：回合約的 session 範例、不寫檔。Form Judge（ROY-606）是真的 server
-（假模型），要讀 runs/sessions/<id>.json 與關鍵幀圖檔，所以先把範例 session 和佔位的關鍵幀放到
-真的 vision 會寫的位置（和 tests/exercises/test_shoulder_press.py 同一招）。D2a4 之後拿掉。
-session server（D5a）也是真的：休息（45）、Coach（50）用工作自己的 session_id 讀 session 檔，
-所以同一份範例也放一份到工作的 session_id（真的 vision 收到 session_id 就寫在那裡）。
+姿勢（vision）是真的 server（D2a4）：上傳 13 秒的合成影片，姿勢用假後端（GC_POSE_BACKEND=fake、
+GC_FAKE_REPS=6；CI 沒有模型檔），vision 照工作的 session_id 寫 session 檔，休息（45）、Coach（50）
+經 D5a 讀同一份。真的模型那條在有資料的機器驗。
+關鍵幀（D2a3）還沒合併時，真的 vision 不出關鍵幀，Form Judge 沒圖可看：掛 tests/e2e/placeholder_keyframes.py
+的佔位觀察者（每下三張小 JPEG，假模型不解碼）。D2a3 的模組一存在就不掛，改用真的。
 """
 
 from __future__ import annotations
@@ -35,6 +35,8 @@ from groundedcoach.api.routes import jobs as d1e_routes
 from groundedcoach.api.settings import ApiSettings
 from groundedcoach.config import load_settings
 from groundedcoach.mcp.main import build_main
+from tests.e2e import placeholder_keyframes
+from tests.fixtures.llm.synth_video import write_synth_mp4
 
 STATIONS_DIR = Path(__file__).resolve().parents[2] / "src/groundedcoach/agents/stations"
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts/e2e_slice.sh"
@@ -51,9 +53,8 @@ EXPECTED_STEPS = [
     "persist",
     "done",
 ]
-SESSION_EXAMPLE = contracts.load_example("contracts/fixtures/session/bicep_curl.json")
-N_COUNTED = sum(1 for r in SESSION_EXAMPLE["reps"] if r["counted"])
-JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 60 + b"\xff\xd9"  # 佔位的小 JPEG；假模型不解碼
+FAKE_REPS = 6  # 假姿勢後端做幾下（GC_FAKE_REPS）；和合約範例一樣計入 6 下
+N_COUNTED = FAKE_REPS
 
 
 IN_PROCESS_SESSION = "s_inproc"
@@ -61,25 +62,15 @@ API_JOB_ID = "job_e2e_api"  # API 那條測試固定工作代號，才能先把 
 USER = "e2e_user"
 
 
-def place_vision_output(runs: Path) -> None:
-    """vision 假站回的範例 session 放到真的 vision 會寫的地方（session 檔＋關鍵幀），給真的 judge 讀。"""
-    for k in SESSION_EXAMPLE["keyframes"]:
-        (runs / k["ref"]).parent.mkdir(parents=True, exist_ok=True)
-        (runs / k["ref"]).write_bytes(JPEG)
-    (runs / "sessions").mkdir(parents=True, exist_ok=True)
-    path = runs / "sessions" / f"{SESSION_EXAMPLE['session_id']}.json"
-    path.write_text(json.dumps(SESSION_EXAMPLE), "utf-8")
-
-
-def place_job_session(runs: Path, session_id: str, user_id: str = USER) -> None:
-    """同一份範例放到工作的 session_id（真的 vision 帶 session_id 時寫的檔），給 45、50 經 D5a 讀。"""
-    ids = {"session_id": session_id, "user_id": user_id, "exercise": SESSION_EXAMPLE["exercise"]}
-    path = runs / "sessions" / f"{session_id}.json"
-    path.write_text(json.dumps({**SESSION_EXAMPLE, **ids}), "utf-8")
+@pytest.fixture(scope="module")
+def synth_video(tmp_path_factory) -> bytes:
+    """13 秒、30 fps 的合成影片（假姿勢後端不看影像，只要讀得到幀）。"""
+    path = tmp_path_factory.mktemp("video") / "synth.mp4"
+    return write_synth_mp4(path, seconds=13.0, w=160, h=120).read_bytes()
 
 
 @pytest.fixture(autouse=True)
-def env(tmp_path, monkeypatch):
+def env(tmp_path, monkeypatch, synth_video):
     monkeypatch.setenv("GC_RUNS_DIR", str(tmp_path / "runs"))
     monkeypatch.setenv("GC_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.delenv("GC_MCP_STUBS", raising=False)  # 沒設＝on：命名表上缺的由假站補
@@ -90,10 +81,14 @@ def env(tmp_path, monkeypatch):
         monkeypatch.delenv(name, raising=False)  # judge 用預設的假模型
     monkeypatch.setenv("GC_COACH_LLM", "off")  # 測試不連網：Coach、Verifier 都用內建句
     monkeypatch.setenv("GC_VERIFIER_REWRITE", "off")
-    place_vision_output(tmp_path / "runs")
-    place_job_session(tmp_path / "runs", IN_PROCESS_SESSION)
+    monkeypatch.setenv("GC_POSE_BACKEND", "fake")  # 真的 vision、假姿勢（不需要模型檔）
+    monkeypatch.setenv("GC_FAKE_REPS", str(FAKE_REPS))
+    monkeypatch.delenv("GC_POSE_MODEL", raising=False)
+    placeholder_keyframes.install(monkeypatch.setattr)  # D2a3 還沒合併時才掛
+    upload = tmp_path / "runs" / "uploads" / "job_inproc" / "source.mp4"  # 同程序那條的影片
+    upload.parent.mkdir(parents=True)
+    upload.write_bytes(synth_video)
     monkeypatch.setattr(d1e_routes, "new_job_id", lambda: API_JOB_ID)
-    place_job_session(tmp_path / "runs", d1e_jobs.session_id_for(API_JOB_ID))
 
 
 class _Job:
@@ -121,7 +116,7 @@ def test_api_hook_finds_d1f_open_mcp():
     assert d1e_jobs._hook_open_mcp() is d1f_runner.open_mcp
 
 
-def run_api_job(tmp_path: Path, monkeypatch) -> tuple[dict, list[dict], dict]:
+def run_api_job(tmp_path: Path, monkeypatch, video: bytes) -> tuple[dict, list[dict], dict]:
     """同程序跑 D1e 的 API：上傳 → 202 → 輪詢到結束。回 (job, events, report)。"""
     monkeypatch.setenv("GC_ORCH_MODE", "parallel")
     main = build_main()
@@ -137,7 +132,7 @@ def run_api_job(tmp_path: Path, monkeypatch) -> tuple[dict, list[dict], dict]:
         created = client.post(
             "/api/jobs",
             data={"exercise": "bicep_curl", "user_id": USER},
-            files={"video": ("clip.mp4", b"\x00\x00\x00\x18ftypmp42", "video/mp4")},
+            files={"video": ("clip.mp4", video, "video/mp4")},
         )
         assert created.status_code == 202, created.text
         job_id = created.json()["job_id"]
@@ -167,8 +162,8 @@ def check_expected_steps(stages: dict[str, dict]) -> None:
         assert isinstance(stages[step]["ms"], (int, float)), step
 
 
-def test_upload_to_contract_report_through_the_api(tmp_path, monkeypatch):
-    job, events, report = run_api_job(tmp_path, monkeypatch)
+def test_upload_to_contract_report_through_the_api(tmp_path, monkeypatch, synth_video):
+    job, events, report = run_api_job(tmp_path, monkeypatch, synth_video)
 
     assert contracts.validate("report", report) == []
     # 存的報告是這個工作的（user_id 以送出工作的使用者為準，不是範例資料的）
@@ -223,9 +218,9 @@ def run_script_checks(work: Path, runs: Path, job: dict, events: list, report: d
     )
 
 
-def test_a_skipped_step_fails_the_checks(tmp_path, monkeypatch):
+def test_a_skipped_step_fails_the_checks(tmp_path, monkeypatch, synth_video):
     """審查第 1 輪必修 1：驗收列的步驟（report_fallback 除外）被跳過，腳本和這裡都要紅。"""
-    job, events, report = run_api_job(tmp_path, monkeypatch)
+    job, events, report = run_api_job(tmp_path, monkeypatch, synth_video)
     runs = tmp_path / "check_runs"  # 沒有稽核檔：只看步驟本身（稽核筆數另有檢查）
     ok = run_script_checks(tmp_path / "ok", runs, job, events, report)
     assert ok.returncode == 0 and ok.stdout.rstrip().endswith("e2e: PASS"), ok.stdout + ok.stderr

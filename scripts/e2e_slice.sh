@@ -27,6 +27,11 @@
 # 假站先等 GC_MCP_STUB_DELAY_MS 才回，後面還有 judge，來得及；沒來得及時 Coach 那條檢查會紅
 # （GC_MCP_STUB_DELAY_MS=0 時餘裕最小）。
 # D2a4 之後這步自動不做。
+#
+# vision 是真的（D2a4）時：沒設 GC_POSE_BACKEND 而且建不起預設的姿勢後端（沒有模型檔，例 CI）就用假姿勢
+# （GC_POSE_BACKEND=fake、GC_FAKE_REPS=6），真的 vision 照樣分析上傳的影片、寫 session 檔。
+# 關鍵幀（D2a3）還沒合併時，API 起動前掛 tests/e2e/placeholder_keyframes.py 的佔位關鍵幀給 judge。
+# --require-real 會把假姿勢（session.model.pose）和佔位關鍵幀都列成假的。
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -36,7 +41,7 @@ REQUIRE_REAL=0
 for arg in "$@"; do
   case "$arg" in
     --require-real) REQUIRE_REAL=1 ;;
-    -h|--help) sed -n '2,29p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,35p' "$0"; exit 0 ;;
     *) echo "e2e: unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
@@ -82,7 +87,7 @@ mkdir -p "$GC_RUNS_DIR" "$GC_DATA_DIR"
 
 echo "e2e: commit=$(git rev-parse --short HEAD 2>/dev/null || echo unknown) host=$(hostname) mode=$GC_ORCH_MODE stub_delay_ms=$GC_MCP_STUB_DELAY_MS require_real=$REQUIRE_REAL"
 
-# 1. 合成影片（彩色背景＋移動方塊，2 秒）
+# 1. 合成影片（彩色背景＋移動方塊，13 秒：假姿勢後端在裡面做 6 下）
 "$PY" - "$WORK/synth.mp4" <<'PY'
 import sys
 
@@ -92,7 +97,7 @@ import numpy as np
 path, fps, w, h = sys.argv[1], 30, 320, 240
 out = cv2.VideoWriter(path, cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
 assert out.isOpened(), "cannot open VideoWriter"
-for i in range(2 * fps):
+for i in range(13 * fps):
     frame = np.full((h, w, 3), (90, 140, 150), np.uint8)
     x = 10 + (i * 4) % (w - 60)
     cv2.rectangle(frame, (x, h // 2 - 25), (x + 50, h // 2 + 25), (30, 200, 230), -1)
@@ -128,6 +133,22 @@ if "vision_analyze_set" in stubs:
         f"e2e: vision is a stub: placed example session {session['session_id']} "
         f"+ {len(session['keyframes'])} placeholder keyframes under GC_RUNS_DIR for the real judge"
     )
+else:
+    # vision 是真的：建不起預設的姿勢後端（沒有模型檔）就用假姿勢；D2a3 還沒合併就掛佔位關鍵幀
+    if not os.environ.get("GC_POSE_BACKEND") and not os.environ.get("GC_POSE_MODEL"):
+        from groundedcoach.config import load_settings
+        from groundedcoach.pipeline import make_pose_model
+
+        try:
+            make_pose_model(load_settings()).close()
+        except Exception as e:  # noqa: BLE001  沒有模型檔、缺原生庫……都改用假姿勢
+            (work / "pose_fake").write_text(f"{type(e).__name__}: {e}"[:200], "utf-8")
+            print(f"e2e: no pose model ({type(e).__name__}): vision uses GC_POSE_BACKEND=fake, GC_FAKE_REPS=6")
+    from tests.e2e import placeholder_keyframes
+
+    if placeholder_keyframes.needed():
+        (work / "placeholder_keyframes").write_text("1", "utf-8")
+        print("e2e: keyframes (D2a3) not merged: the API mounts placeholder keyframes for the judge")
 delay = int(os.environ.get("GC_MCP_STUB_DELAY_MS") or 0)
 fake_judge = (os.environ.get("GC_JUDGE_PROVIDER") or "fake") == "fake"
 if "judge_ask_rep" not in stubs and fake_judge and delay > 0 and not os.environ.get("GC_JUDGE_FAKE_SCRIPT"):
@@ -138,9 +159,18 @@ if [[ -f "$WORK/judge_fake.json" ]]; then
   export GC_JUDGE_FAKE_SCRIPT="$WORK/judge_fake.json"
   export E2E_JUDGE_FAKE_DELAY=1
 fi
+if [[ -f "$WORK/pose_fake" ]]; then
+  export GC_POSE_BACKEND=fake GC_FAKE_REPS=6
+fi
+export E2E_PLACEHOLDER_KEYFRAMES=""
+[[ -f "$WORK/placeholder_keyframes" ]] && E2E_PLACEHOLDER_KEYFRAMES=1
 
-# 2. 啟動 API（只記自己的 PID）
-"$PY" -m groundedcoach.api >"$WORK/api.log" 2>&1 &
+# 2. 啟動 API（只記自己的 PID）；D2a3 還沒合併時先掛佔位關鍵幀，再跑同一個 main
+if [[ -n "$E2E_PLACEHOLDER_KEYFRAMES" ]]; then
+  "$PY" -c 'import sys; from tests.e2e.placeholder_keyframes import install; install(); from groundedcoach.api.__main__ import main; sys.exit(main())' >"$WORK/api.log" 2>&1 &
+else
+  "$PY" -m groundedcoach.api >"$WORK/api.log" 2>&1 &
+fi
 API_PID=$!
 for _ in $(seq 1 120); do
   if ! kill -0 "$API_PID" 2>/dev/null; then echo "e2e: FAIL API exited during startup" >&2; exit 1; fi
@@ -369,6 +399,8 @@ if require_real:
         fake.append(f"stub components called this run: {', '.join(fake_components)}")
     if (report.get("meta") or {}).get("source") == "fixture":
         fake.append("report meta.source is fixture (65_report_fallback filled the contract example)")
+    if os.environ.get("E2E_PLACEHOLDER_KEYFRAMES"):
+        fake.append("keyframes are placeholders from tests/e2e/placeholder_keyframes.py (D2a3 not merged)")
     if placed:
         fake.append("session file was placed by this script from the contract example (vision is a stub)")
     elif session_code != "200":
