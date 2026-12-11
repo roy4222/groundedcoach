@@ -71,10 +71,14 @@ function positionsOf(rotations: JointRotations): Record<JointName, Vector3> {
   return out;
 }
 
-/** 上臂角度：肘、肩、髖三點在肩膀的夾角（度），跟後端 upper_arm_angle 同算法（features.py）。 */
+/**
+ * 上臂角度：肘、肩、髖三點在肩膀的夾角（度），跟後端 upper_arm_angle 同算法（features.py）。
+ * 後端量的是影片裡的 2D 點，這條規則只在側面拍（required_view 有 side），所以先投影到側面（丟掉左右 x）再量。
+ */
 function upperArmAngle(p: Record<JointName, Vector3>, side: 'left' | 'right'): number {
-  const toElbow = p[`${side}_elbow`].clone().sub(p[`${side}_shoulder`]);
-  const toHip = p[`${side}_hip`].clone().sub(p[`${side}_shoulder`]);
+  const sideView = (v: Vector3) => new Vector3(0, v.y, v.z);
+  const toElbow = sideView(p[`${side}_elbow`].clone().sub(p[`${side}_shoulder`]));
+  const toHip = sideView(p[`${side}_hip`].clone().sub(p[`${side}_shoulder`]));
   return (toElbow.angleTo(toHip) * 180) / Math.PI;
 }
 
@@ -109,5 +113,10 @@ describe('常見錯誤版的姿勢', () => {
       expect(wrong.right_elbow.angleTo(demo.right_elbow)).toBeLessThan(1e-6);
       if (phase === 0.5) expect(wrong.left_shoulder.angleTo(demo.left_shoulder)).toBeGreaterThan(0.5);
     }
+    // 舉到頂時手肘甩到肩膀前面（人偶面向 +z），放下時在肩膀後面一點：借力甩上去的樣子。
+    const top = positionsOf(sampleError(motion, error, 0.5));
+    const bottom = positionsOf(sampleError(motion, error, 0));
+    expect(top.left_elbow.z - top.left_shoulder.z).toBeGreaterThan(0.2);
+    expect(bottom.left_elbow.z).toBeLessThan(bottom.left_shoulder.z);
   });
 });

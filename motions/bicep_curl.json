@@ -19,8 +19,8 @@
       "name": { "en": "Upper arms swing", "zh": "上臂晃動" },
       "highlight": ["left_shoulder", "right_shoulder"],
       "overrides": [
-        { "phase": 0, "joints": { "left_shoulder": [10, 0, 0], "right_shoulder": [10, 0, 0] } },
-        { "phase": 0.5, "joints": { "left_shoulder": [-45, 0, 0], "right_shoulder": [-45, 0, 0] } }
+        { "phase": 0, "joints": { "left_shoulder": [12, 0, 0], "right_shoulder": [12, 0, 0] } },
+        { "phase": 0.5, "joints": { "left_shoulder": [-50, 0, 0], "right_shoulder": [-50, 0, 0] } }
       ]
     }
   ]

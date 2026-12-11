@@ -118,8 +118,13 @@ export function parseMotion(text: string): Motion {
  * 對不到就丟 MotionFormatError。格式本身管不到別的檔，所以另外檢查（sampler.test.ts 對每個動作檔跑）。
  */
 export function checkErrorRules(motion: Pick<Motion, 'id' | 'errors'>, ruleIds: Iterable<string>): void {
-  void motion;
-  void ruleIds;
+  const known = new Set(ruleIds);
+  const unknown = motion.errors.filter((error) => !known.has(error.rule_id));
+  if (unknown.length === 0) return;
+  const listed = unknown.map((error) => `${error.id}（rule_id: ${error.rule_id}）`).join('、');
+  throw new MotionFormatError(
+    `${motion.id} 的常見錯誤版對不到規則：${listed}；這個動作的規則只有 ${[...known].join('、') || '（沒有）'}`,
+  );
 }
 
 /** 格式匯出成 JSON Schema（motions/motion.schema.json 的內容）。 */

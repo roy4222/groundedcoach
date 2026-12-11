@@ -68,6 +68,21 @@ export function sampleError(
   error: Pick<MotionError, 'overrides'>,
   phase: number,
 ): JointRotations {
-  void error;
-  return sample(motion, phase);
+  const rotations = sample(motion, phase);
+  const overridden = sample({ keyframes: error.overrides }, phase);
+  for (const name of overriddenJoints(error.overrides)) rotations[name] = overridden[name];
+  return rotations;
+}
+
+const overriddenCache = new WeakMap<readonly Keyframe[], JointName[]>();
+
+/** 覆寫表裡任何一個姿勢列到的關節。 */
+function overriddenJoints(overrides: readonly Keyframe[]): JointName[] {
+  let names = overriddenCache.get(overrides);
+  if (!names) {
+    const listed = new Set(overrides.flatMap(({ joints }) => Object.keys(joints)));
+    names = JOINT_NAMES.filter((name) => listed.has(name));
+    overriddenCache.set(overrides, names);
+  }
+  return names;
 }
