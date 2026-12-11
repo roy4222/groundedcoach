@@ -16,6 +16,15 @@ type T = Record<keyof (typeof strings)['en'], string>
 
 const h2 = 'text-(length:--gc-text-lg) font-semibold'
 const box = 'flex flex-col gap-(--gc-space-3) rounded-(--gc-radius) border border-(--gc-border) bg-(--gc-surface) p-(--gc-space-4)'
+/** 出處只顯示網域；合約的網址樣式比 URL 寬，解析不了就照原樣顯示，不讓整頁壞掉。 */
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname
+  } catch {
+    return url
+  }
+}
+
 /** 目錄裡的視角、部位 → 介面字；合約多了新值就照原樣顯示。 */
 const word = (t: T, key: string) => (t as Record<string, string>)[key] ?? key.replace(/^[a-z]+_/, '')
 
@@ -68,6 +77,12 @@ function Available({ ex, t }: { ex: Exercise; t: T }) {
       <section aria-labelledby="ex-errors" className={box}>
         <h2 id="ex-errors" className={h2}>{t.errors}</h2>
         <p className="text-(length:--gc-text-sm) text-(--gc-muted)">{t.errorsHint}</p>
+        {standards.error && (
+          <div role="alert" data-testid="standards-error" className="flex flex-wrap items-center gap-(--gc-space-2) text-(length:--gc-text-sm) text-(--gc-status-fix)">
+            {t.standardsFailed.replace('{msg}', standards.error.message)}
+            <Button variant="outline" size="sm" onClick={standards.reload}>{t.retry}</Button>
+          </div>
+        )}
         <ul data-testid="common-errors" className="flex flex-col gap-(--gc-space-2)">
           {ex.common_errors.map((e) => {
             const rule = rules.get(e.rule_id)
@@ -86,7 +101,7 @@ function Available({ ex, t }: { ex: Exercise; t: T }) {
                   <p className="flex flex-wrap gap-x-(--gc-space-3) pl-(--gc-space-8) text-(length:--gc-text-xs) text-(--gc-muted)">
                     <span>{t.seenFrom.replace('{views}', views(rule.applicable_views))}</span>
                     <a href={rule.source.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline">
-                      {t.source}: {new URL(rule.source.url).hostname}
+                      {t.source}: {hostOf(rule.source.url)}
                       <ExternalLink aria-hidden className="size-3" />
                     </a>
                   </p>

@@ -101,6 +101,19 @@ describe('守門：不合合約就不送 PUT', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('瀏覽器認不得的數字（badInput）不會變成「不填」：送 NaN 給合約擋，原因是「請填數字」（整數欄也是：NaN 先被當成不是數字）', async () => {
+    const draft = toDraft(form({ weight_kg: '', weekly_frequency: '' }), 'zh', ['weight_kg', 'weekly_frequency'])
+    expect(draft.weight_kg).toBeNaN()
+    expect(draft.weekly_frequency).toBeNaN()
+    const err = await saveProfile(USER, draft).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(ProfileInvalid)
+    const by = Object.fromEntries((err as ProfileInvalid).issues.map((i) => [fieldOf(i, draft), reason(i, strings.zh)]))
+    expect(by).toEqual({ weight_kg: '請填數字。', weekly_frequency: '請填數字。' })
+    expect(fetchMock).not.toHaveBeenCalled()
+    // 沒標 badInput 的空白欄位照舊是「不填」
+    expect(toDraft(form({ weight_kg: '' }), 'zh').weight_kg).toBeNull()
+  })
+
   it('擋下原因換成介面語言，門檻取自合約', () => {
     const draft = toDraft(form({ weekly_frequency: '2.5', height_cm: '400', nickname: 'x'.repeat(41), weight_kg: 'abc' }), 'zh')
     const r = ProfileUpdate.safeParse(draft)

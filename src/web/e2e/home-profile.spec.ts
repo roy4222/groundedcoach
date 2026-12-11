@@ -59,11 +59,20 @@ for (const viewport of SIZES) {
       expect(puts).toHaveLength(0)
       await shot('blocked')
 
+      // 瀏覽器認不得的數字（`1e`，輸入框的 value 是空字串）：不會悄悄存成「不填」，一樣交給合約擋
+      await weight.fill('')
+      await weight.pressSequentially('1e')
+      await expect(weight).not.toHaveAttribute('aria-invalid', 'true') // 改過的欄位先收掉舊原因
+      await dialog.getByRole('button', { name: 'Save' }).click()
+      await expect(dialog.locator('[data-error-for="weight_kg"]')).toHaveText('Enter a number.')
+      expect(puts).toHaveLength(0)
+
       // 綠：合理的值 → 送出一次 PUT，body 就是合約的 ProfileUpdate（mock 照合約驗，不合回 400）
       await dialog.getByRole('textbox', { name: /Nickname/ }).fill('Alex')
       await dialog.getByRole('radio', { name: 'Intermediate' }).check()
       await dialog.getByRole('spinbutton', { name: 'Workouts per week' }).fill('3')
       await height.fill('172')
+      await expect(height).not.toHaveAttribute('aria-invalid', 'true')
       await weight.fill('68.5')
       await dialog.getByRole('checkbox', { name: 'Shoulder' }).check()
       await dialog.getByRole('textbox', { name: 'Details: Shoulder' }).fill('old strain')

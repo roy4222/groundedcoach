@@ -34,17 +34,23 @@ export function fromProfile(p: Profile): FormValues {
   }
 }
 
-/** 空白＝不填（null）；其他照原樣轉數字，填錯（NaN、負數…）交給合約擋，這裡不另訂門檻。 */
-const num = (s: string) => (s.trim() === '' ? null : Number(s))
+export const NUMBER_FIELDS = ['weekly_frequency', 'height_cm', 'weight_kg'] as const
+export type NumberField = (typeof NUMBER_FIELDS)[number]
 
-export function toDraft(f: FormValues, lang: Lang): ProfileDraft {
+/**
+ * 表單值 → 合約的 ProfileUpdate。數字欄：空白＝不填（null）；其他照原樣轉數字，填錯（NaN、負數…）交給合約擋，
+ * 這裡不另訂門檻。badInput：瀏覽器認不得的數字（例：`1e`、`-`），value 會是空字串；當成 NaN 交給合約擋，
+ * 不要悄悄存成 null 蓋掉原本的值。
+ */
+export function toDraft(f: FormValues, lang: Lang, badInput: readonly NumberField[] = []): ProfileDraft {
+  const num = (k: NumberField) => (badInput.includes(k) ? Number.NaN : f[k].trim() === '' ? null : Number(f[k]))
   return {
     nickname: f.nickname.trim() || null,
     level: f.level,
-    weekly_frequency: num(f.weekly_frequency),
+    weekly_frequency: num('weekly_frequency'),
     sex: f.sex || null,
-    height_cm: num(f.height_cm),
-    weight_kg: num(f.weight_kg),
+    height_cm: num('height_cm'),
+    weight_kg: num('weight_kg'),
     injuries: AREAS.filter((a) => f.injuries[a] !== undefined).map((area) => ({
       area,
       note: f.injuries[area]?.trim() || null,

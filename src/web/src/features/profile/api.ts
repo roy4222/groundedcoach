@@ -83,7 +83,7 @@ export function useProfile(enabled = true) {
     if (!enabled) return
     const ctl = new AbortController()
     loadProfile(userId, ctl.signal).then(
-      (profile) => setState({ id, v, profile, error: null }),
+      (profile) => ctl.signal.aborted || setState({ id, v, profile, error: null }),
       (error: Error) => ctl.signal.aborted || setState({ id, v, profile: null, error }),
     )
     return () => ctl.abort()

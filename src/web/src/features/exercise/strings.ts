@@ -24,6 +24,7 @@ export default defineStrings({
     record: 'Record now',
     loading: 'Loading…',
     loadFailed: "Couldn't load this exercise: {msg}",
+    standardsFailed: "Couldn't load the viewing angles and sources: {msg}",
     retry: 'Try again',
   },
   zh: {
@@ -49,6 +50,7 @@ export default defineStrings({
     record: '現在錄',
     loading: '載入中…',
     loadFailed: '讀不到這個動作：{msg}',
+    standardsFailed: '讀不到判斷角度與出處：{msg}',
     retry: '再試一次',
   },
 })

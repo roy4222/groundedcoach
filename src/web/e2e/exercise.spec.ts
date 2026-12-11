@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 
@@ -13,6 +13,18 @@ function noErrors(page: Page): string[] {
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
   return errors
+}
+
+// src/preview/ 底下還有 3D 人偶的其他檔：只動這一個檔，不動資料夾。
+const PREVIEW_FILE = fileURLToPath(new URL('../src/preview/ExercisePreview.tsx', import.meta.url))
+const FAKE_MARK = '// e2e 暫放的假元件'
+
+/** 有沒有真的 3D 元件檔。上次中斷留下的假元件不算，先刪掉。 */
+function realPreview(): boolean {
+  if (!existsSync(PREVIEW_FILE)) return false
+  if (!readFileSync(PREVIEW_FILE, 'utf8').startsWith(FAKE_MARK)) return true
+  rmSync(PREVIEW_FILE, { force: true })
+  return false
 }
 
 /** 第一次進站會跳背景表單（步驟 1），這裡先按「稍後再填」。 */
@@ -54,7 +66,9 @@ for (const viewport of SIZES) {
     // 使用者自己選動作；下一步帶著動作去上傳或錄影
     await expect(page.getByRole('link', { name: 'Upload a video' })).toHaveAttribute('href', '/upload?exercise=bicep_curl')
     await expect(page.getByRole('link', { name: 'Record now' })).toHaveAttribute('href', '/capture?exercise=bicep_curl')
-    await expect(page.getByTestId('preview-placeholder')).toBeVisible()
+    await expect(page.getByTestId('preview-slot')).toBeVisible()
+    // 3D 元件還沒接上時是占位框；接上後由那張票自己的測試驗畫面
+    if (!realPreview()) await expect(page.getByTestId('preview-placeholder')).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath(`exercise-${viewport.width}.png`), fullPage: true })
     expect(errors).toEqual([])
   })
@@ -102,12 +116,27 @@ test('守門：「即將推出」的動作直接開網址會被擋回首頁；�
   await expect(page.getByTestId('cues')).toBeVisible()
 })
 
-// src/preview/ 底下還有 3D 人偶的其他檔：只動這一個檔，不動資料夾。
-const PREVIEW_FILE = fileURLToPath(new URL('../src/preview/ExercisePreview.tsx', import.meta.url))
+test('標準讀不到：錯誤清單照樣顯示，另外提示讀不到判斷角度與出處；再試一次就補上', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await page.route('**/api/exercises/*/standards', (route) => route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'down' } } }))
+  await page.goto('/exercise/bicep_curl')
+  await skipProfile(page)
+  const alert = page.getByTestId('standards-error')
+  await expect(alert).toContainText("Couldn't load the viewing angles and sources")
+  await expect(page.getByTestId('common-errors').getByRole('listitem').first()).toBeVisible()
+  await expect(page.getByTestId('common-errors')).not.toContainText('Checked from')
+
+  await page.unroute('**/api/exercises/*/standards')
+  await alert.getByRole('button', { name: 'Try again' }).click()
+  await expect(alert).toHaveCount(0)
+  await expect(page.getByTestId('common-errors').getByRole('listitem').first()).toContainText('Checked from: the side or a 45° angle')
+  expect(errors).toEqual([])
+})
 
 test('3D 預覽位：沒有元件檔時顯示占位框、不報錯；放一個假的元件後換成它', async ({ page }) => {
   // 真的 3D 元件接上後，「沒有元件檔」的前提不成立；不覆寫、不刪它，這條跳過
-  test.skip(existsSync(PREVIEW_FILE), 'src/preview/ExercisePreview.tsx 已存在（3D 元件已接上），這條只驗沒有元件檔的情境')
+  test.skip(realPreview(), 'src/preview/ExercisePreview.tsx 已存在（3D 元件已接上），這條只驗沒有元件檔的情境')
   const errors = noErrors(page)
   await page.goto('/exercise/bicep_curl')
   await skipProfile(page)
@@ -123,7 +152,7 @@ test('3D 預覽位：沒有元件檔時顯示占位框、不報錯；放一個�
     mkdirSync(fileURLToPath(new URL('../src/preview/', import.meta.url)), { recursive: true })
     writeFileSync(
       PREVIEW_FILE,
-      `// e2e 暫放的假元件（exercise.spec.ts 跑完會刪掉）\nexport default function ExercisePreview(p: { exerciseId: string; mode: string; size: string; ruleId?: string }) {\n  return <div data-testid="fake-preview">{[p.exerciseId, p.mode, p.size, p.ruleId ?? '-'].join(' ')}</div>\n}\n`,
+      `${FAKE_MARK}（exercise.spec.ts 跑完會刪掉）\nexport default function ExercisePreview(p: { exerciseId: string; mode: string; size: string; ruleId?: string }) {\n  return <div data-testid="fake-preview">{[p.exerciseId, p.mode, p.size, p.ruleId ?? '-'].join(' ')}</div>\n}\n`,
     )
     // dev server 要一點時間發現新檔：重新整理到看見假元件為止
     await expect(async () => {

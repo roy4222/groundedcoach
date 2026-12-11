@@ -19,6 +19,8 @@ const found = Object.values(import.meta.glob<{ default: ComponentType<PreviewPro
 const Preview = found[0] ? lazy(found[0]) : null
 
 const HEIGHT = { sm: 'h-40', md: 'h-64', lg: 'h-80' } as const
+const frame =
+  'flex h-full flex-col items-center justify-center gap-(--gc-space-2) rounded-(--gc-radius) border-2 border-(--gc-border) bg-(--gc-surface) p-(--gc-space-4) text-center'
 
 /** 預覽元件載入或畫的時候出錯：退回占位框，不讓整頁壞掉。 */
 class Fallback extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
@@ -34,19 +36,22 @@ class Fallback extends Component<{ fallback: ReactNode; children: ReactNode }, {
 export function PreviewSlot(props: PreviewProps) {
   const t = useStrings(strings)
   const placeholder = (
-    <div
-      data-testid="preview-placeholder"
-      className="flex h-full flex-col items-center justify-center gap-(--gc-space-2) rounded-(--gc-radius) border-2 border-dashed border-(--gc-border) bg-(--gc-surface) p-(--gc-space-4) text-center text-(--gc-muted)"
-    >
+    <div data-testid="preview-placeholder" className={`${frame} border-dashed text-(--gc-muted)`}>
       <Box aria-hidden className="size-8" />
       <span className="text-(length:--gc-text-sm)">{props.mode === 'error' ? t.soon_error : t.soon_demo}</span>
+    </div>
+  )
+  // 元件還在下載：跟「即將加入」分開，不要讓使用者以為沒有示範
+  const loading = (
+    <div data-testid="preview-loading" className={`${frame} text-(--gc-muted)`}>
+      <span className="text-(length:--gc-text-sm)">{t.loading}</span>
     </div>
   )
   return (
     <figure aria-label={t.label} data-testid="preview-slot" data-mode={props.mode} className={`w-full ${HEIGHT[props.size]}`}>
       {Preview ? (
         <Fallback key={`${props.exerciseId}|${props.mode}|${props.ruleId ?? ''}`} fallback={placeholder}>
-          <Suspense fallback={placeholder}>
+          <Suspense fallback={loading}>
             <Preview {...props} />
           </Suspense>
         </Fallback>

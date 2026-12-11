@@ -3,10 +3,14 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useLang, useStrings } from '@/lib/i18n'
 import { type Issue, type Profile, ProfileInvalid, saveProfile } from './api'
-import { AREAS, type Area, fieldOf, type FormValues, fromProfile, LEVELS, reason, SEXES, toDraft } from './draft'
+import { AREAS, type Area, fieldOf, type FormValues, fromProfile, LEVELS, NUMBER_FIELDS, reason, SEXES, toDraft } from './draft'
 import strings from './strings'
 
-type Status = { kind: 'idle' | 'saving' | 'saved' | 'invalid' } | { kind: 'failed'; message: string }
+type Status = { kind: 'idle' | 'saving' | 'saved' } | { kind: 'invalid'; marked: boolean; other: Issue[] } | { kind: 'failed'; message: string }
+
+/** 表單上有位置顯示原因的欄位（injuries 的補充說明另外是 `injury:<部位>`）。 */
+const SLOTS = new Set(['nickname', 'level', 'sex', 'injuries', ...NUMBER_FIELDS])
+const hasSlot = (field: string) => SLOTS.has(field) || field.startsWith('injury:')
 
 const box = 'rounded-(--gc-radius) border border-(--gc-border) bg-(--gc-surface)'
 const pill = `${box} flex min-h-(--gc-tap) cursor-pointer items-center gap-(--gc-space-2) px-(--gc-space-3) has-checked:border-(--gc-accent)`
@@ -22,21 +26,32 @@ export function ProfileForm(props: { userId: string; profile: Profile; onSaved?:
   const [errors, setErrors] = useState<Record<string, Issue[]>>({})
   const [status, setStatus] = useState<Status>({ kind: 'idle' })
 
-  const set = (patch: Partial<FormValues>) => {
+  /** 改了值：存好的提示收掉，這個欄位上次的擋下原因也拿掉（改好的欄位不再標 aria-invalid）。 */
+  const set = (patch: Partial<FormValues>, ...fields: string[]) => {
     setForm((f) => ({ ...f, ...patch }))
     if (status.kind === 'saved') setStatus({ kind: 'idle' })
+    const keys = [...Object.keys(patch).filter((k) => k !== 'injuries'), ...fields]
+    setErrors((es) => {
+      if (!keys.some((k) => k in es)) return es
+      const next = { ...es }
+      for (const k of keys) delete next[k]
+      return next
+    })
   }
   const toggle = (area: Area, on: boolean) => {
     const injuries = { ...form.injuries }
     if (on) injuries[area] = ''
     else delete injuries[area]
-    set({ injuries })
+    set({ injuries }, 'injuries', `injury:${area}`)
   }
 
-  async function submit(e: FormEvent) {
+  async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     if (status.kind === 'saving') return // 存檔中按 Enter 不重送
-    const draft = toDraft(form, lang)
+    // 瀏覽器認不得的數字（value 是空字串）：送出當下看輸入框的 validity，交給合約擋
+    const inputs = e.currentTarget.elements
+    const badInput = NUMBER_FIELDS.filter((f) => (inputs.namedItem(f) as HTMLInputElement | null)?.validity.badInput)
+    const draft = toDraft(form, lang, badInput)
     setStatus({ kind: 'saving' })
     try {
       const saved = await saveProfile(props.userId, draft)
@@ -46,9 +61,14 @@ export function ProfileForm(props: { userId: string; profile: Profile; onSaved?:
     } catch (err) {
       if (!(err instanceof ProfileInvalid)) return setStatus({ kind: 'failed', message: (err as Error).message })
       const byField: Record<string, Issue[]> = {}
-      for (const issue of err.issues) (byField[fieldOf(issue, draft)] ??= []).push(issue)
+      const other: Issue[] = []
+      for (const issue of err.issues) {
+        const field = fieldOf(issue, draft)
+        if (hasSlot(field)) (byField[field] ??= []).push(issue)
+        else other.push(issue) // 表單上沒有位置的原因（例：lang、整筆），顯示在狀態列
+      }
       setErrors(byField)
-      setStatus({ kind: 'invalid' })
+      setStatus({ kind: 'invalid', marked: Object.keys(byField).length > 0, other })
     }
   }
 
@@ -77,6 +97,10 @@ export function ProfileForm(props: { userId: string; profile: Profile; onSaved?:
           step="any"
           value={form[field]}
           onChange={(ev) => set({ [field]: ev.target.value })}
+          onInput={(ev) => {
+            // 認不得的數字（例：`1e`）value 停在空字串，onChange 不一定會觸發：這裡也算改過，收掉舊原因
+            if (ev.currentTarget.validity.badInput) set({}, field)
+          }}
           className="h-(--gc-tap)"
           {...e.a11y}
         />
@@ -157,7 +181,7 @@ export function ProfileForm(props: { userId: string; profile: Profile; onSaved?:
           return (
             <label key={a} className="flex flex-col gap-(--gc-space-1)">
               <span className="text-(length:--gc-text-sm)">{t.injuryNote.replace('{area}', t[`injury_${a}`])}</span>
-              <Input name={`injury-note-${a}`} value={form.injuries[a]} onChange={(ev) => set({ injuries: { ...form.injuries, [a]: ev.target.value } })} className="h-(--gc-tap)" {...e.a11y} />
+              <Input name={`injury-note-${a}`} value={form.injuries[a]} onChange={(ev) => set({ injuries: { ...form.injuries, [a]: ev.target.value } }, `injury:${a}`)} className="h-(--gc-tap)" {...e.a11y} />
               {e.node}
             </label>
           )
@@ -167,7 +191,17 @@ export function ProfileForm(props: { userId: string; profile: Profile; onSaved?:
 
       <div role="status" className="min-h-6 text-(length:--gc-text-sm)">
         {status.kind === 'saved' && <span className="text-(--gc-status-ok)">{t.saved}</span>}
-        {status.kind === 'invalid' && <span className="text-(--gc-status-fix)">{t.invalid}</span>}
+        {status.kind === 'invalid' && (
+          <span className="text-(--gc-status-fix)">
+            {[
+              status.marked && t.invalid,
+              status.other.length > 0 &&
+                t.invalidOther.replace('{msg}', status.other.map((i) => `${i.path.join('.') || '—'}: ${reason(i, t)}`).join('; ')),
+            ]
+              .filter(Boolean)
+              .join(' ')}
+          </span>
+        )}
         {status.kind === 'failed' && <span className="text-(--gc-status-fix)">{t.saveFailed.replace('{msg}', status.message)}</span>}
       </div>
       <div className="flex flex-wrap justify-end gap-(--gc-space-2)">
