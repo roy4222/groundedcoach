@@ -175,15 +175,14 @@
               "minimum": 1,
               "maximum": 9007199254740991
             },
-            "rep": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 9007199254740991
-            },
-            "n_in_set": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 3
+            "reps": {
+              "minItems": 2,
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
             },
             "severity": {
               "type": "string",
@@ -202,6 +201,40 @@
                 {
                   "pattern": "^[a-z][a-z0-9_]*$"
                 }
+              ]
+            },
+            "feature": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+            },
+            "op": {
+              "type": "string",
+              "enum": [
+                ">",
+                "<",
+                ">=",
+                "<="
+              ]
+            },
+            "threshold": {
+              "type": "number"
+            },
+            "value": {
+              "type": "number"
+            },
+            "unit": {
+              "type": "string",
+              "enum": [
+                "deg",
+                "sec",
+                "deg_per_sec",
+                "pct",
+                "pct_of_first_rep",
+                "torso_len",
+                "count",
+                "ratio"
               ]
             },
             "text": {
@@ -224,61 +257,15 @@
               ],
               "additionalProperties": false
             },
-            "evidence": {
-              "type": "object",
-              "properties": {
-                "feature": {
-                  "type": "string",
-                  "minLength": 1,
-                  "maxLength": 2000,
-                  "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
-                },
-                "op": {
-                  "type": "string",
-                  "enum": [
-                    ">",
-                    "<",
-                    ">=",
-                    "<="
-                  ]
-                },
-                "threshold": {
-                  "type": "number"
-                },
-                "value": {
-                  "type": "number"
-                },
-                "source": {
-                  "type": "string",
-                  "maxLength": 2000,
-                  "allOf": [
-                    {
-                      "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
-                    },
-                    {
-                      "pattern": "^https?:\\/\\/[^\\s/]+\\.[^\\s]+$"
-                    }
-                  ]
-                },
-                "reps": {
-                  "minItems": 2,
-                  "type": "array",
-                  "items": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 9007199254740991
-                  }
-                }
-              },
-              "required": [
-                "feature",
-                "op",
-                "threshold",
-                "value",
-                "source",
-                "reps"
-              ],
-              "additionalProperties": false
+            "rep": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "n_in_set": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3
             },
             "timing": {
               "anyOf": [
@@ -316,12 +303,17 @@
             "seq",
             "t",
             "set",
-            "rep",
-            "n_in_set",
+            "reps",
             "severity",
             "rule_id",
+            "feature",
+            "op",
+            "threshold",
+            "value",
+            "unit",
             "text",
-            "evidence",
+            "rep",
+            "n_in_set",
             "timing"
           ],
           "additionalProperties": false

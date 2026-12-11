@@ -22,6 +22,7 @@ import {
   SchemaVersion,
   Seconds,
   Str,
+  Unit,
 } from "./common.ts";
 
 export const concept = "live_event";
@@ -50,8 +51,6 @@ export const LiveId = Id.regex(/^[A-Za-z0-9_-]{16,64}$/, { error: "live_id 要�
 const Slug = Id.regex(/^[a-z][a-z0-9_]*$/, { error: "要是小寫英數與底線、英文開頭" });
 /** 和 C1c 的 UserId 同一條規則（C1c 合併後改 import）。 */
 const UserId = Str.regex(/^[a-z0-9_-]{3,64}$/, { error: "user_id 要是 3–64 個小寫英數、底線或減號" });
-/** 規則出處；和 C1c 的 HttpUrl 同一條規則（C1c 合併後改 import）。 */
-const HttpUrl = Str.regex(/^https?:\/\/[^\s/]+\.[^\s]+$/, { error: "要是 http(s) 網址" });
 
 export const Transport = z.enum(["webrtc", "ws"]);
 
@@ -206,47 +205,42 @@ const breaks = (v: number, op: z.infer<typeof Op>, t: number) =>
   op === ">" ? v > t : op === "<" ? v < t : op === ">=" ? v >= t : v <= t;
 
 /**
- * 提示的根據（每句建議有數據與出處）：觸發的那個條件（主條件或 or 條件）的特徵、比較、門檻、觸發那一下量到的值，
- * 規則的出處網址，以及連續犯同一個錯的那幾下。欄位和每下資料的 rule_checks 同名。
+ * 重大錯誤提示（規則算的，D14b 產生）。根據（每句建議有數據）攤平在最外層，不另包物件：
+ * reps＝連續犯同一個錯的那幾下；feature、op、threshold、value、unit＝觸發的那個條件（主條件或 or 條件）、
+ * 觸發那一下量到的值與單位。rep＝觸發的那一下（reps 的最後一個）；n_in_set＝這一組的第幾則（1 到 3）。
  */
-export const CueEvidence = z
-  .strictObject({
-    feature: Id,
-    op: Op,
-    threshold: z.number(),
-    value: z.number(),
-    source: HttpUrl,
-    reps: z.array(RepNo).min(CUE_MIN_STREAK, { error: `同一個錯要連續 ${CUE_MIN_STREAK} 下才報：reps 至少 ${CUE_MIN_STREAK} 個` }),
-  })
-  .refine((e) => e.reps.every((r, i) => i === 0 || r === e.reps[i - 1]! + 1), {
-    path: ["reps"],
-    message: "reps 要是連續的幾下、由小到大",
-  })
-  .refine((e) => breaks(e.value, e.op, e.threshold), {
-    path: ["value"],
-    message: "value 要照 op 超過 threshold（規則真的觸發了才報）",
-  });
-
-/** 重大錯誤提示（規則算的，D14b 產生）。rep＝觸發的那一下；n_in_set＝這一組的第幾則（1 到 3）。 */
 const Cue = z
   .strictObject({
     ...base("cue"),
     set: RepNo,
+    reps: z.array(RepNo).min(CUE_MIN_STREAK, { error: `同一個錯要連續 ${CUE_MIN_STREAK} 下才報：reps 至少 ${CUE_MIN_STREAK} 個` }),
+    /** 目前即時只報 major；要加等級開合約變更（只加不改）。 */
+    severity: z.enum(["major"]),
+    rule_id: Slug,
+    feature: Id,
+    op: Op,
+    threshold: z.number(),
+    value: z.number(),
+    unit: Unit,
+    /** 給人看的一句話（規則檔的訊息原文，不經 LLM）；前端照介面語言選。 */
+    text: LocalizedText,
     rep: RepNo,
     n_in_set: z.int().min(1).max(MAX_CUES_PER_SET, {
       error: `一組最多 ${MAX_CUES_PER_SET} 則重大錯誤提示：n_in_set 不能超過 ${MAX_CUES_PER_SET}`,
     }),
-    /** 目前即時只報 major；要加等級開合約變更（只加不改）。 */
-    severity: z.enum(["major"]),
-    rule_id: Slug,
-    /** 給人看的一句話（規則檔的訊息原文，不經 LLM）；前端照介面語言選。 */
-    text: LocalizedText,
-    evidence: CueEvidence,
     timing: Timing.nullable(),
   })
-  .refine((c) => c.evidence.reps.at(-1) === c.rep, {
+  .refine((c) => c.reps.every((r, i) => i === 0 || r === c.reps[i - 1]! + 1), {
+    path: ["reps"],
+    message: "reps 要是連續的幾下、由小到大",
+  })
+  .refine((c) => breaks(c.value, c.op, c.threshold), {
+    path: ["value"],
+    message: "value 要照 op 超過 threshold（規則真的觸發了才報）",
+  })
+  .refine((c) => c.reps.at(-1) === c.rep, {
     path: ["rep"],
-    message: "rep 要是 evidence.reps 的最後一下（觸發的那一下）",
+    message: "rep 要是 reps 的最後一下（觸發的那一下）",
   });
 
 /**

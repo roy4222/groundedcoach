@@ -42,7 +42,7 @@
 - **hello**：接上或續接後的第一則，前端收到才算連上。續接時 `resumed` 是 true，帶目前的 `set`、`count`，畫面以它為準。
 - **計次**：`rep_counted` 的 `count` 從 1 起每則加 1。一組結束（`set_end` 或 `set_discarded`）後 `set` 加 1、`count` 從 0 重來。
 - **一組結束**：`set_end`（存成一場，帶 `session_id`；`reason` 是 idle、end_set 或 closed）→ 稍後 `report_ready`（同一個 `session_id`，用 `GET /api/sessions/{session_id}` 拿）。一下都沒有或太少下 → `set_discarded`，不存檔。手機送 `end_set` 可以提早結束，重複送只算一次。
-- **重大錯誤提示 `cue`**（D14b 產生）：只報規則算得出的；同一個錯連續 2 下才報；一組最多 3 則，後端擋，前端也守一次。`rep` 是觸發的那一下，`n_in_set` 是這一組的第幾則；`evidence` 是根據：`feature`、`op`、`threshold`、`value`、出處 `source`、連續的那幾下 `reps`。沒有模型機率：決策模型等一組做完才問。`text` 有 en、zh（規則檔原文，不經 LLM），照介面語言選。
+- **重大錯誤提示 `cue`**（D14b 產生）：只報規則算得出的；同一個錯連續 2 下才報；一組最多 3 則，後端擋，前端也守一次。根據攤平在最外層（不另包物件）：連續的那幾下 `reps`，觸發的條件 `feature`、`op`、`threshold`、`value`、`unit`；`rep` 是觸發的那一下，`n_in_set` 是這一組的第幾則。沒有模型機率：決策模型等一組做完才問。`text` 有 en、zh（規則檔原文，不經 LLM），照介面語言選。
 - **被擋下的提示**：`set_end` 帶 `cues_suppressed`（`rule_id`、`reason`、`reps`），事後報告可以補講。`reason` 有 set_limit、below_min_hits、not_major、duplicate、unknown_rule、view_mismatch、unobservable、no_value、stale。
 - **心跳**：手機每 10 秒送 `ping`，後端回 `pong`（帶回 `t_client`）；後端至少每 15 秒送一則 `stats`（收幀數、丟幀數、每秒幀數）。手機 30 秒什麼都沒收到就當斷線、重連。
 - **斷供**：接著但 `GC_LIVE_STALL_SEC` 秒沒有影格 → `stalled`；超過 `GC_LIVE_IDLE_CLOSE_SEC` → `closed`（idle）。
