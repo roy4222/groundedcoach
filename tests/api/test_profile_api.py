@@ -1,23 +1,37 @@
 """GET｜PUT /api/users/{user_id}/profile（ROY-675 D5a 步驟 2）：真的開埠、真的落檔、重啟還在。
 
-API 子程序用 orchestrator runner：這裡不跑分析，不需要合約的報告範例檔。
+API 子程序直接跑 `python -m groundedcoach.api`（真的 groundedcoach.store），用 orchestrator runner：
+這裡不跑分析，不需要合約的報告範例檔。不用 tests/api/conftest.py 的 ApiProcess：它會先裝
+D1e 的假報告存檔層（把 groundedcoach.store 整個換掉），是 ROY-675 合併前的鷹架。
 """
 
 from __future__ import annotations
 
 import json
+import socket
+import subprocess
+import sys
+import time
 import types
+from pathlib import Path
 
 import anyio
 import httpx
 import pytest
 from fastmcp import Client
 
+from groundedcoach.config import REPO_ROOT
 from groundedcoach.mcp import build_main
-from tests.api.conftest import ApiProcess
-from tests.store._contract import all_files, contracts_copy, profile_example
+from tests.store._contract import all_files, contracts_copy, env_for, profile_example
 
 URL = "/api/users/{}/profile"
+
+
+@pytest.fixture(autouse=True)
+def report_store():
+    """蓋掉 tests/api/conftest.py 同名的 autouse fixture：那個會把 groundedcoach.store 換成 D1e 的
+    假存檔層（ROY-675 合併前的鷹架）；這個檔測的就是真的 store，不換。"""
+    return None
 
 
 @pytest.fixture
@@ -34,14 +48,61 @@ def dirs(tmp_path, monkeypatch):
     return d
 
 
-def _api(d) -> ApiProcess:
-    return ApiProcess(
-        d.runs,
-        d.log,
-        GC_DATA_DIR=str(d.data),
-        GC_CONTRACTS_DIR=str(d.contracts),
-        GC_API_RUNNER="orchestrator",
-    )
+class _Api:
+    """`python -m groundedcoach.api` 子程序，綁 127.0.0.1 的空埠；只停自己開的這個 PID。"""
+
+    def __init__(self, d, log: Path):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        self.url = f"http://127.0.0.1:{port}"
+        self.log = log
+        self.env = env_for(
+            d.data,
+            d.runs,
+            d.contracts,
+            GC_API_OPEN="1",
+            GC_API_PORT=str(port),
+            GC_API_RUNNER="orchestrator",
+            GC_API_LOG_LEVEL="warning",
+        )
+        self.proc: subprocess.Popen | None = None
+
+    def start(self) -> _Api:
+        with open(self.log, "a", encoding="utf-8") as log:
+            self.proc = subprocess.Popen(
+                [sys.executable, "-m", "groundedcoach.api"],
+                env=self.env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                cwd=REPO_ROOT,
+            )
+        deadline = time.monotonic() + 30
+        while True:
+            if self.proc.poll() is not None:
+                raise RuntimeError(f"api exited rc={self.proc.returncode}: {self.log.read_text()}")
+            try:
+                if httpx.get(self.url + "/api/health", timeout=1).status_code == 200:
+                    return self
+            except httpx.HTTPError:
+                pass
+            if time.monotonic() > deadline:
+                self.stop()
+                raise RuntimeError(f"api did not become healthy: {self.log.read_text()}")
+            time.sleep(0.1)
+
+    def stop(self) -> None:
+        if self.proc is not None and self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait(timeout=5)
+
+
+def _api(d) -> _Api:
+    return _Api(d, d.log)
 
 
 def _mcp_get(user_id: str) -> dict:

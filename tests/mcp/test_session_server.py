@@ -376,3 +376,22 @@ def test_session_components_through_list_components(dirs):
     for name, read_only in SESSION_TOOLS.items():
         assert tools[name]["annotations"]["readOnlyHint"] is read_only
     assert "session_weekly_stats" not in tools  # 假站關著（tests/mcp/conftest.py）：缺的就是缺
+
+
+# ---- 公開介面（D1e 的 ReportStore 這樣呼叫） ---------------------------------------------
+
+
+def test_public_functions_used_by_d1e(dirs):
+    """D1e：save_report(user_id, session_id, report)；get_report 找不到要是 LookupError（→ 404）。"""
+    from groundedcoach.store.sessions import NotFound, get_report, save_report
+
+    report = sample_report("demo", "job-s1")
+    assert save_report("demo", "job-s1", report) == report
+    assert get_report("job-s1") == report
+    for missing in ("nope", "../x", "a.b"):
+        with pytest.raises(LookupError):
+            get_report(missing)
+    with pytest.raises(NotFound, match="session not found: nope"):
+        get_report("nope")
+    with pytest.raises(GCError, match="invalid session_id"):  # 寫入時格式不對是錯誤，不是找不到
+        save_report("demo", "../x", report)

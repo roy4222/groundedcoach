@@ -5,7 +5,7 @@
     from groundedcoach.store.sessions import get_report, save_report
 
     save_report(user_id, session_id, report) -> dict   原子寫入＋更新索引，回存下的報告
-    get_report(session_id) -> dict                     找不到丟 NotFound（GCError 的子類）
+    get_report(session_id) -> dict                     找不到丟 NotFound（GCError、LookupError 的子類）
 
   兩個都可加 settings=StoreSettings(...)（測試用）；沒給就讀 GC_DATA_DIR、GC_RUNS_DIR。
   save_report 擋下時丟 GCError、不寫任何檔：user_id 不合 ^[a-z0-9_-]{3,64}$、session_id
@@ -48,8 +48,8 @@ HISTORY_ROW_FIELDS = (
 )  # fmt: skip
 
 
-class NotFound(GCError):
-    """session 或報告不存在。"""
+class NotFound(GCError, LookupError):
+    """session 或報告不存在。也是 LookupError：D1e 的 ReportStore 靠它把「找不到」轉成 404。"""
 
 
 def check_user_id(user_id: Any) -> str:
@@ -107,9 +107,15 @@ class SessionStore:
         # runs/sessions 是 Vision 的資料夾，這裡只讀：不建資料夾、不加鎖
         return JsonStore(self.settings.sessions_dir).read(check_session_id(session_id))
 
+    def _found_id(self, session_id: Any) -> str:
+        """讀取用：格式不對的 session_id 不可能存在，照期中的做法回 session not found。"""
+        if not isinstance(session_id, str) or not SESSION_ID_RE.match(session_id):
+            raise NotFound(f"session not found: {session_id}（session_id 只收英數、底線、連字號）")
+        return session_id
+
     def get_session(self, session_id: str) -> dict:
         """整份 session JSON；含影像就擋（counting.session.assert_no_image）。"""
-        session = self._read_session(session_id)
+        session = self._read_session(self._found_id(session_id))
         if session is None:
             raise NotFound(f"session not found: {session_id}")
         assert_no_image(session)
@@ -175,7 +181,7 @@ class SessionStore:
         }
 
     def get_report(self, session_id: str) -> dict:
-        check_session_id(session_id)
+        self._found_id(session_id)
         user_id = self.owner(session_id)
         report = self._user(user_id, "reports").read(session_id) if user_id else None
         if report is not None:
