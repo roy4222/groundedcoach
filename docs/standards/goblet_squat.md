@@ -30,7 +30,7 @@
 
 大腿角在斜拍時：平行還是 0、低於平行還是負的；高於平行會被放大（水平方向被壓扁），所以斜拍只會更嚴，不會放過。
 已知限制：越接近正面，大腿的水平長度越短，角度越不穩；正面不判（`applicable_views` 只有側拍、斜拍）。
-計次照舊看膝角（髖-膝-踝），rep row 的 `min_knee` 照填。
+計次照舊看膝角（髖-膝-踝），rep row 的 `min_knee` 照填。計次選哪條腿和 `squat` 一樣用 `deepest`（rules_version 0.2.0 起，見最後一節「MediaPipe 與計次選腿」）。
 
 ### 和徒手深蹲（`squat`）的差別
 
@@ -41,6 +41,7 @@
 | 前傾 | `max_trunk_tilt` > 50 度 | > 45 度 |
 | 軀幹與小腿平行 | 有（`trunk_shin_parallel`） | 沒有：兩個高腳杯深蹲頁都沒提 |
 | 膝蓋內夾 | 正面拍才判（`knee_valgus`） | 只提醒、不判定（見下一節） |
+| 計次選哪條腿 | `deepest`（ROY-713） | `deepest`（0.2.0 起；0.1.0 是 `best`） |
 
 ## 只提醒、不判定的項目
 
@@ -200,3 +201,63 @@ EOF
 ```
 
 `max_hip_shoulder_ratio` 是單幀最大值；`hip_rise_first` 要持續 0.2 秒才算，所以單幀雜訊可能印出 `inf` 卻沒觸發。有沒有觸發看 `flags`。
+
+## MediaPipe 與計次選腿（Mac mini，2026-12-11，rules_version 0.2.0）
+
+#49（ROY-670）起上傳預設用 MediaPipe full，MoveNet Thunder 變備援。上面「計次校正」量的都是 MoveNet。
+ROY-713 把 `squat` 的選腿改成 `deepest` 時，PM 代 Boss 定高腳杯先維持 `best`，等 Mac mini 量完 MediaPipe 再決定。
+這一節是量的結果，和照結果做的改動。
+
+### 改了什麼
+
+- `rules.json` 的 `counter.side_policy`：`best` → `deepest`，加 `side_conf_margin: 0.1`（和 `squat` 同值，提案值）。
+- `rules_version` 0.1.0 → 0.2.0，`calibration.json` 跟著改。門檻、`form_checks` 都沒動。
+- 理由同 ROY-713：側拍時 MediaPipe 兩腿信心都約 0.99，`best` 只看信心，常選到朝鏡頭、被縮短的那條腿
+  （2D 膝角一直約 170 度），一下都數不到。`deepest` 在兩腿信心差 0.1 以內時，選彎得較深的那條。
+  信心差很多時（MoveNet 側拍，遠的腿被擋），只剩可信的那條，結果和 `best` 一樣。
+- 測試：`test_counter_uses_deepest_like_squat`、`test_mediapipe_like_legs_count_the_bent_leg`、
+  `test_movenet_like_far_leg_jitter_is_ignored`（合成數值，`best` 對照組一起驗）。
+
+### 期中 4 支深蹲片（`best` → `deepest`，計入的次數）
+
+同一支片只跑一次姿勢模型，再用同一份關鍵點各算一次。參考次數是 AI 判斷（Claude 看縮圖表，不是人工），
+來自 `experiments/D2b2_pose_backend_compare/truth_counts.csv`。片都是徒手深蹲；高腳杯的計次門檻和 `squat` 一樣（膝角 130／150 度）。
+
+| 影片 | 參考 | MediaPipe | MoveNet |
+|---|---|---|---|
+| barbelllogic（側面） | 8 | 3 → 7 | 11 → 7 |
+| coachmisch（側面） | 3 | 3 → 2 | 3 → 2 |
+| kimmerle（3/4 前） | 10 | 10 → 10 | 10 → 10 |
+| sandburg（3/4 前） | 26 | 26 → 26 | 25 → 25 |
+| 和參考差的下數加總 | | 5 → 2 | 4 → 3 |
+
+- 和 ROY-713 量 `squat` 的表逐格相同。
+- 改後還差的下都不是選腿的問題：barbelllogic 第 3 下在最低點停約 9 秒，超過 `max_rep_sec` 8 秒，記 `too_slow`；
+  coachmisch 第 3 下站起來時片尾標誌進來（11 秒起），人不見超過 1.5 秒，記 `paused`。
+- Mendeley 兩支（下一小節）`best`、`deepest` 的結果完全相同，兩個後端都是。
+
+### MediaPipe 在 Mendeley 兩支片
+
+| 跑法 | 做得好（人眼 13） | 做得不好（人眼 15） |
+|---|---|---|
+| MediaPipe full（預設，`gc analyze`） | 12 | 6 |
+| MoveNet＋crop 追蹤（`GC_POSE_BACKEND=movenet`，main 的追蹤器） | 11 | 12 |
+
+- 做得好那支：12 下裡 11 下對得到人眼蹲到底的時間，多算 1 下；5.6、12.0 秒兩下沒算到。總數差 1 下。
+- 做得不好那支差 9 下：15 段裡 6 段計入、6 段 `partial_range`、3 段 `low_confidence`。
+  每次蹲到底，MediaPipe 都整個人偵測不到：485 幀裡有 107 幀，33 個點的信心全是 0（例如 18.20–18.60、20.33–20.60 秒）。
+  最低點沒資料，就數成半下或信心不足。推測和這批片的隱私馬賽克有關（上一節：蹲到底時頭上的馬賽克擋在膝蓋前），沒有另外驗。
+- 規則觸發（MediaPipe）：做得不好那支 6 下計入，`trunk_lean` 3 下、`hip_rise_first` 1 下；做得好那支 12 下計入，
+  `trunk_lean` 7 下、`depth_shallow` 3 下。
+- 所以 Mendeley 的片驗不了 MediaPipe 的計次。慢測試 `test_goblet_squat_mendeley.py` 照舊固定用 MoveNet；MediaPipe 的數字只記在這裡。
+
+### 跑法（Mac mini）
+
+```bash
+export GC_DATA_DIR="<資料碟上的 groundedcoach-data>"   # 底下有 models/models/{115T,mediapipe}、test_videos/
+uv run gc analyze "$GC_DATA_DIR/test_videos/squat/<影片>.mp4" --exercise goblet_squat        # 預設 MediaPipe
+GC_POSE_BACKEND=movenet uv run gc analyze "<同一支>" --exercise goblet_squat                   # MoveNet＋crop 追蹤
+```
+
+`best`、`deepest` 的對照：照 `experiments/D2b_squat_side/run.py` 的做法（每支片推論一次、記下關鍵點，
+`analyze_video(rules=…)` 各餵一份規則副本重放）。

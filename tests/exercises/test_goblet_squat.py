@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +22,7 @@ from mcp.types import TextResourceContents
 from groundedcoach.config import EXERCISES_DIR, REPO_ROOT, Settings
 from groundedcoach.counting.features import counter_feature, frame_features
 from groundedcoach.counting.rep_table import build_rep_row, rep_features
-from groundedcoach.counting.rules import load_exercise
+from groundedcoach.counting.rules import ExerciseRules, load_exercise
 from groundedcoach.counting.state_machine import RepCounter
 from groundedcoach.exercises import list_exercises, load_plugin
 from groundedcoach.mcp import build_main
@@ -31,6 +32,7 @@ from groundedcoach.standards.loader import load_standards, validate_all
 from groundedcoach.vision.smoothing import KeypointSmoother
 from groundedcoach.vision.tracker import PrimaryPersonTracker, TrackerConfig
 from groundedcoach.vision.view import DEFAULT_VIEW_THRESHOLDS
+from tests.fixtures.counting.synth import squat_sequence
 
 EX = "goblet_squat"
 FOLDER = EXERCISES_DIR / EX
@@ -288,6 +290,68 @@ def test_x2_fills_only_calibration_json():
     cal["rules"][1]["calibrated"] = {"value": "45"}
     with pytest.raises(AssertionError):  # calibrated 沒有數字 value：擋
         _check_calibration(cal, rules)
+
+
+# ---- 計次選哪條腿（和 squat 一樣用 deepest，ROY-713） ----
+
+# 左腿（側面）膝角 175→69→175，5 下、每下 2 秒、30 fps（和 tests/counting/test_squat_side.py 同一組）
+SIDE_REPS = 5
+LEFT_KNEE = squat_sequence(SIDE_REPS, 30.0, 69.0, 175.0, 2.0)
+
+
+def _count_by_side(
+    rules: ExerciseRules,
+    right_knee: Callable[[int, float], float | None],
+    conf_left: float,
+    conf_right: float,
+) -> int:
+    """counter_feature → RepCounter（和 pipeline 同一條）；right_knee(i, t) 給右腿膝角。"""
+    rc, n = RepCounter(rules), 0
+    for i, (t, left) in enumerate(LEFT_KNEE):
+        f = {"knee_angle_left": left, "knee_angle_right": right_knee(i, t)}
+        f.update(side_conf_left=conf_left, side_conf_right=conf_right)
+        value, side = counter_feature(f, rules)
+        ev = rc.update(t, value, side, f)
+        n += bool(ev is not None and ev.counted)
+    return n
+
+
+def _with_policy(policy: str) -> ExerciseRules:
+    rules = load_exercise(EX, EXERCISES_DIR)
+    rules.counter["side_policy"] = policy
+    return rules
+
+
+def test_counter_uses_deepest_like_squat():
+    rules = load_exercise(EX, EXERCISES_DIR)
+    squat = load_exercise("squat", EXERCISES_DIR)
+    assert rules.counter["side_policy"] == squat.counter["side_policy"] == "deepest"
+    assert rules.counter["side_conf_margin"] == squat.counter["side_conf_margin"]
+    assert rules.rules_version == "0.2.0"
+
+
+def test_mediapipe_like_legs_count_the_bent_leg():
+    """MediaPipe 兩腿信心都約 0.99，朝鏡頭的右腿被縮短、2D 膝角一直約 170 度。
+
+    "best" 只看信心，選到右腿，一下都不算（Mac mini 期中 barbelllogic：MediaPipe 3 下、參考 8 下）。
+    """
+
+    def right(i: int, _t: float) -> float:
+        return 170.0 + 4.0 * math.sin(i / 7.0)
+
+    assert _count_by_side(load_exercise(EX, EXERCISES_DIR), right, 0.990, 0.995) == SIDE_REPS
+    assert _count_by_side(_with_policy("best"), right, 0.990, 0.995) == 0
+
+
+def test_movenet_like_far_leg_jitter_is_ignored():
+    """MoveNet 側拍：遠的右腿信心 0.4（還算看得到）、站著時亂跳到 100 度。信心差 0.4 ⇒ 和 best 一樣只看近的腿。"""
+
+    def right(i: int, t: float) -> float | None:
+        return 100.0 if 0.1 <= t < 0.9 else LEFT_KNEE[i][1]
+
+    assert _count_by_side(load_exercise(EX, EXERCISES_DIR), right, 0.8, 0.4) == SIDE_REPS
+    assert _count_by_side(_with_policy("best"), right, 0.8, 0.4) == SIDE_REPS
+    assert _count_by_side(_with_policy("min"), right, 0.8, 0.4) > SIDE_REPS  # 對照：min 會多算
 
 
 # ---- 合成關鍵點：計次與每條規則 ----
