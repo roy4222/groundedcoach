@@ -1,0 +1,462 @@
+"""D6a 步驟 1（ROY-654）：報告四段的事實骨架。純函式，不叫 MCP、不叫語言模型。
+
+session 用合約範例（contracts/fixtures/session/bicep_curl.json），judge 結果用合約範例，
+policy、休息建議用 tests/fixtures/coach/（照 C1c 票面欄位）。
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from groundedcoach import contracts
+from groundedcoach.agents.claims import (
+    PENDING_VERIFIER,
+    CoachDraft,
+    build_candidates,
+    main,
+)
+from groundedcoach.counting.rep_table import OPS
+from groundedcoach.schema.coach import CANNOT_JUDGE_CODES, SENTENCE_FIELDS, SEVERITIES
+from groundedcoach.verifier.checks.c4_rule_exists import REJECT_REASONS
+from groundedcoach.verifier.checks.c6_praise import PRAISE_WORDS
+
+ROOT = Path(__file__).resolve().parents[2]
+SESSION = ROOT / "contracts/fixtures/session/bicep_curl.json"
+JUDGE_DIR = ROOT / "contracts/fixtures/judge_result"
+RULES = ROOT / "src/groundedcoach/exercises/bicep_curl/rules.json"
+FIX = ROOT / "tests/fixtures/coach"
+
+
+def load(path: Path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@pytest.fixture
+def rules() -> dict:
+    return load(RULES)
+
+
+@pytest.fixture
+def judge() -> list[dict]:
+    return [load(p) for p in sorted(JUDGE_DIR.glob("*.json"))]
+
+
+def policy(name: str) -> dict:
+    return load(FIX / f"policy_{name}.json")
+
+
+def rest() -> dict:
+    return load(FIX / "rest_advice.json")
+
+
+def contract_session() -> dict:
+    return load(SESSION)
+
+
+def d2d_session() -> dict:
+    """合約範例＋數據列帶上 rule_checks 用到的特徵值（D2d 之後的數據列；查核 C5 認頂層純量欄位）。"""
+    s = contract_session()
+    for row in s["reps"]:
+        for rc in row["rule_checks"]:
+            if rc["value"] is not None:
+                row.setdefault(rc["feature"], rc["value"])
+        if row["rep"] == 6:
+            row["shoulder_shift_norm"] = 0.12  # trunk_swing 由「或」條件觸發
+    return s
+
+
+def legacy_row(rep: int, **kw) -> dict:
+    """D2d 之前的數據列：沒有 rule_checks，只有 flags。"""
+    row = {
+        "rep": rep, "exercise": "bicep_curl", "side": "right", "t_start": rep * 3.0,
+        "t_end": rep * 3.0 + 2.5, "counted": True, "reject_reason": None, "min_elbow": 48.0,
+        "max_elbow": 165.0, "shoulder_rise": 0.02, "trunk_swing_deg": 4.0, "body_line_deg": None,
+        "min_knee": None, "keypoint_conf": 0.8, "view": "34", "view_confidence": 0.86,
+        "visible_joints": ["right_shoulder", "right_elbow", "right_wrist", "right_hip"],
+        "flags": [],
+    }  # fmt: skip
+    row.update(kw)
+    return row
+
+
+def legacy_session(rows: list[dict]) -> dict:
+    counted = sum(1 for r in rows if r["counted"])
+    return {
+        "session_id": "legacy-0001",
+        "user_id": "demo-user",
+        "exercise": "bicep_curl",
+        "summary": {
+            "reps_counted": counted,
+            "reps_rejected": len(rows) - counted,
+            "duration_sec": 20.0,
+            "dominant_view": "34",
+        },
+        "reps": rows,
+    }
+
+
+def all_candidates(d: CoachDraft) -> list:
+    return [*d.to_fix, *d.omitted_sentences, *([d.did_well] if d.did_well else [])]
+
+
+def assert_report_ok(report: dict, draft: CoachDraft) -> None:
+    """合約的 JSON Schema（D1c contract_check 同一套）＋ JSON Schema 驗不到的幾條（report.ts superRefine）。"""
+    assert contracts.validate("report", report) == []
+    ids = [c["id"] for c in report["claims"]]
+    assert len(ids) == len(set(ids))
+    assert not {r["id"] for r in report["removed"]} & set(ids)
+    by_id = {c["id"]: c for c in report["claims"]}
+    sec = report["sections"]
+    assert by_id[sec["overview"]["sentence_id"]]["section"] == "overview"
+    assert all(by_id[i]["section"] == "to_fix" for i in sec["to_fix"])
+    assert len(sec["to_fix"]) <= report["policy"]["max_to_fix"]
+    if sec["did_well"]:
+        assert by_id[sec["did_well"]]["section"] == "did_well"
+    assert by_id[sec["next_set"]["sentence_id"]]["section"] == "next_set"
+    for c in report["claims"]:
+        assert tuple(c) == SENTENCE_FIELDS
+        if c["type"] == "form":
+            assert c["basis"]["rule"] or c["basis"]["model"]
+    # check_ids 對得上 D6b5 會產生的列：計入的每一下 × 規則檔每一條
+    counted = {r["rep"] for r in draft_session_reps(draft) if r["counted"]}
+    rule_ids = {fc["id"] for fc in load(RULES)["form_checks"]}
+    valid = {f"r{n}:{rid}" for n in counted for rid in rule_ids}
+    for key in ("claims", "removed", "omitted"):
+        for item in report[key]:
+            for cid in item["check_ids"]:
+                assert re.fullmatch(r"r[1-9]\d*:[a-z0-9_]+", cid)
+                assert cid in valid, cid
+
+
+_SESSIONS: dict[str, dict] = {}
+
+
+def draft_session_reps(draft: CoachDraft) -> list[dict]:
+    return _SESSIONS[draft.session_id]["reps"]
+
+
+def build(session: dict, *args, **kw) -> CoachDraft:
+    _SESSIONS[session["session_id"]] = session
+    return build_candidates(session, *args, **kw)
+
+
+# ---- 1. 四段＋看不到的項目；每個候選都有根據 -------------------------------------------------
+
+
+def test_contract_sample_has_four_sections_and_every_candidate_is_grounded(rules, judge):
+    s = contract_session()
+    d = build(s, rules, judge, policy("beginner"), rest())
+    assert d.overview_sentence.section == "overview"
+    assert d.to_fix and all(c.section == "to_fix" for c in d.to_fix)
+    assert d.did_well is not None and d.did_well.section == "did_well"
+    assert d.next_set_sentence.section == "next_set"
+    assert d.cannot_judge  # 看不到的項目另一欄
+
+    rows = {r["rep"]: r for r in s["reps"]}
+    cands = all_candidates(d)
+    for c in cands:
+        assert c.basis["kind"] in ("rule", "model", "both", "count")
+        if c.basis["kind"] != "count":
+            assert c.basis["rule"] and c.basis["rule"]["rule_id"] == c.rule_id or c.basis["model"]
+            assert c.evidence, c.id
+        for ev in c.evidence:
+            assert set(ev) == {"rep", "field", "value"}
+            assert rows[ev["rep"]][ev["field"]] == ev["value"]  # 證據就是數據列的值
+    n_ok, n_all = d.grounded_count()
+    assert n_all == len(cands) and n_ok == n_all  # 100%
+
+
+def test_model_answer_is_attached_next_to_the_rule_not_judged(rules, judge):
+    d = build(contract_session(), rules, judge, policy("beginner"), rest())
+    trunk = next(c for c in d.to_fix if c.rule_id == "trunk_swing")
+    assert trunk.basis["kind"] == "both"
+    m = trunk.basis["model"]
+    assert (m["question_id"], m["choice"], m["probabilities"]["true"]) == (
+        "q_trunk_swing",
+        "true",
+        0.86,
+    )
+    assert trunk.basis["rule"]["threshold"] == 10
+    assert trunk.certainty == "suggestion"  # trunk_swing 的 value_status 是 proposed
+    assert trunk.joint == "shoulder"  # 從 required_joints 帶出，不是 None
+    assert trunk.check_ids == ["r4:trunk_swing", "r5:trunk_swing"]
+
+
+# ---- 2. 名額 -----------------------------------------------------------------------------
+
+
+def test_quota_beginner_two_others_three_and_overflow_goes_to_omitted(rules, judge):
+    s = d2d_session()
+    beginner = build(s, rules, judge, policy("beginner"), rest())
+    advanced = build(s, rules, judge, policy("advanced"), rest())
+    assert [c.rule_id for c in advanced.to_fix] == [
+        "trunk_swing",
+        "upper_arm_swing",
+        "eccentric_fast",
+    ]
+    assert advanced.omitted == []
+    assert [c.rule_id for c in beginner.to_fix] == ["trunk_swing", "upper_arm_swing"]
+    assert beginner.omitted == [
+        {"rule_id": "eccentric_fast", "check_ids": ["r5:eccentric_fast"], "reason": "over_quota"}
+    ]
+    assert (
+        beginner.grounded_count() == (4, 4) == advanced.grounded_count()
+    )  # 3 個要改的＋1 個做得好的
+    # 看不到的項目不佔名額
+    assert len(beginner.cannot_judge) == len(advanced.cannot_judge) == 5
+
+
+def test_did_well_at_most_one(rules, judge):
+    d = build(d2d_session(), rules, judge, policy("advanced"), rest())
+    report = d.to_report()
+    assert sum(1 for c in report["claims"] if c["section"] == "did_well") <= 1
+
+
+# ---- 3. 排序可解釋 -------------------------------------------------------------------------
+
+
+def test_ranking_is_stable_and_explained(rules, judge):
+    s = d2d_session()
+    a = build(s, rules, judge, policy("advanced"), rest()).to_report()
+    b = build(
+        copy.deepcopy(s), rules, list(reversed(judge)), policy("advanced"), rest()
+    ).to_report()
+    assert a == b
+    for c in a["claims"]:
+        if c["section"] == "to_fix":
+            rr = c["rank_reason"]
+            assert set(rr) == {"severity", "n_reps", "priority_joint"}
+            assert rr["severity"] in SEVERITIES
+            assert rr["n_reps"] == len(c["evidence"])
+
+
+def test_injured_joint_errors_rank_first_and_carry_the_caution(rules, judge):
+    pol = policy("injured") | {
+        "escalate_joints": ["wrist"],
+        "cautions": [{"text": "Stop if your wrist hurts.", "basis": "profile: wrist injury"}],
+    }
+    d = build(d2d_session(), rules, judge, pol, rest())
+    first = d.to_fix[0]
+    # eccentric_fast 只有 1 下、預設嚴重度最低，但它要手腕，所以排第一
+    assert first.rule_id == "eccentric_fast"
+    assert first.rank_reason == {"severity": "medium", "n_reps": 1, "priority_joint": True}
+    assert "Stop if your wrist hurts." in first.text and first.facts["caution"]
+    assert all(not c.rank_reason["priority_joint"] for c in d.to_fix[1:])
+    assert all("wrist hurts" not in c.text for c in d.to_fix[1:])
+
+
+# ---- 4. 無法判斷有原因 ---------------------------------------------------------------------
+
+
+def test_cannot_judge_has_a_reason_code_for_each_case(rules, judge):
+    s = d2d_session()
+    for row in s["reps"]:  # upper_arm_swing：每下都說手肘出鏡
+        for rc in row["rule_checks"]:
+            if rc["rule_id"] == "upper_arm_swing":
+                rc.update(status="unobservable", reason="joint_out_of_frame", value=None)
+    blind = {
+        "rep": 2, "question_id": "q_wrist_curl_path", "type": "noul", "choice": "false",
+        "probabilities": {"true": 0.5, "false": 0.5}, "confidence": 0.0, "verdict": "not_visible",
+        "used_frames": ["rep2_mid"], "latency_ms": 1500, "judgeable": False, "status": "ok",
+        "cost_usd": 0.0004,
+    }  # fmt: skip
+    d = build(s, rules, [*judge, blind], policy("beginner"), rest())
+    codes = {c["topic"]: c["reason_code"] for c in d.cannot_judge}
+    assert codes["elbow_flare"] == "view_not_supported"  # 規則要正面，這一場是 34
+    assert codes["upper_arm_swing"] == "joint_out_of_frame"
+    assert codes["q_wrist_curl_path"] == "model_cannot_see"
+    for item in ("wrist_flexion", "grip_type", "scapular_elevation_detail", "load_kg"):
+        assert codes[item] == "unobservable_by_design"  # 規則檔的 unobservable 清單
+    for c in d.cannot_judge:
+        assert c["reason_code"] in CANNOT_JUDGE_CODES and c["reason"]
+    assert all(c.rule_id != "upper_arm_swing" for c in all_candidates(d))
+
+
+def test_cannot_judge_view_from_flags_fallback(rules):
+    rows = [legacy_row(1, view="front", trunk_swing_deg=3.0), legacy_row(2, view="front")]
+    s = legacy_session(rows)
+    s["summary"]["dominant_view"] = "front"
+    d = build(s, rules, [], policy("beginner"))
+    codes = {c["topic"]: c["reason_code"] for c in d.cannot_judge}
+    assert codes["trunk_swing"] == "view_not_supported"  # trunk_swing 要 side／34
+
+
+# ---- 5. 退件原因不是規則（先紅後綠）----------------------------------------------------------
+
+
+def test_reject_reason_is_not_a_rule(rules):
+    rows = [
+        legacy_row(1),
+        legacy_row(2),
+        legacy_row(3, counted=False, reject_reason="low_confidence", flags=["low_confidence"]),
+    ]
+    d = build(legacy_session(rows), rules, [], policy("beginner"))
+    assert all(c.rule_id not in REJECT_REASONS for c in all_candidates(d))
+    assert not [e for e in d.errors if "low_confidence" in e["message"]]
+    # 只出現在概況的「被退的下」
+    assert d.overview["rejected"] == [{"rep": 3, "reason": "low_confidence"}]
+    assert {
+        "rep": 3,
+        "field": "reject_reason",
+        "value": "low_confidence",
+    } in d.overview_sentence.evidence
+    assert "low_confidence" not in d.overview_sentence.text
+
+
+# ---- 6. 數字要真的過門檻（先紅後綠）-----------------------------------------------------------
+
+
+def test_flag_without_value_over_threshold_makes_no_candidate(rules):
+    """12/10：旗標是身體晃動，數字 7.2 度，門檻 10 度。"""
+    rows = [legacy_row(1), legacy_row(2, trunk_swing_deg=7.2, flags=["trunk_swing"])]
+    d = build(legacy_session(rows), rules, [], policy("beginner"))
+    assert all(c.rule_id != "trunk_swing" for c in all_candidates(d))
+    errs = [e for e in d.errors if e["rule_id"] == "trunk_swing"]
+    assert [e["code"] for e in errs] == ["evidence_below_threshold"]
+    assert "7.2" in errs[0]["message"]
+
+
+def test_rule_checks_use_the_condition_that_actually_fired(rules):
+    s = d2d_session()
+    d = build(s, rules, [], policy("advanced"), rest())
+    trunk = next(c for c in d.to_fix if c.rule_id == "trunk_swing")
+    # 第 6 下的 trunk_swing_deg 是 9.4（沒過 10），是「或」條件 shoulder_shift_norm 0.12 > 0.1 觸發的
+    assert {"rep": 6, "field": "shoulder_shift_norm", "value": 0.12} in trunk.evidence
+    assert {"rep": 6, "field": "trunk_swing_deg", "value": 9.4} not in trunk.evidence
+    for ev in trunk.evidence:
+        cond = {"trunk_swing_deg": (">", 10), "shoulder_shift_norm": (">", 0.1)}[ev["field"]]
+        assert OPS[cond[0]](ev["value"], cond[1])
+
+
+# ---- 7. 已知會被擋 -------------------------------------------------------------------------
+
+
+def test_flag_naming_a_rule_not_in_the_file_is_blocked(rules):
+    rows = [legacy_row(1, flags=["elbow_drift"]), legacy_row(2)]
+    d = build(legacy_session(rows), rules, [], policy("beginner"))
+    assert all(c.rule_id != "elbow_drift" for c in all_candidates(d))
+    assert [e["code"] for e in d.errors] == ["unknown_rule"]
+    assert "elbow_drift" in d.errors[0]["message"]
+
+
+def test_rule_check_naming_a_rule_not_in_the_file_is_blocked(rules):
+    s = d2d_session()
+    s["reps"][3]["rule_checks"].append(
+        {"rule_id": "hip_hinge", "status": "flagged", "reason": None, "feature": "hip_deg",
+         "op": ">", "threshold": 5, "value": 9.0, "triggered_by": "primary"}
+    )  # fmt: skip
+    d = build(s, rules, [], policy("advanced"))
+    assert all(c.rule_id != "hip_hinge" for c in all_candidates(d))
+    assert any(e["code"] == "unknown_rule" and "hip_hinge" in e["message"] for e in d.errors)
+
+
+def test_evidence_field_not_in_the_row_is_blocked(rules):
+    # 合約範例的數據列沒有 upper_arm_range_deg、eccentric_sec 頂層欄位（值只在 rule_checks 裡）
+    d = build(contract_session(), rules, [], policy("advanced"))
+    assert {c.rule_id for c in all_candidates(d)} <= {"trunk_swing", None}
+    missing = {(e["rule_id"], e["code"]) for e in d.errors}
+    assert ("upper_arm_swing", "evidence_field_missing") in missing
+    assert ("eccentric_fast", "evidence_field_missing") in missing
+    # 第 6 下 trunk_swing 是「或」條件觸發，數據列沒有 shoulder_shift_norm → 只用第 4、5 下
+    trunk = next(c for c in d.to_fix if c.rule_id == "trunk_swing")
+    assert [e["rep"] for e in trunk.evidence] == [4, 5]
+
+
+# ---- 8. 休息秒數 ---------------------------------------------------------------------------
+
+
+def test_rest_sec_comes_from_rest_advice(rules, judge):
+    d = build(contract_session(), rules, judge, policy("beginner"), rest())
+    assert d.next_set["rest_sec"] == rest()["seconds"] == 90
+    assert d.next_set["rest_basis"] == rest()["reason"]["en"]
+    assert d.next_set["focus_rule_id"] == d.to_fix[0].rule_id
+    assert d.next_set_sentence.allowed_numbers == (90.0,)
+
+
+def test_rest_sec_is_null_with_a_reason_without_rest_advice(rules, judge):
+    d = build(contract_session(), rules, judge, policy("beginner"), None)
+    assert d.next_set["rest_sec"] is None
+    assert "No rest advice" in d.next_set["rest_basis"]
+    assert not re.search(r"\d", d.next_set_sentence.text)
+    assert_report_ok(d.to_report(), d)
+
+
+# ---- 9. 不叫語言模型也有一份合法的報告 --------------------------------------------------------
+
+
+@pytest.mark.parametrize("pol", ["beginner", "injured", "advanced"])
+@pytest.mark.parametrize("make", [contract_session, d2d_session])
+def test_report_without_llm_passes_the_contract(rules, judge, pol, make):
+    d = build(make(), rules, judge, policy(pol), rest())
+    report = d.to_report()
+    assert_report_ok(report, d)
+    assert report["meta"] == {
+        "source": "coach", "verified_by": None, "prompt_ref": None, "llm_fallback": True
+    }  # fmt: skip
+    assert report["policy"] == {
+        "level": policy(pol)["level"],
+        "max_to_fix": policy(pol)["max_to_fix"],
+    }
+    assert all(c["verifier"] == PENDING_VERIFIER for c in report["claims"])
+    # 要改的句子先填規則檔內建的訊息
+    msgs = {fc["id"]: fc["message"]["en"] for fc in rules["form_checks"]}
+    for c in report["claims"]:
+        if c["section"] == "to_fix":
+            assert c["text"].startswith(msgs[c["rule_id"]])
+
+
+def test_did_well_never_generic_praise_when_there_are_flags(rules, judge):
+    d = build(contract_session(), rules, judge, policy("beginner"), rest())
+    assert d.has_flags
+    good = d.did_well
+    assert good is not None
+    # 合約範例沒有一條規則全程沒觸發又看得到 → 只能是次數的事實
+    assert good.type == "count" and good.basis["kind"] == "count" and good.rule_id is None
+    assert not any(w.lower() in good.text.lower() for w in PRAISE_WORDS)
+
+
+def test_did_well_points_to_a_rule_never_triggered_and_visible(rules):
+    rows = [legacy_row(i, upper_arm_range_deg=20.0 + i) for i in (1, 2, 3)]
+    rows[1].update(flags=["trunk_swing"], trunk_swing_deg=12.0)
+    d = build(legacy_session(rows), rules, [], policy("beginner"))
+    good = d.did_well
+    assert good is not None and good.rule_id == "upper_arm_swing"
+    assert [e["rep"] for e in good.evidence] == [1, 2, 3]
+    assert all(e["value"] < 35 for e in good.evidence)
+    assert good.text.startswith("All 3 counted reps met this cue")
+    assert_report_ok(d.to_report(), d)
+
+
+def test_zh_keeps_facts_and_only_changes_sentences(rules, judge):
+    en = build(d2d_session(), rules, judge, policy("beginner"), rest(), lang="en")
+    zh = build(d2d_session(), rules, judge, policy("beginner"), rest(), lang="zh")
+    re_en, re_zh = en.to_report(), zh.to_report()
+    for a, b in zip(re_en["claims"], re_zh["claims"], strict=True):
+        assert {k: v for k, v in a.items() if k != "text"} == {
+            k: v for k, v in b.items() if k != "text"
+        }
+    assert re_zh["lang"] == "zh" and "下" in re_zh["claims"][0]["text"]
+    assert_report_ok(re_zh, zh)
+
+
+# ---- 指令 -----------------------------------------------------------------------------
+
+
+def test_cli_prints_grounded_ratio(tmp_path, capsys):
+    out = tmp_path / "report.json"
+    rc = main(
+        [
+            "--session", str(SESSION), "--rules", str(RULES),
+            "--policy", str(FIX / "policy_beginner.json"), "--rest", str(FIX / "rest_advice.json"),
+            "--judge", *map(str, sorted(JUDGE_DIR.glob("*.json"))), "--report", str(out), "--quiet",
+        ]
+    )  # fmt: skip
+    text = capsys.readouterr().out
+    assert rc == 0
+    assert "grounded candidates: 2/2 (100%)" in text
+    assert contracts.validate("report", json.loads(out.read_text())) == []
