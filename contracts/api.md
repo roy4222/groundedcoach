@@ -17,6 +17,16 @@
 
 `live_id` 不存在、過期或那一場已結束：HTTP 回 404 `not_found`；WebSocket 用關閉碼 4404。
 
+WebSocket 的關閉碼（`WS_CLOSE_CODES`）：
+
+| 關閉碼 | 什麼時候 | 手機要重連嗎 |
+|---|---|---|
+| 1000 | 這一場結束，`closed` 事件送完後 | 不要 |
+| 1009 | 單則訊息超過 `GC_WS_MAX_BYTES` | `GC_LIVE_RESUME_SEC` 內可以用同一個 `live_id` 再連 |
+| 4404 | `live_id` 不存在、過期或那一場已結束 | 不要 |
+| 4408 | 超過 `GC_WS_IDLE_SEC` 沒收到手機的任何訊息（影格、控制訊息都算） | 同 1009 |
+| 4409 | 同一個 `live_id` 被新連線接走（先送 `closed`（superseded）） | 不要 |
+
 ### 流程
 
 **WebRTC（主）**
@@ -37,6 +47,7 @@
 ### 規則
 
 - **同時一場**：建立新場次時，舊的那場收到 `closed`（superseded）後關掉，不回 429。
+- **同一個 `live_id` 再接上**（續接、換傳輸、另一個分頁）：舊連線收到 `closed`（superseded）後結束（WebSocket 關閉碼 4409；WebRTC 沒有關閉碼，靠這則事件），這一場沒結束，在新連線上繼續，新連線拿到 `resumed` 是 true 的 `hello`。收到 `closed` 的一律不要重連。
 - **驗證**：建立場次和拿 ICE 要示範碼；其他只認 `live_id`（128 位元隨機值，過了 `expires_at` 失效；瀏覽器的 WebSocket 帶不了標頭）。
 - **事件**：一則一個 JSON。`seq` 從 1 起每則加 1，續接後接著編，斷線期間的事件不補送（會跳號）；`t` 是從建立場次起算的秒數（後端時鐘）。
 - **hello**：接上或續接後的第一則，前端收到才算連上。續接時 `resumed` 是 true，帶目前的 `set`、`count`，畫面以它為準。

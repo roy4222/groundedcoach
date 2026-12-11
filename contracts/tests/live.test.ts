@@ -15,6 +15,7 @@ import {
   liveEndpoints,
   MAX_CUES_PER_SET,
   schemas,
+  WS_CLOSE_CODES,
 } from "../src/live.ts";
 import { formatIssues, parse } from "../scripts/lib.ts";
 
@@ -170,4 +171,14 @@ test("端點表：schema 都在、範例檔用回應 schema、api.md 每個端�
     assert.ok(api.includes(`| ${ep.method} | \`${ep.path}\` | ${ep.status} |`), `api.md 沒有 ${ep.method} ${ep.path}`);
   }
   assert.ok(api.includes(`\`${DATA_CHANNEL_LABEL}\``));
+});
+
+test("WebSocket 關閉碼：表裡每一個都寫進 api.md；被接走的舊連線以 closed（superseded）收尾也是合法的時間軸（PM 12/11 加 4408、4409）", () => {
+  const api = readFileSync(join(ROOT, "api.md"), "utf8");
+  assert.deepEqual(Object.keys(WS_CLOSE_CODES), ["1000", "1009", "4404", "4408", "4409"]);
+  for (const code of Object.keys(WS_CLOSE_CODES)) assert.ok(api.includes(`| ${code} |`), `api.md 沒有關閉碼 ${code}`);
+  const tl = load("bicep_curl_10reps.json");
+  const cut = tl.findIndex((e: any) => e.type === "rep_counted" && e.count === 3);
+  const old = [...tl.slice(0, cut + 1), { type: "closed", seq: tl[cut].seq + 1, t: tl[cut].t, reason: "superseded" }];
+  assert.deepEqual(reasons(LiveEventTimeline, old), []);
 });

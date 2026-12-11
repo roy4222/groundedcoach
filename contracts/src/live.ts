@@ -36,11 +36,17 @@ export const CUE_MIN_STREAK = 2;
 /** 整份 SDP（收集完 ICE 候選才送）的長度上限。 */
 export const MAX_SDP_LEN = 20_000;
 
-/** WebSocket 的關閉碼。送 `closed` 事件之後關的一律 1000。 */
+/**
+ * WebSocket 的關閉碼。這一場結束（送完 `closed` 事件）關的一律 1000。
+ * 1009、4408 只是斷線（場次變 disconnected）：GC_LIVE_RESUME_SEC 內可以用同一個 live_id 再連。
+ * 1000、4404、4409 不要重連。
+ */
 export const WS_CLOSE_CODES = {
-  1000: "正常關閉：送完 closed 事件後",
+  1000: "正常關閉：這一場結束，送完 closed 事件後",
   1009: "單則訊息超過 GC_WS_MAX_BYTES",
   4404: "live_id 不存在、過期或那一場已結束",
+  4408: "超過 GC_WS_IDLE_SEC 沒收到手機的任何訊息（影格、控制訊息都算）",
+  4409: "同一個 live_id 被新連線接走（續接或換傳輸）：先送 closed（superseded），這一場在新連線上繼續",
 } as const;
 
 // ---------------------------------------------------------------- 共用
@@ -61,7 +67,8 @@ export const Transport = z.enum(["webrtc", "ws"]);
 export const LiveState = z.enum(["waiting", "live", "stalled", "disconnected", "closed"]);
 
 /**
- * 場次為什麼結束。stopped：手機按停止（DELETE）；superseded：建立了新的一場；idle：超過 GC_LIVE_IDLE_CLOSE_SEC
+ * 場次為什麼結束。stopped：手機按停止（DELETE）；superseded：建立了新的一場（`closed` 事件另有一種：
+ * 同一個 live_id 被新連線接走，只有舊連線收到，這一場沒結束，見 `Closed`）；idle：超過 GC_LIVE_IDLE_CLOSE_SEC
  * 沒有影格，或斷線超過續接時間；expired：live_id 過期；shutdown：後端重開；error：引擎出錯（之前會先送 error 事件）。
  */
 export const CloseReason = z.enum(["stopped", "superseded", "idle", "expired", "shutdown", "error"]);
@@ -312,7 +319,11 @@ const SetDiscarded = z
 /** 接著但超過 GC_LIVE_STALL_SEC 沒收到影格；idle_sec＝距離上一幀幾秒。影格回來就照常送事件，沒有另外的恢復事件。 */
 const Stalled = z.strictObject({ ...base("stalled"), idle_sec: Seconds });
 
-/** 這一場結束，之後不會再有事件，live_id 也不能再用。 */
+/**
+ * 這條連線不會再有事件，手機不要重連。通常是這一場結束，live_id 也不能再用。
+ * 例外：同一個 live_id 被新連線接走（續接或換傳輸）時，舊連線收到 superseded，這一場在新連線上繼續
+ * （WebSocket 接著用關閉碼 4409；WebRTC 沒有關閉碼，只能靠這則事件分辨）。
+ */
 const Closed = z.strictObject({ ...base("closed"), reason: CloseReason });
 
 /** 收幀統計；後端至少每 15 秒送一則，也當心跳。 */
@@ -353,7 +364,8 @@ export type LiveEventType = LiveEvent["type"];
 export type LiveControl = z.infer<typeof LiveControl>;
 
 /**
- * 一段事件時間軸（範例檔、前端假傳輸重播、後端測試錄下來的序列）。跨則的規則：
+ * 一段事件時間軸（範例檔、前端假傳輸重播、後端測試錄下來的序列），是一支手機看到的（斷線後自己續接也算同一段；
+ * 被新連線接走的舊連線，最後一則是 closed（superseded））。跨則的規則：
  * 第一則是 hello；seq 遞增、t 不倒退；closed 之後沒有事件；續接的 hello 是同一場（live_id、exercise 相同）；
  * 每一組的 count 從 1 起每則加 1，提示不超過 3 則、n_in_set 照順序、只指已算到的下；set_end、set_discarded 的 count 等於那一組算到的；
  * 一組結束後下一組的編號加 1；續接的 hello 帶目前的 set、count；report_ready 的 session_id 要是那一組 set_end 給的。
@@ -509,7 +521,7 @@ export const liveEndpoints: LiveEndpoint[] = [
     request: "LiveControl",
     response: "LiveEvent",
     fixtures: ["bicep_curl_10reps.json", "ws_resume_discarded.json"],
-    note: "上行二進位＝一張 JPEG；live_id 不對關閉碼 4404（見 WS_CLOSE_CODES）",
+    note: "上行二進位＝一張 JPEG；live_id 不對關閉碼 4404，其他關閉碼見 WS_CLOSE_CODES",
   },
 ];
 
