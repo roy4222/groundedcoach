@@ -94,7 +94,8 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 - `sections`：`overview`（概況句＋次數、視角、時長、取景）、`to_fix`（句子 id，最多 3 個，也不能超過 `policy.max_to_fix`）、`did_well`（句子 id 或 null）、`next_set`（句子 id、`focus_rule_id`、`rest_sec`、`rest_basis`）。段落指到的句子，`section` 要和段落一致。
 - 每句＝期中 7 鍵＋`section`、`check_ids`、`basis`、`keyframes`、`certainty`、`rank_reason`、`verifier`。form 類句子一定要有 `basis.rule` 或 `basis.model`。不是 verified 的句子要有 `reason_code`；rewritten 要留 `original_text`。
 - `reps[]`：筆數等於 `sections.overview.reps_counted`。每列 `check_id`＝`r<第幾下>:<rule_id>`，全報告不重複；句子的 `check_ids` 要指得到。`n_issues`＝outcome 是 fix 的列數；有 fix 才是 `status: fix`。
-- 檢查清單每列的 `rule.triggered_by` 和 session 的 `rule_checks` 一樣：`feature`、`value` 是主條件的；被「或」條件觸發時寫 `or:<feature>`，主條件觸發寫 `primary`，沒標要改時是 null。寫 `primary` 時 `value` 一定要過門檻。
+- 檢查清單每列的 `rule.triggered_by`、句子的 `basis.rule.triggered_by` 和 session 的 `rule_checks` 一樣：`feature`、`value` 是主條件的；被「或」條件觸發時寫 `or:<feature>`，主條件觸發寫 `primary`，沒標要改時是 null。寫 `primary` 時 `value` 一定要過門檻。「或」條件觸發時，句子的 `basis.rule` 照樣寫主條件的 `feature`、`value`，`triggered_by` 寫 `or:<feature>`，實際觸發的值放在 `evidence`。
+- `evidence[].field` 只用數據列頂層的欄位（PM 決定，查核 C5 只讀頂層），不用 `metrics.*` 這類巢狀路徑。
 - `verdict` 的意思是「有沒有這個錯」：yes＝有、no＝沒有。檢查清單的 `model.probability`＝「有這個錯」那個答案的機率（noul 題就是 `probabilities.true`；choice、score 題哪個選項算「有錯」由題庫定）；`verdict` 照它和 `threshold_yes`／`threshold_no` 判。
 - 說出口的話要和檢查清單一致：`summary`、`next_set_tip` 照抄概況句、下一組句的 `text`；`focus_rule_id` 和 to_fix、next_set 段句子根據的規則，至少要有一列 outcome 是 fix；不是 undecidable 的句子，`check_ids` 指到的列都要 `can_say: true`；`basis.rule.value` 要是某一列同規則、同特徵的值（「或」條件觸發時檢查列記主條件，特徵不同就不比）；`rank_reason.n_reps`＝`check_ids` 涵蓋的下數。`reps[].rep`、`to_fix`、句子 id（含 `removed`）都不能重複；`removed`、`omitted` 的 `check_ids` 也要指得到。
 - `system1`：沒帶 compare 時是 null；有的話 `text` 是 null 就要有 `error`。`text` 上限 8000 字（其他自由文字是 2000），超過時後端存 null＋`error`（ROY-666）。

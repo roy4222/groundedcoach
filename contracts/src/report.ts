@@ -28,15 +28,29 @@ import { Choice, checkModelAnswer, JudgeVerdict, Probabilities } from "./judge.t
 /** 檢查清單一列的代號：`r<第幾下>:<rule_id>`，例 `r3:trunk_swing`。 */
 export const CheckId = Str.regex(/^r[1-9]\d*:[a-z0-9_]+$/, { error: "check_id 要是 r<第幾下>:<rule_id>，例 r3:trunk_swing" });
 
-const RuleBasis = z.strictObject({
-  rule_id: Id,
-  feature: Id,
-  op: Op,
-  threshold: z.number(),
-  value: z.number().nullable(),
-  value_status: ValueStatus,
-  source_url: Str.nullable(),
-});
+/** 規則成不成立（value op threshold）。 */
+export const opHolds = (value: number, op: z.infer<typeof Op>, threshold: number) =>
+  ({ ">": value > threshold, "<": value < threshold, ">=": value >= threshold, "<=": value <= threshold })[op];
+
+/**
+ * 句子的規則根據，寫法和檢查列的 rule 一樣：feature、value 寫主條件；triggered_by 寫誰觸發
+ * （primary、or:<feature>，沒觸發時 null）。「或」條件的實際值放在 evidence。
+ */
+const RuleBasis = z
+  .strictObject({
+    rule_id: Id,
+    feature: Id,
+    op: Op,
+    threshold: z.number(),
+    value: z.number().nullable(),
+    triggered_by: TriggeredBy.nullable(),
+    value_status: ValueStatus,
+    source_url: Str.nullable(),
+  })
+  .superRefine((b, ctx) => {
+    if (b.triggered_by === "primary" && b.value !== null && !opHolds(b.value, b.op, b.threshold))
+      ctx.addIssue({ code: "custom", path: ["value"], message: `${b.value} ${b.op} ${b.threshold} 不成立，不能寫主條件觸發` });
+  });
 
 const ModelBasis = z
   .strictObject({
@@ -167,7 +181,7 @@ export const CheckRow = z
     if ((ru.flagged === true) !== (ru.triggered_by !== null))
       ruleIssue("triggered_by", "flagged 是 true 時才有 triggered_by，其他時候填 null");
     if (ru.value !== null && ru.flagged !== null) {
-      const hit = { ">": ru.value > ru.threshold, "<": ru.value < ru.threshold, ">=": ru.value >= ru.threshold, "<=": ru.value <= ru.threshold }[ru.op];
+      const hit = opHolds(ru.value, ru.op, ru.threshold);
       if (ru.triggered_by === "primary" && !hit) ruleIssue("value", `${ru.value} ${ru.op} ${ru.threshold} 不成立，不能寫主條件觸發`);
       if (ru.flagged === false && hit) ruleIssue("flagged", `${ru.value} ${ru.op} ${ru.threshold} 成立，flagged 卻是 false`);
     }
@@ -395,5 +409,6 @@ export const fixtures: FixtureManifest = {
   "invalid/basis_value_not_in_rows.json": { schema: "Report", expect: "basis.rule.value 99 對不到任何一列 trunk_swing（trunk_swing_deg）的值" },
   "invalid/check_flagged_without_triggered_by.json": { schema: "Report", expect: "$.reps[3].checks[1].rule.triggered_by: flagged 是 true 時才有 triggered_by" },
   "invalid/check_primary_not_over_threshold.json": { schema: "Report", expect: "$.reps[5].checks[1].rule.value: 9.4 > 10 不成立，不能寫主條件觸發" },
+  "invalid/basis_primary_not_over_threshold.json": { schema: "Report", expect: "$.claims[1].basis.rule.value: 9.4 > 10 不成立，不能寫主條件觸發" },
   "invalid/n_reps_mismatch.json": { schema: "Report", expect: "$.claims[1].rank_reason.n_reps: n_reps 是 5，check_ids 涵蓋 3 下" },
 };

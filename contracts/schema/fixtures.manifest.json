@@ -400,6 +400,14 @@
       "json_schema_blocks": false
     },
     {
+      "fixture": "fixtures/report/invalid/basis_primary_not_over_threshold.json",
+      "schema_file": "schema/report.schema.json",
+      "def": "Report",
+      "valid": false,
+      "expect": "$.claims[1].basis.rule.value: 9.4 > 10 不成立，不能寫主條件觸發",
+      "json_schema_blocks": false
+    },
+    {
       "fixture": "fixtures/report/invalid/n_reps_mismatch.json",
       "schema_file": "schema/report.schema.json",
       "def": "Report",

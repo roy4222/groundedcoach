@@ -51,6 +51,14 @@ test("五份報告範例各有它該有的樣子", () => {
   assert.ok(rows.every((c: any) => c.outcome === "undecidable"));
 });
 
+test("範例的 evidence 只用數據列頂層的欄位（PM 決定，不用 metrics.* 巢狀路徑）", () => {
+  for (const name of REPORTS) {
+    const r = load(`report/${name}.json`);
+    for (const c of [...r.claims, ...r.removed])
+      for (const e of c.evidence) assert.doesNotMatch(e.field, /\./, `${name} ${c.id} ${e.field}`);
+  }
+});
+
 test("晃動無法判斷的兩份報告：摘要、下一組、重點規則都不再把晃動當確定的事（PR #20 審查 r1）", () => {
   for (const name of ["with_undecidable", "rule_model_disagree"]) {
     const r = load(`report/${name}.json`);
@@ -76,15 +84,31 @@ test("範例清單：每份範例都在，壞檔都標了 JSON Schema 擋不擋�
 // 「或」條件觸發時檢查列記主條件的特徵和值；句子照實寫實際觸發的條件（12/10 真實案例），合約不能擋（PR #20 審查 r2）
 const OR_BASIS = {
   rule_id: "trunk_swing", feature: "shoulder_shift_norm", op: ">", threshold: 0.1, value: 0.12,
-  value_status: "proposed", source_url: "https://arxiv.org/abs/2006.11718",
+  triggered_by: "or:shoulder_shift_norm", value_status: "proposed", source_url: "https://arxiv.org/abs/2006.11718",
 };
+
+test("只被「或」條件觸發的合法報告不被擋（Coach 寫法：basis 和檢查列一樣寫主條件＋triggered_by，實際值放 evidence）", () => {
+  const r = load("report/all_verified.json");
+  const s2 = r.claims[1];
+  Object.assign(s2, {
+    text: "Keep your torso still: your shoulders shifted on rep 6.",
+    evidence: [{ rep: 6, field: "shoulder_shift_norm", value: 0.12 }],
+    check_ids: ["r6:trunk_swing"],
+  });
+  s2.basis.rule = { ...OR_BASIS, feature: "trunk_swing_deg", threshold: 10, value: 9.4 };
+  s2.rank_reason.n_reps = 1;
+  const res = parse(Report, r);
+  assert.equal(res.success, true, res.error?.issues.map((i) => i.message).join("\n"));
+  s2.basis.rule.triggered_by = "primary"; // 9.4 > 10 不成立，寫主條件觸發就是 12/10 那句錯話
+  assert.equal(parse(Report, r).success, false);
+});
 
 test("合法報告不被擋：句子照實用「或」條件（肩膀位移 0.12 > 0.10）當根據", () => {
   const r = load("report/all_verified.json");
   const s2 = r.claims[1];
   Object.assign(s2, {
     text: "Keep your torso still: your shoulders shifted on rep 6.",
-    evidence: [{ rep: 6, field: "rule_checks.trunk_swing.or.shoulder_shift_norm", value: 0.12 }],
+    evidence: [{ rep: 6, field: "shoulder_shift_norm", value: 0.12 }],
     check_ids: ["r6:trunk_swing"],
   });
   s2.basis.rule = OR_BASIS;
