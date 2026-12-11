@@ -539,3 +539,13 @@ def test_key_crossing_the_one_line_cut_is_still_masked(flow, run_job, monkeypatc
     error = run.ctx.report["system1"]["error"]
     assert FAKE_KEY[:8] not in error
     assert "***" in error and "\n" not in error and len(error) <= 300
+
+
+def test_failed_client_reports_the_configured_system1_model(flow, run_job, monkeypatch):
+    """建 client 就失敗時，model 記 X16 設定的 system1 那顆（GC_LLM_SYSTEM1_MODEL），不是預設值。"""
+    monkeypatch.setenv("GC_LLM_SYSTEM1_MODEL", "deepseek/some-other-model")
+    flow()
+    run = run_job(mode="sequential", options={"compare": True})
+    s1 = run.ctx.report["system1"]
+    assert s1["text"] is None and "OPENROUTER_API_KEY" in s1["error"]
+    assert s1["model"] == "deepseek/some-other-model"

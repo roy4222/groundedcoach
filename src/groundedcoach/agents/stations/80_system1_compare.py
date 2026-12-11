@@ -25,6 +25,7 @@ from groundedcoach.agents.events import one_line
 from groundedcoach.config import load_settings
 from groundedcoach.errors import GCError
 from groundedcoach.llm.client import LLMClient, LLMResult, make_client
+from groundedcoach.llm.settings import load_role_settings
 from groundedcoach.llm.system1 import naive_coach
 
 # naive_coach() 寫死的 prompt_ref（LLMResult 不帶，這裡照抄；測試比對呼叫紀錄那一列）
@@ -44,6 +45,11 @@ SAVE_TOOL = "session_save_report"
 
 def _system1_client() -> LLMClient:
     return make_client(load_settings(), fake=False, role="system1")
+
+
+def _configured_model() -> str:
+    """還沒有 client 時記的模型：X16 的 system1 設定（GC_LLM_SYSTEM1_MODEL，沒設＝Settings.llm_model）。"""
+    return load_role_settings("system1", load_settings()).model
 
 
 def _not_storable(text: str, limit: int) -> str | None:
@@ -104,7 +110,7 @@ class System1Compare(Station):
         await self._save(ctx, ctx.mcp, session)
 
     async def _ask(self, session: dict, lang: str) -> dict[str, Any]:
-        model = load_settings().llm_model
+        model = _configured_model()
         try:
             client = self.client_factory()
             model = getattr(client, "model", None) or model
