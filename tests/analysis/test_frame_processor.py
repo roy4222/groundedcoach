@@ -29,8 +29,8 @@ from groundedcoach.schema import (
     SESSION_PERF_EXTRA_FIELDS,
     SESSION_PERF_FIELDS,
 )
-from groundedcoach.vision.video import iter_frames
-from tests.test_pipeline import make_synthetic_video
+from groundedcoach.vision.video import iter_frames, probe
+from tests.test_pipeline import _real_video_skip_reason, make_synthetic_video
 
 # ---------------------------------------------------------------- 3. 跳幀不解碼
 
@@ -210,7 +210,8 @@ def _assert_layout(session: dict) -> None:
 
 
 def test_frame_by_frame_equals_analyze_video(video13, fake_settings, golden):
-    batch = analyze_video(video13, "bicep_curl", settings=fake_settings)
+    # 兩邊都不掛把關：登記的把關（D2d）退件是它的事，這裡只比核心等不等價
+    batch = analyze_video(video13, "bicep_curl", settings=fake_settings, rep_gates=[])
 
     proc = _processor(fake_settings)
     for idx, t, rgb in iter_frames(video13):
@@ -235,15 +236,16 @@ KIMMERLE = (
 
 @pytest.mark.slow
 @pytest.mark.parametrize("max_fps", [None, 10.0], ids=["all_frames", "max_fps10"])
-def test_real_video_frame_by_frame_equals_analyze_video(
-    max_fps, video_path, pose_onnx, settings, tmp_path
-):
+def test_real_video_frame_by_frame_equals_analyze_video(max_fps, video_path, settings, tmp_path):
     """真影片＋MoveNet：逐幀餵 FrameProcessor 和 analyze_video 逐下完全相同。"""
     video = video_path(KIMMERLE)
     s = dataclasses.replace(settings, runs_dir=tmp_path / "runs")
-    batch = analyze_video(video, "bicep_curl", settings=s, max_fps=max_fps)
+    reason = _real_video_skip_reason(s)  # 照實際載入的 onnx 判斷；不是 movenet 後端也 skip
+    if reason:
+        pytest.skip(reason)
+    batch = analyze_video(video, "bicep_curl", settings=s, max_fps=max_fps, rep_gates=[])
 
-    fps = 23.976023976023978
+    fps = probe(video).fps  # 和 analyze_video 建後端時用同一個 fps（平滑會用到）
     proc = _processor(s, fps=fps)
     n = 0
     for idx, t, rgb in iter_frames(video, max_fps=max_fps):
@@ -333,7 +335,7 @@ def test_observer_gets_every_frame_every_rep_and_finish_keys(video13, fake_setti
     obs = RecordingObserver()
     res = analyze_video(
         video13, "bicep_curl", settings=fake_settings, observers=[obs], rep_gates=[]
-    )
+    )  # 只測觀察者掛點；登記的把關（D2d）會多出 set_bounds、也可能退件
     assert obs.frames == list(range(390))  # 每幀一次 on_frame
     assert obs.reps == [(i, True) for i in range(1, 6)]  # 每下一次 on_rep
     s = json.loads(res.json_path.read_text(encoding="utf-8"))
@@ -414,7 +416,7 @@ def test_rep_gate_rejects_second_rep(video13, fake_settings):
     assert res.session["summary"]["reps_counted"] == 4  # 少 1
     assert res.session["summary"]["reps_rejected"] == 1
     # 其他下和沒有把關時完全一樣
-    plain = analyze_video(video13, "bicep_curl", settings=fake_settings).rows
+    plain = analyze_video(video13, "bicep_curl", settings=fake_settings, rep_gates=[]).rows
     for a, b in zip(res.rows, plain, strict=True):
         if a.rep != 2:
             assert a.to_dict() == b.to_dict()
@@ -541,7 +543,7 @@ def test_plugins_come_from_settings_exercises_dir(video13, tmp_path, monkeypatch
     s = Settings(
         data_dir=tmp_path, runs_dir=tmp_path / "runs", pose_model="fake", exercises_dir=ex_dir
     )
-    res = analyze_video(video13, "bicep_curl", settings=s)
+    res = analyze_video(video13, "bicep_curl", settings=s, rep_gates=[])
     assert _rows18(res.rows) == golden["reps"]
 
 

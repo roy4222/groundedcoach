@@ -12,6 +12,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from groundedcoach.config import REPO_ROOT
 from groundedcoach.schema import REP_ROW_FIELDS, SESSION_EXTRA_FIELDS, SESSION_FIELDS
 from tests.test_pipeline import make_synthetic_video
@@ -30,12 +32,13 @@ def drop_new_rep_fields(session: dict) -> None:
             del rep[k]
 
 
-def test_fake_curl_session_matches_golden(tmp_path: Path):
+@pytest.mark.parametrize("pose_env", ["GC_POSE_MODEL", "GC_POSE_BACKEND"])  # 舊名、新名（ROY-674）
+def test_fake_curl_session_matches_golden(tmp_path: Path, pose_env: str):
     video = make_synthetic_video(tmp_path / "synth13.mp4", seconds=13.0)
     env = {
         k: v for k, v in os.environ.items() if not k.startswith("GC_") and k != "OPENROUTER_API_KEY"
     }
-    env.update(GC_POSE_MODEL="fake", GC_RUNS_DIR=str(tmp_path / "runs"), GC_ENV_FILE="/nonexistent")
+    env.update({pose_env: "fake"}, GC_RUNS_DIR=str(tmp_path / "runs"), GC_ENV_FILE="/nonexistent")
     cmd = [sys.executable, "-m", "groundedcoach.cli", "analyze", str(video), "--exercise",
            "bicep_curl", "--json"]  # fmt: skip
     r = subprocess.run(cmd, env=env, cwd=REPO_ROOT, capture_output=True, text=True, timeout=120)
