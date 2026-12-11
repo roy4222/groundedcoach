@@ -1,0 +1,144 @@
+import { expect, test, type Page } from '@playwright/test'
+
+// 組間休息倒數（mock）。秒數來自 mock 的動作目錄與使用者背景（隨機 userId → 預設新手）。
+// 真手機的鎖屏、Wake Lock 實況看 X17；這裡只證明桌機 Chromium 的行為。
+
+test.use({
+  launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] },
+  permissions: ['camera'],
+})
+
+/** 目錄裡彎舉的新手秒數（從 mock 的 /api/exercises 讀，不寫死）。 */
+async function curlBeginnerRest(page: Page): Promise<number> {
+  const res = await page.request.get('/api/exercises')
+  const catalog = (await res.json()) as { exercises: { id: string; rest_sec_by_level: Record<string, number> | null }[] }
+  return catalog.exercises.find((e) => e.id === 'bicep_curl')!.rest_sec_by_level!.beginner!
+}
+
+function watchErrors(page: Page) {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+  return errors
+}
+
+/** 頁面上不能有任何要打字的地方（健身時手上有啞鈴）。 */
+async function expectNoTyping(page: Page) {
+  await expect(page.locator('input, textarea, select, [contenteditable="true"], [contenteditable=""]')).toHaveCount(0)
+}
+
+/** 直接發 set_end（用 app 的同一個事件模組）；背景、Wake Lock 的測試不用真的錄。 */
+async function emitSetEnd(page: Page) {
+  await page.evaluate(async () => {
+    const url = '/src/lib/events.ts'
+    const events = await import(/* @vite-ignore */ url)
+    events.emit('set_end', { exercise: 'bicep_curl', reps: 8 })
+  })
+}
+
+/** 模擬切到背景／回前景（改 document.visibilityState 並發 visibilitychange）。 */
+async function setVisible(page: Page, visible: boolean) {
+  await page.evaluate((v) => {
+    const doc = (globalThis as unknown as Record<string, any>).document
+    Object.defineProperty(doc, 'visibilityState', { configurable: true, get: () => (v ? 'visible' : 'hidden') })
+    Object.defineProperty(doc, 'hidden', { configurable: true, get: () => !v })
+    doc.dispatchEvent(new (globalThis as unknown as Record<string, any>).Event('visibilitychange'))
+  }, visible)
+}
+
+const remaining = (page: Page) => page.getByTestId('rest-remaining')
+
+test('頁面內錄影停止後倒數自動出現（從建議秒數開始），全程沒有輸入框；可加減 15 秒', async ({ page }, testInfo) => {
+  const errors = watchErrors(page)
+  const restSec = await curlBeginnerRest(page)
+  await page.goto('/capture?exercise=bicep_curl')
+  await expectNoTyping(page)
+  await expect(page.getByRole('button', { name: 'Record' })).toBeEnabled()
+  await expect(page.getByTestId('rest-timer')).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Record' }).click()
+  await expect(page.getByTestId('recording')).toBeVisible({ timeout: 5000 })
+  await expectNoTyping(page)
+  await page.waitForTimeout(1000)
+  await page.getByRole('button', { name: 'Stop' }).click()
+
+  // 不按任何按鈕，倒數自己出現
+  const timer = page.getByTestId('rest-timer')
+  await expect(timer).toHaveAttribute('data-phase', 'running')
+  const shown = Number(await remaining(page).getAttribute('data-sec'))
+  expect(shown).toBeLessThanOrEqual(restSec)
+  expect(shown).toBeGreaterThanOrEqual(restSec - 3)
+  await expect(page.getByTestId('take-preview')).toBeVisible()
+  await expectNoTyping(page)
+  await page.screenshot({ path: testInfo.outputPath('rest-after-capture.png') })
+
+  // 加減 15 秒
+  const before = Number(await remaining(page).getAttribute('data-sec'))
+  await page.getByRole('button', { name: 'Rest 15 seconds more' }).click()
+  const plus = Number(await remaining(page).getAttribute('data-sec'))
+  expect(plus - before).toBeGreaterThanOrEqual(14)
+  expect(plus - before).toBeLessThanOrEqual(15)
+  await page.getByRole('button', { name: 'Rest 15 seconds less' }).click()
+  await page.getByRole('button', { name: 'Rest 15 seconds less' }).click()
+  const minus = Number(await remaining(page).getAttribute('data-sec'))
+  expect(plus - minus).toBeGreaterThanOrEqual(30)
+  expect(plus - minus).toBeLessThanOrEqual(31)
+  await expectNoTyping(page)
+  expect(errors).toEqual([])
+})
+
+test('Wake Lock 被拒：倒數照常、不報錯', async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = globalThis as unknown as Record<string, any>
+    w.__wakeLockRequests = 0
+    Object.defineProperty(w.navigator, 'wakeLock', {
+      configurable: true,
+      value: {
+        request: () => {
+          w.__wakeLockRequests += 1
+          return Promise.reject(new w.DOMException('Wake Lock permission request denied', 'NotAllowedError'))
+        },
+      },
+    })
+  })
+  const errors = watchErrors(page)
+  await page.goto('/')
+  await emitSetEnd(page)
+  await expect(page.getByTestId('rest-timer')).toHaveAttribute('data-phase', 'running')
+  const first = Number(await remaining(page).getAttribute('data-sec'))
+  await expect.poll(async () => Number(await remaining(page).getAttribute('data-sec')), { timeout: 5000 }).toBeLessThan(first)
+  expect(await page.evaluate(() => (globalThis as unknown as Record<string, any>).__wakeLockRequests)).toBeGreaterThan(0)
+  await expect(page.getByTestId('rest-timer')).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('切到背景再回來：剩餘秒數照時間差算，不是暫停；歸零有提示', async ({ page }, testInfo) => {
+  const errors = watchErrors(page)
+  const restSec = await curlBeginnerRest(page)
+  const t0 = new Date('2026-12-18T10:00:00Z').getTime()
+  await page.clock.install({ time: t0 })
+  await page.goto('/')
+  await emitSetEnd(page)
+  await expect(page.getByTestId('rest-timer')).toHaveAttribute('data-phase', 'running')
+  await expect(remaining(page)).toHaveAttribute('data-sec', String(restSec))
+
+  // 停住時鐘，切到背景；背景 30 秒內計時器一次都不跑（手機鎖屏時 JS 被暫停）
+  await page.clock.pauseAt(t0 + 1000)
+  const before = Number(await remaining(page).getAttribute('data-sec'))
+  await setVisible(page, false)
+  await page.clock.setSystemTime(t0 + 31_000)
+  await setVisible(page, true)
+  await page.clock.runFor(300)
+  await expect(remaining(page)).toHaveAttribute('data-sec', String(before - 30))
+  await page.screenshot({ path: testInfo.outputPath('rest-running.png') })
+
+  // 時間走完：歸零提示
+  await page.clock.runFor((before - 30) * 1000 + 500)
+  await expect(page.getByTestId('rest-timer')).toHaveAttribute('data-phase', 'done')
+  await expect(page.getByRole('alert')).toHaveText('Rest is over — start your next set')
+  await page.screenshot({ path: testInfo.outputPath('rest-done.png') })
+  await page.getByRole('button', { name: 'Close rest timer' }).click()
+  await expect(page.getByTestId('rest-timer')).toHaveCount(0)
+  await expectNoTyping(page)
+  expect(errors).toEqual([])
+})
