@@ -49,6 +49,7 @@ VIDEO_FIELDS = (
     "status",
     "n_frames",
     "fps",
+    "mean_kp_conf",  # 全部幀、17 點 score 的平均；大範圍馬賽克的片會很低
     "pose_compute_sec",
     "wall_sec",
     "reason",
@@ -154,6 +155,7 @@ def main(argv: list[str] | None = None, *, settings: Settings | None = None) -> 
                 status="cache" if hit else "computed",
                 n_frames=len(track.frame_idx),
                 fps=round(track.fps, 3),
+                mean_kp_conf=round(float(track.keypoints[..., 2].mean()), 3),
                 pose_compute_sec=track.meta["compute_sec"],
             )
             by_sha.setdefault(track.meta["key"]["video_sha256"], []).append(e.rel)

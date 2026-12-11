@@ -98,6 +98,17 @@ def test_identical_files_under_different_names_are_reported(dataset, settings, t
     ]
 
 
+def test_videos_csv_reports_mean_keypoint_confidence(dataset, settings, tmp_path):
+    out = tmp_path / "out"
+
+    main(["--root", str(dataset), "--exercises", "squat", "--out", str(out)], settings=settings)
+
+    rows = {r["rel"]: r for r in _rows(out / "videos.csv")}
+    ok = rows["squat/good/subject_1_squat_good_side.mp4"]
+    assert float(ok["mean_kp_conf"]) == pytest.approx(0.9)  # fake_pose.SCORE
+    assert rows["squat/bad/subject_3_squat_bad_front.mp4"]["mean_kp_conf"] == ""  # 壞檔
+
+
 def test_limit_processes_only_the_first_n_videos(dataset, settings, tmp_path):
     out = tmp_path / "out"
 
