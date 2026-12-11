@@ -123,12 +123,12 @@ async def _settle(
 ) -> SentenceOutcome:
     sid = str(claim.get("id") or "")
     original = str(claim.get("text") or "")
-    base = dict(
-        sentence_id=sid,
-        original_text=original,
-        section=claim.get("section"),
-        verdict=verdict,
-    )
+    base: dict[str, Any] = {
+        "sentence_id": sid,
+        "original_text": original,
+        "section": claim.get("section"),
+        "verdict": verdict,
+    }
     if to_status(verdict).status == "verified":
         return SentenceOutcome(status="verified", final_text=original, **base)
     facts = build_facts(claim, session, rules)
@@ -204,7 +204,8 @@ async def verify_report(
             )
         )
     )
-    sections = out.get("sections") if isinstance(out.get("sections"), dict) else {}
+    raw_sections = out.get("sections")
+    sections: dict[str, Any] = raw_sections if isinstance(raw_sections, dict) else {}
     overview_id = (sections.get("overview") or {}).get("sentence_id")
     kept: list[dict] = []
     removed: list[dict] = list(out.get("removed") or [])
@@ -228,7 +229,8 @@ async def verify_report(
     out["claims"] = kept
     out["removed"] = removed
     out["cannot_judge"] = cannot_judge
-    meta = out.get("meta") if isinstance(out.get("meta"), dict) else {}
+    raw_meta = out.get("meta")
+    meta: dict[str, Any] = raw_meta if isinstance(raw_meta, dict) else {}
     meta["verified_by"] = VERIFIED_BY
     out["meta"] = meta
     return VerifyResult(report=out, outcomes=outcomes)

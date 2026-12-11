@@ -8,11 +8,12 @@ from types import SimpleNamespace
 
 import pytest
 
+from groundedcoach.config import Settings
 from groundedcoach.errors import GCError
+from groundedcoach.llm.client import FakeClient
 from groundedcoach.verifier.outcome import REASON_CODES
 from groundedcoach.verifier.rewrite import (
     REWRITE_PROMPT,
-    REWRITE_SCHEMA,
     Rewriter,
     build_facts,
     unknown_numbers,
@@ -97,8 +98,8 @@ def test_unknown_numbers(text, bad):
     assert unknown_numbers(text, facts) == bad
 
 
-def test_rewrite_sends_mcp_prompt_plus_facts_and_calls_llm_once():
-    client = d6b3.FakeRewriteClient(replies={d6b3.BAD_COUNT: "You completed 6 reps in this set."})
+def test_rewrite_sends_mcp_prompt_plus_facts_and_calls_llm_once(tmp_path):
+    client = d6b3.fake_llm(tmp_path, {d6b3.BAD_COUNT: "You completed 6 reps in this set."})
     prompts = FakePrompts("PROMPT-FROM-MCP v1")
     claim, verdict = _claim("s1"), _verdict("s1")
     facts = build_facts(claim, d6b3.session(), d6b3.rules())
@@ -115,34 +116,57 @@ def test_rewrite_sends_mcp_prompt_plus_facts_and_calls_llm_once():
             },
         )
     ]
-    (call,) = client.calls
-    assert call["role"] == "rewrite" and call["schema"] == REWRITE_SCHEMA
-    assert call["messages"][0] == {"role": "user", "content": "PROMPT-FROM-MCP v1"}
-    payload = json.loads(call["messages"][-1]["content"].split("\n", 1)[1])
+    ((model, messages),) = client.json_calls  # X16 FakeClient：真的送出 1 次
+    assert model == attempt.model == client.roles["rewrite"].model  # 主用一次就成功，沒走備援
+    assert messages[0] == {"role": "user", "content": "PROMPT-FROM-MCP v1"}
+    payload = json.loads(messages[-1]["content"].split("\n", 1)[1])
     assert payload["sentence"] == d6b3.BAD_COUNT and payload["facts"]["reps_counted"] == 6
+    (row,) = client.logger.read_all()  # call log 照 X16 記：用途 rewrite、格式合格
+    assert (row["role"], row["prompt_ref"], row["schema_ok"]) == ("rewrite", REWRITE_PROMPT, True)
+    assert row["session_id"] == d6b3.SESSION_ID
 
 
 @pytest.mark.parametrize(
-    ("client", "problem", "calls"),
+    ("make", "problem", "calls"),
     [
-        (None, "llm_unavailable", 0),
-        (SimpleNamespace(), "llm_unavailable", 0),  # 還沒有 achat_json 的舊 client
-        (d6b3.FakeRewriteClient(delay_s=5.0), "llm_timeout", 1),  # 驗收 5
-        (d6b3.FakeRewriteClient(error=GCError("both models failed")), "llm_error", 1),
+        (lambda tmp: None, "llm_unavailable", 0),
+        (lambda tmp: SimpleNamespace(), "llm_unavailable", 0),  # 還沒有 achat_json 的舊 client
+        (lambda tmp: d6b3.fake_llm(tmp, delay_s=5.0), "llm_timeout", 1),  # 驗收 5
+        # 主用、備援都失敗（X16 丟 GCError）
+        (lambda tmp: d6b3.fake_llm(tmp, error=GCError("upstream timed out")), "llm_error", 1),
     ],
 )
-def test_rewrite_without_working_llm_gives_no_text(client, problem, calls):
+def test_rewrite_without_working_llm_gives_no_text(tmp_path, make, problem, calls):
     attempt = asyncio.run(
-        _rewriter(client, timeout_s=0.05)(_claim("s1"), _verdict("s1"), {"reps_counted": 6})
+        _rewriter(make(tmp_path), timeout_s=0.05)(_claim("s1"), _verdict("s1"), {"reps_counted": 6})
     )
     assert (attempt.text, attempt.problem, attempt.llm_calls) == (None, problem, calls)
 
 
-def test_rewrite_without_prompt_does_not_call_llm():
+def test_rewrite_uses_x16_fallback_when_primary_fails(tmp_path):
+    """主用 Qwen 失敗時由 X16 的 client 換備援 DeepSeek；對這一站來說仍是「改寫一次」。"""
+
+    client = FakeClient(settings=Settings(runs_dir=tmp_path))
+    rs = client.roles["rewrite"]
+    assert rs.fallback_model  # 預設有備援（X16：主用 Qwen、備援 DeepSeek）
+
+    def reply(messages, model):
+        if model == rs.model:
+            return GCError("primary timed out")
+        return {"text": "You completed 6 reps in this set."}
+
+    client.json_reply = reply
+    attempt = asyncio.run(_rewriter(client)(_claim("s1"), _verdict("s1"), {}))
+    assert (attempt.text, attempt.llm_calls) == ("You completed 6 reps in this set.", 1)
+    assert attempt.model == rs.fallback_model
+    assert [m for m, _ in client.json_calls] == [rs.model, rs.fallback_model]
+
+
+def test_rewrite_without_prompt_does_not_call_llm(tmp_path):
     class Broken(FakePrompts):
         async def get_prompt(self, name, arguments=None):
             raise RuntimeError("prompt server down")
 
-    client = d6b3.FakeRewriteClient()
+    client = d6b3.fake_llm(tmp_path)
     attempt = asyncio.run(_rewriter(client, Broken())(_claim("s1"), _verdict("s1"), {}))
-    assert (attempt.text, attempt.problem, client.calls) == (None, "prompt_unavailable", [])
+    assert (attempt.text, attempt.problem, client.json_calls) == (None, "prompt_unavailable", [])

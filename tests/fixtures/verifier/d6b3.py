@@ -1,18 +1,21 @@
-"""D6b3 測試共用：一組彎舉 session、Coach 草稿（含三種注入錯句）、假的改寫 client。
+"""D6b3 測試共用：一組彎舉 session、Coach 草稿（含三種注入錯句）、改寫用的假語言模型。
 
-假 client 照 X16（ROY-665）票面的 `achat_json(messages, *, role, schema, session_id, prompt_ref,
-lang)` 介面，回的物件有 `.data`；X16 合併後可換成 llm.client.FakeClient(json_reply=...)。
+假語言模型是 X16（ROY-665）的 llm.client.FakeClient(json_reply=...)：achat_json 的格式檢查、
+重試、備援與 call log 都走真的 client 那套，只是不打網路。
 """
 
 from __future__ import annotations
 
 import asyncio
 import copy
-from dataclasses import dataclass, field
+import json
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
-from groundedcoach.config import REPO_ROOT
+from groundedcoach.config import REPO_ROOT, Settings
 from groundedcoach.counting.rules import ExerciseRules, load_exercise
+from groundedcoach.llm.client import FakeClient
 
 SESSION_ID = "demo-bicep-0001"
 
@@ -187,58 +190,88 @@ def draft() -> dict[str, Any]:
     }
 
 
-@dataclass
-class JsonReply:
-    data: dict[str, Any]
-    text: str
-    model: str = "fake"
-    call_id: str = "fake-call"
+CONTRACTS = REPO_ROOT / "contracts"
 
 
 @dataclass
-class FakeRewriteClient:
-    """replies：原句 → 改寫後的句子；沒列到的回原句（＝改不好）。delay_s>0 模擬慢。"""
+class ContractCase:
+    """合約範例（C1 步驟 2）上注入同樣三種錯句：草稿、session、次數句的錯版與改對版。"""
 
-    replies: dict[str, str] = field(default_factory=dict)
-    delay_s: float = 0.0
-    error: BaseException | None = None
-    calls: list[dict[str, Any]] = field(default_factory=list)
-    inflight: int = 0
-    max_inflight: int = 0
+    draft: dict[str, Any]
+    session: dict[str, Any]
+    bad_count: str
+    fixed_count: str
 
-    async def achat_json(
-        self,
-        messages: list[dict],
-        *,
-        role: str,
-        schema: dict,
-        session_id: str | None,
-        prompt_ref: str,
-        lang: str = "en",
-    ) -> JsonReply:
-        self.calls.append(
-            {"messages": messages, "role": role, "schema": schema, "prompt_ref": prompt_ref}
-        )
+
+def contract_case() -> ContractCase:
+    """contracts/fixtures/report/all_verified.json 注入 (a)(b)(c)；session 是合約的 bicep_curl.json
+    （D1c 假站的 session_get_session 也回這份）。"""
+    draft = json.loads(
+        (CONTRACTS / "fixtures" / "report" / "all_verified.json").read_text(encoding="utf-8")
+    )
+    session_ = json.loads(
+        (CONTRACTS / "fixtures" / "session" / "bicep_curl.json").read_text(encoding="utf-8")
+    )
+    claims = {c["id"]: c for c in draft["claims"]}
+    fixed_count = claims["s1"]["text"]
+    bad_count = fixed_count.replace("6 counted", "8 counted")
+    assert bad_count != fixed_count
+    claims["s1"]["text"] = bad_count  # (c) 次數寫錯
+    claims["s2"]["rule_id"] = "elbow_wobble"  # (a) 自編 rule_id
+    claims["s4"]["text"] = BAD_PRAISE  # (b) 第 4–6 下有旗標卻說 perfect
+    return ContractCase(draft, session_, bad_count, fixed_count)
+
+
+def original_of(messages: list[dict]) -> str:
+    """改寫請求最後一則訊息帶 `"sentence": <原句>` 的 JSON；從那裡取原句。"""
+    payload = json.loads(messages[-1]["content"].split("\n", 1)[1])
+    return payload["sentence"]
+
+
+class SlowFakeClient(FakeClient):
+    """X16 的 FakeClient，每次送出前真的 await delay_s 秒（測逾時與多句同時改寫）。"""
+
+    def __init__(self, *args: Any, delay_s: float = 0.0, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.delay_s = delay_s
+        self.inflight = 0
+        self.max_inflight = 0
+
+    async def _ajson_call(self, *args: Any, **kwargs: Any) -> Any:
         self.inflight += 1
         self.max_inflight = max(self.max_inflight, self.inflight)
         try:
-            if self.delay_s:
-                await asyncio.sleep(self.delay_s)
-            if self.error is not None:
-                raise self.error
-            original = _original_of(messages)
-            text = self.replies.get(original, original)
-            return JsonReply(data={"text": text}, text=f'{{"text": "{text}"}}')
+            await asyncio.sleep(self.delay_s)
+            return await super()._ajson_call(*args, **kwargs)
         finally:
             self.inflight -= 1
 
-    def calls_for(self, original: str) -> int:
-        return sum(_original_of(c["messages"]) == original for c in self.calls)
+
+def fake_llm(
+    runs_dir: Path,
+    replies: dict[str, str] | None = None,
+    *,
+    error: BaseException | None = None,
+    delay_s: float = 0.0,
+) -> SlowFakeClient:
+    """改寫用的假語言模型：X16 的 FakeClient（achat_json 的重試、備援、call log 走真的流程）。
+
+    replies：原句 → 改寫後的句子；沒列到的回原句（＝改不好）。error：每次送出都丟這個（例
+    GCError＝主用、備援都失敗）。call log 寫在 runs_dir。
+    """
+    replies = dict(replies or {})
+
+    def reply(messages: list[dict], model: str) -> Any:
+        if error is not None:
+            return error
+        original = original_of(messages)
+        return {"text": replies.get(original, original)}
+
+    return SlowFakeClient(
+        settings=Settings(runs_dir=Path(runs_dir)), json_reply=reply, delay_s=delay_s
+    )
 
 
-def _original_of(messages: list[dict]) -> str:
-    """改寫請求最後一則訊息帶 `"sentence": <原句>` 的 JSON；從那裡取原句。"""
-    import json
-
-    payload = json.loads(messages[-1]["content"].split("\n", 1)[1])
-    return payload["sentence"]
+def calls_for(client: FakeClient, original: str) -> int:
+    """這句原句真的送出幾次（FakeClient.json_calls，含格式重試與備援）。"""
+    return sum(original_of(messages) == original for _, messages in client.json_calls)

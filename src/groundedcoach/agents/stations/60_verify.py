@@ -90,7 +90,7 @@ class VerifyStation(Station):
             client = ctx.data["llm_client"] if "llm_client" in ctx.data else _default_client()
             if not hasattr(client, "achat_json"):
                 logger.warning(
-                    "改寫用的 client 沒有 achat_json（X16 前或沒有金鑰）：查不過的句子直接換固定句"
+                    "沒有改寫用的語言模型 client（例：沒有金鑰）：查不過的句子直接換固定句"
                 )
             rewriter = Rewriter(
                 ctx.mcp_readonly,

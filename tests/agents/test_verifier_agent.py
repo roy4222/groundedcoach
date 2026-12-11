@@ -2,7 +2,8 @@
 
 驗收 1–6、8、9 在這裡：三種注入錯句（自編 rule_id、有旗標卻說 perfect、次數寫錯）、改寫成功、
 改寫一次還不過、改寫的數字不在事實裡、語言模型逾時、提示詞來自 MCP、查核紀錄、根據率守門。
-站的測試走真的流程總管與 fastmcp.Client（in-memory），提示詞由假的 verifier server 提供。
+站的測試走真的流程總管與 fastmcp.Client（in-memory）：多數用測試裡的小 server（好改提示詞內容），
+最後一條用 D1a 的 build_main()，提示詞與 session 由 D1c 假站提供。語言模型一律是 X16 的 FakeClient。
 """
 
 from __future__ import annotations
@@ -54,9 +55,9 @@ def _shown_texts(report: dict) -> list[str]:
 # ---- verify_report（不經 MCP）----
 
 
-def test_injected_sentences_never_come_out_as_verified():
+def test_injected_sentences_never_come_out_as_verified(tmp_path):
     """驗收 1（綠）：三句都不是 verified；改寫成功的留原句。"""
-    client = d6b3.FakeRewriteClient(replies={d6b3.BAD_COUNT: FIXED_COUNT})
+    client = d6b3.fake_llm(tmp_path, {d6b3.BAD_COUNT: FIXED_COUNT})
     out = _verify(client).report
     got = _by_id(out)
     for sid, text in BAD.items():
@@ -68,9 +69,9 @@ def test_injected_sentences_never_come_out_as_verified():
     assert out["meta"]["verified_by"] == "verifier"
 
 
-def test_rewrite_that_passes_is_rewritten_and_rechecked_supported():
+def test_rewrite_that_passes_is_rewritten_and_rechecked_supported(tmp_path):
     """驗收 2：次數句改對了 → rewritten；新句再查一次是 supported。"""
-    client = d6b3.FakeRewriteClient(replies={d6b3.BAD_COUNT: FIXED_COUNT})
+    client = d6b3.fake_llm(tmp_path, {d6b3.BAD_COUNT: FIXED_COUNT})
     result = _verify(client)
     s1 = _by_id(result.report)["s1"]
     assert s1["text"] == FIXED_COUNT
@@ -87,15 +88,16 @@ def test_rewrite_that_passes_is_rewritten_and_rechecked_supported():
     assert result.report["sections"]["overview"]["sentence_id"] == "s1"
 
 
-def test_rewrite_that_still_fails_becomes_template_in_cannot_judge():
+def test_rewrite_that_still_fails_becomes_template_in_cannot_judge(tmp_path):
     """驗收 3：改寫一次還錯 → undecidable，固定句進 cannot_judge，原句離開主要建議；每句只叫 1 次。"""
-    client = d6b3.FakeRewriteClient()  # 一律回原句＝改不好
+    client = d6b3.fake_llm(tmp_path)  # X16 FakeClient，一律回原句＝改不好
     result = _verify(client)
     out = result.report
     # 次數、稱讚錯在文字本身：各叫 1 次；自編 rule_id 改文字也救不了：不叫（直接固定句）
-    calls = {sid: client.calls_for(text) for sid, text in BAD.items()}
+    calls = {sid: d6b3.calls_for(client, text) for sid, text in BAD.items()}
+    print("LLM json_calls per sentence", calls, "total", len(client.json_calls))
     assert calls == {"s1": 1, "s3": 0, "s4": 1}
-    assert len(client.calls) == 2  # s2、s5 是對的，不叫語言模型
+    assert len(client.json_calls) == 2  # s2、s5 是對的，不叫語言模型
     assert "not_fixable_by_text" in _by_id(out)["s3"]["verifier"]["reason"]
     removed = {c["id"]: c for c in out["removed"]}
     assert set(removed) == {"s3", "s4"}
@@ -124,13 +126,14 @@ def test_rewrite_that_still_fails_becomes_template_in_cannot_judge():
         assert text not in _shown_texts(out)
 
 
-def test_rewrite_with_number_not_in_facts_is_blocked():
+def test_rewrite_with_number_not_in_facts_is_blocked(tmp_path):
     """驗收 4：改寫的句子帶事實裡沒有的數字（45 秒、7 下都不在事實裡）→ 沒過，走固定句。"""
-    client = d6b3.FakeRewriteClient(
-        replies={
+    client = d6b3.fake_llm(
+        tmp_path,
+        {
             d6b3.BAD_COUNT: "You completed 6 reps; rest 45 seconds.",
             d6b3.BAD_PRAISE: "Solid effort across all 7 reps.",
-        }
+        },
     )
     result = _verify(client)
     got = _by_id(result.report)
@@ -139,11 +142,12 @@ def test_rewrite_with_number_not_in_facts_is_blocked():
     assert got["s4"]["verifier"]["status"] == "undecidable"
     assert "numbers_not_in_facts 7" in got["s4"]["verifier"]["reason"]
     assert all(o.llm_calls <= 1 for o in result.outcomes)
+    assert len(client.json_calls) == 2  # 不會因為沒過就再叫一輪
 
 
-def test_llm_timeout_goes_straight_to_template_and_report_still_comes_out():
+def test_llm_timeout_goes_straight_to_template_and_report_still_comes_out(tmp_path):
     """驗收 5：改寫逾時 → 直接固定句；多句改寫同時跑。"""
-    client = d6b3.FakeRewriteClient(delay_s=0.5)
+    client = d6b3.fake_llm(tmp_path, delay_s=0.5)
     result = _verify(client, timeout_s=0.1)
     got = _by_id(result.report)
     assert {got[s]["verifier"]["status"] for s in BAD} == {"undecidable"}
@@ -151,14 +155,14 @@ def test_llm_timeout_goes_straight_to_template_and_report_still_comes_out():
     assert client.max_inflight == 2  # s1、s4 同時改寫（asyncio），不是一句一句等
 
 
-def test_verified_report_is_left_as_is():
+def test_verified_report_is_left_as_is(tmp_path):
     report = d6b3.draft()
     report["claims"] = [c for c in report["claims"] if c["id"] in ("s2", "s5")]
     report["sections"]["to_fix"] = ["s2"]
-    client = d6b3.FakeRewriteClient()
+    client = d6b3.fake_llm(tmp_path)
     out = _verify(client, report).report
     assert [c["verifier"]["status"] for c in out["claims"]] == ["verified", "verified"]
-    assert client.calls == [] and out["removed"] == []
+    assert client.json_calls == [] and out["removed"] == []
 
 
 # ---- 60_verify 站（流程總管＋MCP）----
@@ -249,7 +253,7 @@ def test_without_verify_station_bad_sentences_reach_the_report(job):
 
 def test_verify_station_blocks_bad_sentences(job, tmp_path):
     """驗收 1（綠）＋8：接上 60_verify，三句都不是 verified；不是 verified 的各寫一列查核紀錄。"""
-    client = d6b3.FakeRewriteClient(replies={d6b3.BAD_COUNT: FIXED_COUNT})
+    client = d6b3.fake_llm(tmp_path, {d6b3.BAD_COUNT: FIXED_COUNT})
     ctx, records = job(with_verify=True, client=client)
     assert job_state(records) == "done", [r.error for r in records]
     for text in BAD.values():
@@ -273,13 +277,13 @@ def test_verify_station_blocks_bad_sentences(job, tmp_path):
     assert by_text[d6b3.BAD_RULE]["status_after_fix"] == "undecidable"
 
 
-def test_rewrite_prompt_comes_from_mcp(job):
+def test_rewrite_prompt_comes_from_mcp(job, tmp_path):
     """驗收 6：改掉 MCP 上 prompt 的內容，送給語言模型的訊息跟著變。"""
     sent = []
     for text in ("PROMPT v1", "PROMPT v2 changed"):
-        client = d6b3.FakeRewriteClient()
+        client = d6b3.fake_llm(tmp_path)
         job(with_verify=True, client=client, prompt_text=text, job_id=f"job-{len(sent)}")
-        sent.append({c["messages"][0]["content"] for c in client.calls})
+        sent.append({messages[0]["content"] for _, messages in client.json_calls})
     assert sent[0] == {f"PROMPT v1 [{c}]" for c in ("count_contradicted", "praise_contradicted")}
     assert sent[1] == {
         f"PROMPT v2 changed [{c}]" for c in ("count_contradicted", "praise_contradicted")
@@ -316,7 +320,7 @@ def test_job_fails_when_grounding_is_not_100(job, tmp_path):
     (tmp_path / "stations" / "50_coach.py").write_text(
         textwrap.dedent(UNGROUNDED_COACH), encoding="utf-8"
     )
-    ctx, records = job(with_verify=True, client=d6b3.FakeRewriteClient())
+    ctx, records = job(with_verify=True, client=d6b3.fake_llm(tmp_path))
     verify = next(r for r in records if r.name == "verify")
     assert (verify.status, verify.error_code) == ("failed", "grounding_below_100")
     assert verify.error == "grounded 0/1; ungrounded s2"  # s3 改不好已移到 removed，不算分母
@@ -325,17 +329,17 @@ def test_job_fails_when_grounding_is_not_100(job, tmp_path):
 
 def test_verify_station_skips_when_there_is_no_report(job, tmp_path):
     (tmp_path / "stations" / "50_coach.py").unlink()
-    ctx, records = job(with_verify=True, client=d6b3.FakeRewriteClient())
+    ctx, records = job(with_verify=True, client=d6b3.fake_llm(tmp_path))
     assert [(r.name, r.status) for r in records] == [("verify", "skipped")]
     assert job_state(records) == "done"
 
 
-def test_removed_next_set_sentence_takes_its_tip_with_it():
+def test_removed_next_set_sentence_takes_its_tip_with_it(tmp_path):
     """下一組建議的句子被拿掉時，next_set_tip、focus_rule_id 不留被擋的建議。"""
     report = d6b3.draft()
     s5 = report["claims"][4]
     s5["text"] = "Next set: keep your wrists straight."  # C2：手腕在彎舉看不到
-    out = _verify(d6b3.FakeRewriteClient(), report).report
+    out = _verify(d6b3.fake_llm(tmp_path), report).report
     assert "s5" in {c["id"] for c in out["removed"]}
     nxt = out["sections"]["next_set"]
     assert (nxt["sentence_id"], nxt["focus_rule_id"]) == (None, None)
@@ -388,24 +392,13 @@ def _contract_errors(report: dict) -> list[str]:
     return errors
 
 
-def test_verified_report_follows_contract():
-    import json
-
-    draft = json.loads(
-        (CONTRACTS / "fixtures" / "report" / "all_verified.json").read_text(encoding="utf-8")
-    )
-    session = json.loads(
-        (CONTRACTS / "fixtures" / "session" / "bicep_curl.json").read_text(encoding="utf-8")
-    )
-    claims = {c["id"]: c for c in draft["claims"]}
-    bad_count = claims["s1"]["text"].replace("6 counted", "8 counted")
-    claims["s1"]["text"] = bad_count  # (c) 次數寫錯
-    claims["s2"]["rule_id"] = "elbow_wobble"  # (a) 自編 rule_id
-    claims["s4"]["text"] = d6b3.BAD_PRAISE  # (b) 第 4–6 下有旗標卻說 perfect
+def test_verified_report_follows_contract(tmp_path):
+    case = d6b3.contract_case()
+    draft = case.draft
     assert _contract_errors(draft) == []  # 草稿本身照合約（verifier 欄是範例的值）
-    client = d6b3.FakeRewriteClient(replies={bad_count: claims["s1"]["text"].replace("8", "6")})
+    client = d6b3.fake_llm(tmp_path, {case.bad_count: case.fixed_count})
     rw = Rewriter(Prompts(), client, session_id=draft["session_id"], lang="en", timeout_s=2.0)
-    out = asyncio.run(verify_report(draft, session, d6b3.rules(), rewriter=rw)).report
+    out = asyncio.run(verify_report(draft, case.session, d6b3.rules(), rewriter=rw)).report
     assert _contract_errors(out) == []
     got = _by_id(out)
     assert got["s1"]["verifier"]["status"] == "rewritten"
@@ -420,3 +413,59 @@ def test_verified_report_follows_contract():
     broken["total_score"] = 80
     errors = _contract_errors(broken)
     assert any("total_score" in e for e in errors) and any("s1: original_text" in e for e in errors)
+
+
+# ---- 前置都接真的：D1a 主 server＋D1c 假站＋X16 FakeClient ----
+
+CONTRACT_COACH_STATION = COACH_STATION.replace(
+    "ctx.report.update(d6b3.draft())", "ctx.report.update(d6b3.contract_case().draft)"
+)
+
+
+def test_station_through_main_server_stubs_and_x16_fake_client(tmp_path, monkeypatch):
+    """主 server 用 D1a 的 build_main()：命名表上的 verifier_rewrite（提示詞）與 session_get_session
+    由 D1c 假站補上；語言模型是 X16 的 FakeClient。Coach 草稿是合約範例注入三種錯句。"""
+    from groundedcoach.mcp import build_main
+
+    monkeypatch.setenv("GC_RUNS_DIR", str(tmp_path / "runs"))
+    monkeypatch.setenv("GC_MCP_STUBS", "on")
+    case = d6b3.contract_case()
+    stations = tmp_path / "stations"
+    stations.mkdir()
+    (stations / "50_coach.py").write_text(textwrap.dedent(CONTRACT_COACH_STATION), encoding="utf-8")
+    (stations / "60_verify.py").write_text(VERIFY_STATION, encoding="utf-8")
+    client = d6b3.fake_llm(tmp_path, {case.bad_count: case.fixed_count})
+
+    async def main():
+        async with Client(build_main()) as mcp:
+            ctx = JobContext(
+                job_id="job-main",
+                user_id="demo-user",
+                session_id=case.draft["session_id"],
+                exercise="bicep_curl",
+                mcp=McpCaller(mcp, job_id="job-main"),
+                data={"llm_client": client},  # 不放 session：站自己經 MCP 拿
+            )
+            return ctx, await run_stations(ctx, stations_dir=stations, mode="sequential")
+
+    ctx, records = asyncio.run(main())
+    assert job_state(records) == "done", [r.error for r in records]
+    verify = next(r for r in records if r.name == "verify")
+    calls = [(c.kind, c.name) for c in verify.tool_calls]
+    assert ("tool", "session_get_session") in calls
+    assert calls.count(("prompt", "verifier_rewrite")) == 2  # 次數句、稱讚句各取一次
+    # 送給語言模型的第一則訊息就是 D1c 假站回的提示詞
+    first = sorted(messages[0]["content"] for _, messages in client.json_calls)
+    print("prompt from main server:", first[0][:80])
+    assert len(first) == 2 and all(m.startswith("[stub] verifier_rewrite") for m in first)
+    got = _by_id(ctx.report)
+    assert got["s1"]["text"] == case.fixed_count
+    assert got["s1"]["verifier"]["status"] == "rewritten"
+    assert got["s1"]["verifier"]["original_text"] == case.bad_count
+    assert got["s2"]["verifier"]["status"] == "undecidable"
+    assert got["s4"]["verifier"]["status"] == "undecidable"
+    for text in (case.bad_count, d6b3.BAD_PRAISE):
+        assert text not in _shown_texts(ctx.report)
+    assert ctx.report["meta"]["verified_by"] == "verifier"
+    assert _contract_errors(ctx.report) == []
+    assert ctx.data["grounding"].ok

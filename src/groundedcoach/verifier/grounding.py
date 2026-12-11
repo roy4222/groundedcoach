@@ -48,7 +48,8 @@ def counted(sentence: dict[str, Any]) -> bool:
 
 
 def is_grounded(sentence: dict[str, Any]) -> bool:
-    basis = sentence.get("basis") if isinstance(sentence.get("basis"), dict) else {}
+    raw_basis = sentence.get("basis")
+    basis: dict[str, Any] = raw_basis if isinstance(raw_basis, dict) else {}
     has_source = bool(sentence.get("rule_id")) or bool(basis.get("model"))
     return has_source and bool(sentence.get("evidence"))
 
