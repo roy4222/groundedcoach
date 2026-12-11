@@ -1,0 +1,34 @@
+{
+  "lang": "en",
+  "claims": [
+    {
+      "id": "r1210_trunk_swing",
+      "text": "Your torso swung on rep 1 (7.2 degrees); keep your body still and move only at the elbow.",
+      "type": "form",
+      "section": "to_fix",
+      "evidence": [
+        {
+          "rep": 1,
+          "field": "trunk_swing_deg",
+          "value": 7.2
+        }
+      ],
+      "rule_id": "trunk_swing",
+      "joint": "torso",
+      "required_view": [
+        "side",
+        "34"
+      ]
+    },
+    {
+      "id": "r1210_low_confidence",
+      "text": "Several reps were low confidence; keep your whole body in view.",
+      "type": "form",
+      "section": "to_fix",
+      "evidence": [],
+      "rule_id": "low_confidence",
+      "joint": null,
+      "required_view": null
+    }
+  ]
+}
