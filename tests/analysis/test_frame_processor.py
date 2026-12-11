@@ -203,17 +203,6 @@ def _midterm(session: dict) -> dict:
     return out
 
 
-def _registered(settings, session_id: str) -> list:
-    """analyze_video 預設掛登記的觀察者（D13 的 SetMetricsObserver 會回填「和第一下比」的 %）；
-    逐幀這邊掛同一組，兩邊的 rep row 才比得了。"""
-    rules = load_exercise("bicep_curl", settings.exercises_dir)
-    ctx = fp.AnalysisContext(
-        session_id=session_id, exercise="bicep_curl", rules=rules, counter_mode="hysteresis",
-        settings=settings, source=SOURCE,
-    )  # fmt: skip
-    return fp.load_registered(fp.OBSERVER_REGISTRY, ctx)
-
-
 def _assert_layout(session: dict) -> None:
     """期中 10 鍵在前、順序不變；後面多出的鍵（觀察者給的）只能是允許清單裡的。"""
     keys = tuple(session)
@@ -225,7 +214,7 @@ def test_frame_by_frame_equals_analyze_video(video13, fake_settings, golden):
     # 兩邊都不掛把關：登記的把關（D2d）退件是它的事，這裡只比核心等不等價
     batch = analyze_video(video13, "bicep_curl", settings=fake_settings, rep_gates=[])
 
-    proc = _processor(fake_settings, observers=_registered(fake_settings, "frame-by-frame"))
+    proc = _processor(fake_settings)
     for idx, t, rgb in iter_frames(video13):
         proc.push(rgb, idx, t)
     res = proc.finish(SOURCE, 13.0, session_id="frame-by-frame")
@@ -262,7 +251,7 @@ def test_real_video_frame_by_frame_equals_analyze_video(
     batch = analyze_video(video, "bicep_curl", settings=s, max_fps=max_fps, rep_gates=[])
 
     fps = probe(video).fps  # 和 analyze_video 建後端時用同一個 fps（平滑會用到）
-    proc = _processor(s, observers=_registered(s, "frame-by-frame"), fps=fps)
+    proc = _processor(s, fps=fps)
     n = 0
     for idx, t, rgb in iter_frames(video, max_fps=max_fps):
         proc.push(rgb, idx, t)

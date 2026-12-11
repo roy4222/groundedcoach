@@ -108,8 +108,9 @@ relative_to="<per-rep metric name>")` with no `compute`. For a left-right
 difference, use `Metric(..., compute=..., other_side_of="<per-rep metric
 name>")`: `compute` compares both sides inside the rep window and returns
 `(None, "too_few_reps")` when the other side did not do the rep in that window
-(alternating reps). The set observer then compares this rep with the latest
-counted front-view rep of the other side. Its `UNIT` must be the same as the
+(alternating reps). When the analysis core builds the rep row, it then compares
+this rep with the latest counted front-view rep of the other side (the same in
+uploads and live mode). Its `UNIT` must be the same as the
 unit of the metric it names; otherwise the analysis stops at start-up with an
 error.
 

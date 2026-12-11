@@ -85,7 +85,9 @@ def _rows(rules, reps: int = 5, view: str = "34"):
     for t, v in curl_sequence(reps, 30, 50, 170, 2.0):
         ev = rc.update(t, v, "right", feats_for("bicep_curl", v))
         if ev:
-            rows.append(build_rep_row(ev, rules, "bicep_curl", view, 0.8))
+            row = build_rep_row(ev, rules, "bicep_curl", view, 0.8)
+            rep_metrics.fill_from_history(row, rows)  # 和逐幀核心同一個順序
+            rows.append(row)
     assert len(rows) == reps
     return rows
 
@@ -441,3 +443,34 @@ def test_observer_is_built_from_analysis_context(curl_rules):
     built = [o for o in fp.load_registered(fp.OBSERVER_REGISTRY, ctx) if isinstance(o, SetMetricsObserver)]  # fmt: skip
     assert len(built) == 1 and built[0].rules is curl_rules
     assert SetMetricsObserver(curl_rules).rules is curl_rules  # 直接給 ExerciseRules 也可以
+
+
+def test_frame_by_frame_without_observers_equals_analyze_video(tmp_path):
+    """逐幀核心沒掛觀察者（即時模式的用法）和 analyze_video（上傳，掛登記的觀察者）逐下完全相同，
+    metrics 也一樣（逐幀核心的等價原則）。和第一下比的 %、交替式左右差要在核心組 rep row 時就填好，
+    不能只靠 SetMetricsObserver。寫法照 tests/vision/test_mediapipe_backend.py 的同名測試，換成假後端。"""
+    from groundedcoach.analysis.frame_processor import FrameProcessor
+    from groundedcoach.config import Settings
+    from groundedcoach.pipeline import analyze_video
+    from groundedcoach.vision.backends import make_backend
+    from groundedcoach.vision.settings import load_pose_settings
+    from groundedcoach.vision.video import iter_frames, probe
+    from tests.test_pipeline import make_synthetic_video
+
+    video = make_synthetic_video(tmp_path / "synth13.mp4", seconds=13.0)
+    s = Settings(data_dir=tmp_path, runs_dir=tmp_path / "runs", pose_model="fake")
+    batch = analyze_video(video, "bicep_curl", settings=s, rep_gates=[])
+    backend = make_backend(settings=load_pose_settings(s), fps=probe(video).fps)
+    rules = load_exercise("bicep_curl", s.exercises_dir)
+    proc = FrameProcessor("bicep_curl", rules, backend, "hysteresis", (), ())
+    try:
+        for idx, t, rgb in iter_frames(video):
+            proc.push(rgb, idx, t)
+    finally:
+        backend.close()
+    res = proc.finish(batch.session["source"], batch.session["summary"]["duration_sec"])
+    print("frame-by-frame rep 2 metrics:", res.rows[1].metrics)
+    print("analyze_video  rep 2 metrics:", batch.rows[1].metrics)
+    assert res.session["summary"]["reps_counted"] == 5
+    assert [r.to_dict() for r in res.rows] == [r.to_dict() for r in batch.rows]
+    assert res.rows[1].metrics["rom_pct_of_first"] == 100.0  # 不是 None：核心自己就填了

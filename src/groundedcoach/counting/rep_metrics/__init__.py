@@ -15,11 +15,12 @@ compute 回數字；看不到或不適用時回 `(None, 原因代碼)`。原因�
 （合約 MetricMeta.null_reason 的列舉；要新代碼先開合約變更）。
 回別的東西（字串、NaN、無限大、沒帶原因的 None）或丟例外 ⇒ 這個值存 None、原因記 compute_error，
 這一下照常產生（不讓整下失敗）。
-`Metric(relative_to="rom_deg")` 是「和這組第一下比」的百分比：不寫 compute，由 SetMetricsObserver
-在每一下進來時，用這組第一個計入（counted）而且有值的那一下當分母填值；單位固定 pct_of_first_rep。
-`Metric(other_side_of="rom_deg")` 是左右差：compute 先在這一下的視窗裡比兩側；另一側在這個視窗裡
-沒做完一下（交替式）時回 `(None, "too_few_reps")`，由 SetMetricsObserver 改拿這一下的 rom_deg
-和另一側最近一下（正面、計入）的 rom_deg 相減取絕對值；單位要和 rom_deg 一樣。
+`Metric(relative_to="rom_deg")` 是「和這組第一下比」的百分比：不寫 compute，由 fill_from_history
+（逐幀核心組 rep row 時呼叫）用這組第一個計入（counted）而且有值的那一下當分母填值；單位固定
+pct_of_first_rep。
+`Metric(other_side_of="rom_deg")` 是左右差：compute 先在這一下的視窗裡比兩側；另一手這一下沒做
+（交替式）時回 `(None, "too_few_reps")`，fill_from_history 改拿這一下的 rom_deg 和另一側最近一下
+（正面、計入）的 rom_deg 相減取絕對值；單位要和 rom_deg 一樣。
 
 compute 的參數：window＝這一下每幀的 (t_sec, feats)（RepEvent.window）；side＝這一下用哪一側
 （left／right／both）；rules＝ExerciseRules；plugin＝exercises.load_plugin 回的 ExercisePlugin（讀 concentric）；
@@ -263,7 +264,7 @@ def compute_rep_metrics(
     *,
     metrics: Sequence[Metric] | None = None,
 ) -> tuple[dict[str, float | None], dict[str, str]]:
-    """一下的全部指標 → (metrics, 每個 None 的原因)。relative_to 指標先填 None，等 SetMetricsObserver。"""
+    """一下的全部指標 → (metrics, 每個 None 的原因)。relative_to 指標先填 None，等 fill_from_history。"""
     values: dict[str, float | None] = {}
     reasons: dict[str, str] = {}
     for m in registry() if metrics is None else metrics:
@@ -275,6 +276,62 @@ def compute_rep_metrics(
         if reason is not None:
             reasons[m.name] = reason
     return values, reasons
+
+
+OTHER_SIDE = {"left": "right", "right": "left"}
+
+
+def fill_from_history(row, history: Sequence, *, metrics: Sequence[Metric] | None = None) -> None:
+    """用這一組前面的每一下（history，照順序）回填 row 的 relative_to 與 other_side_of 指標。
+
+    逐幀核心組好每一下的 rep row 後馬上呼叫（FrameProcessor._close_rep），上傳和即時走同一條路，
+    結果只看前面幾下，和有沒有掛觀察者無關。直接改 row.metrics、row.metric_reasons。
+    - relative_to：分母是這一組第一個計入（counted）而且有值（> 0）的那一下，可以是這一下自己；
+      還沒有這樣的一下 ⇒ too_few_reps；這一下自己的值是 None ⇒ 沿用它的原因。
+    - other_side_of：compute 回 too_few_reps（這個視窗裡另一手沒做，交替式）時，和另一側最近一下
+      （計入、正面）的同一個指標相減取絕對值；另一側還沒做過 ⇒ 維持 too_few_reps。
+    """
+    for m in registry() if metrics is None else metrics:
+        if m.relative_to is not None:
+            val, reason = _relative(m.relative_to, row, history)
+            row.metrics[m.name] = val
+            if reason is None:
+                row.metric_reasons.pop(m.name, None)
+            else:
+                row.metric_reasons[m.name] = reason
+        elif m.other_side_of is not None:
+            _pair_other_side(m.name, m.other_side_of, row, history)
+
+
+def _relative(base_key: str, row, history: Sequence) -> tuple[float | None, str | None]:
+    base = row.metrics.get(base_key)
+    if base is None:
+        return None, row.metric_reasons.get(base_key, COMPUTE_ERROR)
+    for r in [*history, row]:
+        first = r.metrics.get(base_key)
+        if r.counted and first is not None and first > 0:
+            return round(base / first * 100.0, ROUND_DIGITS), None
+    return None, TOO_FEW_REPS  # 還沒有計入的第一下可以當分母
+
+
+def _pair_other_side(name: str, base_key: str, row, history: Sequence) -> None:
+    if row.metrics.get(name) is not None or row.metric_reasons.get(name) != TOO_FEW_REPS:
+        return
+    mine = row.metrics.get(base_key)
+    other_side = OTHER_SIDE.get(row.side)
+    other = next(
+        (
+            r.metrics.get(base_key)
+            for r in reversed(history)
+            if r.counted and r.view == "front" and r.side == other_side
+            and r.metrics.get(base_key) is not None
+        ),
+        None,
+    )  # fmt: skip
+    if mine is None or other is None:
+        return  # 另一側還沒有做過，維持 too_few_reps
+    row.metrics[name] = round(abs(mine - other), ROUND_DIGITS)
+    row.metric_reasons.pop(name, None)
 
 
 # ---- 給指標檔用的小工具 ----

@@ -10,7 +10,7 @@
    down_then_up 時 m < mid 算一起做，up_then_down 反過來（m > mid）；其他算交替式。
 5. 一起做：比兩側極值點的角度。門檻以上那段不在視窗裡，兩側能用同一個基準比的就是極值點
    （審查 r2）。另一側的極值點在視窗頭或尾 ⇒ low_confidence。
-6. 交替式：回 too_few_reps，由 SetMetricsObserver 拿這一下的 rom_deg 和另一側最近一下（正面、計入）
+6. 交替式：回 too_few_reps，由 fill_from_history（逐幀核心組 rep row 時）拿這一下的 rom_deg 和另一側最近一下（正面、計入）
    的 rom_deg 比（other_side_of）。還沒有另一側的下 ⇒ 維持 too_few_reps（PM 同意沿用這個代碼）。
 7. 主側或另一側看不到 ⇒ low_confidence。另一側看不到時刻意不猜：分不出是一起做還是交替式。
 
@@ -76,7 +76,7 @@ def lr_diff(window, side, rules, plugin, view):
     if turn is None or other_pts is None:
         return None, LOW_CONFIDENCE
     if not other_is_doing(other_pts, turn[0], rules):
-        return None, TOO_FEW_REPS  # 交替式：交給 SetMetricsObserver 和另一側最近一下配對
+        return None, TOO_FEW_REPS  # 交替式：交給 fill_from_history 和另一側最近一下配對
     other_turn = turn_point(other_pts, rules)
     if other_turn is None:
         return None, LOW_CONFIDENCE

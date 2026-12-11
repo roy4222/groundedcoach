@@ -17,7 +17,7 @@ import pytest
 
 from groundedcoach.config import EXERCISES_DIR
 from groundedcoach.counting.features import counter_feature, frame_features
-from groundedcoach.counting.rep_metrics import compute_rep_metrics
+from groundedcoach.counting.rep_metrics import compute_rep_metrics, fill_from_history
 from groundedcoach.counting.rep_metrics.velocity import median_filter
 from groundedcoach.counting.rep_table import build_rep_row
 from groundedcoach.counting.rules import load_exercise
@@ -76,7 +76,9 @@ def _rows(rule_values: list[list[float | None]], rules, view="side", counted=Non
         w = _window(vals, t0=t)
         ok = True if counted is None else counted[i]
         ev = RepEvent(i + 1, w[0][0], w[-1][0], ok, None if ok else "low_confidence", "right", w)
-        rows.append(build_rep_row(ev, rules, "bicep_curl", view, 0.9))
+        row = build_rep_row(ev, rules, "bicep_curl", view, 0.9)
+        fill_from_history(row, rows)  # 和逐幀核心同一個順序
+        rows.append(row)
         t = w[-1][0] + ONE_FRAME
     return rows
 
@@ -211,7 +213,9 @@ def _counted_rows(frames, rules, view):
         value, side = counter_feature(f, rules)
         ev = rc.update(i / FPS, value, side, f)
         if ev:
-            rows.append(build_rep_row(ev, rules, "bicep_curl", view, 0.9))
+            row = build_rep_row(ev, rules, "bicep_curl", view, 0.9)
+            fill_from_history(row, rows)  # 和逐幀核心同一個順序
+            rows.append(row)
     return rows
 
 
@@ -553,9 +557,9 @@ def _rows_two_arms(reps, rules, exercises_dir):
                 f[f"conf_right_{j}"] = 0.9
             w.append((round(t + k / FPS, 6), f))
         ev = RepEvent(i + 1, w[0][0], w[-1][0], True, None, side, w)
-        rows.append(
-            build_rep_row(ev, rules, "toy_raise", "front", 0.9, exercises_dir=exercises_dir)
-        )
+        row = build_rep_row(ev, rules, "toy_raise", "front", 0.9, exercises_dir=exercises_dir)
+        fill_from_history(row, rows)  # 和逐幀核心同一個順序
+        rows.append(row)
         t = w[-1][0] + ONE_FRAME
     return rows
 
