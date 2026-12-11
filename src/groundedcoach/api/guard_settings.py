@@ -15,8 +15,10 @@ from pathlib import Path
 from groundedcoach.config import load_settings
 from groundedcoach.errors import GCError
 
-MB = 1024 * 1024
-DEFAULT_UPLOAD_MAX_BYTES = 95 * MB  # Cloudflare 單一請求上限 100 MB，留餘裕（Boss 12/10）
+MB = 1_000_000  # 十進位：Cloudflare 的 100 MB 與 C1c 的 Limits 都這樣算（比 MiB 嚴）
+DEFAULT_UPLOAD_MAX_BYTES = 95 * MB  # Boss 12/10：單檔 95 MB；和 D7a2 的 GET /api/limits 預設同值
+# C1c contracts/src/limits.ts：max_bytes ≤ Cloudflare 的 100,000,000 − 1,000,000（multipart 表頭）
+MAX_UPLOAD_BYTES_CAP = 99 * MB
 DEFAULT_UPLOADS_PER_MIN = 5  # Boss 12/10
 DEFAULT_CALLS_PER_MIN = 600  # 輪詢一秒一次；現場多支手機可能共用同一個對外位址
 ACCESS_LOG_NAME = "api_access.jsonl"
@@ -52,6 +54,12 @@ class GuardSettings:
         ):
             if value <= 0:
                 raise GCError(f"{name} must be a positive integer, got {value}")
+        if self.upload_max_bytes > MAX_UPLOAD_BYTES_CAP:
+            raise GCError(
+                f"GC_UPLOAD_MAX_BYTES must be at most {MAX_UPLOAD_BYTES_CAP} "
+                f"(Cloudflare's 100 MB per request minus 1 MB for multipart headers), "
+                f"got {self.upload_max_bytes}"
+            )
         for origin in self.cors_origins:
             if not origin.startswith(("https://", "http://")) or origin.endswith("/"):
                 raise GCError(

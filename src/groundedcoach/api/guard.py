@@ -324,7 +324,7 @@ def install(app) -> None:
     app.add_middleware(
         OriginCheck,
         allow_origins=s.cors_origins,
-        allow_methods=("GET", "POST", "PUT"),
+        allow_methods=("GET", "POST", "PUT", "OPTIONS"),  # C1c api.md §4
         allow_headers=("Authorization", "Content-Type"),
         expose_headers=("Retry-After", "Location"),
         max_age=600,

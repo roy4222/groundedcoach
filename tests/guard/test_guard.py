@@ -23,7 +23,7 @@ from tests.guard.conftest import (
     upload,
 )
 
-MB = 1024 * 1024
+MB = 1_000_000  # 和 guard_settings.MB 一樣用十進位
 
 
 def access_lines(runs_dir) -> list[dict]:

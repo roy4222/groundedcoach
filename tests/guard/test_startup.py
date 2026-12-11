@@ -5,12 +5,15 @@
 
 from __future__ import annotations
 
+import json
+
 import httpx
 import pytest
 
 from groundedcoach.api.app import create_app
+from groundedcoach.api.guard_settings import MAX_UPLOAD_BYTES_CAP, load_guard_settings
 from groundedcoach.api.settings import ApiSettings
-from groundedcoach.config import EXERCISES_DIR
+from groundedcoach.config import EXERCISES_DIR, REPO_ROOT
 from groundedcoach.errors import GCError
 from tests.api.conftest import ApiProcess
 from tests.guard.conftest import CODE, StubRunner, bearer, write_stub_contracts
@@ -78,6 +81,7 @@ def closed_app(tmp_path, routes_dir=None):
         ("GC_API_KEYS", " , ", "GC_API_KEYS"),
         ("GC_UPLOAD_MAX_BYTES", "95MB", "GC_UPLOAD_MAX_BYTES"),
         ("GC_UPLOAD_MAX_BYTES", "0", "GC_UPLOAD_MAX_BYTES"),
+        ("GC_UPLOAD_MAX_BYTES", "99000001", "GC_UPLOAD_MAX_BYTES"),  # 超過 C1c Limits 的上限
         ("GC_RATE_UPLOADS_PER_MIN", "-1", "GC_RATE_UPLOADS_PER_MIN"),
         ("GC_RATE_CALLS_PER_MIN", "many", "GC_RATE_CALLS_PER_MIN"),
         ("GC_CORS_ORIGINS", "*", "GC_CORS_ORIGINS"),
@@ -111,3 +115,11 @@ def test_unknown_gc_auth_value_refuses_to_start(tmp_path):
     )
     with pytest.raises(GCError, match="/api/typo.*gc_auth"):
         closed_app(tmp_path, routes_dir=d)
+
+
+def test_default_upload_limit_matches_contract_limits(tmp_path):
+    """預設上限＝C1c 的 Limits 範例（95,000,000，十進位）；前端照 GET /api/limits 擋，後端照這裡擋。"""
+    fixture = json.loads((REPO_ROOT / "contracts/fixtures/limits/default.json").read_text())
+    s = load_guard_settings(tmp_path, open=True, env={})
+    assert s.upload_max_bytes == fixture["max_bytes"] == 95_000_000
+    assert MAX_UPLOAD_BYTES_CAP == 100_000_000 - 1_000_000  # contracts/src/limits.ts

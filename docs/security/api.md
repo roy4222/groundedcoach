@@ -39,7 +39,7 @@ the code's SHA-256, never the code itself.
 
 | Check | Default | Over the limit | Variable |
 |---|---|---|---|
-| Request body size | 95 MB (99,614,720 bytes), under Cloudflare's 100 MB per request | `413 too_large`, message states the limit | `GC_UPLOAD_MAX_BYTES` |
+| Request body size | 95 MB (95,000,000 bytes; at most 99,000,000), under Cloudflare's 100 MB per request | `413 too_large`, message states the limit | `GC_UPLOAD_MAX_BYTES` |
 | Uploads (`POST /api/jobs`) per source | 5 per minute | `429 rate_limited` + `Retry-After` | `GC_RATE_UPLOADS_PER_MIN` |
 | Other `/api/` calls per source | 600 per minute | `429 rate_limited` + `Retry-After` | `GC_RATE_CALLS_PER_MIN` |
 | Wrong demo codes per source | 10 per minute | `429` for every code-protected call, including a correct code, until the window passes | fixed (`guard.WRONG_CODES_PER_MIN`) |
