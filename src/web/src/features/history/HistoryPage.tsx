@@ -30,6 +30,9 @@ function groupByDay(sessions: Session[]) {
 const fill = (template: string, vars: Record<string, number>) =>
   template.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? `{${k}}`))
 
+/** 「n 組」「n 下」：1 的時候用單數字串。 */
+const count = (n: number, many: string, one: string) => (n === 1 ? one : fill(many, { n }))
+
 /** `ex_<id>`／`err_<id>` 的短名稱；沒列到的顯示 id 本身（底線換空格）。 */
 const nameOf = (t: T, prefix: 'ex_' | 'err_', id: string) =>
   (t as Record<string, string | undefined>)[prefix + id] ?? id.replaceAll('_', ' ')
@@ -51,7 +54,7 @@ function SetRow({ s, t }: { s: Session; t: T }) {
         <span className="text-(length:--gc-text-sm) text-(--gc-muted)">
           <span data-testid="set-index">{fill(t.setIndex, { n: s.set_index })}</span>
           {' · '}
-          <span data-testid="set-reps">{s.reps_counted === 1 ? t.repsOne : fill(t.reps, { n: s.reps_counted })}</span>
+          <span data-testid="set-reps">{count(s.reps_counted, t.reps, t.repsOne)}</span>
         </span>
         {s.top_errors.length > 0 ? (
           <ul className="flex flex-wrap gap-(--gc-space-1)">
@@ -176,7 +179,7 @@ export default function HistoryPage() {
                   {formatDate(date)}
                 </time>
                 <span className="text-(length:--gc-text-sm) font-normal text-(--gc-muted)">
-                  {fill(sets.length === 1 ? t.daySummaryOne : t.daySummary, { sets: sets.length, reps })}
+                  {count(sets.length, t.sets, t.setsOne)} · {count(reps, t.reps, t.repsOne)}
                 </span>
               </h2>
               <ul className="overflow-hidden rounded-(--gc-radius) border border-(--gc-border) bg-(--gc-surface)">

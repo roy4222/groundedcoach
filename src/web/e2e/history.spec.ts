@@ -48,7 +48,7 @@ for (const user of ['demo_novice', 'demo_injured', 'demo_advanced']) {
     await expect(page.getByRole('alert')).toHaveCount(0)
 
     // 一天一區，日期新到舊；每區剛好是範例裡那天的每一組
-    const dates = [...new Set(sessions.map((s) => s.workout_date))]
+    const dates = [...new Set(sessions.map((s) => s.workout_date))].toSorted().toReversed()
     const days = page.getByTestId('history-day')
     await expect(days).toHaveCount(dates.length)
     expect(await days.locator('h2 time').evaluateAll((els) => els.map((e) => e.getAttribute('datetime')))).toEqual(dates)
@@ -56,6 +56,7 @@ for (const user of ['demo_novice', 'demo_injured', 'demo_advanced']) {
       const ids = sessions.filter((s) => s.workout_date === date).map((s) => s.session_id)
       const inDay = await days.nth(i).getByTestId('history-set').evaluateAll((els) => els.map((e) => e.dataset.sessionId))
       expect(inDay.toSorted()).toEqual(ids.toSorted())
+      await expect(days.nth(i).locator('h2')).toContainText(ids.length === 1 ? '1 set ·' : `${ids.length} sets ·`)
     }
 
     // 每一列：動作、第幾組、次數、常見錯誤（規則 id 與範例一致，且有看得懂的字）
