@@ -300,12 +300,26 @@ def visible_series(
     return pts
 
 
+def turn_point(pts: list[tuple[float, float]], rules) -> tuple[float, float] | None:
+    """計次角度的極值點 (t, 角度)：down_then_up 取最小值、up_then_down 取最大值；連續幾幀同值時
+    取那一段的中間時間。極值點在頭或尾（這一下沒有轉回來）⇒ None。"""
+    vals = [v for _, v in pts]
+    ext = (
+        min(vals) if rules.counter.get("direction", "down_then_up") != "up_then_down" else max(vals)
+    )
+    lo = hi = vals.index(ext)
+    while hi + 1 < len(vals) and vals[hi + 1] == ext:
+        hi += 1
+    if lo == 0 or hi == len(pts) - 1:
+        return None
+    return (pts[lo][0] + pts[hi][0]) / 2, ext
+
+
 def split_at_turn(pts: list[tuple[float, float]], rules, plugin):
     """以計次角度的極值點把一下切成兩段，回 (收縮段, 離心段)；兩段都含極值點。
 
-    極值點：direction 是 down_then_up 取最小值、up_then_down 取最大值；連續幾幀同值時取那一段的
-    中間時間（停在頂點的時間兩段各半）。哪一段是收縮段看外掛的 concentric（features.py 的 CONCENTRIC：decreasing／increasing）。
-    極值點在頭或尾 ⇒ None。
+    極值點見 turn_point（連續幾幀同值時取中間，停在頂點的時間兩段各半；在頭或尾 ⇒ None）。
+    哪一段是收縮段看外掛的 concentric（features.py 的 CONCENTRIC：decreasing／increasing）。
     後段只算到角度回到前段起點的那個值為止（兩幀之間內插時間）：計次視窗從角度剛離開上門檻
     開始，結尾卻多收了計次確認用的幾幀；不切掉的話，對稱的動作會量成後段比較長。
     """
@@ -316,16 +330,11 @@ def split_at_turn(pts: list[tuple[float, float]], rules, plugin):
     if concentric not in ("decreasing", "increasing"):
         raise ValueError(f"plugin concentric must be decreasing or increasing, got {concentric!r}")
     down_up = direction == "down_then_up"
-    vals = [v for _, v in pts]
-    ext = min(vals) if down_up else max(vals)
-    lo = hi = vals.index(ext)
-    while hi + 1 < len(vals) and vals[hi + 1] == ext:
-        hi += 1
-    if lo == 0 or hi == len(pts) - 1:
+    turn = turn_point(pts, rules)
+    if turn is None:
         return None
-    turn = ((pts[lo][0] + pts[hi][0]) / 2, ext)
-    first = [p for p in pts[: hi + 1] if p[0] < turn[0]] + [turn]
-    second = [turn] + [p for p in pts[lo:] if p[0] > turn[0]]
+    first = [p for p in pts if p[0] < turn[0]] + [turn]
+    second = [turn] + [p for p in pts if p[0] > turn[0]]
     second = _until_level(second, pts[0][1], rising=down_up)
     first_dir = "decreasing" if down_up else "increasing"
     return (first, second) if concentric == first_dir else (second, first)

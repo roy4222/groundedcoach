@@ -7,7 +7,9 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import math
+import random
 from types import SimpleNamespace
 
 import numpy as np
@@ -242,7 +244,7 @@ def _together(right_bottom: float, right_lag: int = 0, reps: int = 2):
 
 @pytest.mark.parametrize(
     ("right_bottom", "lag", "want"),
-    [(60.0, 0, 20.0), (80.0, 0, 40.0), (40.0, 3, 0.0)],
+    [(60.0, 0, 20.0), (80.0, 0, 40.0), (105.0, 0, 65.0), (40.0, 3, 0.0)],  # 105°：剛過開始線 110°
 )
 def test_lr_diff_together_through_rep_counter(curl_rules, right_bottom, lag, want):
     """審查 r2 必修：兩手一起做時，同一個視窗裡兩手都比，而且要用同一個基準。
@@ -259,13 +261,18 @@ def test_lr_diff_together_through_rep_counter(curl_rules, right_bottom, lag, wan
         assert abs(r.metrics["lr_diff_deg"] - want) <= 2, r.rep
 
 
-def _alternating(left_bottom: float, right_bottom: float, pairs: int = 2):
-    """交替式彎舉：左手做一下時右手垂著（170°），再換右手。每側每秒 100 度等速。"""
+def _alternating(left_bottom: float, right_bottom: float, pairs: int = 2, idle=None):
+    """交替式彎舉：左手做一下時右手垂著，再換右手。每側每秒 100 度等速。
+
+    idle(k, n)＝垂著那手在這一下第 k 幀（共 n 幀，n // 2 是做的那手的谷底）的角度；預設 170°。"""
+    idle = idle or (lambda k, n: 170.0)
     frames = [(170.0, 170.0)] * FPS
     for _ in range(pairs):
         for bottom, arm in ((left_bottom, 0), (right_bottom, 1)):
-            for v in _rep(_linear(170, bottom, 100), _linear(bottom, 170, 100)):
-                frames.append((v, 170.0) if arm == 0 else (170.0, v))
+            vals = _rep(_linear(170, bottom, 100), _linear(bottom, 170, 100))
+            for k, v in enumerate(vals):
+                rest = idle(k, len(vals))
+                frames.append((v, rest) if arm == 0 else (rest, v))
             frames += [(170.0, 170.0)] * 10
     return frames + [(170.0, 170.0)] * FPS
 
@@ -282,6 +289,70 @@ def test_lr_diff_alternating_compares_with_the_other_arms_last_rep(curl_rules, r
     assert rows[0].metric_reasons["lr_diff_deg"] == "too_few_reps"
     for r in rows[1:]:
         assert abs(r.metrics["lr_diff_deg"] - want) <= 2, r.rep
+
+
+# ---- 審查 r3／顧問建議：交替式時垂著那手的雜訊（顧問測試清單 #1–#13 見檔尾）----
+
+
+def _assert_alternating_pairs(rows, want: float, tag: str) -> None:
+    got = [(r.side, r.metrics["lr_diff_deg"], r.metric_reasons.get("lr_diff_deg")) for r in rows]
+    print(f"{tag} -> (side, lr_diff_deg, reason) {got}")
+    assert [r.side for r in rows] == ["left", "right", "left", "right"]
+    assert rows[0].metrics["lr_diff_deg"] is None
+    assert rows[0].metric_reasons["lr_diff_deg"] == "too_few_reps"  # 第一下：另一側還沒做過
+    for r in rows[1:]:
+        assert abs(r.metrics["lr_diff_deg"] - want) <= 2, r.rep
+
+
+@pytest.mark.parametrize(
+    ("tag", "idle"),
+    [
+        ("#2 one frame 140", lambda k, n: 140.0 if k == n // 2 else 170.0),
+        ("#2 three frames 148 at 160", lambda k, n: 148.0 if abs(k - n // 2) <= 1 else 160.0),
+    ],
+)
+def test_lr_diff_alternating_idle_arm_dips(curl_rules, tag, idle):
+    """#2：交替式，垂著那手在做的那手到底時掉到 exit（150°）以下 → 和乾淨的交替式一樣。"""
+    rows = _counted_rows(_alternating(40.0, 40.0, idle=idle), curl_rules, "front")
+    _observe(rows, curl_rules)
+    _assert_alternating_pairs(rows, 0.0, tag)
+
+
+def test_lr_diff_alternating_idle_arm_noise(curl_rules):
+    """#3：交替式，垂著那手每幀亂跳 160±15°（145–175），有幾幀掉到 exit（150°）以下 → 和乾淨的交替式一樣。"""
+    rng = random.Random(671)
+    idle_vals: list[float] = []
+
+    def idle(k, n):
+        idle_vals.append(160.0 + rng.uniform(-15.0, 15.0))
+        return idle_vals[-1]
+
+    frames = _alternating(40.0, 40.0, idle=idle)
+    print(
+        f"#3 idle arm: min {min(idle_vals):.1f}, below 150° in {sum(v < 150 for v in idle_vals)} frames"
+    )
+    assert min(idle_vals) < 150 < max(idle_vals)  # 前提：雜訊真的越過 exit 門檻
+    assert min(idle_vals) > 110  # 而且都還在計次的「開始一下」線（mid）以上：這手確實沒在做
+    rows = _counted_rows(frames, curl_rules, "front")
+    _observe(rows, curl_rules)
+    _assert_alternating_pairs(rows, 0.0, "#3 idle 160±15")
+
+
+def test_lr_diff_alternating_overlap_is_too_few_reps(curl_rules):
+    """#4：交替式、兩手重疊：左手回到 150° 時，右手已經降到 100° → 左手這一下 too_few_reps。
+
+    左手到底（t*）時右手還垂著；只看 t* 附近，不會被視窗尾端右手已經開始做騙到。"""
+    left = _rep(_ease(170, 40, FPS), _ease(40, 170, FPS))
+    k150 = next(i for i in range(FPS, len(left)) if left[i] >= 150)  # 左手回到 150° 的那一幀
+    start = k150 - 15  # 右手從這裡開始放，每幀 -70/15 度，到 k150 時正好 100°
+    right = [
+        170.0 if i < start else max(170.0 - (i - start) * 70.0 / 15, 60.0) for i in range(len(left))
+    ]
+    m, r = _metrics(left, curl_rules, view="front", other=right)
+    print(f"#4 overlap: right at left's 150° = {right[k150]:.1f}; lr_diff_deg={m['lr_diff_deg']} "
+          f"reason={r.get('lr_diff_deg')}")  # fmt: skip
+    assert abs(right[k150] - 100.0) < 1e-6
+    assert m["lr_diff_deg"] is None and r["lr_diff_deg"] == "too_few_reps"
 
 
 # ---- 驗收 11：速度衰退 ----
@@ -413,3 +484,113 @@ def test_set_metrics_null_when_reps_hidden(curl_rules):
     out, reasons = _observe([], curl_rules)
     assert reasons["mean_rep_sec"] == "too_few_reps"
     assert reasons["velocity_loss_pct"] == "too_few_reps"
+
+
+def test_lr_diff_together_other_arm_above_start_line_is_too_few_reps(curl_rules):
+    """#8：兩手一起做、右手只彎到 130°（沒越過計次的開始線 110°）→ too_few_reps（寫明的邊界）。
+
+    同步時右手沒有自己的一下，observer 也配不到，整組維持 too_few_reps；不會出一個錯的大數字。"""
+    rows = _counted_rows(_together(130.0), curl_rules, "front")
+    _, reasons = _observe(rows, curl_rules)
+    got = [(r.side, r.metrics["lr_diff_deg"], r.metric_reasons.get("lr_diff_deg")) for r in rows]
+    print(f"#8 together right 130° -> {got}")
+    assert len(rows) == 2
+    assert all(r.metrics["lr_diff_deg"] is None for r in rows)
+    assert reasons["lr_diff_deg"] == "too_few_reps"
+
+
+@pytest.mark.parametrize(
+    ("tag", "main_hidden", "other_hidden"),
+    [("#9 together, other arm 40% hidden", 0.0, 0.4), ("#10 main arm 40% hidden", 0.4, 0.0)],
+)
+def test_lr_diff_hidden_arm_is_low_confidence(curl_rules, tag, main_hidden, other_hidden):
+    """#9、#10：任一手看不到的幀超過 max_invisible_ratio（0.3）→ low_confidence（分不出是哪一種）。"""
+    main = _rep(_ease(170, 40, FPS), _ease(40, 170, FPS))
+    other = _rep(_ease(170, 60, FPS), _ease(60, 170, FPS))
+    m, r = _metrics(
+        _hide(main, main_hidden), curl_rules, view="front", other=_hide(other, other_hidden)
+    )
+    print(f"{tag}: lr_diff_deg={m['lr_diff_deg']} reason={r.get('lr_diff_deg')}")
+    assert m["lr_diff_deg"] is None and r["lr_diff_deg"] == "low_confidence"
+
+
+# ---- #12：先上後下（up_then_down）跑 #2、#5 的鏡像，結果要和 down_then_up 一樣 ----
+
+
+@pytest.fixture
+def toy_raise(tmp_path):
+    """先上後下的假動作：彎舉的規則與特徵複製一份，direction up_then_down、enter 150、exit 60
+    （開始線 105°），CONCENTRIC increasing。只放在暫存資料夾。"""
+    d = tmp_path / "ex" / "toy_raise"
+    d.mkdir(parents=True)
+    rules = json.loads((EXERCISES_DIR / "bicep_curl" / "rules.json").read_text("utf-8"))
+    rules["exercise"] = "toy_raise"
+    rules["counter"].update(direction="up_then_down", enter_threshold=150, exit_threshold=60)
+    (d / "rules.json").write_text(json.dumps(rules), "utf-8")
+    src = (EXERCISES_DIR / "bicep_curl" / "features.py").read_text("utf-8")
+    assert 'CONCENTRIC = "decreasing"' in src
+    (d / "features.py").write_text(
+        src.replace('CONCENTRIC = "decreasing"', 'CONCENTRIC = "increasing"')
+    )
+    return load_exercise("toy_raise", d.parent), d.parent
+
+
+def _mirror(vals):
+    """彎舉角度 a → 210 − a：休息 170° → 40°，谷底 40° → 峰頂 170°，垂手掉到 140° → 70°。"""
+    return [210.0 - v for v in vals]
+
+
+def _rows_two_arms(reps, rules, exercises_dir):
+    """reps＝[(主側, 左手序列, 右手序列)] → 直接組 RepEvent、build_rep_row（正面），時間接續。
+
+    不經過 counter_feature：side_policy min 對先上後下會挑到垂著的那手（D2c 的範圍，這張不改）。"""
+    rows, t = [], 0.0
+    for i, (side, left, right) in enumerate(reps):
+        w = []
+        for k, (lv, rv) in enumerate(zip(left, right, strict=True)):
+            f = feats_for("bicep_curl", lv, "left", elbow_angle_right=rv)
+            for j in ("shoulder", "elbow", "wrist", "hip"):
+                f[f"conf_right_{j}"] = 0.9
+            w.append((round(t + k / FPS, 6), f))
+        ev = RepEvent(i + 1, w[0][0], w[-1][0], True, None, side, w)
+        rows.append(
+            build_rep_row(ev, rules, "toy_raise", "front", 0.9, exercises_dir=exercises_dir)
+        )
+        t = w[-1][0] + ONE_FRAME
+    return rows
+
+
+def test_lr_diff_up_then_down_mirrors(toy_raise):
+    rules, ex_dir = toy_raise
+    active = _rep(_linear(170, 40, 100), _linear(40, 170, 100))
+    idle = [140.0 if k == len(active) // 2 else 170.0 for k in range(len(active))]
+    alt = [
+        ("left", _mirror(active), _mirror(idle)),
+        ("right", _mirror(idle), _mirror(active)),
+        ("left", _mirror(active), _mirror(idle)),
+        ("right", _mirror(idle), _mirror(active)),
+    ]
+    rows = _rows_two_arms(alt, rules, ex_dir)
+    _observe(rows, rules)
+    _assert_alternating_pairs(rows, 0.0, "#12 up_then_down mirror of #2")
+
+    left = _mirror(_rep(_ease(170, 40, FPS), _ease(40, 170, FPS)))
+    right = _mirror(_rep(_ease(170, 60, FPS), _ease(60, 170, FPS)))
+    rows = _rows_two_arms([("left", left, right)] * 2, rules, ex_dir)
+    _observe(rows, rules)
+    got = [r.metrics["lr_diff_deg"] for r in rows]
+    print(f"#12 up_then_down mirror of #5 -> lr_diff_deg {got}")
+    assert all(abs(v - 20.0) <= 2 for v in got)
+
+
+# ---- 顧問測試清單 #1–#13 對到的測試（審查 r3）----
+# #1  交替、乾淨              test_lr_diff_alternating_compares_with_the_other_arms_last_rep
+# #2  垂著那手一幀掉到 140°   test_lr_diff_alternating_idle_arm_dips
+# #3  垂著那手每幀亂跳        test_lr_diff_alternating_idle_arm_noise
+# #4  交替、手有重疊          test_lr_diff_alternating_overlap_is_too_few_reps
+# #5–#7 一起做 60°／80°／晚 3 幀  test_lr_diff_together_through_rep_counter
+# #8  一起做、右手只到 130°   test_lr_diff_together_other_arm_above_start_line_is_too_few_reps
+# #9、#10 看不到              test_lr_diff_hidden_arm_is_low_confidence
+# #11 側面                    test_lr_diff_front_20_deg_and_side_is_null
+# #12 先上後下的鏡像          test_lr_diff_up_then_down_mirrors
+# #13 幅度不隨下放速度變      test_rom_does_not_depend_on_lowering_speed
