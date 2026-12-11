@@ -1,0 +1,459 @@
+"""D6b5 逐下檢查清單（ROY-690）：報告的 reps[]，每一下 × 每條規則一列。
+
+驗收對照：
+  1 筆數對得上       test_one_row_per_rule_for_every_counted_rep
+  2 先紅後綠（12/10） test_rule_flagged_but_model_says_no_is_undecidable_not_fix
+  3 看不到的不亂判   test_unobservable_rule_is_undecidable_and_keeps_the_d2d_reason
+  5 句子連得到列     test_every_sentence_check_id_points_at_a_row
+  4 走一次流程不在這裡（要真的總管與 API），見票上的證據。
+
+規則和模型對不對得上，一律交給 D6b4 的裁定表（verifier/arbitration.py）；這裡不另寫裁定。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import json
+import re
+from pathlib import Path
+
+import jsonschema
+import pytest
+
+from groundedcoach.agents import JobContext, StationError
+from groundedcoach.agents.orchestrator import load_stations
+from groundedcoach.config import EXERCISES_DIR
+from groundedcoach.counting.rules import load_exercise
+from groundedcoach.verifier import arbitration
+from groundedcoach.verifier.rep_checks import build_rep_checks, rep_status
+from groundedcoach.verifier.settings import load_xcheck_settings
+
+REPO = Path(__file__).resolve().parents[2]
+CONTRACTS = REPO / "contracts"
+SESSION_EXAMPLE = CONTRACTS / "fixtures" / "session" / "bicep_curl.json"
+JUDGE_EXAMPLES = CONTRACTS / "fixtures" / "judge_result"
+REPORT_EXAMPLES = sorted((CONTRACTS / "fixtures" / "report").glob("*.json"))
+REPORT_SCHEMA = CONTRACTS / "schema" / "report.schema.json"
+CHECK_ID = re.compile(r"^r[1-9]\d*:[a-z0-9_]+$")  # 合約 report.ts 的 CheckId
+
+# D4 題目檔（questions.json）的樣子：每題對到一條規則
+QUESTIONS = {
+    "exercise": "bicep_curl",
+    "questions": [
+        {
+            "id": "q_upper_arm_swing",
+            "type": "noul",
+            "instructions": "Does the upper arm move forward or back during the curl?",
+            "maps_to_rule": "upper_arm_swing",
+        },
+        {
+            "id": "q_trunk_swing",
+            "type": "noul",
+            "instructions": "Is the torso swinging to help lift the weight?",
+            "maps_to_rule": "trunk_swing",
+        },
+        {
+            "id": "q_elbow_flare",
+            "type": "noul",
+            "instructions": "Do the elbows drift away from the body?",
+            "maps_to_rule": "elbow_flare",
+        },
+    ],
+}
+
+
+@pytest.fixture(scope="module")
+def rules():
+    return load_exercise("bicep_curl", EXERCISES_DIR)
+
+
+def _read(path: Path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _judge(rep: int, qid: str, p_true: float, **changes) -> dict:
+    """合約的 judge_result 範例（noul_ok.json）換成這一下、這一題、這個「是」的機率。"""
+    r = _read(JUDGE_EXAMPLES / "noul_ok.json")
+    r.update(
+        rep=rep,
+        question_id=qid,
+        choice="true" if p_true > 0.5 else "false",
+        probabilities={"true": p_true, "false": round(1 - p_true, 2)},
+        verdict="yes" if p_true >= 0.7 else "no" if p_true <= 0.3 else "uncertain",
+        used_frames=[f"rep{rep}_{role}" for role in ("bottom", "mid", "top")],
+    )
+    r.update(changes)
+    return r
+
+
+def _rule_check(session: dict, rep: int, rule_id: str) -> dict:
+    row = next(r for r in session["reps"] if r["rep"] == rep)
+    return next(c for c in row["rule_checks"] if c["rule_id"] == rule_id)
+
+
+def _three_reps() -> dict:
+    """固定的合成 session（3 下）：合約範例的前 3 下，再改成要測的樣子。
+
+    第 1 下：規則都沒旗標、模型都說沒有 → ok（手肘外開側拍看不到，不讓整下變灰）。
+    第 2 下：12/10 的真實案例：規則標身體晃動，模型說沒晃 → 對不上。
+    第 3 下：上臂晃動規則有旗標、模型也說有 → 要改。
+    """
+    s = _read(SESSION_EXAMPLE)
+    s["reps"] = [r for r in s["reps"] if r["rep"] <= 3]
+    s["keyframes"] = [k for k in s["keyframes"] if k["rep"] <= 3]
+    s["summary"].update(reps_counted=3, reps_rejected=0)
+    rep2 = s["reps"][1]
+    rep2.update(flags=["trunk_swing"], trunk_swing_deg=12.2)
+    _rule_check(s, 2, "trunk_swing").update(status="flagged", value=12.2, triggered_by="primary")
+    rep3 = s["reps"][2]
+    rep3["flags"] = ["upper_arm_swing"]
+    _rule_check(s, 3, "upper_arm_swing").update(status="flagged", value=38.5, triggered_by="primary")
+    return s
+
+
+def _three_rep_judges() -> dict[int, list[dict]]:
+    """40 站存的樣子（D1f）：以第幾下為鍵，每下是 judge_ask_rep 回的清單。"""
+    elbow = _read(JUDGE_EXAMPLES / "not_visible.json")
+    elbow.update(rep=1, question_id="q_elbow_flare", used_frames=["rep1_mid"])
+    return {
+        1: [_judge(1, "q_upper_arm_swing", 0.12), _judge(1, "q_trunk_swing", 0.08), elbow],
+        2: [_judge(2, "q_upper_arm_swing", 0.12), _judge(2, "q_trunk_swing", 0.08)],
+        3: [_judge(3, "q_upper_arm_swing", 0.86), _judge(3, "q_trunk_swing", 0.1)],
+    }
+
+
+def _build(session=None, rules=None, judges=None, questions=QUESTIONS):
+    return build_rep_checks(
+        _three_reps() if session is None else session,
+        load_exercise("bicep_curl", EXERCISES_DIR) if rules is None else rules,
+        _three_rep_judges() if judges is None else judges,
+        questions=questions,
+    )
+
+
+def _row(reps: list[dict], check_id: str) -> dict:
+    return next(c for r in reps for c in r["checks"] if c["check_id"] == check_id)
+
+
+# ---- 驗收 1：筆數對得上 ----------------------------------------------------------------
+
+
+def test_one_row_per_rule_for_every_counted_rep(rules):
+    reps = _build()
+    rule_ids = [fc["id"] for fc in rules.form_checks]
+    assert [r["rep"] for r in reps] == [1, 2, 3]
+    for r in reps:
+        assert [c["rule_id"] for c in r["checks"]] == rule_ids  # 照規則檔的順序
+        assert [c["check_id"] for c in r["checks"]] == [f"r{r['rep']}:{x}" for x in rule_ids]
+        assert all(CHECK_ID.match(c["check_id"]) and c["rep"] == r["rep"] for c in r["checks"])
+        assert r["status"] in ("ok", "fix", "undecidable")
+        assert r["n_issues"] == sum(c["outcome"] == "fix" for c in r["checks"])
+    assert [(r["status"], r["n_issues"]) for r in reps] == [
+        ("ok", 0),
+        ("undecidable", 0),
+        ("fix", 1),
+    ]
+
+
+def test_rejected_reps_get_no_row(rules):
+    session = _read(SESSION_EXAMPLE)  # 7 下，第 7 下 outside_set 不計入
+    reps = build_rep_checks(session, rules, [], questions=QUESTIONS)
+    assert [r["rep"] for r in reps] == [1, 2, 3, 4, 5, 6]
+    assert len(reps) == session["summary"]["reps_counted"]
+
+
+# ---- 驗收 2：先紅後綠（12/10 的真實案例）---------------------------------------------
+
+
+def test_rule_flagged_but_model_says_no_is_undecidable_not_fix():
+    row = _row(_build(), "r2:trunk_swing")
+    assert (row["rule"]["flagged"], row["rule"]["value"]) == (True, 12.2)
+    assert row["outcome"] == "undecidable"  # 不是 fix：只有規則一方說有，不能講
+    assert row["cross_check"] == {
+        "status": "disagree",
+        "reason_code": "rule_model_disagree",
+        "can_say": False,
+    }
+    assert (row["model"]["probability"], row["model"]["verdict"]) == (0.08, "no")
+
+
+# ---- 驗收 3：看不到的不亂判 -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("reason", ["view_not_supported", "joint_out_of_frame", "low_confidence"])
+def test_unobservable_rule_is_undecidable_and_keeps_the_d2d_reason(reason):
+    session = _three_reps()
+    _rule_check(session, 3, "trunk_swing").update(status="unobservable", reason=reason, value=None)
+    reps = _build(session=session)
+    for rep in (1, 2, 3):
+        row = _row(reps, f"r{rep}:elbow_flare")  # 合約範例：側拍看不到手肘外開
+        assert row["outcome"] == "undecidable"
+        assert row["rule"]["flagged"] is None
+        assert row["rule"]["null_reason"] == "view_not_supported"
+    row = _row(reps, "r3:trunk_swing")  # 模型說沒晃，規則量不到：照樣不講
+    assert row["model"]["verdict"] == "no"
+    assert row["outcome"] == "undecidable"
+    assert (row["rule"]["flagged"], row["rule"]["value"]) == (None, None)
+    assert row["rule"]["null_reason"] == reason
+
+
+# ---- 驗收 5：句子連得到列 ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("example", REPORT_EXAMPLES, ids=lambda p: p.stem)
+def test_every_sentence_check_id_points_at_a_row(example, rules):
+    report = _read(example)
+    reps = build_rep_checks(_read(SESSION_EXAMPLE), rules, [], questions=QUESTIONS)
+    ids = {c["check_id"] for r in reps for c in r["checks"]}
+    cited = [i for key in ("claims", "removed", "omitted") for s in report[key] for i in s["check_ids"]]
+    assert cited, "範例報告至少要有一句引用檢查列"
+    assert [i for i in cited if i not in ids] == []
+
+
+# ---- 裁定一律經 D6b4 的裁定表 ----------------------------------------------------------
+
+
+def test_every_row_is_decided_by_the_d6b4_table(monkeypatch, rules):
+    calls = []
+    real = arbitration.cross_check
+
+    def spy(rep, fc, *args, **kwargs):
+        calls.append((rep, fc["id"]))
+        return real(rep, fc, *args, **kwargs)
+
+    monkeypatch.setattr(arbitration, "cross_check", spy)
+    reps = _build()
+    assert sorted(calls) == sorted((r["rep"], c["rule_id"]) for r in reps for c in r["checks"])
+
+    session, judges = _three_reps(), _three_rep_judges()
+    flat = {"results": [j for rows in judges.values() for j in rows], "questions": QUESTIONS}
+    for r in reps:
+        for c, fc in zip(r["checks"], rules.form_checks, strict=True):
+            cc = real(r["rep"], fc, session, rules, flat)
+            assert c["cross_check"] == {
+                "status": cc.status,
+                "reason_code": cc.reason_code,
+                "can_say": cc.can_say,
+            }
+
+
+@pytest.mark.parametrize("example", REPORT_EXAMPLES, ids=lambda p: p.stem)
+def test_rep_status_follows_the_contract_examples(example):
+    """ok 與 undecidable 怎麼分（合約留給 D6b5 定）：照合約範例，規則量不到的列不讓整下變灰。"""
+    for r in _read(example)["reps"]:
+        assert rep_status(r["checks"]) == r["status"], f"{example.name} rep {r['rep']}"
+
+
+# ---- 每一列的內容 -----------------------------------------------------------------------
+
+
+def test_model_part_comes_from_the_matching_judge_result():
+    reps = _build()
+    s = load_xcheck_settings()
+    row = _row(reps, "r1:upper_arm_swing")
+    j = _judge(1, "q_upper_arm_swing", 0.12)
+    assert row["model"] == {
+        "provider": "unknown",  # 合約範例的 judge_result 沒帶 provider、model
+        "model": "unknown",
+        "question_id": "q_upper_arm_swing",
+        "question_text": "Does the upper arm move forward or back during the curl?",
+        "choice": "false",
+        "probabilities": j["probabilities"],
+        "probability": 0.12,  # 「是」那個答案的機率，不是 confidence
+        "threshold_yes": s.high,
+        "threshold_no": s.low,
+        "verdict": "no",
+        "judgeable": True,
+        "used_frames": j["used_frames"],
+    }
+    assert row["cross_check"]["status"] == "agree"
+    assert row["outcome"] == "ok"
+
+    fix = _row(reps, "r3:upper_arm_swing")
+    assert (fix["model"]["verdict"], fix["cross_check"]["status"], fix["outcome"]) == (
+        "yes",
+        "agree",
+        "fix",
+    )
+
+
+def test_no_question_for_a_rule_means_no_model_result_and_rule_only():
+    reps = _build()
+    for rep, outcome in ((1, "ok"), (2, "ok"), (3, "ok")):
+        row = _row(reps, f"r{rep}:eccentric_fast")  # 題庫沒有下放速度的題
+        assert row["model"] is None
+        assert row["cross_check"]["status"] == "no_model_result"
+        assert row["outcome"] == outcome
+
+
+def test_model_timeout_falls_back_to_the_rule_not_to_undecidable():
+    judges = _three_rep_judges()
+    timeout = _read(JUDGE_EXAMPLES / "timeout.json")
+    timeout.update(rep=3, question_id="q_upper_arm_swing")
+    judges[3] = [timeout, _judge(3, "q_trunk_swing", 0.1)]
+    row = _row(_build(judges=judges), "r3:upper_arm_swing")
+    assert row["model"] is None
+    assert row["cross_check"]["status"] == "no_model_result"
+    assert row["outcome"] == "fix"  # 模型掛掉時只靠規則，不全部變無法判斷
+
+
+def test_not_judgeable_model_row_is_not_visible():
+    session = _three_reps()
+    _rule_check(session, 1, "elbow_flare").update(
+        status="ok", reason=None, value=0.2, triggered_by=None
+    )
+    row = _row(_build(session=session), "r1:elbow_flare")
+    assert row["model"]["judgeable"] is False
+    assert row["model"]["verdict"] == "not_visible"
+    assert row["cross_check"]["status"] == "not_visible"
+    assert row["outcome"] == "undecidable"
+    # 規則量得到、模型看不到：這一下判不了
+    reps = _build(session=session)
+    assert reps[0]["status"] == "undecidable"
+
+
+def test_rule_part_label_unit_source_and_keyframes(rules):
+    row = _row(_build(), "r1:trunk_swing")
+    assert row["rule"] == {
+        "feature": "trunk_swing_deg",
+        "op": ">",
+        "threshold": 10,
+        "value": 4.1,
+        "unit": "deg",
+        "value_status": "proposed",
+        "flagged": False,
+        "null_reason": None,
+    }
+    assert row["label"] == "Trunk swing"
+    assert row["keyframes"] == ["rep1_bottom", "rep1_mid", "rep1_top"]
+    units = {c["rule_id"]: c["rule"]["unit"] for c in _build()[0]["checks"]}
+    assert units == {
+        "upper_arm_swing": "deg",
+        "trunk_swing": "deg",
+        "elbow_flare": "torso_len",
+        "eccentric_fast": "sec",
+    }
+
+    fc = next(f for f in rules.form_checks if f["id"] == "trunk_swing")
+    dated = copy.deepcopy(rules)
+    next(f for f in dated.form_checks if f["id"] == "trunk_swing")["source_read_at"] = "2026-10-29"
+    row = _row(_build(rules=dated), "r1:trunk_swing")
+    assert row["source"] == {"title": fc["source"], "url": fc["source"], "accessed": "2026-10-29"}
+
+
+def test_rep_without_keyframes_gets_an_empty_list():
+    session = _three_reps()
+    session["keyframes"] = [k for k in session["keyframes"] if k["rep"] != 2]
+    reps = _build(session=session)
+    assert all(c["keyframes"] == [] for c in reps[1]["checks"])
+
+
+def test_accepts_the_shapes_other_stations_store(rules):
+    """規則：ExerciseRules、rules.json、standards 的 rules 文件；judge_results：以下為鍵、清單。"""
+    want = _build()
+    raw = _read(EXERCISES_DIR / "bicep_curl" / "rules.json")
+    doc = {
+        "exercise": "bicep_curl",
+        "rules_version": raw["rules_version"],
+        "rules": [
+            {
+                "rule_id": fc["id"],
+                "feature": fc["feature"],
+                "op": fc["op"],
+                "value": fc["value"],
+                "value_status": fc["value_status"],
+                "source": {"url": fc["source"], "read_at": fc.get("source_read_at")},
+                "applicable_views": fc["required_view"],
+                "required_joints": fc["required_joints"],
+                "message": fc["message"],
+                "extra": {k: v for k, v in fc.items() if k == "or"},
+            }
+            for fc in raw["form_checks"]
+        ],
+        "unobservable": raw["unobservable"],
+    }
+    flat = [j for rows in _three_rep_judges().values() for j in rows]
+    str_keys = {str(k): v for k, v in _three_rep_judges().items()}
+    assert _build(rules=raw) == want
+    assert _build(rules=doc) == want
+    assert _build(judges=flat) == want
+    assert _build(judges=str_keys) == want
+    assert _build(judges={"results": flat}) == want
+
+
+def test_provider_and_model_come_from_the_result_or_its_wrapper():
+    judges = _three_rep_judges()
+    judges[1] = {"provider": "openrouter", "model": "typesafe/jev-1", "results": judges[1]}
+    judges[2][0]["model"] = "other/model-2"
+    reps = _build(judges=judges)
+    m1 = _row(reps, "r1:upper_arm_swing")["model"]
+    m2 = _row(reps, "r2:upper_arm_swing")["model"]
+    assert (m1["provider"], m1["model"]) == ("openrouter", "typesafe/jev-1")
+    assert (m2["provider"], m2["model"]) == ("unknown", "other/model-2")
+
+
+# ---- 合約形狀 -----------------------------------------------------------------------------
+
+
+def test_report_with_these_reps_passes_the_report_schema(rules):
+    schema = _read(REPORT_SCHEMA)
+    report = _read(CONTRACTS / "fixtures" / "report" / "rule_model_disagree.json")
+    session = _read(SESSION_EXAMPLE)
+    judges = {
+        r: [_judge(r, "q_upper_arm_swing", 0.12), _judge(r, "q_trunk_swing", 0.08)]
+        for r in range(1, 7)
+    }
+    report["reps"] = build_rep_checks(session, rules, judges, questions=QUESTIONS)
+    jsonschema.validate(report, schema)
+    assert len(report["reps"]) == report["sections"]["overview"]["reps_counted"]
+    statuses = {r["status"] for r in report["reps"]}
+    assert {"ok", "undecidable", "fix"} <= statuses
+
+
+# ---- 62 站 -------------------------------------------------------------------------------
+
+
+def _station():
+    return next(s for s in load_stations() if s.name == "rep_checks")
+
+
+def _ctx(report: dict) -> JobContext:
+    ctx = JobContext(job_id="job-690", exercise="bicep_curl")
+    ctx.data.update(
+        session=_three_reps(),
+        rules=load_exercise("bicep_curl", EXERCISES_DIR),
+        questions=QUESTIONS,
+        judge_results=_three_rep_judges(),
+    )
+    ctx.report.update(report)
+    return ctx
+
+
+def test_station_runs_after_the_verifier_and_before_the_fallback_report():
+    ls = _station()
+    assert ls.stage == 62
+    assert ls.station.display_name == "Rep checks"
+
+
+def test_station_skips_while_the_report_is_still_empty():
+    st = _station().station
+    assert st.skip_if(_ctx({})) is True
+    assert st.skip_if(_ctx({"summary": "x", "reps": []})) is False
+
+
+def test_station_writes_reps_into_the_report():
+    ctx = _ctx({"summary": "x", "reps": []})
+    asyncio.run(_station().station.run(ctx))
+    assert ctx.report["reps"] == _build()
+    assert ctx.report["summary"] == "x"  # 別段不動
+
+
+@pytest.mark.parametrize("missing", ["session", "rules"])
+def test_station_without_its_inputs_fails_loudly(missing):
+    ctx = _ctx({"summary": "x", "reps": []})
+    del ctx.data[missing]
+    with pytest.raises(StationError) as e:
+        asyncio.run(_station().station.run(ctx))
+    assert e.value.code == "missing_input"
+    assert ctx.report["reps"] == []
