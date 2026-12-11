@@ -21,6 +21,7 @@ import {
   View,
 } from "./common.ts";
 import { Stage } from "./job.ts";
+import { TriggeredBy } from "./session.ts";
 import { Choice, checkModelAnswer, JudgeVerdict, Probabilities } from "./judge.ts";
 
 /** 檢查清單一列的代號：`r<第幾下>:<rule_id>`，例 `r3:trunk_swing`。 */
@@ -128,6 +129,8 @@ export const CheckRow = z
       unit: Unit,
       value_status: ValueStatus,
       flagged: z.boolean().nullable(),
+      /** 和 session 的 rule_checks 一樣：feature、value 是主條件的；被「或」條件觸發時寫 or:<feature>。 */
+      triggered_by: TriggeredBy.nullable(),
       null_reason: Id.nullable(),
     }),
     /** 沒有問模型時是 null（例：tempo 規則、這個視角看不到）。 */
@@ -158,6 +161,15 @@ export const CheckRow = z
     keyframes: z.array(Id),
   })
   .superRefine((c, ctx) => {
+    const ru = c.rule;
+    const ruleIssue = (path: string, message: string) => ctx.addIssue({ code: "custom", path: ["rule", path], message });
+    if ((ru.flagged === true) !== (ru.triggered_by !== null))
+      ruleIssue("triggered_by", "flagged 是 true 時才有 triggered_by，其他時候填 null");
+    if (ru.value !== null && ru.flagged !== null) {
+      const hit = { ">": ru.value > ru.threshold, "<": ru.value < ru.threshold, ">=": ru.value >= ru.threshold, "<=": ru.value <= ru.threshold }[ru.op];
+      if (ru.triggered_by === "primary" && !hit) ruleIssue("value", `${ru.value} ${ru.op} ${ru.threshold} 不成立，不能寫主條件觸發`);
+      if (ru.flagged === false && hit) ruleIssue("flagged", `${ru.value} ${ru.op} ${ru.threshold} 成立，flagged 卻是 false`);
+    }
     const m = c.model;
     if (m) {
       const issue = (path: (string | number)[], message: string) => ctx.addIssue({ code: "custom", path: ["model", ...path], message });
@@ -375,5 +387,7 @@ export const fixtures: FixtureManifest = {
   "invalid/summary_not_overview_text.json": { schema: "Report", expect: "$.summary: summary 要等於概況句" },
   "invalid/next_set_tip_not_sentence.json": { schema: "Report", expect: "$.next_set_tip: next_set_tip 要等於下一組句" },
   "invalid/basis_value_not_in_rows.json": { schema: "Report", expect: "basis.rule.value 99 對不到任何一列 trunk_swing 的值" },
+  "invalid/check_flagged_without_triggered_by.json": { schema: "Report", expect: "$.reps[3].checks[1].rule.triggered_by: flagged 是 true 時才有 triggered_by" },
+  "invalid/check_primary_not_over_threshold.json": { schema: "Report", expect: "$.reps[5].checks[1].rule.value: 9.4 > 10 不成立，不能寫主條件觸發" },
   "invalid/n_reps_mismatch.json": { schema: "Report", expect: "$.claims[1].rank_reason.n_reps: n_reps 是 5，check_ids 涵蓋 3 下" },
 };

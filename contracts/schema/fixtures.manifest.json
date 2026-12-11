@@ -384,6 +384,22 @@
       "json_schema_blocks": false
     },
     {
+      "fixture": "fixtures/report/invalid/check_flagged_without_triggered_by.json",
+      "schema_file": "schema/report.schema.json",
+      "def": "Report",
+      "valid": false,
+      "expect": "$.reps[3].checks[1].rule.triggered_by: flagged 是 true 時才有 triggered_by",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/report/invalid/check_primary_not_over_threshold.json",
+      "schema_file": "schema/report.schema.json",
+      "def": "Report",
+      "valid": false,
+      "expect": "$.reps[5].checks[1].rule.value: 9.4 > 10 不成立，不能寫主條件觸發",
+      "json_schema_blocks": false
+    },
+    {
       "fixture": "fixtures/report/invalid/n_reps_mismatch.json",
       "schema_file": "schema/report.schema.json",
       "def": "Report",
