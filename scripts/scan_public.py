@@ -109,11 +109,33 @@ def load_denylist() -> list[tuple[str, re.Pattern[str]]]:
     return out
 
 
+# GitHub Actions 的 `uses: owner/repo[/path]@ref` 不是帳號@主機：只把那個 @ 換成空白，
+# owner、repo、ref 和同一行其他部分照掃。
+_GH_USES = re.compile(r"""(\buses:\s*["']?[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+)@""")
+
+# `名稱@版本號`（npm 的 workerd@1.20251210.0）也不是帳號@主機。
+# 版本號＝三段以上的數字用點連起來（X.Y.Z）；不收 -beta 這類字尾。
+# 一、兩段的數字可能是 IPv4 簡寫或整數寫法，照擋。三段的 IPv4 簡寫（a.b.c）跟
+# npm@10.9.2 這種版本號分不開，放行；真實帳號名靠 GC_SCAN_DENYLIST 擋。
+_VERSION = re.compile(r"[0-9]+(?:\.[0-9]+){2,}")
+
+
+def _is_version(host: str) -> bool:
+    """@ 後面是版本號。四段且每段都 ≤255 的長得跟 IPv4 一樣，當位址照擋（寧可多擋）。"""
+    if not _VERSION.fullmatch(host):
+        return False
+    parts = host.split(".")
+    return not (len(parts) == 4 and all(int(p) <= 255 for p in parts))
+
+
 def scan_line(text: str, patterns: list[tuple[str, re.Pattern[str]]]) -> list[str]:
+    text = _GH_USES.sub(r"\1 ", text)
     hits = []
     for name, pat in patterns:
         for m in pat.finditer(text):
-            if name == "account-or-email" and _ALLOWED_ADDR.match(m.group(0)):
+            if name == "account-or-email" and (
+                _ALLOWED_ADDR.match(m.group(0)) or _is_version(m.group(0).split("@", 1)[1])
+            ):
                 continue
             hits.append(name)
             break

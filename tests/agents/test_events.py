@@ -81,6 +81,16 @@ def test_seq_is_shared_with_events_the_api_emits_itself():
         {"phase": "end", "state": "done", "ms": 1, "name": "x"},  # name 只給 mcp_call
         {"phase": "finish", "state": "done", "ms": 1},
         {"phase": "end", "state": "pending", "ms": 1},
+        # 合約 C1 的跨欄位規則（contracts/src/job.ts 的 ProgressEvent）
+        {"phase": "end", "state": "skipped", "ms": 0, "error": {"code": "x", "message": "y"}},
+        {"phase": "end", "state": "done", "ms": 1, "error": {"code": "x", "message": "y"}},
+        {"phase": "end", "state": "failed", "ms": 1},  # failed 一定要有 error
+        {"phase": "start", "state": "done"},  # start／progress 的 state 是 running
+        {"phase": "end", "state": "running", "ms": 1},
+        {"phase": "progress", "state": "running"},  # progress 一定要有 progress
+        {"phase": "progress", "state": "running", "progress": {"current": 7, "total": 6}},
+        {"phase": "progress", "state": "running", "progress": {"current": 0.5, "total": 1}},
+        {"phase": "mcp_call", "state": "failed", "ms": 1, "kind": "tool", "name": "x", "ok": True},
     ],
 )
 def test_malformed_events_are_rejected(kwargs):
