@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import anyio
 import pytest
 from fastmcp import Client, FastMCP
 from fastmcp.exceptions import ToolError
@@ -90,6 +91,14 @@ def make_server(probe: ServerProbe) -> FastMCP:
         probe.hit("long_job", ctx)
         for i in range(1, 4):
             await ctx.report_progress(i, 3)
+        return "done"
+
+    @srv.tool(annotations={"readOnlyHint": True})
+    async def frac_job(ctx: Context) -> str:
+        """進度用小數回報（0.25／1.0），還有一則超過 total 的。"""
+        probe.hit("frac_job", ctx)
+        for p in (0.25, 0.5, 1.2):
+            await ctx.report_progress(p, 1.0)
         return "done"
 
     @srv.resource("rules://{exercise}")
@@ -168,6 +177,7 @@ class JobRun:
     events: list[dict]
     elapsed_ms: float
     ctx: JobContext
+    cancelled: bool = False  # run_stations 有把取消往外丟
 
 
 @pytest.fixture
@@ -180,9 +190,13 @@ def run_job(server: FastMCP, stations_dir: Path):
         options: dict | None = None,
         job_id: str = "job-test-1",
         cancel_after_s: float | None = None,
+        cancel_times: int = 1,
+        anyio_deadline_s: float | None = None,
         linger_s: float = 0.0,
     ) -> JobRun:
-        """cancel_after_s：過這麼久就取消整個 run_stations（模擬工作被中斷）。
+        """cancel_after_s：過這麼久就取消整個 run_stations（模擬工作被中斷）；cancel_times＝2 時
+        隔 0.05 秒再取消一次（收尾時又被取消）。anyio_deadline_s：改用 anyio 的 cancel scope 取消，
+        它在每個 await 都會重新取消（Starlette／FastAPI 底下就是這樣）。
         linger_s：run_stations 回來後再多等一下才關連線（看逾時後還在跑的站會不會再發事件）。"""
 
         async def main() -> JobRun:
@@ -199,19 +213,35 @@ def run_job(server: FastMCP, stations_dir: Path):
                 )
                 seen: list[dict] = []
                 t0 = time.perf_counter()
-                task = asyncio.create_task(
-                    run_stations(ctx, stations_dir=stations_dir, mode=mode, on_event=seen.append)
-                )
-                if cancel_after_s is not None:
-                    await asyncio.sleep(cancel_after_s)
-                    task.cancel()
-                try:
-                    records = await task
-                except asyncio.CancelledError:
-                    records = []
+
+                async def go() -> list:
+                    return await run_stations(
+                        ctx, stations_dir=stations_dir, mode=mode, on_event=seen.append
+                    )
+
+                cancelled = False
+                records: list = []
+                if anyio_deadline_s is not None:
+                    with anyio.move_on_after(anyio_deadline_s) as scope:
+                        records = await go()
+                    cancelled = scope.cancelled_caught
+                else:
+                    task = asyncio.create_task(go())
+                    if cancel_after_s is not None:
+                        await asyncio.sleep(cancel_after_s)
+                        for i in range(cancel_times):
+                            if i:
+                                await asyncio.sleep(0.05)
+                            task.cancel()
+                    try:
+                        records = await task
+                    except asyncio.CancelledError:
+                        cancelled = True
                 elapsed = (time.perf_counter() - t0) * 1000
                 await asyncio.sleep(linger_s)
-                return JobRun(records=records, events=seen, elapsed_ms=elapsed, ctx=ctx)
+                return JobRun(
+                    records=records, events=seen, elapsed_ms=elapsed, ctx=ctx, cancelled=cancelled
+                )
 
         return asyncio.run(main())
 
