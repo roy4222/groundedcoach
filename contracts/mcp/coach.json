@@ -1,0 +1,34 @@
+{
+  "namespace": "coach",
+  "description": "Coach 只放 Prompt：報告四段與下一組建議的提示詞。數字、規則代號、休息秒數由程式填，語言模型只寫句子。",
+  "tools": [],
+  "resources": [],
+  "prompts": [
+    {
+      "local_name": "report",
+      "mounted_name": "coach_report",
+      "description": "寫報告四段（這組概況、最多 3 個要改的、1 個做得好的、下一組建議）的提示詞。",
+      "params": [
+        { "name": "session_id", "type": "string", "required": true, "description": "分析結果的代號" },
+        { "name": "user_id", "type": "string", "required": true, "description": "使用者代號，用來帶背景與 policy" },
+        { "name": "lang", "type": "string", "required": false, "description": "en 或 zh；不給用後端預設" }
+      ],
+      "owner_ticket": "ROY-654",
+      "verified": false,
+      "deferred": false
+    },
+    {
+      "local_name": "next_tip",
+      "mounted_name": "coach_next_tip",
+      "description": "下一組的一句建議（休息秒數由程式給）的提示詞。",
+      "params": [
+        { "name": "session_id", "type": "string", "required": true, "description": "分析結果的代號" },
+        { "name": "user_id", "type": "string", "required": true, "description": "使用者代號" },
+        { "name": "lang", "type": "string", "required": false, "description": "en 或 zh；不給用後端預設" }
+      ],
+      "owner_ticket": "ROY-654",
+      "verified": false,
+      "deferred": false
+    }
+  ]
+}

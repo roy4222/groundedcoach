@@ -1,0 +1,53 @@
+{
+  "namespace": "vision",
+  "description": "骨架、計次、切每一下、挑關鍵幀（Pi 5）。逐幀序列只走 HTTP GET /api/sessions/{session_id}/series，不做 MCP tool。",
+  "tools": [
+    {
+      "local_name": "analyze_set",
+      "mounted_name": "vision_analyze_set",
+      "description": "分析一支影片（一組）：骨架、每下切點、角度、關鍵幀；用 D2a2 的 session 寫檔函式存檔，回傳整份 session。",
+      "params": [
+        { "name": "user_id", "type": "string", "required": true, "pattern": "^[a-z0-9_-]{3,64}$", "description": "使用者代號（C1c UserProfile 的格式）" },
+        { "name": "exercise", "type": "string", "required": true, "description": "動作 id，例 bicep_curl" },
+        { "name": "video_ref", "type": "string", "required": true, "description": "上傳後影片檔的參照（路徑），不傳影片本體" }
+      ],
+      "returns": "session",
+      "read_only": false,
+      "example": "contracts/fixtures/session/bicep_curl.json",
+      "owner_ticket": "ROY-662",
+      "verified": false,
+      "deferred": false
+    },
+    {
+      "local_name": "get_keyframes",
+      "mounted_name": "vision_get_keyframes",
+      "description": "取某一組（或其中一下）的關鍵幀參照：id、rep、role、frame_idx、t_sec、ref；不回影像本體。",
+      "params": [
+        { "name": "session_id", "type": "string", "required": true, "description": "分析結果的代號" },
+        { "name": "rep", "type": "integer", "required": false, "description": "第幾下（從 1 起）；不給就回全部" }
+      ],
+      "returns": "keyframe[]",
+      "read_only": true,
+      "example": "contracts/fixtures/session/bicep_curl.json#/keyframes",
+      "owner_ticket": "D2a3",
+      "verified": false,
+      "deferred": false
+    },
+    {
+      "local_name": "dumbbell_track",
+      "mounted_name": "vision_dumbbell_track",
+      "description": "支線 B：GPU 自訓啞鈴偵測器 → 啞鈴軌跡、每下上升與下放秒數。",
+      "params": [
+        { "name": "session_id", "type": "string", "required": true, "description": "分析結果的代號" }
+      ],
+      "returns": "track",
+      "read_only": true,
+      "example": "contracts/fixtures/series/",
+      "owner_ticket": "D10",
+      "verified": false,
+      "deferred": true
+    }
+  ],
+  "resources": [],
+  "prompts": []
+}
