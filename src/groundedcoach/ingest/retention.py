@@ -82,7 +82,13 @@ def check_root(root: Path | str | None, runs_dir: Path | str | None = None) -> P
     runs = Path(runs_dir if runs_dir is not None else load_settings().runs_dir)
     runs = runs.expanduser().resolve()
     target = Path(root).expanduser().resolve() if root is not None else runs
-    # 先紅：守門還沒寫（下一個 commit 補上）
+    for path, label in ((target, "--root"), (runs, "GC_RUNS_DIR")):
+        if path == Path(path.anchor) or path == Path.home().resolve():
+            raise RetentionError(f"{label} 是 {path}：不准清理根目錄或家目錄，一個檔都不刪")
+    if target != runs:
+        raise RetentionError(f"--root {target} 不是 runs 目錄（GC_RUNS_DIR={runs}），一個檔都不刪")
+    if not target.is_dir():
+        raise RetentionError(f"runs 目錄 {target} 不存在或不是資料夾")
     return target
 
 
