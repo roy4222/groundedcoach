@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import math
 import os
 import re
 from dataclasses import dataclass
@@ -217,7 +218,8 @@ class KeyframeObserver:
             return
         if out.value is None:
             return
-        if self._bottom is None or self._more_extreme(out.value, self._bottom.value):
+        best = None if self._bottom is None else self._bottom.value  # bottom 只收有計次值的幀
+        if best is None or self._more_extreme(out.value, best):
             self._bottom = self._thumb(rgb, out)
             self._ring.clear()
         elif "mid" in self.roles and self._ring.wants():
@@ -257,7 +259,11 @@ class KeyframeObserver:
             t_mid = (bottom.t_sec + top.t_sec) / 2.0
             return min(cands, key=lambda t: (abs(t.t_sec - t_mid), t.frame_idx))
         target = (bottom.value + top.value) / 2.0
-        return min(cands, key=lambda t: (abs(t.value - target), t.frame_idx))
+        # 緩衝裡的幀都有計次值（on_frame 先擋掉 None）；保險起見沒有值的排最後
+        return min(
+            cands,
+            key=lambda t: (math.inf if t.value is None else abs(t.value - target), t.frame_idx),
+        )
 
     def _save(self, rep: int, role: str, thumb: _Thumb) -> dict:
         kf_id = f"rep{rep}_{role}"

@@ -8,6 +8,8 @@ id 不合格、檔案不存在、解析後落在關鍵幀資料夾外（../、�
 
 from __future__ import annotations
 
+import os
+import stat
 from pathlib import Path
 
 from starlette.concurrency import run_in_threadpool
@@ -22,8 +24,16 @@ HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 
 
 def read_keyframe(path: Path) -> bytes:
-    """唯一讀檔的地方（測試用它確認被擋的請求沒有讀到檔）。檔案 200 KB 以下，一次讀完。"""
-    return path.read_bytes()
+    """唯一讀檔的地方（測試用它確認被擋的請求沒有讀到檔）。檔案 200 KB 以下，一次讀完。
+
+    resolve_keyframe 檢查完到這裡讀之間，檔案可能被換成 symlink：用 O_NOFOLLOW 開、
+    開了再確認是一般檔，不是就丟 OSError（端點回 404）。
+    """
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    with os.fdopen(fd, "rb") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            raise OSError(f"not a regular file: {path}")
+        return f.read()
 
 
 def _not_found() -> JSONResponse:
