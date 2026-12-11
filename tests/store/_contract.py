@@ -7,6 +7,7 @@ contracts_copy(dst)：複製 repo 的 contracts/（schema、fixtures、mcp、REA
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import os
 import shutil
@@ -17,6 +18,19 @@ from groundedcoach.config import REPO_ROOT
 REAL = REPO_ROOT / "contracts"
 FIXTURES = REPO_ROOT / "tests" / "fixtures"
 MIDTERM_SESSION_ID = "sample-bicep-0001"  # tests/fixtures/mcp/runs/sessions/ 的期中範例
+
+
+# 預先登記的加掛模組 → 它加的工具（掛載後的名字）。模組到了工具就是真的，還沒到由 D1c 的假站頂著。
+PLUGIN_TOOLS = {
+    "groundedcoach.store.weekly": "session_weekly_stats",  # D5b1
+    "groundedcoach.store.rest": "session_rest_advice",  # D5a3
+    "groundedcoach.store.policy": "profile_get_policy",  # D5a3
+}
+
+
+def plugin_present(module: str) -> bool:
+    """加掛模組在不在（測試照這個決定期望值，別票的模組合進來時不用改測試）。"""
+    return importlib.util.find_spec(module) is not None
 
 
 def contracts_copy(dst: Path) -> Path:

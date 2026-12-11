@@ -18,10 +18,12 @@ from groundedcoach.mcp.servers import profile as profile_server
 from groundedcoach.schema.profile import USER_PROFILE_FIELDS
 from groundedcoach.store.settings import StoreSettings
 from tests.store._contract import (
+    PLUGIN_TOOLS,
     all_files,
     contracts_copy,
     default_profile_example,
     env_for,
+    plugin_present,
     profile_example,
 )
 
@@ -78,7 +80,8 @@ def test_profile_components_are_real_and_marked(dirs):
         assert tools[name]["annotations"]["readOnlyHint"] is read_only, name
     assert tools["profile_save"]["meta"]["audit"] == "redact_args"
     assert "audit" not in tools["profile_get"]["meta"]
-    assert tools["profile_get_policy"]["meta"]["stub"] is True  # D5a3 還沒到：假站頂著
+    policy = "groundedcoach.store.policy"  # D5a3：模組到了就是真的，還沒到由假站頂著
+    assert tools[PLUGIN_TOOLS[policy]]["meta"]["stub"] is (not plugin_present(policy))
     templates = {t["uri_template"]: t for t in listed["templates"]}
     assert templates["user://profile/{user_id}"]["meta"]["stub"] is False
 
