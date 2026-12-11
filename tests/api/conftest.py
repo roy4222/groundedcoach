@@ -27,7 +27,7 @@ from groundedcoach.contracts import validate
 from tests.api import fake_report_store
 from tests.fixtures.llm.synth_video import write_synth_mp4
 
-# 子程序的入口：先裝假的報告存檔層（ROY-675 合併前），再跑 python -m groundedcoach.api 同一個 main
+# 子程序的入口：真的報告存檔層（ROY-675）不在時先裝替身，再跑 python -m groundedcoach.api 同一個 main
 LAUNCH = (
     "import sys; from tests.api.fake_report_store import install; install(); "
     "from groundedcoach.api.__main__ import main; sys.exit(main())"
@@ -81,7 +81,7 @@ def _api_open(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def report_store(monkeypatch, tmp_path):
-    """報告存檔層（ROY-675）合併前用落檔的假模組；回 GC_DATA_DIR。"""
+    """報告存檔層（ROY-675）不在時用落檔的替身，在時不蓋掉、直接用真的；回 GC_DATA_DIR。"""
     data = tmp_path / "data"
     monkeypatch.setenv("GC_DATA_DIR", str(data))
     for name, mod in fake_report_store.modules().items():
