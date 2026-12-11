@@ -1,0 +1,473 @@
+"""ROY-639 步驟 1：deploy/tunnel 的設定產生器、引導腳本、上限探針。
+
+- render.sh：只放行「主機名＋^/api/」，其餘 404；缺值或值不對就不印設定；環境檔只讀那幾個名字、不 source。
+- 有 cloudflared 才跑的實測：ingress validate 印 OK；/api/health 命中 #0、/mcp 命中 #1；
+  拿掉路徑限制後 /mcp 變成命中 #0（先紅後綠）。沒有 cloudflared 就 skip（CI 沒裝）；
+  GC_TEST_CLOUDFLARED 可以指到不在 PATH 上的執行檔。
+- wizard.sh --dry-run 什麼都不執行；互動模式沒按 y 就不跑任何會改機器的指令。
+- probe_limits.sh 從回應內容分出是 Cloudflare 擋的還是後端擋的。
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+from groundedcoach.config import REPO_ROOT
+
+TUNNEL = REPO_ROOT / "deploy" / "tunnel"
+RENDER = TUNNEL / "render.sh"
+WIZARD = TUNNEL / "wizard.sh"
+PROBE = TUNNEL / "probe_limits.sh"
+HOST = "gc.example.com"
+TID = "11111111-2222-3333-4444-555555555555"
+OUR_VARS = (
+    "GC_PUBLIC_HOST",
+    "GC_TUNNEL_ID",
+    "GC_TUNNEL_NAME",
+    "GC_TUNNEL_CREDENTIALS",
+    "GC_TUNNEL_PROTOCOL",
+    "GC_PORT",
+    "GC_API_PORT",
+    "GC_DEPLOY_ROOT",
+    "GC_PROBE_TIMEOUT",
+)
+
+
+def _env(tmp_path: Path, **extra: str) -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if k not in OUR_VARS}
+    env["HOME"] = str(tmp_path / "home")
+    env.update(extra)
+    return env
+
+
+def _run(script: Path, *args: str, env: dict[str, str], stdin: str = "", cwd: Path | None = None):
+    return subprocess.run(
+        ["bash", str(script), *args],
+        env=env,
+        input=stdin,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        cwd=cwd,
+    )
+
+
+def _render(tmp_path: Path, *args: str, **extra: str):
+    base = {"GC_PUBLIC_HOST": HOST, "GC_TUNNEL_ID": TID}
+    base.update(extra)
+    return _run(RENDER, *args, env=_env(tmp_path, **{k: v for k, v in base.items() if v}))
+
+
+def _config_lines(stdout: str) -> list[str]:
+    return [ln for ln in stdout.splitlines() if ln and not ln.startswith("#")]
+
+
+# ---------------------------------------------------------------- render.sh
+
+
+def test_render_only_api_path_reaches_backend(tmp_path: Path):
+    r = _render(tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert _config_lines(r.stdout) == [
+        f"tunnel: {TID}",
+        f"credentials-file: {tmp_path / 'home' / '.cloudflared' / (TID + '.json')}",
+        "ingress:",
+        f"  - hostname: {HOST}",
+        "    path: ^/api/",
+        "    service: http://127.0.0.1:8080",
+        "  - service: http_status:404",
+    ]
+    assert "credentials file not there yet" in r.stderr  # 提醒，但不擋 validate
+
+
+def test_render_port_protocol_credentials_and_case(tmp_path: Path):
+    creds = tmp_path / "c.json"
+    creds.write_text("{}")
+    r = _render(
+        tmp_path,
+        GC_PUBLIC_HOST="GC.Example.COM",
+        GC_TUNNEL_ID=TID.upper(),
+        GC_API_PORT="9000",
+        GC_TUNNEL_PROTOCOL="http2",
+        GC_TUNNEL_CREDENTIALS=str(creds),
+    )
+    assert r.returncode == 0, r.stderr
+    lines = _config_lines(r.stdout)
+    assert f"tunnel: {TID}" in lines
+    assert f"credentials-file: {creds}" in lines
+    assert "protocol: http2" in lines
+    assert f"  - hostname: {HOST}" in lines
+    assert "    service: http://127.0.0.1:9000" in lines
+    assert r.stderr == ""
+
+
+@pytest.mark.parametrize(
+    "extra, needle",
+    [
+        ({"GC_PUBLIC_HOST": ""}, "GC_PUBLIC_HOST is not set"),
+        ({"GC_TUNNEL_ID": ""}, "GC_TUNNEL_ID is not set"),
+        ({"GC_PUBLIC_HOST": "https://gc.example.com"}, "plain hostname"),
+        ({"GC_PUBLIC_HOST": "gc.example.com/api"}, "plain hostname"),
+        ({"GC_PUBLIC_HOST": "gc.example.com:443"}, "plain hostname"),
+        ({"GC_PUBLIC_HOST": "*.example.com"}, "plain hostname"),
+        ({"GC_PUBLIC_HOST": "localhost"}, "plain hostname"),
+        ({"GC_TUNNEL_ID": "gc-pi"}, "tunnel UUID"),
+        ({"GC_PORT": "8080", "GC_API_PORT": "9000"}, "disagree"),
+        ({"GC_PORT": "0"}, "1-65535"),
+        ({"GC_PORT": "70000"}, "1-65535"),
+        ({"GC_TUNNEL_PROTOCOL": "h3"}, "auto, http2 or quic"),
+        ({"GC_TUNNEL_CREDENTIALS": "relative.json"}, "absolute path"),
+        ({"GC_TUNNEL_CREDENTIALS": "/x y.json"}, "absolute path"),
+    ],
+)
+def test_render_refuses_bad_input_and_prints_no_config(tmp_path: Path, extra, needle):
+    r = _render(tmp_path, **extra)
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert r.stdout == ""
+    assert needle in r.stderr
+
+
+def test_render_env_file_reads_only_its_names_and_never_sources(tmp_path: Path):
+    marker = tmp_path / "sourced"
+    secret = "zz-" + "not-a-real-value-" * 2
+    env_file = tmp_path / "host.env"
+    env_file.write_text(
+        f"OPENROUTER_API_KEY={secret}\n"
+        f"touch {marker}\n"
+        f"GC_API_KEYS=$(touch {marker})\n"
+        f"export GC_TUNNEL_ID='{TID}'\n"
+        f'GC_PUBLIC_HOST="api.example.org"\r\n'
+        "GC_PORT=9100\n"
+    )
+    r = _run(RENDER, "--env-file", str(env_file), env=_env(tmp_path))
+    assert r.returncode == 0, r.stderr
+    lines = _config_lines(r.stdout)
+    assert f"tunnel: {TID}" in lines
+    assert "  - hostname: api.example.org" in lines
+    assert "    service: http://127.0.0.1:9100" in lines
+    assert secret not in r.stdout + r.stderr
+    assert not marker.exists()
+
+    # 環境變數優先於檔案
+    r = _run(RENDER, "--env-file", str(env_file), env=_env(tmp_path, GC_PUBLIC_HOST=HOST))
+    assert r.returncode == 0, r.stderr
+    assert f"  - hostname: {HOST}" in _config_lines(r.stdout)
+
+    r = _run(RENDER, "--env-file", str(tmp_path / "missing.env"), env=_env(tmp_path))
+    assert r.returncode == 2 and r.stdout == ""
+
+
+def test_render_stops_when_template_loses_the_path_rule(tmp_path: Path):
+    copy = tmp_path / "tunnel"
+    shutil.copytree(TUNNEL, copy)
+    tpl = copy / "config.example.yml"
+    tpl.write_text("".join(ln for ln in tpl.read_text().splitlines(True) if "path:" not in ln))
+    env = _env(tmp_path, GC_PUBLIC_HOST=HOST, GC_TUNNEL_ID=TID)
+    r = _run(copy / "render.sh", env=env)
+    assert r.returncode == 3, r.stdout + r.stderr
+    assert r.stdout == ""
+
+
+def test_example_has_placeholders_only_and_the_two_rules():
+    lines = [
+        ln
+        for ln in (TUNNEL / "config.example.yml").read_text().splitlines()
+        if ln and not ln.startswith("#")
+    ]
+    assert lines == [
+        "tunnel: 00000000-0000-0000-0000-000000000000",
+        "credentials-file: /etc/cloudflared/00000000-0000-0000-0000-000000000000.json",
+        "ingress:",
+        "  - hostname: gc.example.com",
+        "    path: ^/api/",
+        "    service: http://127.0.0.1:8080",
+        "  - service: http_status:404",
+    ]
+
+
+def test_service_template_has_placeholders_and_no_install_side_effects():
+    text = (TUNNEL / "cloudflared-gc.service.example").read_text()
+    for ph in ("__GC_USER__", "__GC_DEPLOY_ROOT__", "__GC_CLOUDFLARED__"):
+        assert ph in text
+    exec_start = next(ln for ln in text.splitlines() if ln.startswith("ExecStart="))
+    assert "--no-autoupdate" in exec_start
+    assert "__GC_DEPLOY_ROOT__/tunnel/config.yml tunnel run" in exec_start
+
+
+# ------------------------------------------------------- cloudflared 實測（有才跑）
+
+
+def _cloudflared() -> str:
+    path = os.environ.get("GC_TEST_CLOUDFLARED") or shutil.which("cloudflared")
+    if not path:
+        pytest.skip("cloudflared not installed (set GC_TEST_CLOUDFLARED to its path to run this)")
+    return path
+
+
+def _matched(cf: str, cfg: Path, url: str) -> str:
+    r = subprocess.run(
+        [cf, "tunnel", "--config", str(cfg), "ingress", "rule", url],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert r.returncode == 0, r.stderr  # 不管命中哪條都是 0，所以要看文字
+    line = next(ln for ln in r.stdout.splitlines() if ln.startswith("Matched rule #"))
+    return line.removeprefix("Matched rule ")
+
+
+def test_cloudflared_only_api_matches_backend_red_without_path(tmp_path: Path):
+    cf = _cloudflared()
+    r = _render(tmp_path, GC_TUNNEL_PROTOCOL="http2")
+    assert r.returncode == 0, r.stderr
+    cfg = tmp_path / "config.yml"
+    cfg.write_text(r.stdout)
+
+    v = subprocess.run(
+        [cf, "tunnel", "--config", str(cfg), "ingress", "validate"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert v.returncode == 0, v.stdout + v.stderr
+    assert "OK" in v.stdout.splitlines()
+
+    assert _matched(cf, cfg, f"https://{HOST}/api/health") == "#0"
+    assert _matched(cf, cfg, f"https://{HOST}/api/jobs/abc/events?after=3") == "#0"
+    for url in (
+        f"https://{HOST}/mcp",
+        f"https://{HOST}/mcp/",
+        f"https://{HOST}/apix",
+        f"https://{HOST}/api",
+        f"https://{HOST}/",
+        f"https://{HOST}/API/health",
+        "https://other.example.com/api/health",
+    ):
+        assert _matched(cf, cfg, url) == "#1", url
+
+    # 先紅：拿掉路徑限制，/mcp 就會進後端
+    nopath = tmp_path / "nopath.yml"
+    nopath.write_text("".join(ln for ln in cfg.read_text().splitlines(True) if "path:" not in ln))
+    assert _matched(cf, nopath, f"https://{HOST}/mcp") == "#0"
+
+
+# ------------------------------------------------------------------ wizard.sh
+
+DANGEROUS = (
+    "cloudflared",
+    "sudo",
+    "systemctl",
+    "dpkg",
+    "curl",
+    "tee",
+    "mkdir",
+    "mv",
+    "getent",
+    "timeout",
+    "python3",
+    "kill",
+    "journalctl",
+)
+
+
+def _stub_bin(tmp_path: Path, fail: tuple[str, ...] = ()) -> tuple[Path, Path]:
+    """每個 DANGEROUS 指令換成只記一行的替身；fail 裡的回 1，其他回 0。"""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "calls.log"
+    for name in DANGEROUS:
+        rc = 1 if name in fail else 0
+        stub = bin_dir / name
+        stub.write_text(f'#!/usr/bin/env bash\necho "{name} $*" >> "{log}"\nexit {rc}\n')
+        stub.chmod(0o755)
+    return bin_dir, log
+
+
+def _wizard_env(tmp_path: Path, bin_dir: Path, **extra: str) -> dict[str, str]:
+    env = _env(tmp_path, GC_DEPLOY_ROOT=str(tmp_path / "root"), **extra)
+    env["PATH"] = f"{bin_dir}:{env['PATH']}"
+    (tmp_path / "home").mkdir(exist_ok=True)
+    return env
+
+
+def test_wizard_dry_run_prints_every_step_and_runs_nothing(tmp_path: Path):
+    bin_dir, log = _stub_bin(tmp_path)
+    r = _run(WIZARD, "--dry-run", env=_wizard_env(tmp_path, bin_dir), stdin="y\n" * 50)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert r.stderr == ""
+    assert not log.exists(), log.read_text()  # 一個指令都沒跑
+    assert list((tmp_path / "home").iterdir()) == []
+    assert not (tmp_path / "root").exists()
+
+    out = r.stdout
+    assert "DRY RUN" in out and "Dry run done: nothing was executed." in out
+    steps = out.split("== Step ")[1:]
+    assert len(steps) == 12
+    for n, block in enumerate(steps, start=1):
+        assert block.startswith(f"{n}/12: ")
+        assert "Confirm" in block and "Expect:" in block and "If it fails:" in block
+    for needle in (
+        "cloudflared tunnel login",
+        'cloudflared tunnel create "$GC_TUNNEL_NAME"',
+        "ingress validate",
+        "Matched rule #0",
+        "Matched rule #1",
+        "cloudflared tunnel route dns",
+        "--pidfile",
+        "probe_limits.sh",
+        "systemctl enable --now cloudflared-gc.service",
+        "region1.v2.argotunnel.com/7844",
+        "GC_TUNNEL_PROTOCOL=http2",
+    ):
+        assert needle in out, needle
+
+
+def test_wizard_interactive_quit_runs_only_the_read_only_check(tmp_path: Path):
+    bin_dir, log = _stub_bin(tmp_path, fail=("curl",))
+    env = _wizard_env(tmp_path, bin_dir, GC_PUBLIC_HOST=HOST)
+    r = _run(WIZARD, env=env, stdin="q\n")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "stopped at step 1/12" in r.stdout
+    calls = log.read_text().splitlines()
+    assert calls == ["curl -fsS http://127.0.0.1:8080/api/health"]
+
+
+def test_wizard_interactive_skipping_never_changes_the_machine(tmp_path: Path):
+    bin_dir, log = _stub_bin(tmp_path, fail=("curl", "cloudflared", "getent", "timeout"))
+    env = _wizard_env(tmp_path, bin_dir, GC_PUBLIC_HOST=HOST)
+    r = _run(WIZARD, env=env, stdin="s\n" * 40)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "you skipped step(s): 1 2 3 4 5 6 7 8 9 10 11 12" in r.stdout
+    calls = log.read_text().splitlines() if log.exists() else []
+    # 只有唯讀的檢查：版本、列 tunnel、health；沒有 sudo、安裝、登入、建立、DNS、systemd
+    for call in calls:
+        assert call.split()[0] in ("curl", "cloudflared", "timeout", "getent", "python3"), call
+        assert not call.startswith(("cloudflared tunnel login", "cloudflared tunnel create")), call
+        assert "route dns" not in call and " run" not in call, call
+    assert not (tmp_path / "root").exists()
+
+
+def test_wizard_failed_command_is_never_confirmed_by_its_check(tmp_path: Path):
+    # 第 2 步：cloudflared --version 先失敗（還沒裝）→ 按 y → 下載的檔不存在、sha256sum 失敗
+    # → 不能再跑檢查來「確認」，也不能走到 sudo dpkg。
+    bin_dir, log = _stub_bin(tmp_path, fail=("cloudflared",))
+    env = _wizard_env(tmp_path, bin_dir, GC_PUBLIC_HOST="GC.Example.com", TMPDIR=str(tmp_path))
+    r = _run(WIZARD, env=env, stdin="y\nq\n")
+    assert r.returncode == 1, r.stdout + r.stderr
+    step2 = r.stdout.split("== Step 2/12")[1]
+    assert "the command failed" in step2 and "not confirmed" in step2
+    assert "-> OK" not in step2
+    calls = log.read_text().splitlines()
+    assert calls.count("cloudflared --version") == 1  # 只有事前檢查那一次
+    assert not any(c.startswith(("sudo", "dpkg -i")) for c in calls), calls
+    assert 'GC_PUBLIC_HOST="gc.example.com"' in r.stdout  # 環境變數的大寫也轉小寫
+
+
+def test_wizard_rejects_unknown_option(tmp_path: Path):
+    r = _run(WIZARD, "--yes", env=_env(tmp_path))
+    assert r.returncode == 2
+
+
+# ------------------------------------------------------------ probe_limits.sh
+
+
+class _Handler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):  # 測試不印存取紀錄
+        pass
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        self.rfile.read(n)
+        if self.path == "/backend":
+            code, ctype = 413, "application/json"
+            body = json.dumps({"error": {"code": "too_large", "message": "max 95 MB"}})
+        elif self.path == "/edge":
+            code, ctype = 413, "text/html"
+            body = "<html><head><title>413 Request Entity Too Large</title></head>"
+            body += "<body><center>cloudflare</center></body></html>"
+        elif self.path == "/passes":
+            code, ctype = 401, "application/json"
+            body = json.dumps({"error": {"code": "unauthorized", "message": "demo code"}})
+        elif self.path == "/bad-form":
+            code, ctype = 400, "application/json"
+            body = json.dumps({"error": {"code": "bad_request", "message": "exercise"}})
+        elif self.path == "/accepted":
+            code, ctype, body = 202, "application/json", json.dumps({"job_id": "j1"})
+        elif self.path == "/tunnel-down":
+            code, ctype = 530, "text/html"
+            body = "<html><body>Error 1033 Cloudflare Tunnel error</body></html>"
+        else:
+            code, ctype, body = 500, "text/plain", "oops"
+        data = body.encode()
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.wfile.write(data)
+
+
+@pytest.fixture
+def upload_server():
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}"
+    srv.shutdown()
+    srv.server_close()
+
+
+@pytest.mark.parametrize(
+    "path, status, blocked_by",
+    [
+        ("/backend", "413", "backend"),
+        ("/edge", "413", "cloudflare"),
+        ("/passes", "401", "none"),
+        ("/bad-form", "400", "none"),  # 過了大小上限，被別的規則擋：不算後端擋大小
+        ("/accepted", "202", "none"),
+        ("/tunnel-down", "530", "unknown"),  # Cloudflare 的錯，但不是大小上限
+        ("/other", "500", "unknown"),
+    ],
+)
+def test_probe_names_who_blocked(tmp_path: Path, upload_server, path, status, blocked_by):
+    tmpdir = tmp_path / "t"
+    tmpdir.mkdir()
+    env = _env(tmp_path, TMPDIR=str(tmpdir))
+    r = _run(PROBE, "--url", upload_server + path, "--size-mb", "1", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    lines = r.stdout.splitlines()
+    assert f"status={status}" in lines
+    assert "size_mb=1" in lines
+    assert lines[-1] == f"blocked_by={blocked_by}"
+    assert list(tmpdir.iterdir()) == []  # 暫存檔清掉了
+
+
+def test_probe_without_answer_exits_3(tmp_path: Path):
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    r = _run(
+        PROBE, "--url", f"http://127.0.0.1:{port}/api/jobs", "--size-mb", "1", env=_env(tmp_path)
+    )
+    assert r.returncode == 3, r.stdout + r.stderr
+    assert r.stdout.splitlines()[-1] == "blocked_by=unknown"
+
+
+def test_probe_needs_a_target(tmp_path: Path):
+    r = _run(PROBE, env=_env(tmp_path))
+    assert r.returncode == 2
+    assert "GC_PUBLIC_HOST" in r.stderr
+    r = _run(PROBE, "--size-mb", "0", "--url", "http://127.0.0.1:1/x", env=_env(tmp_path))
+    assert r.returncode == 2
