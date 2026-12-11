@@ -1,0 +1,39 @@
+{
+  "id": "bicep_curl",
+  "name": {"en": "Dumbbell Biceps Curl", "zh": "啞鈴二頭彎舉"},
+  "status": "available",
+  "camera": {
+    "views": ["side", "34"],
+    "must_include": ["head", "hips", "feet"],
+    "tips": {
+      "en": "Stand side-on or at about 45° to the phone. Prop it up at about waist height and step back until you are in frame from head to feet.",
+      "zh": "側身或斜 45 度對著手機。手機架在約腰的高度，往後退到頭到腳都入鏡。"
+    }
+  },
+  "cues": [
+    {
+      "en": "Stand tall with feet hip-width apart, core braced, shoulders down and back.",
+      "zh": "雙腳與髖同寬站直，核心收緊，肩膀下沉往後。"
+    },
+    {
+      "en": "Keep your elbows close to your sides. Only the elbow bends; the upper arm stays still.",
+      "zh": "手肘貼近身體兩側，只有手肘彎曲，上臂不動。"
+    },
+    {
+      "en": "Curl the dumbbells up toward your shoulders and keep your chest still.",
+      "zh": "把啞鈴往肩膀方向彎舉上來，胸口保持不動。"
+    },
+    {
+      "en": "Lower slowly and under control until your arms are straight.",
+      "zh": "慢慢、有控制地放下，直到手臂伸直。"
+    }
+  ],
+  "common_errors": [
+    {"rule_id": "upper_arm_swing", "label": {"en": "Upper arm swinging", "zh": "上臂前後晃動"}},
+    {"rule_id": "trunk_swing", "label": {"en": "Swinging the body", "zh": "身體擺動借力"}},
+    {"rule_id": "elbow_flare", "label": {"en": "Elbows drifting out", "zh": "手肘往外飄"}},
+    {"rule_id": "eccentric_fast", "label": {"en": "Lowering too fast", "zh": "下放太快"}}
+  ],
+  "rest_sec_by_level": {"beginner": 90, "intermediate": 75, "advanced": 60},
+  "motion_id": "bicep_curl"
+}
