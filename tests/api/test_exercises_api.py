@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 import builtins
-import importlib.util
 import io
 import json
 import shutil
@@ -43,13 +42,6 @@ CATALOG_KEYS = {
     "rest_sec_by_level",
     "motion_id",
 }
-
-
-def _has_audit_middleware() -> bool:
-    try:
-        return importlib.util.find_spec("groundedcoach.mcp.middleware.audit") is not None
-    except ModuleNotFoundError:
-        return False
 
 
 def _read_json(path: Path):
@@ -324,24 +316,20 @@ def test_api_process_serves_catalog_and_standards(api_process):
     assert r.json()["exercise"] == "bicep_curl"
 
 
-@pytest.mark.xfail(
-    not _has_audit_middleware(),
-    reason="稽核由主 MCP 的 middleware 寫（ROY-663 步驟 2），還沒合併",
-    strict=True,
-)
 def test_standards_read_is_in_mcp_audit(api_process, tmp_path):
-    """驗收 2：runs/mcp_audit.jsonl 有一列讀 gc://standards/rules/bicep_curl（經過 MCP 的證明）。"""
+    """驗收 2：runs/mcp_audit.jsonl 有一列讀 gc://standards/rules/bicep_curl（經過 MCP 的證明）。
+
+    稽核列由主 MCP 的 middleware 寫（ROY-663 步驟 2）：resource 的 name 是掛載後的完整 URI。
+    """
     r = httpx.get(api_process.url + "/api/exercises/bicep_curl/standards", timeout=30)
     assert r.status_code == 200, r.text
     audit = tmp_path / "runs" / "mcp_audit.jsonl"
     rows = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
-    hits = [
-        row
-        for row in rows
-        if row.get("kind") == "resource" and RULES_URI in json.dumps(row, ensure_ascii=False)
-    ]
-    assert hits, rows
-    assert hits[-1]["ok"] is True
+    hits = [row for row in rows if row["kind"] == "resource" and row["name"] == RULES_URI]
+    assert len(hits) == 1, rows
+    assert hits[0]["namespace"] == "standards"
+    assert hits[0]["ok"] is True
+    assert hits[0]["job_id"] is None  # API 的讀取不屬於任何分析工作
 
 
 # ---- catalog.json 的內容（彎舉）與 catalog.load -------------------------------------------
