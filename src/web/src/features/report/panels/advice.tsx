@@ -51,12 +51,21 @@ export function groundingOf(s: Sentence): Grounding {
 const chip =
   'inline-flex min-h-8 items-center rounded-(--gc-radius) border border-(--gc-border) bg-(--gc-bg) px-(--gc-space-2) font-mono text-(length:--gc-text-xs) text-(--gc-accent) underline-offset-2 hover:underline'
 
-const allChecks = (report: Report) => report.reps.flatMap((r) => r.checks)
-const ruleLabelIn = (report: Report, id: string) => allChecks(report).find((c) => c.rule_id === id)?.label ?? id
+/** 規則 id → 檢查清單上的名稱（同一份報告只建一次）；沒有那條規則的列就顯示 id。 */
+const labelCache = new WeakMap<Report, Map<string, string>>()
+function ruleLabelIn(report: Report, id: string): string {
+  let labels = labelCache.get(report)
+  if (!labels) {
+    labels = new Map()
+    for (const c of report.reps.flatMap((r) => r.checks)) if (!labels.has(c.rule_id)) labels.set(c.rule_id, c.label)
+    labelCache.set(report, labels)
+  }
+  return labels.get(id) ?? id
+}
 
 /** 點了連到檢查清單的那一列：切到那一下、捲過去並標亮。 */
 function goCheck(ctx: PanelProps['ctx'], id: string) {
-  const c = allChecks(ctx.report!).find((x) => x.check_id === id)
+  const c = ctx.report!.reps.flatMap((r) => r.checks).find((x) => x.check_id === id)
   if (!c) return
   ctx.playhead.selectRep(c.rep)
   focusCheck(id)
@@ -122,11 +131,18 @@ function SentenceItem({ s, ctx }: { s: Sentence; ctx: PanelProps['ctx'] }) {
   )
 }
 
+type Omitted = Report['omitted'][number]
+
+/** 嚴重度低於這個程度設的最低嚴重度（才是「小問題」）；超過要改的上限的不是小問題，只是名額滿了。 */
+const isMinor = (o: Omitted) => o.reason === 'below_min_severity'
+
 /**
- * 其他小問題：檢查清單標了要改、但沒寫進「要改的」那幾條（報告的 omitted：程度設的最低嚴重度以下、或超過要改的上限）。
+ * 檢查清單標了要改、但沒寫進「要改的」那幾條（報告的 omitted），分兩組：
+ * - minor：程度設的最低嚴重度以下 →「其他小問題」；
+ * - more：超過要改的上限（或不認得的原因）→「其他也要改的」。
  * 不是 AI 說出口的句子，所以沒有查核標記；每條連到它在檢查清單的列，讓清單和建議對得起來。
  */
-function OmittedList({ ctx }: { ctx: PanelProps['ctx'] }) {
+function OmittedList({ ctx, kind, items }: { ctx: PanelProps['ctx']; kind: 'minor' | 'more'; items: Omitted[] }) {
   const t = useStrings(strings)
   const ct = useStrings(checklistStrings)
   const report = ctx.report!
@@ -134,11 +150,12 @@ function OmittedList({ ctx }: { ctx: PanelProps['ctx'] }) {
     const key = `omitted_${code}`
     return key in t ? t[key as keyof typeof t] : fill(ct.reason_generic, { code })
   }
+  if (!items.length) return null
   return (
-    <div data-omitted className="mt-(--gc-space-2) flex flex-col">
-      <h4 className="text-(length:--gc-text-xs) font-semibold text-(--gc-muted)">{t.omittedTitle}</h4>
+    <div data-omitted={kind} className="mt-(--gc-space-2) flex flex-col">
+      <h4 className="text-(length:--gc-text-xs) font-semibold text-(--gc-muted)">{kind === 'minor' ? t.omittedMinor : t.omittedMore}</h4>
       <ul className="flex flex-col divide-y divide-(--gc-border)">
-        {report.omitted.map((o, i) => (
+        {items.map((o, i) => (
           <li key={`${o.rule_id}-${i}`} data-omitted-rule={o.rule_id} className="flex flex-col gap-(--gc-space-1) py-(--gc-space-2)">
             <p className="font-medium">{ruleLabelIn(report, o.rule_id)}</p>
             <p data-omitted-reason className="text-(length:--gc-text-xs) text-(--gc-muted)">
@@ -171,7 +188,8 @@ const EMPTY: Record<SectionKey, keyof typeof strings.en | null> = {
 /**
  * AI 建議：固定四段（這組概況、要改的、做得好的、下一組＋休息秒數），照報告的 sections 排。
  * 每句旁邊是查核標記與連到檢查清單的小標籤；休息秒數直接顯示程式填的 rest_sec。不給總分。
- * 「要改的」下面另列沒寫進建議的其他小問題（omitted），這時要改的是空的也不說「沒有要改的」。
+ * 「要改的」下面另列沒寫進建議的項目（omitted）。這時要改的是空的也不說「沒有要改的」：
+ * 都是小問題就說「沒有大問題要改」；有名額滿了沒寫進去的，就不放空白說明，直接列出來。
  */
 function Advice({ ctx }: PanelProps) {
   const t = useStrings(strings)
@@ -184,8 +202,10 @@ function Advice({ ctx }: PanelProps) {
       <h2 className="text-(length:--gc-text-sm) font-semibold">{t.title}</h2>
       {Section.options.map((key) => {
         const sentences = sentenceIds(report.sections, key).flatMap((id) => byId.get(id) ?? [])
-        const minor = key === 'to_fix' && report.omitted.length > 0
-        const empty = minor ? 'emptyToFixMajor' : EMPTY[key]
+        const omitted = key === 'to_fix' ? report.omitted : []
+        const minor = omitted.filter(isMinor)
+        const more = omitted.filter((o) => !isMinor(o))
+        const empty = more.length ? null : minor.length ? 'emptyToFixMajor' : EMPTY[key]
         return (
           <section key={key} data-advice-section={key} className="flex flex-col">
             <h3 className="text-(length:--gc-text-xs) font-semibold text-(--gc-muted)">{t[`section_${key}`]}</h3>
@@ -198,7 +218,8 @@ function Advice({ ctx }: PanelProps) {
             ) : (
               empty && <p className="py-(--gc-space-1) text-(length:--gc-text-sm) text-(--gc-muted)">{t[empty]}</p>
             )}
-            {minor && <OmittedList ctx={ctx} />}
+            <OmittedList ctx={ctx} kind="more" items={more} />
+            <OmittedList ctx={ctx} kind="minor" items={minor} />
             {key === 'next_set' && (
               <p data-rest className="mt-(--gc-space-1) flex flex-col text-(length:--gc-text-sm)">
                 <span data-rest-sec={next.rest_sec ?? ''} className="font-semibold tabular-nums">
