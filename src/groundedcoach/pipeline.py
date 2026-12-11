@@ -84,7 +84,7 @@ def analyze_video(
     *,
     settings: Settings,
     counter_mode: CounterMode = "hysteresis",
-    backend=None,
+    backend: PoseBackend | None = None,
     rules: ExerciseRules | None = None,
     max_fps: float | None = None,
     observers: Sequence | None = None,
