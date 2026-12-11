@@ -22,6 +22,7 @@ from groundedcoach.counting.session import build_session
 from groundedcoach.errors import GCError
 from groundedcoach.pipeline import analyze_video, make_pose_model
 from groundedcoach.schema import (
+    REP_ROW_FIELDS,
     SESSION_EXTRA_FIELDS,
     SESSION_FIELDS,
     SESSION_MEDIA_FIELDS,
@@ -188,9 +189,18 @@ def _processor(settings, observers=(), rep_gates=(), fps: float = 30.0) -> Frame
     )
 
 
+def _rep18(row) -> dict:
+    """一下的期中 18 欄（基準檔只有這些）。D13 起接在後面的新欄（metrics）先確認位置再拿掉，另外測。"""
+    d = row.to_dict() if hasattr(row, "to_dict") else dict(row)
+    assert list(d)[18 : len(REP_ROW_FIELDS)] == list(REP_ROW_FIELDS[18:])  # D2d 證據值接在後面
+    return {k: d[k] for k in REP_ROW_FIELDS[:18]}
+
+
 def _midterm(session: dict) -> dict:
-    """這張負責的期中 10 鍵（去 session_id、perf）。別的模組掛上去多出的鍵不比。"""
-    return {k: session[k] for k in SESSION_FIELDS if k not in ("session_id", "perf")}
+    """這張負責的期中 10 鍵（去 session_id、perf）。別的模組掛上去多出的鍵不比；每一下只比期中 18 欄。"""
+    out = {k: session[k] for k in SESSION_FIELDS if k not in ("session_id", "perf")}
+    out["reps"] = [_rep18(r) for r in out["reps"]]
+    return out
 
 
 def _assert_layout(session: dict) -> None:
@@ -214,7 +224,7 @@ def test_frame_by_frame_equals_analyze_video(video13, fake_settings, golden):
     assert key == [(r.rep, r.counted, r.t_start, r.t_end, r.flags) for r in batch.rows]
     assert [r.to_dict() for r in res.rows] == [r.to_dict() for r in batch.rows]
     # 和期中程式產的基準檔逐下相同（起訖時間、flags、每個量測值），不是自己比自己
-    assert [r.to_dict() for r in res.rows] == golden["reps"]
+    assert [_rep18(r) for r in res.rows] == golden["reps"]
     assert _midterm(res.session) == golden == _midterm(batch.session)
     assert list(_midterm(batch.session)) == list(golden)  # 鍵的順序也一樣
     _assert_layout(batch.session)
@@ -269,9 +279,9 @@ def test_live_push_gives_each_rep_row_without_finish(fake_settings, golden):
         assert out.frame_idx == i and out.state in ("TOP", "ATTEMPT", "BOTTOM", "PAUSED")
         if out.rep is not None:
             assert out.event is not None and out.rep.t_end == round(i / 30.0, 3)
-            got.append(out.rep.to_dict())
+            got.append(_rep18(out.rep))
     assert got == golden["reps"]
-    assert [r.to_dict() for r in proc.rows] == golden["reps"]
+    assert [_rep18(r) for r in proc.rows] == golden["reps"]
 
 
 def test_push_after_finish_is_an_error(fake_settings):
@@ -539,7 +549,7 @@ def test_plugins_come_from_settings_exercises_dir(video13, tmp_path, monkeypatch
         data_dir=tmp_path, runs_dir=tmp_path / "runs", pose_model="fake", exercises_dir=ex_dir
     )
     res = analyze_video(video13, "bicep_curl", settings=s, rep_gates=[])
-    assert [r.to_dict() for r in res.rows] == golden["reps"]
+    assert [_rep18(r) for r in res.rows] == golden["reps"]
 
 
 # 存檔那一站要補的（PM 12/11 回覆：分析核心不補）。值是合約允許的最小值，只為了驗核心自己產的部分
@@ -555,12 +565,12 @@ PERSIST_FILLS = {
     "series_ref": None,
     "media": {"video_url": None, "expires_at": None},
 }
-REP_FILLS = {"metrics": {}, "rule_checks": []}  # 每下的指標（D13）與規則檢查（D2d 步驟 2）
+REP_FILLS = {"metrics": {}}  # 每下的指標（D13）；rule_checks 與頂層證據值 D2d 已經產了
 
 
 def test_core_output_fits_contract_once_persist_fills_the_rest(video13, fake_settings):
-    """核心產的部分（期中 10 鍵、perf 5 欄、source.type=upload、每下 18 欄）都合合約；
-    缺的只有存檔那一站補的頂層鍵與每下的 metrics／rule_checks。"""
+    """核心產的部分（期中 10 鍵、perf 5 欄、source.type=upload、每下 18 欄＋rule_checks＋頂層證據值）
+    都合合約；缺的只有存檔那一站補的頂層鍵與每下的 metrics。"""
     import jsonschema
 
     s = analyze_video(

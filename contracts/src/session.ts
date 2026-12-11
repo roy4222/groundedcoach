@@ -1,5 +1,6 @@
 /**
- * 一組訓練（session）：期中 10 鍵＋期末新鍵；每一下（RepRow）：期中 18 欄＋metrics、rule_checks。
+ * 一組訓練（session）：期中 10 鍵＋期末新鍵；每一下（RepRow）：期中 18 欄＋metrics、rule_checks，
+ * 後面可以再接規則條件用到的特徵值（頂層，數字或 null；PM 12/11，見 RepRow）。
  * 期中欄位只增不改（`schema/rep.py`、`schema/session.py`）；新鍵一律接在期中鍵後面。
  */
 import { z } from "zod";
@@ -75,6 +76,9 @@ export const RepRow = z
     metrics: NumTable,
     rule_checks: z.array(RuleCheck),
   })
+  // 規則條件（主要＋or）用到的特徵值放在頂層，名字＝特徵名（例 upper_arm_range_deg）。
+  // 證據只認頂層的純量（D6a、查核 C5），所以多的頂層欄位只收數字或 null（PM 12/11，ROY-687）
+  .catchall(z.number().nullable())
   .refine((r) => r.t_start <= r.t_end, { path: ["t_end"], message: "t_end 不能早於 t_start" })
   .meta({ id: "rep_row" });
 
@@ -211,9 +215,19 @@ export const endpoints: Endpoint[] = [
     status: 200,
     response: null,
     fixtures: [],
-    note: "回 JPEG；keyframe_id＝keyframes[].id",
+    content_type: "image/*",
+    note: "回 JPEG（mock 回 SVG 占位圖）；keyframe_id＝keyframes[].id",
   },
-  { method: "GET", path: "/api/sessions/{session_id}/video", status: 200, response: null, fixtures: [], note: "選配；回影片" },
+  {
+    method: "GET",
+    path: "/api/sessions/{session_id}/video",
+    status: 200,
+    response: null,
+    fixtures: [],
+    content_type: "video/*",
+    optional: true,
+    note: "回影片，要支援 Range（iPhone Safari 要 206）",
+  },
 ];
 
 export const fixtures: FixtureManifest = {

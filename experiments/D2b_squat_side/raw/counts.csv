@@ -1,0 +1,19 @@
+video,exercise,backend,model_pose,frames,policy_before,counted_before,rejected_before,sides_before,policy_after,counted_after,rejected_after,sides_after
+bicep_curl_front_alternating_amandaking_yt-owqeyGCYUlE.mp4,bicep_curl,mediapipe,mediapipe_full,901,min,11,2,left:7 right:4,min,11,2,left:7 right:4
+bicep_curl_front_alternating_amandaking_yt-owqeyGCYUlE.mp4,bicep_curl,movenet,movenet_thunder,901,min,12,1,left:6 right:6,min,12,1,left:6 right:6
+bicep_curl_front_half_full_isohold_emily_yt-4FVoeYP6ywM.mp4,bicep_curl,mediapipe,mediapipe_full,1871,min,2,2,left:2,min,2,2,left:2
+bicep_curl_front_half_full_isohold_emily_yt-4FVoeYP6ywM.mp4,bicep_curl,movenet,movenet_thunder,1871,min,3,1,left:3,min,3,1,left:3
+bicep_curl_front_alternating_fitnessyard_yt-U86brJSUk2o.mp4,bicep_curl,mediapipe,mediapipe_full,637,min,8,0,left:4 right:4,min,8,0,left:4 right:4
+bicep_curl_front_alternating_fitnessyard_yt-U86brJSUk2o.mp4,bicep_curl,movenet,movenet_thunder,637,min,6,1,left:3 right:3,min,6,1,left:3 right:3
+bicep_curl_34side_dumbbell_kimmerle_yt-P8MNX2ocp2U.mp4,bicep_curl,mediapipe,mediapipe_full,841,min,10,0,right:10,min,10,0,right:10
+bicep_curl_34side_dumbbell_kimmerle_yt-P8MNX2ocp2U.mp4,bicep_curl,movenet,movenet_thunder,841,min,10,0,left:1 right:9,min,10,0,left:1 right:9
+bicep_curl_34side_hammer_kimmerle_yt-tAQBdzlCMyU.mp4,bicep_curl,mediapipe,mediapipe_full,718,min,9,0,right:9,min,9,0,right:9
+bicep_curl_34side_hammer_kimmerle_yt-tAQBdzlCMyU.mp4,bicep_curl,movenet,movenet_thunder,718,min,9,0,left:4 right:5,min,9,0,left:4 right:5
+squat_side_bodyweight_barbelllogic_yt-OnPFvBJ1YmQ.mp4,squat,mediapipe,mediapipe_full,1367,best,3,0,right:3,deepest,7,1,left:5 right:2
+squat_side_bodyweight_barbelllogic_yt-OnPFvBJ1YmQ.mp4,squat,movenet,movenet_thunder,1367,best,11,3,left:9 right:2,deepest,7,1,left:5 right:2
+squat_side_air_squat_coachmisch_yt-aznbQpkS2Wc.mp4,squat,mediapipe,mediapipe_full,409,best,3,0,left:3,deepest,2,1,right:2
+squat_side_air_squat_coachmisch_yt-aznbQpkS2Wc.mp4,squat,movenet,movenet_thunder,409,best,3,0,left:3,deepest,2,1,right:2
+squat_34front_bodyweight_kimmerle_yt-zawXRtyOTuA.mp4,squat,mediapipe,mediapipe_full,763,best,10,0,right:10,deepest,10,0,left:10
+squat_34front_bodyweight_kimmerle_yt-zawXRtyOTuA.mp4,squat,movenet,movenet_thunder,763,best,10,0,right:10,deepest,10,0,left:10
+squat_34front_air_squat_sandburg_yt-_cejdPlc4qw.mp4,squat,mediapipe,mediapipe_full,1326,best,26,0,right:26,deepest,26,0,right:26
+squat_34front_air_squat_sandburg_yt-_cejdPlc4qw.mp4,squat,movenet,movenet_thunder,1326,best,25,1,left:21 right:4,deepest,25,1,left:18 right:7

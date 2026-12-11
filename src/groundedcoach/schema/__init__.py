@@ -6,10 +6,20 @@
 """
 
 from groundedcoach.schema.coach import (
+    BASIS_KINDS,
+    CANNOT_JUDGE_CODES,
     CLAIM_FIELDS,
     COACH_OUTPUT_FIELDS,
+    ERROR_CODES,
     EVIDENCE_FIELDS,
+    OMIT_REASONS,
+    REPORT_FIELDS,
+    SECTIONS,
+    SENTENCE_FIELDS,
+    SEVERITIES,
+    Certainty,
     ClaimType,
+    Section,
     Verdict,
 )
 from groundedcoach.schema.exercise import (
@@ -61,6 +71,17 @@ __all__ = [
     "COACH_OUTPUT_FIELDS",
     "CLAIM_FIELDS",
     "EVIDENCE_FIELDS",
+    # coach：期末報告四段（D6a）
+    "Section",
+    "SECTIONS",
+    "SENTENCE_FIELDS",
+    "Certainty",
+    "BASIS_KINDS",
+    "SEVERITIES",
+    "REPORT_FIELDS",
+    "CANNOT_JUDGE_CODES",
+    "OMIT_REASONS",
+    "ERROR_CODES",
     # vlog
     "VLOG_FIELDS",
     "ERROR_TYPES",

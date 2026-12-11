@@ -1,0 +1,10 @@
+video,exercise,t_start,t_end,true_reps,annotator,notes
+bicep_curl_front_alternating_amandaking_yt-owqeyGCYUlE.mp4,bicep_curl,,,13,Claude（AI判斷）,AI判斷：左右手交替，一手算一下。20.0 秒起重播 0.0–17.6 秒的同一段畫面，重播段照算；37.0 秒開始的那下被片尾切掉，不算
+bicep_curl_front_half_full_isohold_emily_yt-4FVoeYP6ywM.mp4,bicep_curl,,,4,Claude（AI判斷）,AI判斷：雙手同時。每下在 90° 和頂點各停幾秒（第 1 下約 18 秒、第 2 下約 8 秒），停留中沒有小幅上下；0–16.5 秒站著講話
+bicep_curl_front_alternating_fitnessyard_yt-U86brJSUk2o.mp4,bicep_curl,,,8,Claude（AI判斷）,AI判斷：左右手交替，一手算一下。11.0–15.9 秒上半身特寫的 2 下也算
+bicep_curl_34side_dumbbell_kimmerle_yt-P8MNX2ocp2U.mp4,bicep_curl,,,10,Claude（AI判斷）,AI判斷：雙手同時。第 1 下從片頭淡入時的 90° 開始，有頂點也有放回垂手，算進去；只算從垂手開始的全程則是 9
+bicep_curl_34side_hammer_kimmerle_yt-tAQBdzlCMyU.mp4,bicep_curl,,,9,Claude（AI判斷）,AI判斷：錘式、雙手同時。第 10 下彎到頂點時淡出、沒放下，不算
+squat_side_bodyweight_barbelllogic_yt-OnPFvBJ1YmQ.mp4,squat,,,8,Claude（AI判斷）,AI判斷：剪接過的教學片，有 3/4 正面、側面、正面鏡頭。第 3 下在最低點停約 9 秒、中間換鏡頭，只有一次下蹲一次起身，算 1 下；0–14.5 秒是片頭和站姿講解
+squat_side_air_squat_coachmisch_yt-aznbQpkS2Wc.mp4,squat,,,3,Claude（AI判斷）,AI判斷：3 下都完整；11.0 秒起是片尾標誌
+squat_34front_bodyweight_kimmerle_yt-zawXRtyOTuA.mp4,squat,,,10,Claude（AI判斷）,AI判斷：10 下都完整
+squat_34front_air_squat_sandburg_yt-_cejdPlc4qw.mp4,squat,,,26,Claude（AI判斷）,AI判斷：13.6–27.2 秒是正面鏡頭，其餘側面；最後一下 44.1 秒站直（片長 44.3 秒），算
