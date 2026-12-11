@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "UserProfile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "user_id", "nickname", "level", "weekly_frequency", "sex", "height_cm", "weight_kg",
+    "injuries", "lang", "updated_at", "is_demo", "is_default"
+  ],
+  "properties": {
+    "user_id": { "type": "string", "pattern": "^[a-z0-9_-]{3,64}$" },
+    "nickname": { "type": ["string", "null"], "maxLength": 40 },
+    "level": { "enum": ["beginner", "intermediate", "advanced"] },
+    "weekly_frequency": { "type": ["integer", "null"], "minimum": 0, "maximum": 14 },
+    "sex": { "enum": ["female", "male", "other", null] },
+    "height_cm": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+    "weight_kg": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+    "injuries": { "type": "array", "items": { "enum": ["shoulder", "elbow", "wrist", "lower_back", "knee", "hip", "ankle"] } },
+    "lang": { "enum": ["en", "zh"] },
+    "updated_at": { "type": ["string", "null"] },
+    "is_demo": { "type": "boolean" },
+    "is_default": { "type": "boolean" }
+  }
+}
