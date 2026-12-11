@@ -9,9 +9,11 @@ GC_ROOT_RULE='refuse: deploy root must be under ~/fitness_coach'
 # gc_resolve_root <raw> [home]: print the absolute deploy root, or print GC_ROOT_RULE on stderr and
 # return 2. <raw> empty = GC_DEFAULT_ROOT. A leading ~ is expanded against [home] (default $HOME;
 # push.sh passes the target's home). Allowed: strictly below <home>/fitness_coach/, with no ".",
-# ".." or empty path component. The check is on the path string only.
+# ".." or empty path component, and only letters, digits and . _ - / (no spaces or quotes: the
+# root ends up in command lines sent over ssh). The check is on the path string only.
 gc_resolve_root() {
   local raw="${1:-}" home="${2:-$HOME}" root
+  while [ "${home%/}" != "$home" ]; do home="${home%/}"; done
   [ -n "$raw" ] || raw="$GC_DEFAULT_ROOT"
   # shellcheck disable=SC2088 # matching a literal ~ on purpose
   case "$raw" in
@@ -21,7 +23,7 @@ gc_resolve_root() {
   esac
   while [ "${root%/}" != "$root" ]; do root="${root%/}"; done
   case "$root/" in
-    */./* | */../* | *//*)
+    */./* | */../* | *//* | *[!A-Za-z0-9._/-]*)
       echo "$GC_ROOT_RULE" >&2
       return 2
       ;;
@@ -35,13 +37,14 @@ gc_resolve_root() {
   esac
 }
 
-# gc_keep_writes_inside <root>: point the per-user cache/config/data dirs into <root>. Libraries
-# write there on import (onnxruntime its device id in ~/.cache/Microsoft, matplotlib a font cache),
-# and nothing may be written outside the deploy root.
+# gc_keep_writes_inside <root>: point the per-user cache/config/data dirs and TMPDIR into <root>.
+# Libraries write there on import (onnxruntime its device id in ~/.cache/Microsoft, matplotlib a
+# font cache), pip and uv unpack into TMPDIR, and nothing may be written outside the deploy root.
+# Only sets variables; a script that really runs things creates <root>/.tmp first.
 gc_keep_writes_inside() {
   export XDG_CACHE_HOME="$1/.cache" XDG_CONFIG_HOME="$1/.config" \
     XDG_DATA_HOME="$1/.local/share" XDG_STATE_HOME="$1/.local/state" \
-    MPLCONFIGDIR="$1/.config/matplotlib"
+    MPLCONFIGDIR="$1/.config/matplotlib" TMPDIR="$1/.tmp"
 }
 
 # gc_tilde <text>: replace this host's $HOME with ~ (output may be pasted into a PR; no user names).
@@ -69,30 +72,29 @@ gc_pick_python() {
   }
 }
 
-# gc_probe_pins <uv.lock> <python>: pip specs for the dependency probe. Versions come from uv.lock
-# so the probe tests what install.sh will install. uv.lock can hold several versions of one package
-# (one per Python range); the one for <python>'s X.Y is taken. A package uv.lock does not have yet
-# gets the fallback pin below (mediapipe: the version the 12/10 Pi check and ROY-670 used).
+# gc_probe_pins <project dir>: the probe's requirement lines, one per line, taken from uv.lock with
+# `uv export` (markers kept, e.g. "numpy==2.5.4 ; python_full_version >= '3.12'"), so pip on the
+# target picks the entry for its own Python: the probe tests exactly what install.sh installs.
+# A package uv.lock does not have yet gets a fallback pin (mediapipe: the version the 12/10 Pi
+# check and ROY-670 used); any other missing package is an error, never an unpinned spec.
+# uv: GC_UV, else `uv` on PATH (the dev machine has it; on the target, .uv-venv/bin/uv).
+GC_PROBE_NAMES='fastmcp mcp onnxruntime opencv-python-headless numpy aiortc av mediapipe'
 gc_probe_pins() {
-  "$2" - "$1" <<'PY'
-import sys
-import tomllib
-
-FALLBACK = {"mediapipe": "1.3.0"}
-WANT = ["fastmcp", "mcp", "onnxruntime", "opencv-python-headless", "numpy", "aiortc", "av",
-        "mediapipe"]
-here = "python_full_version == '%d.%d.*'" % sys.version_info[:2]
-with open(sys.argv[1], "rb") as f:
-    packages = tomllib.load(f).get("package", [])
-lock = {}
-for p in packages:
-    markers = p.get("resolution-markers")
-    if not markers or any(here in m for m in markers):
-        lock[p["name"]] = p.get("version")
-specs = []
-for name in WANT:
-    version = lock.get(name) or FALLBACK.get(name)
-    specs.append(f"{name}=={version}" if version else name)
-print(" ".join(specs))
-PY
+  local uv="${GC_UV:-uv}" out lines name
+  out="$(UV_NO_CACHE=1 "$uv" export --frozen --no-dev --extra live --no-hashes --no-emit-project --no-header \
+    --no-annotate --project "$1" 2>&1)" || {
+    echo "probe: uv export failed in $1: $out" >&2
+    return 1
+  }
+  for name in $GC_PROBE_NAMES; do
+    lines="$(printf '%s\n' "$out" | grep -E "^$name==" || true)"
+    if [ -n "$lines" ]; then
+      printf '%s\n' "$lines"
+    elif [ "$name" = mediapipe ]; then
+      echo "mediapipe==1.3.0"
+    else
+      echo "probe: $name is not in uv.lock" >&2
+      return 1
+    fi
+  done
 }

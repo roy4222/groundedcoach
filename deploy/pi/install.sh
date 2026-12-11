@@ -9,8 +9,8 @@
 #   .install_marker  touched first; `find <other dir> -newer .install_marker` shows what changed
 #   .uv-venv/        a venv that only holds uv (pip install uv==GC_DEPLOY_UV_VERSION); no system uv
 #   .venv/           the product venv (UV_PROJECT_ENVIRONMENT), outside app/ so a re-push keeps it
-#   .cache/ .config/ uv, pip and library caches (XDG_* point here), so nothing is written
-#                    outside the root
+#   .cache/ .config/ .tmp/  uv, pip and library caches and temp files (XDG_*, TMPDIR point
+#                    here), so nothing is written outside the root
 # Env: GC_DEPLOY_ROOT; GC_DEPLOY_EXTRAS (comma list of optional extras, default "live"; one that
 #   pyproject.toml does not have is skipped with a warning; set it empty for none);
 #   GC_DEPLOY_PYTHON (default python3.13, else python3; must match .python-version);
@@ -100,7 +100,7 @@ done
 say "root=$ROOT app=$APP commit=$COMMIT"
 say "python=$PY ($PY_VER) uv=$UV_VERSION extras=${EXTRA_ARGS[*]+${EXTRA_ARGS[*]}} host=$(uname -sm)"
 
-run mkdir -p "$ROOT" || die "mkdir $ROOT"
+run mkdir -p "$ROOT" "$TMPDIR" || die "mkdir $ROOT"
 # push.sh already touched the marker before it unpacked app/, so that step is covered too.
 [ "${GC_PUSH_MARKER:-}" = 1 ] || run touch "$ROOT/.install_marker" || die "touch marker"
 

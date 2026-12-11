@@ -42,13 +42,14 @@ refuse: deploy root must be under ~/fitness_coach        (exit 2)
   .uv-venv/        a venv that only holds uv (pip install uv==0.10.3); no system-wide uv
   .cache/ .config/ uv, pip and library caches: XDG_CACHE_HOME etc. point here, because
                    onnxruntime and matplotlib write on import (nothing goes to ~/.cache)
+  .tmp/            TMPDIR for pip and uv while they install (nothing goes to /tmp)
   .probe-venv.*/   the probe's throwaway venv; the probe removes the one it created when it ends
   .incoming.*/     staging for an unpack; left behind only if an unpack failed
 ```
 
 Later tickets add `env/`, `models/`, `private/`, `runs/`, `data/`, `run/` (see ROY-658).
 
-Nothing on the target is ever deleted. `push.sh` renames the old `app/` to `app.bak-<UTC time>`,
+Nothing on the target is deleted, except the probe's own throwaway venv. `push.sh` renames the old `app/` to `app.bak-<UTC time>`,
 whoever made it and whatever was written into it later (a benchmark writing its raw output under
 `app/` keeps it), and says so:
 
@@ -58,7 +59,17 @@ push: kept the old app/ as ~/fitness_coach/gc-final/app.bak-20261211T040000Z (co
 
 Old copies (about 4 MB each) and a left-over `.incoming.*` are the owner's to clean up; the scripts
 never do. The only thing a script removes is the probe's own throwaway venv, created in the same
-run.
+run. Files are unpacked with the target's current time (`tar -m`), so a target whose clock is
+behind the commit time does not report pushed files as "written after that push".
+
+If `install.sh` fails after the unpack, `app/` already holds the new code while `.venv` may still
+match the old one. `push.sh` then names the backup and the commands to go back:
+
+```
+push: FAIL: install on the target (rc=1); app/ has the new code, .venv may not match it
+push: the previous app/ is ~/fitness_coach/gc-final/app.bak-20261211T040000Z; to go back, on the target:
+  cd ~/fitness_coach/gc-final && mv app app.failed-$(date -u +%Y%m%dT%H%M%SZ) && mv app.bak-20261211T040000Z app && bash app/deploy/pi/install.sh
+```
 
 onnxruntime writes a device id to `$XDG_CACHE_HOME/Microsoft/` on import and matplotlib a font
 cache. The scripts point `XDG_CACHE_HOME`, `XDG_CONFIG_HOME` and friends into the root, so they stay
@@ -79,7 +90,7 @@ Set them in the shell that runs the script (the scripts do not read `.env`; list
 | `GC_DEPLOY_PYTHON` | `python3.13`, else `python3` | must match `.python-version` (3.13) |
 | `GC_DEPLOY_UV_VERSION` | `0.10.3` | uv version put into `.uv-venv` |
 | `GC_PUSH_INSTALL_ARGS` | (empty) | extra `install.sh` arguments, e.g. `--dry-run` |
-| `GC_PROBE_PKGS` | pins from `uv.lock` | the probe's pip specs |
+| `GC_PROBE_PKGS` | `uv export` of `uv.lock` | the probe's requirement lines (one per line, markers allowed) |
 | `GC_PROBE_KEEP` | (empty) | `1` keeps the probe venv |
 
 ## What the scripts never do
@@ -102,8 +113,10 @@ ssh "$GC_PI_SSH" 'find ~/pinto_bench -newer ~/fitness_coach/gc-final/.install_ma
 ## The dependency probe
 
 `push.sh --probe-only` pip-installs `fastmcp`, `mcp`, `onnxruntime`, `opencv-python-headless`,
-`numpy`, `aiortc`, `av` (versions from `uv.lock` for the target's Python) and `mediapipe`
-(`1.3.0` until `uv.lock` has it) into a throwaway venv, imports each one (for MediaPipe also
+`numpy`, `aiortc`, `av` and `mediapipe` into a throwaway venv. The versions are the `uv export`
+lines of `uv.lock` with their markers (`numpy==2.5.4 ; python_full_version >= '3.12'`), so pip on
+the target picks the entry for the target's own Python, the same one `install.sh` gets; a locked
+package is never left unpinned. `mediapipe` is `1.3.0` until `uv.lock` has it. The probe then imports each one (for MediaPipe also
 `mediapipe.tasks.python.vision`, which loads the native library) and prints:
 date, commit, `uname -m`, `python3 --version`, one `<module> <version>` line per package and
 `cv2 provided by: ...`.

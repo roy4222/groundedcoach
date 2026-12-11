@@ -69,8 +69,8 @@ for v in GC_DEPLOY_EXTRAS GC_DEPLOY_PYTHON GC_DEPLOY_UV_VERSION GC_PROBE_KEEP; d
 done
 
 if [ "$MODE" = probe ]; then
-  PINS="$(gc_probe_pins "$REPO/uv.lock" "$(gc_pick_python)")" || {
-    echo "push: cannot read pins from uv.lock" >&2
+  PINS="$(gc_probe_pins "$REPO")" || {
+    echo "push: cannot read the probe pins from uv.lock (uv export)" >&2
     exit 2
   }
   echo "push: probe on the target, root=$show_root commit=$SHA"
@@ -90,7 +90,7 @@ set -e
 mkdir -p $R
 touch $R/.install_marker
 T=\$(mktemp -d $R/.incoming.XXXXXX)
-tar -x -f - -C "\$T"
+tar -x -m -f - -C "\$T"
 printf '%s\n' $(gc_shq "$SHA") >"\$T/.gc_commit"
 if [ -e $R/app ]; then
   base=$R/app.bak-\$(date -u +%Y%m%dT%H%M%SZ)
@@ -110,10 +110,22 @@ mv "\$T" $R/app
 EOF
 )"
 echo "push: unpack HEAD $SHA into $show_root/app"
-git -C "$REPO" archive --format=tar HEAD | remote "bash -c $(gc_shq "$UNPACK")" || {
+UNPACKED="$(git -C "$REPO" archive --format=tar HEAD | remote "bash -c $(gc_shq "$UNPACK")")" || {
   rc=$?
-  echo "push: FAIL: unpack on the target (rc=$rc)" >&2
+  echo "push: FAIL: unpack on the target (rc=$rc); app/ is unchanged" >&2
   exit "$rc"
 }
+[ -z "$UNPACKED" ] || echo "$UNPACKED"
 echo "push: install on the target"
 remote "$FWD GC_PUSH_MARKER=1 bash $R/app/deploy/pi/install.sh ${GC_PUSH_INSTALL_ARGS:-}" </dev/null
+rc=$?
+if [ "$rc" != 0 ]; then
+  # app/ already holds the new code; .venv may still match the old one. Say how to go back.
+  echo "push: FAIL: install on the target (rc=$rc); app/ has the new code, .venv may not match it" >&2
+  bak="$(printf '%s\n' "$UNPACKED" | sed -n 's/^push: kept the old app\/ as \(~\/[^ ]*\) .*/\1/p')"
+  if [ -n "$bak" ]; then
+    echo "push: the previous app/ is $bak; to go back, on the target:" >&2
+    echo "  cd $show_root && mv app app.failed-\$(date -u +%Y%m%dT%H%M%SZ) && mv ${bak##*/} app && bash app/deploy/pi/install.sh" >&2
+  fi
+fi
+exit "$rc"

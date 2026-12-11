@@ -22,7 +22,8 @@ BOT = "noreply" + "@" + "github.com"
 
 
 def _env(home: Path, **extra: str) -> dict[str, str]:
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("GC_DEPLOY_", "GC_PI_SSH"))}
+    mine = ("GC_DEPLOY_", "GC_PI_SSH", "GC_PROBE_", "GC_PUSH_", "GC_SSH", "GC_UV")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(mine)}
     env.update({"HOME": str(home), "GC_DEPLOY_PYTHON": sys.executable, **extra})
     return env
 
@@ -75,6 +76,8 @@ def test_dry_run_prints_commands_and_creates_nothing(home: Path):
         "~/fitness_coach/./x",
         "/tmp/gc-final",
         "fitness_coach/gc-final",
+        "~/fitness_coach/a b",
+        "~/fitness_coach/a'b",
     ],
 )
 def test_root_outside_fitness_coach_is_refused(home: Path, root: str):
@@ -82,6 +85,15 @@ def test_root_outside_fitness_coach_is_refused(home: Path, root: str):
     assert r.returncode == 2
     assert r.stderr.strip() == REFUSE
     assert r.stdout == ""
+
+
+def test_home_with_a_trailing_slash_is_fine(tmp_path: Path):
+    home = str(tmp_path / "u")  # 目標主機的 $HOME 結尾多一個 /
+    r = _run(
+        ["bash", "-c", f'. "{DEPLOY}/lib.sh"; gc_resolve_root "" "$1"', "_", home + "/"],
+        dict(os.environ),
+    )
+    assert (r.returncode, r.stdout.strip()) == (0, home + "/fitness_coach/gc-final")
 
 
 def test_refused_then_default_root_passes(home: Path):
@@ -130,9 +142,10 @@ def test_unknown_argument_is_usage_error(home: Path):
 # ---- push.sh -----------------------------------------------------------------------------
 
 
-def _git(repo: Path, *args: str) -> str:
+def _git(repo: Path, *args: str, **extra: str) -> str:
     env = {
         **os.environ,
+        **extra,
         "GIT_AUTHOR_NAME": "t",
         "GIT_AUTHOR_EMAIL": BOT,
         "GIT_COMMITTER_NAME": "t",
@@ -168,13 +181,13 @@ def fake_ssh(tmp_path: Path) -> Path:
 
 
 def _push(repo: Path, home: Path, ssh: Path, *args: str, **extra: str):
-    env = _env(
-        home,
-        GC_PI_SSH="secret-host-1234",
-        GC_SSH=str(ssh),
-        GC_PUSH_INSTALL_ARGS="--dry-run",
+    settings = {
+        "GC_PI_SSH": "secret-host-1234",
+        "GC_SSH": str(ssh),
+        "GC_PUSH_INSTALL_ARGS": "--dry-run",
         **extra,
-    )
+    }
+    env = _env(home, **settings)
     return _run(["bash", str(repo / "deploy" / "pi" / "push.sh"), *args], env)
 
 
@@ -249,7 +262,7 @@ def test_output_written_into_app_is_kept_and_reported(mini_repo: Path, home: Pat
     assert r.returncode == 0, r.stdout + r.stderr
     (bak,) = _baks(home)
     assert (bak / "deploy" / "raw.csv").read_text() == "measured\n"
-    assert "1 file(s) written after that push" in r.stdout
+    assert ", 1 file(s) written after that push" in r.stdout
 
 
 def test_push_warns_that_uncommitted_changes_are_not_sent(
@@ -290,8 +303,9 @@ def test_push_local_mode_runs_without_ssh(mini_repo: Path, home: Path):
 def test_probe_dry_run_prints_pins_and_creates_nothing(home: Path):
     r = _run(["bash", str(DEPLOY / "probe_deps.sh"), "--dry-run"], _env(home))
     assert r.returncode == 0, r.stdout + r.stderr
-    pins = next(line for line in r.stdout.splitlines() if line.startswith("probe: pins "))
-    assert "fastmcp==4.0.3" in pins and "mcp==2.2.0" in pins and "mediapipe==" in pins
+    pins = [line for line in r.stdout.splitlines() if line.startswith("probe: pin ")]
+    for want in ("fastmcp==4.0.3", "mcp==2.2.0", "mediapipe=="):
+        assert any(line.startswith(f"probe: pin {want}") for line in pins), want
     for key in ("probe: date ", "probe: commit ", "probe: uname -m ", "probe: python3 --version "):
         assert key in r.stdout
     assert _files(home) == ["pinto_bench"]
@@ -305,29 +319,66 @@ def test_probe_refuses_root_outside(home: Path):
     assert r.returncode == 2 and REFUSE in r.stderr
 
 
-def test_probe_pins_take_the_lock_entry_for_this_python(tmp_path: Path):
-    here = f"python_full_version == '{sys.version_info[0]}.{sys.version_info[1]}.*'"
-    lock = tmp_path / "uv.lock"
-    lock.write_text(
-        "version = 1\n"
-        '[[package]]\nname = "numpy"\nversion = "1.0.0"\n'
-        "resolution-markers = [\"python_full_version < '3.0'\"]\n"
-        f'[[package]]\nname = "numpy"\nversion = "2.0.0"\nresolution-markers = ["{here}"]\n'
-        '[[package]]\nname = "fastmcp"\nversion = "4.0.3"\n'
+def _pins(project: Path, **extra: str) -> subprocess.CompletedProcess:
+    return _run(
+        ["bash", "-c", f'. "{DEPLOY}/lib.sh"; gc_probe_pins "$1"', "_", str(project)],
+        {**os.environ, **extra},
     )
-    r = _run(
-        [
-            "bash",
-            "-c",
-            f'. "{DEPLOY}/lib.sh"; gc_probe_pins "$1" "$2"',
-            "_",
-            str(lock),
-            sys.executable,
-        ],
-        dict(os.environ),
-    )
+
+
+def test_probe_pins_are_uv_export_lines_with_markers():
+    """版本跟 uv.lock 走，而且保留環境標記，讓目標主機上的 pip 依自己的 Python 挑。"""
+    r = _pins(REPO_ROOT)
     assert r.returncode == 0, r.stderr
-    specs = r.stdout.split()
-    assert "numpy==2.0.0" in specs and "fastmcp==4.0.3" in specs
-    assert "mediapipe==1.3.0" in specs  # uv.lock 還沒有 → 用保底版本
-    assert "mcp" in specs  # 鎖檔沒有、也沒保底 → 不釘
+    lines = r.stdout.splitlines()
+    assert "fastmcp==4.0.3" in lines and "mcp==2.2.0" in lines
+    assert any(line.startswith("numpy==") and "; python_full_version" in line for line in lines)
+    names = {line.split("==")[0] for line in lines}
+    assert names == {
+        "fastmcp",
+        "mcp",
+        "onnxruntime",
+        "opencv-python-headless",
+        "numpy",
+        "aiortc",
+        "av",
+        "mediapipe",
+    }
+
+
+def test_probe_pins_never_leave_a_locked_package_unpinned(tmp_path: Path):
+    fake_uv = tmp_path / "uv"
+    fake_uv.write_text(
+        "#!/bin/sh\nprintf '%s\\n' fastmcp==4.0.3 mcp==2.2.0 onnxruntime==1.31.1 "
+        "opencv-python-headless==5.0.0.93 numpy==2.5.4 aiortc==1.17.2\n"
+    )
+    fake_uv.chmod(0o755)
+    r = _pins(REPO_ROOT, GC_UV=str(fake_uv))
+    assert r.returncode == 1
+    assert "probe: av is not in uv.lock" in r.stderr
+
+
+def test_clock_behind_does_not_count_pushed_files_as_written(
+    mini_repo: Path, home: Path, fake_ssh: Path
+):
+    """目標主機時鐘比 commit 時間慢（Pi 沒有 RTC 電池、NTP 還沒對時）：解開的檔不算「之後寫的」。"""
+    (mini_repo / "new.txt").write_text("from the future\n")
+    _git(mini_repo, "add", "-A")
+    future = "2099-01-01T00:00:00+0000"
+    _git(
+        mini_repo, "commit", "-q", "-m", "future", GIT_COMMITTER_DATE=future, GIT_AUTHOR_DATE=future
+    )
+    assert _push(mini_repo, home, fake_ssh).returncode == 0
+    r = _push(mini_repo, home, fake_ssh)
+    assert r.returncode == 0, r.stderr
+    assert ", 0 file(s) written after that push" in r.stdout  # 不是 10、20…
+
+
+def test_failed_install_says_where_the_previous_app_is(mini_repo: Path, home: Path, fake_ssh: Path):
+    assert _push(mini_repo, home, fake_ssh).returncode == 0
+    r = _push(mini_repo, home, fake_ssh, GC_PUSH_INSTALL_ARGS="--no-such-flag")
+    assert r.returncode == 2
+    assert "push: FAIL: install on the target (rc=2)" in r.stderr
+    (bak,) = _baks(home)
+    assert f"the previous app/ is ~/fitness_coach/gc-final/{bak.name}" in r.stderr
+    assert f"mv {bak.name} app" in r.stderr
