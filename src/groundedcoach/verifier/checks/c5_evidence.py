@@ -15,6 +15,8 @@ APPLIES_TO = None
 
 ANGLE_FIELDS = ("min_elbow", "max_elbow", "trunk_swing_deg", "body_line_deg", "min_knee")
 NEEDS_EVIDENCE = ("form", "count", "tempo")
+# 期中 18 欄。REP_ROW_FIELDS 之後加的欄（metrics 等）是 dict／list，不能整欄當證據
+MIDTERM_FIELDS = REP_ROW_FIELDS[:18]
 SCALAR_TYPES = (int, float, str, bool, type(None))
 
 
@@ -47,7 +49,7 @@ def _check_evidence(claim: dict, ctx: CheckContext) -> CheckResult | None:
         rep, fld, said = ev["rep"], ev["field"], ev["value"]
         # 期中 18 欄以外，數據列實際帶的純量欄位也認（例：實際觸發旗標的 shoulder_shift_norm）。
         # dict、list 這類值（metrics、rule_checks、時間序列）不認，免得不可信的 evidence 弄壞查核。
-        if fld not in REP_ROW_FIELDS and not _is_scalar_extra_field(rows, rep, fld):
+        if fld not in MIDTERM_FIELDS and not _is_scalar_extra_field(rows, rep, fld):
             return "contradicted", f"unknown field {fld!r}"
         if rep not in rows:
             return "contradicted", f"rep {rep} not in table"

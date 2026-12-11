@@ -1,0 +1,25 @@
+# Cloudflare Tunnel config for the GroundedCoach backend. EXAMPLE ONLY: placeholders, no real values.
+#
+# Only https://<public host>/api/... reaches the backend. Everything else (other paths such as
+# /mcp or /apix, other hostnames) gets a 404 from cloudflared and never touches the backend.
+#   rule #0  hostname + path ^/api/  ->  backend on 127.0.0.1
+#   rule #1  catch-all               ->  http_status:404
+# Rules match top to bottom and the last one must be the catch-all. Keep this order: the checks in
+# README.md and wizard.sh expect /api/health -> "Matched rule #0" and /mcp -> "Matched rule #1".
+#
+# Never put a real hostname, tunnel ID or credentials path in this file. Generate the real config on
+# the host (it goes outside the repo):
+#   bash deploy/tunnel/render.sh > "$GC_DEPLOY_ROOT/tunnel/config.yml"
+# render.sh drops these comments and replaces the values below:
+#   tunnel            <- GC_TUNNEL_ID
+#   credentials-file  <- GC_TUNNEL_CREDENTIALS (default ~/.cloudflared/<GC_TUNNEL_ID>.json)
+#   hostname          <- GC_PUBLIC_HOST
+#   service port      <- GC_PORT (or GC_API_PORT; default 8080)
+# and adds "protocol: <GC_TUNNEL_PROTOCOL>" when that is set (http2 if outbound UDP 7844 is blocked).
+tunnel: 00000000-0000-0000-0000-000000000000
+credentials-file: /etc/cloudflared/00000000-0000-0000-0000-000000000000.json
+ingress:
+  - hostname: gc.example.com
+    path: ^/api/
+    service: http://127.0.0.1:8080
+  - service: http_status:404

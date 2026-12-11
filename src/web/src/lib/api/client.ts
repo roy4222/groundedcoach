@@ -67,7 +67,7 @@ function settle<T>(ep: ResolvedEndpoint, status: number, text: string): T {
   return checkResponse<T>(ep, status, data)
 }
 
-async function request<T>(method: 'GET' | 'POST', template: string, opts: RequestOptions & { body?: unknown }): Promise<T> {
+async function request<T>(method: 'GET' | 'POST' | 'PUT', template: string, opts: RequestOptions & { body?: unknown }): Promise<T> {
   opts.signal?.throwIfAborted()
   const ep = findEndpoint(method, template)
   const source = currentSource()
@@ -117,6 +117,7 @@ async function request<T>(method: 'GET' | 'POST', template: string, opts: Reques
 export const api = {
   get: <T = unknown>(path: string, opts: RequestOptions = {}) => request<T>('GET', path, opts),
   post: <T = unknown>(path: string, opts: RequestOptions & { body?: unknown } = {}) => request<T>('POST', path, opts),
+  put: <T = unknown>(path: string, opts: RequestOptions & { body?: unknown } = {}) => request<T>('PUT', path, opts),
 }
 
 /** POST /api/jobs 的欄位（影片另外傳）；鍵名只能是合約 UPLOAD_FIELDS 裡有的。 */
