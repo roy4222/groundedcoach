@@ -1,0 +1,27 @@
+{
+  "$schema": "./motion.schema.json",
+  "id": "bicep_curl",
+  "name": { "en": "Dumbbell biceps curl", "zh": "啞鈴二頭彎舉" },
+  "source": {
+    "url": "https://www.acefitness.org/resources/everyone/blog/5241/4-upper-body-movements-for-beginners/",
+    "read_at": "2026-12-11"
+  },
+  "loop_sec": 3,
+  "prop": { "kind": "dumbbell", "hands": "both", "grip": "supinated" },
+  "keyframes": [
+    { "phase": 0, "joints": { "left_elbow": [-5, 0, 0], "right_elbow": [-5, 0, 0] } },
+    { "phase": 0.5, "joints": { "left_elbow": [-140, 0, 0], "right_elbow": [-140, 0, 0] } }
+  ],
+  "errors": [
+    {
+      "id": "upper_arm_swing",
+      "rule_id": "upper_arm_swing",
+      "name": { "en": "Upper arms swing", "zh": "上臂晃動" },
+      "highlight": ["left_shoulder", "right_shoulder"],
+      "overrides": [
+        { "phase": 0, "joints": { "left_shoulder": [12, 0, 0], "right_shoulder": [12, 0, 0] } },
+        { "phase": 0.5, "joints": { "left_shoulder": [-50, 0, 0], "right_shoulder": [-50, 0, 0] } }
+      ]
+    }
+  ]
+}

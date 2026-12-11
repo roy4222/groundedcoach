@@ -13,6 +13,8 @@ const PALETTE = {
   band: 0xd8352c,
   plate: 0xf1b42f,
   handle: 0x55565c,
+  /** 常見錯誤版標紅的部位；比頭帶更亮、更純的紅，兩者並排也分得出來。 */
+  error: 0xff2a1f,
 } as const;
 
 export type PaletteKey = keyof typeof PALETTE;
@@ -39,5 +41,6 @@ export function createToonMaterials(): ToonMaterials {
     band: make(PALETTE.band),
     plate: make(PALETTE.plate),
     handle: make(PALETTE.handle),
+    error: make(PALETTE.error),
   };
 }
