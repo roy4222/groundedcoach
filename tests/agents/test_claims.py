@@ -481,17 +481,22 @@ def test_basis_uses_the_condition_that_fired(rules):
                     rc.update(status="ok", triggered_by=None)
     d = build(s, rules, [], policy("advanced"), rest())
     trunk = next(c for c in d.to_fix if c.rule_id == "trunk_swing")
+    # 「或」條件的實際值在 evidence；basis 照合約寫主條件與這一下的主條件值，triggered_by 寫 or:<特徵>
     assert trunk.evidence == [{"rep": 6, "field": "shoulder_shift_norm", "value": 0.12}]
     rb = trunk.basis["rule"]
-    assert (rb["feature"], rb["op"], rb["threshold"], rb["value"]) == (
-        "shoulder_shift_norm", ">", 0.1, 0.12,
+    assert (rb["feature"], rb["op"], rb["threshold"], rb["value"], rb["triggered_by"]) == (
+        "trunk_swing_deg", ">", 10, 9.4, "or:shoulder_shift_norm",
     )  # fmt: skip
+    # 主條件觸發的：value 一定過門檻，triggered_by 是 primary
+    upper = next(c for c in d.to_fix if c.rule_id == "upper_arm_swing")
+    assert (upper.basis["rule"]["value"], upper.basis["rule"]["triggered_by"]) == (38.5, "primary")
 
 
 def test_did_well_basis_value_is_the_rep_closest_to_the_limit(rules):
     rows = [legacy_row(i, upper_arm_range_deg=v) for i, v in ((1, 10.0), (2, 31.0), (3, 20.0))]
     d = build(legacy_session(rows), rules, [], policy("beginner"))
     assert d.did_well is not None and d.did_well.basis["rule"]["value"] == 31
+    assert d.did_well.basis["rule"]["triggered_by"] is None  # 做得好的：沒觸發
 
 
 def test_null_counts_in_summary_fall_back_to_the_rows(rules):

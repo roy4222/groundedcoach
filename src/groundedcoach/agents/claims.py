@@ -301,6 +301,8 @@ class Finding:
     value: float | None = None
     cond: Cond | None = None
     reason: str | None = None  # unobservable 的原因代碼
+    trigger: str | None = None  # flagged 時：primary 或 or:<feature>（合約的 triggered_by）
+    primary_value: float | None = None  # 這一下主條件特徵的值（basis.rule.value 寫它）
 
     @property
     def num(self) -> float:
@@ -326,16 +328,32 @@ def _row_scalar(row: Mapping[str, Any], fld: str) -> tuple[bool, Any]:
     return (not isinstance(v, dict | list)), v
 
 
-def _evidence(ctx: _Ctx, row: Mapping[str, Any], rule: Rule, conds: Sequence[Cond]) -> Finding:
-    """在數據列裡找第一個越過門檻的條件。都沒有 → bad，並記 errors。"""
+def _evidence(
+    ctx: _Ctx,
+    row: Mapping[str, Any],
+    rule: Rule,
+    conds: Sequence[Cond],
+    primary_fallback: Any = None,
+) -> Finding:
+    """在數據列裡找第一個越過門檻的條件。都沒有 → bad，並記 errors。
+
+    primary_fallback：數據列沒有主條件特徵的頂層值時，basis 用的主條件值（rule_checks 的 value）。
+    """
     rep = int(row["rep"])
+    has_p, pv = _row_scalar(row, rule.feature)
+    primary = float(pv) if has_p and _is_num(pv) else None
+    if primary is None and _is_num(primary_fallback):
+        primary = float(primary_fallback)
     present = []
     for c in conds:
         has, v = _row_scalar(row, c.feature)
         if has and _is_num(v):
             present.append((c, v))
             if c.met(v):
-                return Finding(rep, rule.id, "flagged", c.feature, float(v), c)
+                trigger = "primary" if c == rule.primary else f"or:{c.feature}"
+                return Finding(
+                    rep, rule.id, "flagged", c.feature, float(v), c, None, trigger, primary
+                )
     if present:
         shown = ", ".join(f"{c.feature}={_num_text(v)} (needs {c.show()})" for c, v in present)
         ctx.error(
@@ -387,7 +405,7 @@ def _from_rule_checks(ctx: _Ctx, row: Mapping[str, Any]) -> list[Finding]:
                     )
                     continue
                 conds = [cond]
-            out.append(_evidence(ctx, row, rule, conds))
+            out.append(_evidence(ctx, row, rule, conds, rc.get("value")))
         elif status == "ok":
             has, v = _row_scalar(row, rule.feature)
             if has and _is_num(v):
@@ -502,15 +520,16 @@ def _basis(kind: str, rule: dict | None = None, model: dict | None = None) -> di
     return {"kind": kind, "rule": rule, "model": model}
 
 
-def _rule_basis(rule: Rule, value: float | None, cond: Cond | None = None) -> dict[str, Any]:
-    """cond：實際用到的條件（「或」條件觸發時，特徵、比較、門檻都照它寫，不和主要條件混）。"""
-    cond = cond or rule.primary
+def _rule_basis(rule: Rule, value: float | None, triggered_by: str | None) -> dict[str, Any]:
+    """合約 RuleBasis：feature、比較、門檻、value 一律寫主條件（和檢查列一樣）；triggered_by 寫誰觸發
+    （primary、or:<feature>；做得好的、沒觸發時 null）。「或」條件的實際值放在 evidence。"""
     return {
         "rule_id": rule.id,
-        "feature": cond.feature,
-        "op": cond.op,
-        "threshold": _plain(cond.value),
+        "feature": rule.feature,
+        "op": rule.op,
+        "threshold": _plain(rule.value),
         "value": _plain(value) if value is not None else None,
+        "triggered_by": triggered_by,
         "value_status": rule.value_status,
         "source_url": rule.source_url,
     }
@@ -887,15 +906,21 @@ def _fix_candidate(
     severity = _severity(rule, priority)
     cautions = _cautions_for(rule, pol) if priority else []
     evidence = [{"rep": f.rep, "field": f.field, "value": _plain(f.num)} for f in flagged]
-    # basis 的值：主要條件觸發的下裡離門檻最遠的；只有「或」條件觸發時就在那些下裡挑（單位才一致）
-    same = [f for f in flagged if f.cond == rule.primary] or flagged
-    worst = max(same, key=lambda f: abs(f.num - f.cond.value) if f.cond else 0.0)
+    # basis：有主條件觸發的下，就取離門檻最遠的那一下（value 一定過門檻）；
+    # 只有「或」條件觸發時，取「或」條件離門檻最遠的那一下，value 寫它的主條件值、triggered_by 寫 or:<特徵>
+    prim = [f for f in flagged if f.trigger == "primary"]
+    if prim:
+        worst = max(prim, key=lambda f: abs(f.num - rule.value))
+    else:
+        worst = max(flagged, key=lambda f: abs(f.num - f.cond.value) if f.cond else 0.0)
+    basis_value = worst.num if prim else worst.primary_value
     model = None
     for jr in sorted(judge, key=lambda j: j.get("rep", 0)):
         if jr.get("rep") in reps and _judge_rule(jr, rs) == rule.id and _usable(jr):
             model = _model_basis(jr)
             break
-    basis = _basis("both" if model else "rule", _rule_basis(rule, worst.num, worst.cond), model)
+    rule_basis = _rule_basis(rule, basis_value, worst.trigger)
+    basis = _basis("both" if model else "rule", rule_basis, model)
     msg = _message(rule, lang)
     if lang == "en":
         text = f"{msg} ({_reps_text(reps, lang)})."
@@ -932,6 +957,7 @@ def _fix_candidate(
         [c.value for c in rule.conds],
         probs,
         [round(p * 100, 2) for p in probs],
+        [basis_value] if basis_value is not None else [],
         _numbers_in(msg),
         *(_numbers_in(c) for c in cautions),
     )
@@ -1006,7 +1032,7 @@ def _did_well(
             joint=rule.sentence_joint,
             required_view=list(rule.views) or None,
             check_ids=[f"r{f.rep}:{rule.id}" for f in finds],
-            basis=_basis("rule", _rule_basis(rule, worst.value)),
+            basis=_basis("rule", _rule_basis(rule, worst.num, None)),
             certainty="suggestion" if rule.value_status == "proposed" else "firm",
             facts={
                 "cue": msg,
