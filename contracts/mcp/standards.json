@@ -1,0 +1,41 @@
+{
+  "namespace": "standards",
+  "description": "動作規則、題目、出處，全部是唯讀 Resource（要有出處）。URI 一律 gc://standards/<種類>/{exercise}。",
+  "tools": [],
+  "resources": [
+    {
+      "local_uri": "gc://rules/{exercise}",
+      "mounted_uri": "gc://standards/rules/{exercise}",
+      "template": true,
+      "description": "一個動作的規則：門檻、出處、適用視角、需要的關節。",
+      "returns": "standards",
+      "example": "contracts/fixtures/standards/",
+      "owner_ticket": "ROY-605",
+      "verified": false,
+      "deferred": false
+    },
+    {
+      "local_uri": "gc://questions/{exercise}",
+      "mounted_uri": "gc://standards/questions/{exercise}",
+      "template": true,
+      "description": "一個動作的決策模型題庫：題型、選項、對到哪條規則、出處。",
+      "returns": "questions",
+      "example": "contracts/fixtures/questions/",
+      "owner_ticket": "ROY-605",
+      "verified": false,
+      "deferred": false
+    },
+    {
+      "local_uri": "gc://sources/{exercise}",
+      "mounted_uri": "gc://standards/sources/{exercise}",
+      "template": true,
+      "description": "一個動作的規則與題目引用的出處清單（標題、網址、查閱日）。",
+      "returns": null,
+      "example": null,
+      "owner_ticket": "ROY-605",
+      "verified": false,
+      "deferred": false
+    }
+  ],
+  "prompts": []
+}
