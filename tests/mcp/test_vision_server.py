@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import threading
@@ -62,6 +63,24 @@ def call(name: str, args: dict, *, main=None):
 def analyze(**over):
     args = {"user_id": "demo-user", "exercise": "bicep_curl", "video_ref": VIDEO_REF} | over
     return call("vision_analyze_set", args)
+
+
+def assert_real_keyframes(runs: Path, s: dict) -> list[dict]:
+    """關鍵幀（D2a3）：每個計入的下 bottom／mid／top 各一張，ref 指到這一場的資料夾，JPEG 真的在。"""
+    kfs = s["keyframes"]
+    counted = [r["rep"] for r in s["reps"] if r["counted"]]
+    assert counted
+    assert [(k["rep"], k["role"]) for k in kfs] == [
+        (r, role) for r in counted for role in ("bottom", "mid", "top")
+    ]
+    assert contracts.validate("keyframe[]", kfs) == []
+    for k in kfs:
+        assert k["id"] == f"rep{k['rep']}_{k['role']}"
+        assert k["ref"] == f"keyframes/{s['session_id']}/{k['id']}.jpg"
+        data = (runs / k["ref"]).read_bytes()
+        assert data[:3] == b"\xff\xd8\xff"  # JPEG
+        assert hashlib.sha256(data).hexdigest() == k["sha256"]
+    return kfs
 
 
 # ---------------------------------------------------------------- 1. 名字、真的取代假站
@@ -270,10 +289,14 @@ def test_two_users_get_identical_flags(runs):
     a, b = analyze(user_id="user_a"), analyze(user_id="user_b")
     assert (a["user_id"], b["user_id"]) == ("user_a", "user_b")
     assert [r["flags"] for r in a["reps"]] == [r["flags"] for r in b["reps"]]
-    strip = ("session_id", "user_id", "created_at", "perf", "series_ref")
+    strip = ("session_id", "user_id", "created_at", "perf", "series_ref", "keyframes")
     assert {k: v for k, v in a.items() if k not in strip} == {
         k: v for k, v in b.items() if k not in strip
     }
+    # 關鍵幀（D2a3）：同一支影片 ⇒ 同樣的幀、同樣的圖（sha256）；只有 ref 帶各自的 session_id
+    kfs_a, kfs_b = assert_real_keyframes(runs, a), assert_real_keyframes(runs, b)
+    no_ref = [[{k: v for k, v in kf.items() if k != "ref"} for kf in kfs] for kfs in (kfs_a, kfs_b)]
+    assert no_ref[0] == no_ref[1]
 
 
 # ---------------------------------------------------------------- 6. 分析期間不卡住
@@ -361,10 +384,14 @@ def test_session_id_from_a_dotted_cjk_file_name_reads_back(runs):
     shutil.copy(runs / VIDEO_REF, dest)
     s = analyze(video_ref="uploads/深蹲 set.1.mp4")
     assert s["session_id"].startswith("深蹲 set.1-")
-    assert call("vision_get_keyframes", {"session_id": s["session_id"]}) == []
+    kfs = assert_real_keyframes(runs, s)  # 圖存在 keyframes/<這個 session_id>/ 底下
+    assert call("vision_get_keyframes", {"session_id": s["session_id"]}) == kfs
     assert (runs / s["series_ref"]).is_file()
 
 
-def test_keyframes_of_a_fresh_analysis_are_an_empty_list(runs):
+def test_keyframes_of_a_fresh_analysis_are_real_jpegs(runs):
+    """D2a3 合併後，剛分析完的一場就有關鍵幀：get_keyframes 讀回的和 session 的同一份。"""
     s = analyze()
-    assert call("vision_get_keyframes", {"session_id": s["session_id"]}) == s["keyframes"] == []
+    kfs = assert_real_keyframes(runs, s)
+    assert len(kfs) == 3 * sum(r["counted"] for r in s["reps"])
+    assert call("vision_get_keyframes", {"session_id": s["session_id"]}) == kfs

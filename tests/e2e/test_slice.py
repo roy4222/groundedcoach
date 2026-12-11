@@ -6,8 +6,7 @@ scripts/e2e_slice.sh 另開程序、真的開埠跑同一條路（那是驗收�
 姿勢（vision）是真的 server（D2a4）：上傳 13 秒的合成影片，姿勢用假後端（GC_POSE_BACKEND=fake、
 GC_FAKE_REPS=6；CI 沒有模型檔），vision 照工作的 session_id 寫 session 檔，休息（45）、Coach（50）
 經 D5a 讀同一份。真的模型那條在有資料的機器驗。
-關鍵幀（D2a3）還沒合併時，真的 vision 不出關鍵幀，Form Judge 沒圖可看：掛 tests/e2e/placeholder_keyframes.py
-的佔位觀察者（每下三張小 JPEG，假模型不解碼）。D2a3 的模組一存在就不掛，改用真的。
+關鍵幀是真的（D2a3）：vision 分析時每一下存 bottom／mid／top 三張 JPEG，Form Judge 拿這批圖問。
 """
 
 from __future__ import annotations
@@ -35,7 +34,6 @@ from groundedcoach.api.routes import jobs as d1e_routes
 from groundedcoach.api.settings import ApiSettings
 from groundedcoach.config import load_settings
 from groundedcoach.mcp.main import build_main
-from tests.e2e import placeholder_keyframes
 from tests.fixtures.llm.synth_video import write_synth_mp4
 
 STATIONS_DIR = Path(__file__).resolve().parents[2] / "src/groundedcoach/agents/stations"
@@ -84,7 +82,6 @@ def env(tmp_path, monkeypatch, synth_video):
     monkeypatch.setenv("GC_POSE_BACKEND", "fake")  # 真的 vision、假姿勢（不需要模型檔）
     monkeypatch.setenv("GC_FAKE_REPS", str(FAKE_REPS))
     monkeypatch.delenv("GC_POSE_MODEL", raising=False)
-    placeholder_keyframes.install(monkeypatch.setattr)  # D2a3 還沒合併時才掛
     upload = tmp_path / "runs" / "uploads" / "job_inproc" / "source.mp4"  # 同程序那條的影片
     upload.parent.mkdir(parents=True)
     upload.write_bytes(synth_video)
