@@ -37,17 +37,40 @@ Pre-registered gate (proposed values from the ticket, written before the run):
 
 ### Table 1: counts per video
 
-| Video | Exercise | Filmed | mediapipe_full counted | rejected | view | conf | ms p50 | movenet_thunder counted | rejected | view | conf | ms p50 | Δ counted | Rejects (mediapipe_full / movenet_thunder) |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| bicep_curl_front_alternating_amandaking | bicep_curl | front | 11 | 2 | front | 0.92 | 12.3 | 12 | 1 | front | 0.82 | 21.0 | -1 | partial_range×2 / low_confidence×1 |
-| bicep_curl_front_half_full_isohold_emily | bicep_curl | front | 2 | 2 | front | 0.96 | 16.2 | 3 | 1 | front | 0.81 | 25.3 | -1 | too_slow×2 / too_slow×1 |
-| bicep_curl_front_alternating_fitnessyard | bicep_curl | front | 8 | 0 | front | 0.67 | 20.2 | 6 | 1 | front | 0.65 | 28.5 | +2 | - / low_confidence×1 |
-| bicep_curl_34side_dumbbell_kimmerle | bicep_curl | 34 | 10 | 0 | 34 | 0.84 | 19.6 | 10 | 0 | 34 | 0.72 | 19.1 | +0 | - / - |
-| bicep_curl_34side_hammer_kimmerle | bicep_curl | 34 | 9 | 0 | 34 | 0.81 | 12.4 | 9 | 0 | 34 | 0.70 | 12.4 | +0 | - / - |
-| squat_side_bodyweight_barbelllogic | squat | side | 3 | 0 | side | 0.77 | 8.2 | 11 | 3 | front | 0.69 | 13.7 | -8 | - / partial_range×1, too_fast×1, too_slow×1 |
-| squat_side_air_squat_coachmisch | squat | side | 3 | 0 | front | 0.79 | 9.7 | 3 | 0 | 34 | 0.67 | 15.7 | +0 | - / - |
-| squat_34front_bodyweight_kimmerle | squat | 34 | 10 | 0 | front | 0.95 | 8.9 | 10 | 0 | front | 0.78 | 16.9 | +0 | - / - |
-| squat_34front_air_squat_sandburg | squat | 34 | 26 | 0 | side | 0.92 | 10.9 | 25 | 1 | side | 0.83 | 17.8 | +1 | - / low_confidence×1 |
+AI truth: rep counts judged by Claude from thumbnail sheets (`truth_counts.csv`, `truth_reps.csv`); the Boss decided not to have them checked by a person. They are not human labels.
+
+| Video | Exercise | Filmed | AI truth | mediapipe_full counted | rejected | view | conf | ms p50 | movenet_thunder counted | rejected | view | conf | ms p50 | Δ counted | mediapipe_full − truth | movenet_thunder − truth | Rejects (mediapipe_full / movenet_thunder) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| bicep_curl_front_alternating_amandaking | bicep_curl | front | 13 | 11 | 2 | front | 0.92 | 12.3 | 12 | 1 | front | 0.82 | 21.0 | -1 | -2 | -1 | partial_range×2 / low_confidence×1 |
+| bicep_curl_front_half_full_isohold_emily | bicep_curl | front | 4 | 2 | 2 | front | 0.96 | 16.2 | 3 | 1 | front | 0.81 | 25.3 | -1 | -2 | -1 | too_slow×2 / too_slow×1 |
+| bicep_curl_front_alternating_fitnessyard | bicep_curl | front | 8 | 8 | 0 | front | 0.67 | 20.2 | 6 | 1 | front | 0.65 | 28.5 | +2 | +0 | -2 | - / low_confidence×1 |
+| bicep_curl_34side_dumbbell_kimmerle | bicep_curl | 34 | 10 | 10 | 0 | 34 | 0.84 | 19.6 | 10 | 0 | 34 | 0.72 | 19.1 | +0 | +0 | +0 | - / - |
+| bicep_curl_34side_hammer_kimmerle | bicep_curl | 34 | 9 | 9 | 0 | 34 | 0.81 | 12.4 | 9 | 0 | 34 | 0.70 | 12.4 | +0 | +0 | +0 | - / - |
+| squat_side_bodyweight_barbelllogic | squat | side | 8 | 3 | 0 | side | 0.77 | 8.2 | 11 | 3 | front | 0.69 | 13.7 | -8 | -5 | +3 | - / partial_range×1, too_fast×1, too_slow×1 |
+| squat_side_air_squat_coachmisch | squat | side | 3 | 3 | 0 | front | 0.79 | 9.7 | 3 | 0 | 34 | 0.67 | 15.7 | +0 | +0 | +0 | - / - |
+| squat_34front_bodyweight_kimmerle | squat | 34 | 10 | 10 | 0 | front | 0.95 | 8.9 | 10 | 0 | front | 0.78 | 16.9 | +0 | +0 | +0 | - / - |
+| squat_34front_air_squat_sandburg | squat | 34 | 26 | 26 | 0 | side | 0.92 | 10.9 | 25 | 1 | side | 0.83 | 17.8 | +1 | +0 | -1 | - / low_confidence×1 |
+
+### Table 1b: counts against the AI-judged truth
+
+Per-rep match: each backend rep event (counted or rejected) goes to the AI-judged rep it overlaps most in time. Hit: a real rep got at least one counted event. Extra: every other counted event (a real rep split in two, an incomplete movement, or no overlap). Missed: a real rep with no counted event; *rejected* if a rejected event overlaps it. So hit + extra = counted and hit + missed = truth.
+
+| Video | AI truth | mediapipe_full hit | missed (rejected / no event) | extra | movenet_thunder hit | missed (rejected / no event) | extra |
+|---|---|---|---|---|---|---|---|
+| bicep_curl_front_alternating_amandaking | 13 | 11 | 2 (2 / 0) | 0 | 12 | 1 (1 / 0) | 0 |
+| bicep_curl_front_half_full_isohold_emily | 4 | 2 | 2 (2 / 0) | 0 | 3 | 1 (1 / 0) | 0 |
+| bicep_curl_front_alternating_fitnessyard | 8 | 8 | 0 (0 / 0) | 0 | 6 | 2 (2 / 0) | 0 |
+| bicep_curl_34side_dumbbell_kimmerle | 10 | 10 | 0 (0 / 0) | 0 | 10 | 0 (0 / 0) | 0 |
+| bicep_curl_34side_hammer_kimmerle | 9 | 9 | 0 (0 / 0) | 0 | 9 | 0 (0 / 0) | 0 |
+| squat_side_bodyweight_barbelllogic | 8 | 3 | 5 (0 / 5) | 0 | 8 | 0 (0 / 0) | 3 |
+| squat_side_air_squat_coachmisch | 3 | 3 | 0 (0 / 0) | 0 | 3 | 0 (0 / 0) | 0 |
+| squat_34front_bodyweight_kimmerle | 10 | 10 | 0 (0 / 0) | 0 | 10 | 0 (0 / 0) | 0 |
+| squat_34front_air_squat_sandburg | 26 | 26 | 0 (0 / 0) | 0 | 25 | 1 (1 / 0) | 0 |
+
+| Backend | Videos with truth | Within ±1 of truth | MAE (reps) | Sum of (counted − truth) | Hit | Missed (rejected / no event) | Extra |
+|---|---|---|---|---|---|---|---|
+| mediapipe_full | 9 | 6/9 | 1.00 | -9 | 82 | 9 (4 / 5) | 0 |
+| movenet_thunder | 9 | 7/9 | 0.89 | -2 | 86 | 5 (5 / 0) | 3 |
 
 ### Table 2: rule agreement on the same rep
 
@@ -126,17 +149,36 @@ The first full run (2026-12-11 10:13, working tree of `4ae1762` plus the uncommi
 
 Rep counts were the same in both runs (the counter does not use the view). A third run at `d6c730d` added one change, restarting the 5-frame smoothing after a frame with no person: tables 1–3 kept every count, view, confidence and agreement, only the timings moved; on the fixed clip one MediaPipe `partial_range` event at 0.2–0.6 s disappeared. The tables above are a fourth run at `8037f8f`, after ROY-684 (D2a2) was merged; see the `conf_min` note below. The run A output is not kept in `raw/`; the numbers above are copied from its printout.
 
+## AI-judged rep counts (ROY-712)
+
+**The truth in tables 1 and 1b was judged by Claude (AI) from thumbnail sheets. The Boss decided on 2026-12-11 not to have it checked by a person.** It is not a human label, and `eval/labels/manual_counts.csv` (human labels only) stays empty.
+
+- Files: `truth_counts.csv` (one row per clip, same columns as `manual_counts.csv`, annotator `Claude（AI判斷）`) and `truth_reps.csv` (one row per movement: start, turning point and end in seconds, `true_rep` 1 or 0, a note starting with `AI判斷`). `run.py` stops with an error if the two files disagree.
+- How: `truth_sheets.py` decodes each clip with OpenCV (no pose model, so the judgment does not see either backend's output) and tiles one frame every 0.25 s with its time printed on it (emily first at 0.5 s, then 0.25 s; amandaking and emily also cropped to the person; the last sandburg rep at 1/15 s). Every movement was judged by eye before the backends' rep times were looked at. Sheets are kept outside the repo (Mac mini, `GC_DATA_DIR/review/roy-712/`); the same command rebuilds them.
+- What counts as one rep: the movement reaches the turning point (curl top, squat bottom) and returns to the start position (arm hanging, standing). Alternating curls count one per arm. Footage that the video repeats is counted again, because the counter sees it again.
+- Times are read from 0.25 s frames, so each start and end is good to about ±0.25 s. The backends' counted reps start and end within about 0.3 s of these times on the clean clips (for example coachmisch: truth 4.2–6.0 s, both backends 4.8–6.1 s), which is a rough cross-check of the judgment, not a proof.
+
+| Clip | Truth | Borderline cases (in the notes of the two files) |
+|---|---|---|
+| amandaking | 13 | From 20.0 s the video replays 0.0–17.6 s; the replayed reps are counted. The rep starting at 37.0 s is cut off by the end of the clip and not counted. |
+| emily | 4 | Each rep holds at 90° and at the top (rep 1 takes about 18 s, rep 2 about 8 s); no pulses in the holds. 0–16.5 s is talking, not curling. |
+| fitnessyard | 8 | 2 of the 8 are in the upper-body close-up (11.0–15.9 s). |
+| kimmerle dumbbell curl | 10 | Rep 1 starts at 90° when the clip fades in, then reaches the top and goes all the way down; counted. Counting only reps that start from a hanging arm gives 9. |
+| kimmerle hammer curl | 9 | A 10th curl reaches the top as the clip fades out and never comes down; not counted. |
+| barbelllogic | 8 | An edited tutorial with 3/4-front, side and front shots. Rep 3 holds the bottom for about 9 s and the shot changes in the middle (29.0→29.2 s); one descent and one rise, so 1 rep. |
+| coachmisch, kimmerle squat, sandburg | 3, 10, 26 | None. sandburg's last rep is standing at 44.1 s (the clip ends at 44.3 s). |
+
 ## Why the counts differ (table 1)
 
-There are no human rep counts for these clips (`eval/labels/manual_counts.csv` is empty and agents do not fill it), so a difference says which backend disagrees, not which one is right.
+With the AI-judged truth (tables 1 and 1b), the two count differences now have a side: MediaPipe is right on fitnessyard and MoveNet loses 2 reps; on barbelllogic both are wrong, MediaPipe by −5 and MoveNet by +3.
 
-| Clip | Δ | What happened (from the per-rep timelines in `raw/`) |
-|---|---|---|
-| fitnessyard (front curl) | +2 | MediaPipe has 8 alternating reps about 2.4 s apart. MoveNet merges 11.4–15.9 s into one rep and rejects it as `low_confidence`; SOURCES.md notes the camera zooms in to the upper body there. |
-| barbelllogic (squat) | −8 | Both backends see the same left knee angle (for example 69° vs 68° at 17.3 s). In the 15–25 s and 43–52 s parts the person squats facing 3/4 front, and the right thigh points at the camera, so its 2D knee angle stays near 170–180° in both backends. The squat counter uses `side_policy: best` (pick the side with higher confidence). MediaPipe's visibility is about 1.0 on both sides and the right side wins every frame, so nothing is counted there; MoveNet's confidence flips between sides and it counts the left knee. MediaPipe found the person in 100% of frames from 9 s to 51 s, so this is not a detection loss. |
-| amandaking (front curl) | −1 | MediaPipe rejects 2 reps as `partial_range`; MoveNet rejects 1 as `low_confidence`. |
-| emily (front curl, half and full curls with iso holds) | −1 | Long holds; both backends reject reps as `too_slow` (MediaPipe 2, MoveNet 1). |
-| sandburg (squat) | +1 | MoveNet rejects 1 rep as `low_confidence`. |
+| Clip | Δ (MediaPipe − MoveNet) | Against the truth | What happened (from the per-rep timelines in `raw/`) |
+|---|---|---|---|
+| fitnessyard (front curl) | +2 | MediaPipe 8/8; MoveNet −2 | MediaPipe has 8 alternating reps about 2.4 s apart. MoveNet merges 11.4–15.9 s (the 2 reps in the upper-body close-up) into one rep and rejects it as `low_confidence`. |
+| barbelllogic (squat) | −8 | MediaPipe −5 (misses reps 1, 2, 6, 7, 8); MoveNet +3 (all 8 found, 3 counted twice) | Both backends see the same left knee angle (for example 69° vs 68° at 17.3 s). In the 15–25 s and 43–52 s parts the person squats facing 3/4 front, and the right thigh points at the camera, so its 2D knee angle stays near 170–180° in both backends. The squat counter uses `side_policy: best` (pick the side with higher confidence). MediaPipe's visibility is about 1.0 on both sides and the right side wins every frame, so nothing is counted there; MoveNet's confidence flips between sides and it counts the left knee. MediaPipe found the person in 100% of frames from 9 s to 51 s, so this is not a detection loss. MoveNet's flipping also splits reps 1 and 7 into two counted reps each, and counts two short pieces at the start of the 9 s hold (rep 3, whose full length it rejects as `too_slow`). |
+| amandaking (front curl) | −1 | MediaPipe −2; MoveNet −1 | MediaPipe sees only a 0.5 s piece of rep 2 (2.8–3.3 s) and rejects it as `partial_range`, and does the same on its replay (rep 9, 22.7–23.3 s). MoveNet rejects rep 8 (19.6–22.2 s, the first rep after the replay cut) as `low_confidence`. |
+| emily (front curl, half and full curls with iso holds) | −1 | MediaPipe −2; MoveNet −1 | Long holds: rep 1 takes about 18 s and rep 2 about 8 s, past the counter's `max_rep_sec` 8.0. Both backends reject rep 1 as `too_slow`; MediaPipe also rejects rep 2. This is the counter's time limit, not the pose. |
+| sandburg (squat) | +1 | MediaPipe 26/26; MoveNet −1 | MoveNet rejects 1 rep as `low_confidence`. |
 
 ## Why the bicep curl rules disagree (table 2)
 
@@ -172,9 +214,9 @@ Run on the Mac mini at `8037f8f` through the product flow, exercise `bicep_curl`
 
 ## Conclusion
 
-The pre-registered gate is **not met**: 7 of 9 clips are within 1 rep (gate 8), and the lowest bicep curl rule agreement is 80% (gate 90%). Per the ticket, the default stays `mediapipe` and nothing is switched back here; the PM accepted this result on 2026-12-11 and opened follow-ups ROY-712 (human counts), ROY-713 (squat side selection) and ROY-714 (per-backend rule values). What has to be fixed before the gate can pass:
+The pre-registered gate is **not met**: 7 of 9 clips are within 1 rep (gate 8), and the lowest bicep curl rule agreement is 80% (gate 90%). Per the ticket, the default stays `mediapipe` and nothing is switched back here; the PM accepted this result on 2026-12-11 and opened follow-ups ROY-712 (rep counts), ROY-713 (squat side selection) and ROY-714 (per-backend rule values). What has to be fixed before the gate can pass:
 
-1. **Human rep counts for the 9 clips.** Without them, the two count differences cannot be called errors of either backend (fitnessyard looks like a MoveNet loss, barbelllogic like a counter policy problem).
+1. **Rep counts for the 9 clips: done in ROY-712, as AI-judged truth (not human labels; the Boss decided not to have them checked by a person).** Against it, MediaPipe is within 1 rep on 6 of 9 clips (MAE 1.00, 9 reps short in total, never counts an extra rep) and MoveNet on 7 of 9 (MAE 0.89, 2 reps short in total: 5 missed and 3 extra). MediaPipe's errors are barbelllogic (−5, item 2), and −2 each on amandaking (short `partial_range` pieces) and emily (`too_slow` on deliberate holds). The pre-registered gate compares the two backends with each other and is unchanged; the truth only says which side a difference is on. The default backend is not changed here.
 2. **Squat side selection.** `side_policy: best` picks the foreshortened leg when MediaPipe's visibility is near 1.0 on both sides (barbelllogic −8). A per-rep choice by range of motion, or `min` as for curls, needs to be tried in the counter (not in this ticket's paths).
 3. **Per-backend values for two curl rules.** `trunk_swing`'s `shoulder_shift_norm > 0.1` branch and `elbow_flare`'s `elbow_hip_dx_norm_max > 0.35` were set on MoveNet output. They need values per backend, checked against labeled form-error clips (the ROY-610 benchmark or the flaw cases), not against MoveNet's own output.
 4. **Calibrate MediaPipe's `conf_min`.** 0.3 is kept only because it reproduces these tables; it has not been checked against labeled clips.

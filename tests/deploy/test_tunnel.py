@@ -380,10 +380,25 @@ def test_wizard_interactive_skipping_never_changes_the_machine(tmp_path: Path):
     assert not (tmp_path / "root").exists()
 
 
-def test_wizard_failed_command_is_never_confirmed_by_its_check(tmp_path: Path):
-    # 第 2 步：cloudflared --version 先失敗（還沒裝）→ 按 y → 下載的檔不存在、sha256sum 失敗
-    # → 不能再跑檢查來「確認」，也不能走到 sudo dpkg。
+# macOS（BSD md5）的 sha256sum -c：格式不對的行只警告、跳過，沒有 --strict 就結束碼 0
+# （apple-oss-distributions/text_cmds md5/md5.c 的 gnu_check 與 main 結尾）。GNU 的會回 1。
+SHA256SUM_BSD_LENIENT = """cat > /dev/null
+for a in "$@"; do [ "$a" = --strict ] && exit 1; done
+echo "sha256sum: WARNING: 1 line is improperly formatted" >&2
+exit 0"""
+
+
+@pytest.mark.parametrize("sha256sum", ["host", "bsd-lenient"])
+def test_wizard_failed_command_is_never_confirmed_by_its_check(tmp_path: Path, sha256sum: str):
+    # 第 2 步：cloudflared --version 先失敗（還沒裝）→ 按 y → python3 是替身、拿不到 SHA-256
+    # → 不能再跑檢查來「確認」，也不能走到 sudo dpkg。不管這台的 sha256sum 是 GNU 還是 macOS 的。
     bin_dir, log = _stub_bin(tmp_path, fail=("cloudflared",))
+    if sha256sum == "bsd-lenient":
+        stub = bin_dir / "sha256sum"
+        stub.write_text(
+            f'#!/usr/bin/env bash\necho "sha256sum $*" >> "{log}"\n{SHA256SUM_BSD_LENIENT}\n'
+        )
+        stub.chmod(0o755)
     env = _wizard_env(tmp_path, bin_dir, GC_PUBLIC_HOST="API.NotExample.com", TMPDIR=str(tmp_path))
     r = _run(WIZARD, env=env, stdin="y\nq\n")
     assert r.returncode == 1, r.stdout + r.stderr
@@ -392,7 +407,8 @@ def test_wizard_failed_command_is_never_confirmed_by_its_check(tmp_path: Path):
     assert "-> OK" not in step2
     calls = log.read_text().splitlines()
     assert calls.count("cloudflared --version") == 1  # 只有事前檢查那一次
-    assert not any(c.startswith(("sudo", "dpkg -i")) for c in calls), calls
+    assert not any(c.startswith(("sudo", "dpkg -i", "sha256sum")) for c in calls), calls
+    assert "no valid SHA-256" in r.stderr  # 在 sha256sum 之前就擋下，不靠它的結束碼
     assert f'GC_PUBLIC_HOST="{WIZ_HOST}"' in r.stdout  # 環境變數的大寫也轉小寫
 
 
