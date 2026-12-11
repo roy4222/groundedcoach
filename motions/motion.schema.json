@@ -94,7 +94,7 @@
           "rule_id": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9_]*$",
-            "description": "The backend form-check rule this mistake breaks: a form_checks[].id in exercises/<motion id>/rules.json."
+            "description": "The backend form-check rule this mistake breaks: a form_checks[].id in src/groundedcoach/exercises/<motion id>/rules.json."
           },
           "name": {
             "$ref": "#/$defs/motion_bilingual"

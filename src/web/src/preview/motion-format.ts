@@ -45,7 +45,7 @@ const keyframes = z
 const motionError = z
   .strictObject({
     id: id.describe('Error id, used by setMode("error", id).'),
-    rule_id: id.describe('The backend form-check rule this mistake breaks: a form_checks[].id in exercises/<motion id>/rules.json.'),
+    rule_id: id.describe('The backend form-check rule this mistake breaks: a form_checks[].id in src/groundedcoach/exercises/<motion id>/rules.json.'),
     name: bilingual,
     highlight: z
       .array(z.enum(JOINT_NAMES))
@@ -114,8 +114,8 @@ export function parseMotion(text: string): Motion {
 }
 
 /**
- * 每個常見錯誤版的 `rule_id` 都要是這個動作真的有的規則（後端 exercises/<id>/rules.json 的 form_checks[].id）；
- * 對不到就丟 MotionFormatError。格式本身管不到別的檔，所以另外檢查（sampler.test.ts 對每個動作檔跑）。
+ * 每個常見錯誤版的 `rule_id` 都要是這個動作真的有的規則（後端 src/groundedcoach/exercises/<id>/rules.json 的
+ * form_checks[].id）；對不到就丟 MotionFormatError。格式本身管不到別的檔，所以另外檢查（playback.test.ts 對每個動作檔跑）。
  */
 export function checkErrorRules(motion: Pick<Motion, 'id' | 'errors'>, ruleIds: Iterable<string>): void {
   const known = new Set(ruleIds);

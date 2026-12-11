@@ -1,6 +1,6 @@
 /// <reference types="node" />
 // 這支測試要讀 repo 根目錄的動作檔（motions/）與後端規則（src/groundedcoach/exercises/），需要 Node 的型別。
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { MAX_FRAME_DT, RADIANS_PER_PX } from './controls';
@@ -341,5 +341,60 @@ describe('dispose', () => {
     expect(page.doc.documentElement.dataset.previewEngines).toBe('0');
     expect(renderer.loop).toBeNull();
     expect(engine.isDisposed).toBe(true);
+  });
+});
+
+describe('自查補的情況', () => {
+  it('motions/ 底下每個動作檔的錯誤版，rule_id 都對得到該動作自己的後端規則', () => {
+    const dir = new URL('motions/', REPO);
+    const files = readdirSync(dir).filter((f) => f.endsWith('.json') && f !== 'motion.schema.json');
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      const motion = parseMotion(readFileSync(new URL(file, dir), 'utf8'));
+      if (motion.errors.length === 0) continue;
+      const rulesFile = new URL(`src/groundedcoach/exercises/${motion.id}/rules.json`, REPO);
+      expect(existsSync(rulesFile), `${file} 有錯誤版，但後端沒有 ${motion.id} 的規則檔`).toBe(true);
+      const rules: { form_checks: { id: string }[] } = JSON.parse(readFileSync(rulesFile, 'utf8'));
+      expect(() => checkErrorRules(motion, rules.form_checks.map((r) => r.id)), file).not.toThrow();
+    }
+  });
+
+  it('掛上後才給動作：迴圈開始跑；換成 null（不轉台）就停', () => {
+    const { engine, renderer } = mountedEngine(null);
+    expect(engine.isLooping).toBe(false);
+    engine.setMotion(curl());
+    expect(engine.isLooping).toBe(true);
+    expect(renderer.loop).not.toBeNull();
+    engine.setMotion(null);
+    expect(engine.isLooping).toBe(false);
+  });
+
+  it('不合法的節奏丟錯，但引擎維持原本的節奏，之後還能換動作', () => {
+    const { engine, renderer } = mountedEngine();
+    expect(() => engine.setTempo(0)).toThrow(RangeError);
+    expect(() => engine.setMotion(curl())).not.toThrow();
+    for (let i = 0; i <= 90; i++) renderer.loop?.(i * (1000 / 60));
+    expect(engine.phase).toBeCloseTo(0.5, 6);
+  });
+
+  it('建 WebGL 失敗（mount 丟錯）時不算進 data-preview-engines，dispose 也不會減', () => {
+    const page = fakePage();
+    page.doc.documentElement.dataset.previewEngines = '1'; // 頁面上已經有另一個在跑
+    const engine = new PreviewEngine({
+      createRenderer: () => {
+        throw new Error('沒有 WebGL');
+      },
+    });
+    expect(() => engine.mount(page.canvas)).toThrow(/WebGL/);
+    engine.dispose();
+    expect(page.doc.documentElement.dataset.previewEngines).toBe('1');
+  });
+
+  it('迴圈停著（離開視窗）時「最近 1 秒 fps」是 0，不會停在上一個數字', () => {
+    const { engine, renderer, page } = mountedEngine();
+    for (let i = 0; i <= 60; i++) renderer.loop?.(i * (1000 / 60));
+    expect(engine.getStats().fps).toBeGreaterThan(50);
+    page.setInView(false);
+    expect(engine.getStats().fps).toBe(0);
   });
 });

@@ -48,7 +48,7 @@ export interface PreviewEngineOptions {
   spinSpeed?: number;
   /** 人偶起始朝向（弧度，繞 y 軸）；0 = 正面朝鏡頭。 */
   yaw?: number;
-  /** 畫素比上限（手機太燙、太慢時調低）。 */
+  /** 畫素比上限（手機太燙、太慢時調低）；不是正數就用預設 2。 */
   maxPixelRatio?: number;
   /** 測試用：換掉 WebGLRenderer。 */
   createRenderer?: (canvas: HTMLCanvasElement) => RendererLike;
@@ -87,6 +87,8 @@ export class PreviewEngine {
   private poseOverride: Partial<JointRotations> = {};
   private canvas: HTMLCanvasElement | null = null;
   private renderer: RendererLike | null = null;
+  /** 有沒有算進 <html data-preview-engines>（建 WebGL 失敗時沒算，dispose 也不能減）。 */
+  private counted = false;
   private cleanups: (() => void)[] = [];
   private drag: DragRotate | null = null;
   private visible = true;
@@ -132,6 +134,7 @@ export class PreviewEngine {
     this.clock.seek(0);
     this.syncLoopSec();
     this.stats.reset();
+    this.syncLoop();
     this.refresh();
   }
 
@@ -157,6 +160,8 @@ export class PreviewEngine {
 
   /** 每下幾秒；null＝照動作檔的 loop_sec。（讓 3D 跟著本人節奏用，還沒排票。） */
   setTempo(secPerRep: number | null): void {
+    // 先驗再存：不合法的值丟 RangeError，引擎維持原本的節奏。
+    if (secPerRep !== null) this.clock.setLoopSec(secPerRep);
     this.tempo = secPerRep;
     this.syncLoopSec();
     this.stats.reset();
@@ -217,9 +222,10 @@ export class PreviewEngine {
     return this.rig.root.rotation.y;
   }
 
-  /** 更新率與循環秒數（切動作、切模式、改節奏、重新開始播放時歸零）。 */
+  /** 更新率與循環秒數（切動作、切模式、改節奏、重新開始播放時歸零）。迴圈停著時「最近 1 秒」是 0。 */
   getStats(): PreviewStats {
-    return this.stats.snapshot();
+    const stats = this.stats.snapshot();
+    return this.looping ? stats : { ...stats, fps: 0 };
   }
 
   /** 統計歸零，從現在重新算（量測時按「重新計時」）。 */
@@ -237,9 +243,10 @@ export class PreviewEngine {
   mount(canvas: HTMLCanvasElement): void {
     if (this.disposed) throw new Error('PreviewEngine 已經 dispose，不能再 mount');
     if (this.renderer) throw new Error('PreviewEngine 已經 mount 過了');
-    this.canvas = canvas;
     this.renderer = this.options.createRenderer?.(canvas) ?? new WebGLRenderer({ canvas, antialias: true });
+    this.canvas = canvas;
     changeEngineCount(canvas.ownerDocument, +1);
+    this.counted = true;
 
     this.drag = attachDragRotate(canvas, (radians) => this.rotateBy(radians));
     this.cleanups.push(() => this.drag?.detach());
@@ -270,7 +277,8 @@ export class PreviewEngine {
     if (width === 0 || height === 0) return;
 
     const dpr = canvas.ownerDocument.defaultView?.devicePixelRatio ?? 1;
-    renderer.setPixelRatio(Math.min(dpr, this.options.maxPixelRatio ?? MAX_PIXEL_RATIO));
+    const cap = this.options.maxPixelRatio;
+    renderer.setPixelRatio(Math.min(dpr, cap !== undefined && cap > 0 ? cap : MAX_PIXEL_RATIO));
     renderer.setSize(width, height, false);
 
     const aspect = width / height;
@@ -290,7 +298,8 @@ export class PreviewEngine {
     this.renderer?.setAnimationLoop(null);
     this.looping = false;
     for (const cleanup of this.cleanups.splice(0)) cleanup();
-    if (this.canvas) changeEngineCount(this.canvas.ownerDocument, -1);
+    if (this.canvas && this.counted) changeEngineCount(this.canvas.ownerDocument, -1);
+    this.counted = false;
 
     const geometries = new Set<BufferGeometry>();
     const materials = new Set<Material>(Object.values(this.rig.materials));

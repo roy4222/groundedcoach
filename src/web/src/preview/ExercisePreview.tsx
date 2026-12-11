@@ -149,8 +149,9 @@ export default function ExercisePreview({ exerciseId, mode = 'demo', errorId, si
         data-enlarged={enlarged}
         aria-expanded={enlarged}
         aria-label={enlarged ? t.labelEnlarged : t.label}
-        onClick={() => {
-          if (engineRef.current?.wasDrag()) return
+        onClick={(e) => {
+          // 拖曳放開時瀏覽器也會送 click，那次不算「點一下」；鍵盤（Enter、空白鍵）的 click 沒有 detail，不受影響。
+          if (e.detail > 0 && engineRef.current?.wasDrag()) return
           setEnlarged((v) => !v)
         }}
         className={`${STAGE_BG} block cursor-grab overflow-hidden p-0 ${

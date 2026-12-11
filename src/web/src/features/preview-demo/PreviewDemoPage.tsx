@@ -9,14 +9,27 @@ import strings from './strings'
  * `&mode=error` 一開始就播常見錯誤版；`&fps=1` 顯示更新率與循環秒數（X12 手機量測用，量測腳本也讀這裡）。
  */
 export default function PreviewDemoPage() {
-  const t = useStrings(strings)
-  const lang = useLang()
   const [params] = useSearchParams()
   const move = params.get('move') ?? 'bicep_curl'
-  const showFps = params.get('fps') === '1'
-  const [mode, setMode] = useState<PreviewMode>(params.get('mode') === 'error' ? 'error' : 'demo')
+  // 換動作就整個重來（模式、引擎、fps 面板），不會留著上一個動作的名稱或已經 dispose 的引擎。
+  return (
+    <PreviewDemo
+      key={move}
+      move={move}
+      initialMode={params.get('mode') === 'error' ? 'error' : 'demo'}
+      showFps={params.get('fps') === '1'}
+    />
+  )
+}
+
+function PreviewDemo({ move, initialMode, showFps }: { move: string; initialMode: PreviewMode; showFps: boolean }) {
+  const t = useStrings(strings)
+  const lang = useLang()
+  const [mode, setMode] = useState<PreviewMode>(initialMode)
   const [engine, setEngine] = useState<PreviewEngine | null>(null)
   const errors = engine?.currentMotion?.errors ?? []
+  /** 實際在播的模式：動作檔沒有錯誤版時，元件會改播示範。 */
+  const shownMode: PreviewMode = mode === 'error' && engine !== null && errors.length === 0 ? 'demo' : mode
 
   return (
     <section className="flex flex-col gap-(--gc-space-4)">
@@ -31,7 +44,7 @@ export default function PreviewDemoPage() {
           <button
             key={m}
             type="button"
-            aria-pressed={mode === m}
+            aria-pressed={shownMode === m}
             disabled={m === 'error' && engine !== null && errors.length === 0}
             onClick={() => setMode(m)}
             className="min-h-(--gc-tap) flex-1 rounded-(--gc-radius) border border-(--gc-border) bg-(--gc-surface) px-(--gc-space-4) font-medium disabled:opacity-50 aria-pressed:border-(--gc-accent) aria-pressed:bg-(--gc-accent) aria-pressed:text-(--gc-accent-fg)"
@@ -42,7 +55,7 @@ export default function PreviewDemoPage() {
       </div>
 
       <div className="flex justify-center">
-        <ExercisePreview key={move} exerciseId={move} mode={mode} onReady={setEngine} />
+        <ExercisePreview exerciseId={move} mode={mode} onReady={setEngine} />
       </div>
 
       {showFps && engine && <FpsPanel engine={engine} />}

@@ -54,7 +54,7 @@ if (move) {
   engine.setMotion(parseMotion(file[1]));
   if (params.get('mode') === 'error') engine.setMode('error', params.get('error') ?? undefined);
   const tempo = numberParam(params, 'tempo');
-  if (tempo !== undefined) engine.setTempo(tempo);
+  if (tempo !== undefined && tempo > 0) engine.setTempo(tempo);
 }
 const phase = numberParam(params, 'phase');
 if (phase !== undefined) engine.seek(phase);

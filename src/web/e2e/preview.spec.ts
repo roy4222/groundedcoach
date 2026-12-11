@@ -111,6 +111,25 @@ test.describe('示範頁 /preview', () => {
     await expect(page.locator('html')).toHaveAttribute('data-preview-engines', '1')
   })
 
+  test('拖曳轉視角時不會放大；拖過之後用鍵盤（Enter）照樣能放大、Esc 縮回', async ({ page }) => {
+    await page.goto('/preview?move=bicep_curl')
+    const preview = page.locator(READY)
+    await expect(preview).toBeVisible()
+    const box = await preview.boundingBox()
+    if (!box) throw new Error('畫布沒有位置')
+    await page.mouse.move(box.x + 60, box.y + box.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 180, box.y + box.height / 2, { steps: 6 })
+    await page.mouse.up()
+    await expect(preview).toHaveAttribute('data-enlarged', 'false')
+
+    await preview.focus()
+    await page.keyboard.press('Enter')
+    await expect(preview).toHaveAttribute('data-enlarged', 'true')
+    await page.keyboard.press('Escape')
+    await expect(preview).toHaveAttribute('data-enlarged', 'false')
+  })
+
   test('網址帶 ?mode=error 一開始就是錯誤版；?fps=1 顯示更新率與循環秒數', async ({ page }) => {
     await page.goto('/preview?move=bicep_curl&mode=error&fps=1')
     await expect(page.locator(READY)).toHaveAttribute('data-mode', 'error')
