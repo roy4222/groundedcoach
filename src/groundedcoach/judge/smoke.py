@@ -4,6 +4,7 @@
     uv run python -m groundedcoach.judge.smoke --frames a.jpg b.jpg c.jpg --provider clef --repeat 3
 
 金鑰照 groundedcoach.config 的規則讀（OPENROUTER_API_KEY，或 GC_ENV_FILE 指的環境檔）；不印、不寫檔。
+這裡直接用 OpenRouterJudge（指定模型、不備援），不經 judge_ask_rep；經 MCP 用 GC_JUDGE_PROVIDER=openrouter。
 預設 --cache refresh：一定真的打 API，原始回應照樣存進快取。題目是冒煙用的 5 題，正式題庫是 X5。
 結束碼：0＝每次呼叫成功、每題都有答案（--repeat 時供應商也都一樣）；1＝有呼叫失敗、有題不可判、
 供應商不一致、撞到費用上限或回應沒有費用；2＝參數或設定錯；3＝輸出裡出現金鑰（已遮掉）。
@@ -12,6 +13,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import sys
 from collections import Counter
@@ -75,7 +77,7 @@ def _summary(d: Decision, call: int) -> dict:
 def main(
     argv: list[str] | None = None,
     *,
-    transport: httpx.BaseTransport | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
     api_key: Callable[[], str | None] | None = None,
 ) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -104,7 +106,7 @@ def main(
         if total >= args.max_cost_usd:
             problem = f"累計費用 {total:.8f} 到上限 {args.max_cost_usd}，後面沒打"
             break
-        d = judge.ask(args.frames, args.context, QUESTIONS, model=args.provider)
+        d = asyncio.run(judge.ask(args.frames, args.context, QUESTIONS, model=args.provider))
         decisions.append(d)
         text = json.dumps(_summary(d, call), ensure_ascii=False, indent=2)
         key = get_key()

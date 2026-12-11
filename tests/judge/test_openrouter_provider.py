@@ -5,6 +5,7 @@ HTTP 用 httpx.MockTransport；「錄好的回應」只拿來測轉換格式，�
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 
@@ -20,6 +21,7 @@ from groundedcoach.judge.providers.openrouter import (
     OpenRouterSettings,
     load_openrouter_settings,
 )
+from groundedcoach.judge.settings import JudgeSettings
 
 KEY = "fake-openrouter-key-for-tests-0123456789abcdef"
 REPO = Path(__file__).resolve().parents[2]
@@ -84,10 +86,20 @@ def frames(tmp_path) -> list[Path]:
     return [_jpeg(tmp_path / f"rep2_{r}.jpg", 512, 288) for r in ("bottom", "mid", "top")]
 
 
-def make_judge(api: FakeAPI, tmp_path: Path, key: str | None = KEY, **kw) -> OpenRouterJudge:
+class SyncJudge:
+    """測試用：同步呼叫 async 的 OpenRouterJudge.ask。"""
+
+    def __init__(self, judge: OpenRouterJudge):
+        self.judge = judge
+
+    def ask(self, *args, **kwargs):
+        return asyncio.run(self.judge.ask(*args, **kwargs))
+
+
+def make_judge(api: FakeAPI, tmp_path: Path, key: str | None = KEY, **kw) -> SyncJudge:
     kw.setdefault("fallback", None)
     s = OpenRouterSettings(cache_dir=tmp_path / "cache", retry_wait_s=0, **kw)
-    return OpenRouterJudge(s, transport=api.transport, api_key=lambda: key)
+    return SyncJudge(OpenRouterJudge(s, transport=api.transport, api_key=lambda: key))
 
 
 # ---------- 請求組裝 ----------
@@ -436,17 +448,22 @@ def test_error_responses_are_saved_but_not_reused(tmp_path, frames):
 # ---------- 設定 ----------
 
 
+def test_timeout_and_cache_dir_follow_judge_settings(tmp_path):
+    s = load_openrouter_settings({}, judge=JudgeSettings(timeout_s=4, runs_dir=tmp_path))
+    assert (s.timeout_s, s.cache_dir) == (4, tmp_path / "judge_cache")
+
+
 def test_settings_from_env(tmp_path):
     s = load_openrouter_settings(
         {
             "GC_JUDGE_OPENROUTER_MODEL": "clef",
             "GC_JUDGE_OPENROUTER_FALLBACK": "none",
-            "GC_JUDGE_OPENROUTER_TIMEOUT_S": "5",
             "GC_JUDGE_OPENROUTER_RETRIES": "0",
             "GC_JUDGE_OPENROUTER_PINS": "clef=deepinfra,jev=typesafe",
             "GC_JUDGE_CACHE": "refresh",
             "GC_JUDGE_CACHE_DIR": str(tmp_path),
-        }
+        },
+        judge=JudgeSettings(timeout_s=5, runs_dir=tmp_path),
     )
     assert (s.model, s.fallback, s.timeout_s, s.retries) == ("clef", None, 5.0, 0)
     assert s.pins == {"clef": "deepinfra", "jev": "typesafe"}
@@ -463,8 +480,8 @@ def test_empty_env_values_mean_defaults():
     ("name", "value"),
     [
         ("GC_JUDGE_OPENROUTER_MODEL", "gpt"),
-        ("GC_JUDGE_OPENROUTER_TIMEOUT_S", "0"),
         ("GC_JUDGE_OPENROUTER_RETRIES", "-1"),
+        ("GC_JUDGE_OPENROUTER_RETRIES", "x"),
         ("GC_JUDGE_OPENROUTER_PINS", "clef"),
         ("GC_JUDGE_CACHE", "maybe"),
     ],

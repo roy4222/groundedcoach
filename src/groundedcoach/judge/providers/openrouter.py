@@ -7,22 +7,28 @@
     schema 收同一個 provider 物件）。一律帶 data_collection=deny。
   - 回應：answers（noul 給 true 的機率；choice 給選項與各選項機率；score 給期望值與各等級機率；
     refusal 或缺題算沒回答）、usage.cost、provider（實際服務的供應商顯示名）。
-逾時 10 秒（httpx 的連線、送出、等回應各自算）、重試 1 次（逾時、網路錯、408、429、5xx 才重試）。任何失敗都回「不可判＋原因」，不丟例外。
-主用 gemini、備援 jev 是提案值（X1b 定案）；主用最後仍失敗且原因是暫時性的，才改問備援一次。
-金鑰只放進 Authorization 標頭；回應或錯誤訊息裡若出現金鑰就遮掉。設定變數見 env.d/D3b.env。
+逾時用 GC_JUDGE_TIMEOUT_S（預設 10 秒，httpx 的連線、送出、等回應各自算）；重試 1 次（逾時、網路錯、
+408、429、5xx 才重試）。主用 gemini、備援 jev 是提案值（X1b 定案）；主用最後仍失敗且原因是暫時性的，
+才改問備援一次。金鑰只放進 Authorization 標頭；回應或錯誤訊息裡若出現金鑰就遮掉。設定變數見 env.d/ROY-607.env。
+
+兩層：
+  - OpenRouterJudge.ask()：核心，永遠回 Decision（失敗是「不可判＋原因代碼＋說明」），smoke、X1b 直接用。
+  - OpenRouterProvider：ROY-606 的 JudgeProvider（GC_JUDGE_PROVIDER=openrouter）。整次失敗就丟例外，
+    類別名＝原因（例 ImageTooSmall；逾時丟 TimeoutError），因為 judge_calls.jsonl 只記例外類別名。
+    service 外層另有 GC_JUDGE_TIMEOUT_S 的總時限（含重試、備援），到了會取消這裡的 HTTP 請求。
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
-import math
 import os
 import re
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import httpx
 
@@ -31,6 +37,10 @@ from groundedcoach.errors import GCError
 from groundedcoach.judge.cache import MODES as CACHE_MODES
 from groundedcoach.judge.cache import ResponseCache, fingerprint_key
 from groundedcoach.judge.imageprep import ImageRejected, PreparedImage, prepare_frames
+from groundedcoach.judge.models import FrameRef, ProviderAnswer, ProviderReply
+from groundedcoach.judge.providers import JudgeProvider
+from groundedcoach.judge.settings import JudgeSettings, load_judge_settings
+from groundedcoach.standards.models import Question
 
 API_URL = "https://openrouter.ai/api/alpha/decisions"
 MODELS = {
@@ -64,7 +74,7 @@ DETAIL_MAX = 300
 class OpenRouterSettings:
     model: str = "gemini"
     fallback: str | None = "jev"
-    timeout_s: float = 10.0
+    timeout_s: float = 10.0  # 一次 HTTP 請求；從 GC_JUDGE_TIMEOUT_S 來（ROY-606 的設定）
     retries: int = 1
     pins: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_PINS))
     cache_mode: str = "on"
@@ -91,9 +101,15 @@ def _pins(raw: str) -> dict[str, str]:
     return pins
 
 
-def load_openrouter_settings(env: Mapping[str, str] | None = None) -> OpenRouterSettings:
-    """讀 GC_JUDGE_OPENROUTER_*、GC_JUDGE_CACHE*；空值＝預設；值不合法丟 GCError。"""
+def load_openrouter_settings(
+    env: Mapping[str, str] | None = None, judge: JudgeSettings | None = None
+) -> OpenRouterSettings:
+    """讀 GC_JUDGE_OPENROUTER_*、GC_JUDGE_CACHE*；空值＝預設；值不合法丟 GCError。
+
+    逾時和快取的預設資料夾跟 ROY-606 的 JudgeSettings 走（GC_JUDGE_TIMEOUT_S、GC_RUNS_DIR）。
+    """
     env = os.environ if env is None else env
+    judge = judge or load_judge_settings()
     d = OpenRouterSettings()
 
     def get(name: str) -> str | None:
@@ -106,12 +122,11 @@ def load_openrouter_settings(env: Mapping[str, str] | None = None) -> OpenRouter
         None if fb_raw.strip().lower() == "none" else _alias("GC_JUDGE_OPENROUTER_FALLBACK", fb_raw)
     )
     try:
-        timeout_s = float(get("GC_JUDGE_OPENROUTER_TIMEOUT_S") or d.timeout_s)
         retries = int(get("GC_JUDGE_OPENROUTER_RETRIES") or d.retries)
     except ValueError:
-        raise GCError("GC_JUDGE_OPENROUTER_TIMEOUT_S 要是秒數、RETRIES 要是整數") from None
-    if not (math.isfinite(timeout_s) and timeout_s > 0) or not 0 <= retries <= 3:
-        raise GCError("GC_JUDGE_OPENROUTER_TIMEOUT_S 要大於 0；RETRIES 要在 0–3")
+        raise GCError("GC_JUDGE_OPENROUTER_RETRIES 要是整數") from None
+    if not 0 <= retries <= 3:
+        raise GCError("GC_JUDGE_OPENROUTER_RETRIES 要在 0–3")
     pins_raw = get("GC_JUDGE_OPENROUTER_PINS")
     cache_mode = (get("GC_JUDGE_CACHE") or d.cache_mode).strip().lower()
     if cache_mode not in CACHE_MODES:
@@ -120,11 +135,11 @@ def load_openrouter_settings(env: Mapping[str, str] | None = None) -> OpenRouter
     return OpenRouterSettings(
         model=model,
         fallback=fallback,
-        timeout_s=timeout_s,
+        timeout_s=judge.timeout_s,
         retries=retries,
         pins=d.pins if pins_raw is None else _pins(pins_raw),
         cache_mode=cache_mode,
-        cache_dir=Path(cache_dir).expanduser() if cache_dir else None,
+        cache_dir=Path(cache_dir).expanduser() if cache_dir else judge.runs_dir / "judge_cache",
     )
 
 
@@ -336,18 +351,16 @@ class OpenRouterJudge:
         self,
         settings: OpenRouterSettings | None = None,
         *,
-        transport: httpx.BaseTransport | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
         api_key: Callable[[], str | None] | None = None,
-        sleep: Callable[[float], None] = time.sleep,
     ):
         self.settings = settings or load_openrouter_settings()
         cache_dir = self.settings.cache_dir or load_settings().runs_dir / "judge_cache"
         self.cache = ResponseCache(cache_dir, self.settings.cache_mode)
         self._transport = transport
         self._api_key = api_key or (lambda: load_settings().api_key)  # 每次呼叫才讀，不存在物件上
-        self._sleep = sleep
 
-    def ask(
+    async def ask(
         self,
         frames: Sequence[Path | bytes],
         context: str,
@@ -366,15 +379,15 @@ class OpenRouterJudge:
                 qs = question_payloads(questions)
             except GCError as e:
                 return self._fail(alias, {}, "bad_question", str(e), t0)
-            try:
-                images = prepare_frames(frames)
+            try:  # 解碼、縮圖吃 CPU，放到執行緒，不卡事件迴圈
+                images = await asyncio.to_thread(prepare_frames, frames)
             except ImageRejected as e:
                 return self._fail(alias, qs, e.code, e.detail, t0)
-            decision = self._ask_model(alias, images, context, qs, t0)
+            decision = await self._ask_model(alias, images, context, qs, t0)
             fb = self.settings.fallback
             if model is None and not decision.judgeable and decision.reason in FALLBACK_ON:
                 if fb and fb != alias:
-                    second = self._ask_model(fb, images, context, qs, t0)  # 耗時從頭算
+                    second = await self._ask_model(fb, images, context, qs, t0)  # 耗時從頭算
                     return replace(
                         second,
                         fallback_from=alias,
@@ -407,7 +420,7 @@ class OpenRouterJudge:
             **extra,
         )
 
-    def _ask_model(
+    async def _ask_model(
         self,
         alias: str,
         images: list[PreparedImage],
@@ -440,7 +453,7 @@ class OpenRouterJudge:
             detail = "找不到 OPENROUTER_API_KEY（環境變數或 GC_ENV_FILE 指的環境檔）"
             return self._fail(alias, qs, "no_api_key", detail, t0, **common)
 
-        status, text, attempts = self._post(body, key)
+        status, text, attempts = await self._post(body, key)
         text = _redact(text, key)
         latency_ms = round((time.perf_counter() - t0) * 1000)
         try:
@@ -460,14 +473,15 @@ class OpenRouterJudge:
         reason = STATUS_REASON.get(status, "upstream_error" if status >= 500 else "bad_request")
         return self._fail(alias, qs, reason, _error_detail(status, text), t0, **common)
 
-    def _post(self, body: dict[str, Any], key: str) -> tuple[int, str, int]:
-        """回 (status, 回應原文, 打了幾次)。逾時 status=-2、網路錯 -1。"""
+    async def _post(self, body: dict[str, Any], key: str) -> tuple[int, str, int]:
+        """回 (status, 回應原文, 打了幾次)。逾時 status=-2、網路錯 -1。外層取消時請求跟著中斷。"""
         headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
         status, text, attempt = -1, "", 0
-        with httpx.Client(transport=self._transport, timeout=self.settings.timeout_s) as client:
+        timeout = self.settings.timeout_s
+        async with httpx.AsyncClient(transport=self._transport, timeout=timeout) as client:
             for attempt in range(1, self.settings.retries + 2):
                 try:
-                    r = client.post(API_URL, json=body, headers=headers)
+                    r = await client.post(API_URL, json=body, headers=headers)
                     status, text = r.status_code, r.text
                 except httpx.TimeoutException as e:
                     status, text = -2, f"{type(e).__name__}：{self.settings.timeout_s:g} 秒沒回應"
@@ -476,7 +490,7 @@ class OpenRouterJudge:
                 retryable = status in (-2, -1, 408, 429) or status >= 500
                 if not retryable or attempt > self.settings.retries:
                     break
-                self._sleep(self.settings.retry_wait_s)
+                await asyncio.sleep(self.settings.retry_wait_s)
         return status, text, attempt
 
     def _save(
@@ -532,3 +546,69 @@ def _cost(response: dict[str, Any]) -> float | None:
     usage = response.get("usage")
     cost = usage.get("cost") if isinstance(usage, dict) else None
     return float(cost) if isinstance(cost, (int, float)) and not isinstance(cost, bool) else None
+
+
+# ---------- ROY-606 的 JudgeProvider ----------
+
+
+class OpenRouterFailed(GCError):
+    """整次呼叫失敗。子類別名就是原因（ImageTooSmall、NoProvider…），呼叫紀錄的 error_type 看得到。"""
+
+    reason: ClassVar[str] = "provider_error"
+
+
+_FAILURES: dict[str, type[OpenRouterFailed]] = {}
+
+
+def failure(reason: str, detail: str | None) -> Exception:
+    """把 Decision 的原因代碼變成例外：逾時丟 TimeoutError（service 記 timeout），其他丟具名子類別。"""
+    msg = f"{reason}: {detail or ''}".strip()
+    if reason == "timeout":
+        return TimeoutError(msg)
+    cls = _FAILURES.get(reason)
+    if cls is None:
+        name = "".join(part.capitalize() for part in reason.split("_")) or "ProviderError"
+        cls = _FAILURES[reason] = type(name, (OpenRouterFailed,), {"reason": reason})
+    return cls(msg)
+
+
+def _option_probs(q: Question, a: Answer) -> dict[str, float]:
+    """轉成 judge.models.options(q) 的選項代號：score 題的等級 "0".."N-1" 換成 criteria 的等級名。"""
+    if q.type == "score":
+        return {str(q.criteria[int(k)]): v for k, v in a.probabilities.items()}
+    return dict(a.probabilities)
+
+
+class OpenRouterProvider(JudgeProvider):
+    """GC_JUDGE_PROVIDER=openrouter。問設定的主用模型（預設 gemini，失敗改問 jev）。"""
+
+    name = "openrouter"
+
+    def __init__(self, judge: OpenRouterJudge | None = None):
+        self.judge = judge or OpenRouterJudge()
+
+    @classmethod
+    def from_settings(cls, settings: JudgeSettings) -> OpenRouterProvider:
+        return cls(OpenRouterJudge(load_openrouter_settings(judge=settings)))
+
+    async def ask(
+        self, frames: Sequence[FrameRef], context: str, questions: Sequence[Question]
+    ) -> ProviderReply:
+        d = await self.judge.ask([f.path for f in frames], context, questions)
+        if not d.judgeable:
+            raise failure(d.reason or "provider_error", d.detail)
+        by_id = {q.question_id: q for q in questions}
+        answers = {
+            qid: ProviderAnswer(_option_probs(by_id[qid], a), raw_confidence=a.confidence)
+            for qid, a in d.answers.items()
+            if a.judgeable and a.probabilities  # 沒答到的題不放：service 記 bad_response
+        }
+        return ProviderReply(
+            answers=answers,
+            model=d.served_model or d.model,
+            cost_usd=d.cost_usd,
+            upstream=d.provider,
+        )
+
+
+PROVIDER = OpenRouterProvider
