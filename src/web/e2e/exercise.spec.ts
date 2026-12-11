@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 
@@ -102,8 +102,12 @@ test('守門：「即將推出」的動作直接開網址會被擋回首頁；�
   await expect(page.getByTestId('cues')).toBeVisible()
 })
 
+// src/preview/ 底下還有 3D 人偶的其他檔：只動這一個檔，不動資料夾。
+const PREVIEW_FILE = fileURLToPath(new URL('../src/preview/ExercisePreview.tsx', import.meta.url))
+
 test('3D 預覽位：沒有元件檔時顯示占位框、不報錯；放一個假的元件後換成它', async ({ page }) => {
-  const dir = fileURLToPath(new URL('../src/preview/', import.meta.url))
+  // 真的 3D 元件接上後，「沒有元件檔」的前提不成立；不覆寫、不刪它，這條跳過
+  test.skip(existsSync(PREVIEW_FILE), 'src/preview/ExercisePreview.tsx 已存在（3D 元件已接上），這條只驗沒有元件檔的情境')
   const errors = noErrors(page)
   await page.goto('/exercise/bicep_curl')
   await skipProfile(page)
@@ -116,9 +120,9 @@ test('3D 預覽位：沒有元件檔時顯示占位框、不報錯；放一個�
   expect(errors).toEqual([])
 
   try {
-    mkdirSync(dir, { recursive: true })
+    mkdirSync(fileURLToPath(new URL('../src/preview/', import.meta.url)), { recursive: true })
     writeFileSync(
-      `${dir}ExercisePreview.tsx`,
+      PREVIEW_FILE,
       `// e2e 暫放的假元件（exercise.spec.ts 跑完會刪掉）\nexport default function ExercisePreview(p: { exerciseId: string; mode: string; size: string; ruleId?: string }) {\n  return <div data-testid="fake-preview">{[p.exerciseId, p.mode, p.size, p.ruleId ?? '-'].join(' ')}</div>\n}\n`,
     )
     // dev server 要一點時間發現新檔：重新整理到看見假元件為止
@@ -130,6 +134,6 @@ test('3D 預覽位：沒有元件檔時顯示占位框、不報錯；放一個�
     await page.getByRole('button', { name: /Upper arm moves too much/ }).click()
     await expect(slot.getByTestId('fake-preview')).toHaveText('bicep_curl error lg upper_arm_swing')
   } finally {
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(PREVIEW_FILE, { force: true })
   }
 })
