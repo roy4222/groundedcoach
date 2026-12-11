@@ -967,13 +967,18 @@ def test_visibility_follows_the_form_judge_threshold(tmp_path, monkeypatch, sess
 
 
 # ---- 審查第 1 輪 建議 5：題庫裡對到規則的題目，每個選項都要在選項對照表 ----
-def test_every_mapped_option_is_in_choice_stance():
-    stance = load_table()["choice_stance"]["map"]
+def test_every_mapped_option_is_in_choice_stance(monkeypatch):
+    monkeypatch.setenv("GC_EXERCISES_DIR", str(EXERCISES_DIR))
     for ex in list_exercises(EXERCISES_DIR):
+        bank = arbitration.question_bank(None, ex)
         for q in load_standards(ex, EXERCISES_DIR).questions:
             if q.maps_to_rule is None:
                 continue
-            missing = [o for o in judge_models.options(q) if o.lower() not in stance]
+            missing = [
+                o
+                for o in judge_models.options(q)
+                if arbitration.stance_for(bank, q.question_id, o) is None
+            ]
             assert missing == [], f"{ex}/{q.question_id}: options {missing} not in choice_stance"
 
 
@@ -1016,3 +1021,111 @@ def test_rule_only_claim_citing_rule_features_is_left_to_c7(session, claims_1210
 def claims_1210():
     doc = json.loads((REAL / "claims.json").read_text(encoding="utf-8"))
     return {c["id"]: c for c in doc["claims"]}
+
+
+# ---- 審查第 2 輪 必修 1：划船（bent_over_row）的選項 ----
+@pytest.mark.parametrize(
+    "qid, choice, state",
+    [
+        (
+            "torso_upright",
+            "near_parallel",
+            "no",
+        ),  # 第一個選項＝沒毛病（docs/standards/bent_over_row.md）
+        (
+            "torso_upright",
+            "about_45",
+            "uncertain",
+        ),  # 剛好在門檻上（trunk_tilt_median < 45）：待 PM 確認
+        ("torso_upright", "upright", "yes"),
+        ("trunk_swing", "still", "no"),
+        ("trunk_swing", "slight", "no"),  # 和彎舉同一個定法（PM 12/11）：待 PM 確認划船也一樣
+        ("trunk_swing", "swings", "yes"),
+        ("short_pull", "above_back", "no"),
+        (
+            "short_pull",
+            "level_with_back",
+            "uncertain",
+        ),  # 剛好在門檻上（max_elbow_lift < 0）：待 PM 確認
+        ("short_pull", "below_back", "yes"),
+        ("shrug", "stays_down", "no"),
+        ("shrug", "toward_ear", "yes"),
+    ],
+)
+def test_bent_over_row_options(qid, choice, state, monkeypatch):
+    monkeypatch.setenv("GC_EXERCISES_DIR", str(EXERCISES_DIR))
+    bank = arbitration.question_bank(None, "bent_over_row")
+    assert bank.maps[qid] == qid  # 划船每題對到同名規則
+    r = {"rep": 1, "question_id": qid, "kind": "form", "choice": choice}
+    r["probabilities"] = {choice: 0.9, "cannot_tell": 0.1}
+    r["judgeable"], r["reason"] = True, None
+    m = arbitration.model_side(1, qid, [r], bank, load_xcheck_settings())
+    print(qid, choice, "=>", m.state, m.note)
+    assert m.state == state
+
+
+# ---- 審查第 2 輪 建議 1：只靠規則時，交給 C7 的只有引用了規則特徵的那幾下 ----
+def test_rule_only_direction_is_left_to_c7_per_rep(session, rules):
+    session["reps"][1]["trunk_swing_deg"] = 15.0  # 第 2 下有旗標，而且過門檻
+    only_rep2 = {
+        **JUDGE_CLAIM,
+        "text": STILL,
+        "section": "did_well",
+        "evidence": [{"rep": 2, "field": "view", "value": "side"}],
+    }
+    v = verify_claim(only_rep2, session, rules)
+    assert (v.verdict, v.reason_code) == ("contradicted", "claim_against_sources")
+    # 多引用第 1 下沒過門檻的 7.2：C7 只看第 1 下，第 2 下的方向還是要 C8 看
+    both = {
+        **only_rep2,
+        "evidence": [{"rep": 1, "field": "trunk_swing_deg", "value": 7.2}, *only_rep2["evidence"]],
+    }
+    v = verify_claim(both, session, rules)
+    print("rep1 7.2 + rep2 view =>", v)
+    assert (v.verdict, v.check, v.reason_code) == (
+        "contradicted",
+        "cross_model",
+        "claim_against_sources",
+    )
+    assert v.detail.startswith("rep 2")
+
+
+# ---- 高腳杯深蹲（main 在第 2 輪審查後加的）：同一個代號在不同題意思相反，要按題對照 ----
+@pytest.mark.parametrize(
+    "qid, choice, state",
+    [
+        (
+            "depth_shallow",
+            "below_knee",
+            "no",
+        ),  # 第一個選項＝沒毛病（docs/standards/goblet_squat.md）
+        ("depth_shallow", "level_with_knee", "no"),  # 大腿約平行，15 度門檻以內：待 PM 確認
+        ("depth_shallow", "above_knee", "yes"),
+        ("trunk_lean", "upright", "no"),
+        ("trunk_lean", "moderate", "no"),  # 前傾但胸口朝前，45 度門檻以下：待 PM 確認
+        ("trunk_lean", "excessive", "yes"),
+        ("hip_rise_first", "together", "no"),
+        ("hip_rise_first", "hips_first", "yes"),
+    ],
+)
+def test_goblet_squat_options(qid, choice, state, monkeypatch):
+    monkeypatch.setenv("GC_EXERCISES_DIR", str(EXERCISES_DIR))
+    bank = arbitration.question_bank(None, "goblet_squat")
+    assert bank.maps[qid] == qid
+    assert arbitration.stance_for(bank, qid, choice) == state
+
+
+def test_same_option_code_can_mean_opposite_things(monkeypatch):
+    """upright：划船 torso_upright 是毛病（有），高腳杯深蹲 trunk_lean 是沒毛病（沒有）。"""
+    monkeypatch.setenv("GC_EXERCISES_DIR", str(EXERCISES_DIR))
+    row = arbitration.question_bank(None, "bent_over_row")
+    squat = arbitration.question_bank(None, "goblet_squat")
+    assert arbitration.stance_for(row, "torso_upright", "upright") == "yes"
+    assert arbitration.stance_for(squat, "trunk_lean", "upright") == "no"
+    # 帶題目清單（inline）時也一樣按動作查
+    inline = {
+        "results": [],
+        "questions": [{"id": "trunk_lean", "type": "choice", "maps_to_rule": "trunk_lean"}],
+    }
+    bank = arbitration.question_bank(inline, "goblet_squat")
+    assert arbitration.stance_for(bank, "trunk_lean", "upright") == "no"

@@ -6,8 +6,8 @@
 - 句子的方向：要改的那段（to_fix／fix）講的是「有這個問題」，做得好的那段（did_well／good）
   講的是「沒有」；和能說的那一下的說法相反 ⇒ contradicted（claim_against_sources）。
   section 的分法和 C7 同一份（c7_threshold.FIX_SECTIONS、GOOD_SECTIONS）。沒有 section ⇒ 不看方向。
-  沒有模型結果、只靠規則時：句子引用了規則的特徵 ⇒ 方向交給 C7（D6b1 的 12/10 案例：
-  引用沒過門檻的值放在做得好算成立）；沒引用 ⇒ C8 照規則的方向擋。
+  沒有模型結果、只靠規則時：這一下引用了規則的特徵 ⇒ 方向交給 C7（D6b1 的 12/10 案例：
+  引用沒過門檻的值放在做得好算成立）；這一下沒引用 ⇒ C8 照規則的方向擋（按下算）。
 - 模型逾時、沒有結果 ⇒ 只靠規則，不因為模型掛掉就變無法判斷。
 - 原因代碼：claim_against_sources、rule_model_disagree、model_uncertain、model_cannot_see、
   rule_cannot_see。
@@ -17,9 +17,9 @@ from __future__ import annotations
 
 from groundedcoach.verifier.arbitration import (
     against_claim,
-    cites_rule_features,
     combine,
     cross_check_claim,
+    reps_citing_rule_features,
 )
 from groundedcoach.verifier.checks import CheckContext, CheckResult, form_check
 from groundedcoach.verifier.checks.c7_threshold import FIX_SECTIONS, GOOD_SECTIONS
@@ -46,8 +46,8 @@ def run(claim: dict, ctx: CheckContext) -> CheckResult | None:
         return None
     section = claim.get("section")
     checks = cross_check_claim(claim, fc, ctx.session, ctx.rules, ctx.judge_results)
-    c7_decides = cites_rule_features(claim, fc)
-    worst = combine(against_claim(checks, _direction(section), str(section), c7_decides))
+    c7_reps = reps_citing_rule_features(claim, fc)
+    worst = combine(against_claim(checks, _direction(section), str(section), c7_reps))
     if worst is None or worst.can_say:
         return None
     return worst.verdict, worst.detail, worst.reason_code or f"{ID}_{worst.verdict}"

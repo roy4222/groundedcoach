@@ -27,12 +27,14 @@ ROY-683（D6b4）。同一下、同一條規則：規則有沒有旗標，決策
 
 選項怎麼當成有／沒有：彎舉題庫寫明規則觸發 ⇔ 模型答 `large`（`docs/standards/bicep_curl.md`），`slight` 在規則門檻以下，所以當成沒有（PM 12/11 代 Boss 同意）。規則說有、模型答 `slight` 時就是對不上，寫無法判斷。
 
+先查這一題自己的對照（表下「動作／題號」那張），沒有再查共用的對照。同一個代號在不同題意思可能相反：`upright` 在划船 `torso_upright` 是毛病，在高腳杯深蹲 `trunk_lean` 是沒毛病，所以划船、深蹲的選項按題列。兩個題庫都寫明第一個選項是沒毛病、最後一個（`cannot_tell` 前）是有毛病。中間的選項是提案（見「還沒定的」）：剛好落在規則門檻上的（划船 `about_45`、`level_with_back`）當成沒把握；在門檻以內的（划船 `slight`、深蹲 `level_with_knee`、`moderate`）當成沒有。選項本身當成沒把握時，C8 不看機率，直接是沒把握（`model_uncertain`）。
+
 ## 怎麼定案
 
 - 句子 evidence 引用到的每一下各查一次，取最嚴重的一下（順序見表下）。
 - 能講（一致、或模型沒有結果只靠規則）⇒ 再看句子的方向，對得上才沒意見、繼續往下查。
 - 句子的方向（表下「句子的方向」）：要改的那段（`to_fix`／`fix`）講「有這個問題」，做得好的那段（`did_well`／`good`）講「沒有」；section 的分法和 C7 同一份。和那一下的說法相反 ⇒ `contradicted`、`claim_against_sources`。例：規則有旗標、模型答 `large`，句子卻放在做得好說「身體很穩」。
-  - 只靠規則時：句子引用了規則的特徵 ⇒ 方向交給 C7（C7 看引用到的值有沒有過門檻；D6b1 的 12/10 測試定了「引用沒過門檻的 7.2 度、放在做得好」算成立）。沒引用規則的特徵（例 `view`、`metrics.*`、對不到規則的 `judge.*`）⇒ C8 照規則的方向擋。
+  - 只靠規則時按下算：這一下引用了規則的特徵 ⇒ 方向交給 C7（C7 看引用到的值有沒有過門檻；D6b1 的 12/10 測試定了「引用沒過門檻的 7.2 度、放在做得好」算成立）。這一下沒引用規則的特徵（例 `view`、`metrics.*`、對不到規則的 `judge.*`）⇒ C8 照規則的方向擋。C7 只看有引用特徵的那幾下，所以多引用一下沒過門檻的值，不會讓別一下逃過。
   - 沒有 section 的期中句子不看方向。
 - 不能講 ⇒ C8 回裁定、說明、原因代碼。說明裡有規則的值與模型的機率、門檻。
 - 模型逾時或沒有結果 ⇒ 只靠規則（狀態 `no_model_result`，根據 `rule`），報告要標明沒有模型根據；不會因為模型掛掉就全部變無法判斷。
@@ -85,7 +87,7 @@ Form Judge 自己另有一組：`GC_JUDGE_YES_MIN`／`GC_JUDGE_NO_MAX`（它寫�
 | `rule_cannot_see` | 規則在這一下量不到（rule_checks 標 unobservable 或視角不合），只有模型一方的說法不講 |
 | `claim_against_sources` | 句子講的方向和根據相反：根據說有這個問題，句子放在做得好；或根據說沒有，句子放在要改的 |
 
-句子的方向（只看能說的 `agree`、`no_model_result`）：句子在要改的那段（to_fix／fix），引用的某一下規則沒旗標（兩邊都說沒有，或沒有模型結果時規則說沒有）；或句子在做得好的那段（did_well／good），引用的某一下規則有旗標。沒有模型結果、只靠規則時：句子引用了規則的特徵就交給 C7 判方向（C7 只看引用到的值），沒引用（例 view、metrics.*、對不到規則的 judge.*）才照規則的方向擋。裁定 `contradicted`，原因代碼 `claim_against_sources`。
+句子的方向（只看能說的 `agree`、`no_model_result`）：句子在要改的那段（to_fix／fix），引用的某一下規則沒旗標（兩邊都說沒有，或沒有模型結果時規則說沒有）；或句子在做得好的那段（did_well／good），引用的某一下規則有旗標。沒有模型結果、只靠規則時按下算：這一下的 evidence 引用了規則的特徵就交給 C7 判方向（C7 只看引用到的值），這一下沒引用（例 view、metrics.*、對不到規則的 judge.*）才照規則的方向擋。裁定 `contradicted`，原因代碼 `claim_against_sources`。
 
 | 選項代號 | 當成 |
 | --- | --- |
@@ -98,6 +100,28 @@ Form Judge 自己另有一組：`GC_JUDGE_YES_MIN`／`GC_JUDGE_NO_MAX`（它寫�
 | `slight` | 沒有（`no`） |
 | `cannot_tell` | 看不到（`cannot_see`） |
 | `unclear` | 看不到（`cannot_see`） |
+
+| 動作 | 題號 | 選項代號 | 當成 |
+| --- | --- | --- | --- |
+| `bent_over_row` | `torso_upright` | `near_parallel` | 沒有（`no`） |
+| `bent_over_row` | `torso_upright` | `about_45` | 沒把握（`uncertain`） |
+| `bent_over_row` | `torso_upright` | `upright` | 有（`yes`） |
+| `bent_over_row` | `trunk_swing` | `still` | 沒有（`no`） |
+| `bent_over_row` | `trunk_swing` | `slight` | 沒有（`no`） |
+| `bent_over_row` | `trunk_swing` | `swings` | 有（`yes`） |
+| `bent_over_row` | `short_pull` | `above_back` | 沒有（`no`） |
+| `bent_over_row` | `short_pull` | `level_with_back` | 沒把握（`uncertain`） |
+| `bent_over_row` | `short_pull` | `below_back` | 有（`yes`） |
+| `bent_over_row` | `shrug` | `stays_down` | 沒有（`no`） |
+| `bent_over_row` | `shrug` | `toward_ear` | 有（`yes`） |
+| `goblet_squat` | `depth_shallow` | `below_knee` | 沒有（`no`） |
+| `goblet_squat` | `depth_shallow` | `level_with_knee` | 沒有（`no`） |
+| `goblet_squat` | `depth_shallow` | `above_knee` | 有（`yes`） |
+| `goblet_squat` | `trunk_lean` | `upright` | 沒有（`no`） |
+| `goblet_squat` | `trunk_lean` | `moderate` | 沒有（`no`） |
+| `goblet_squat` | `trunk_lean` | `excessive` | 有（`yes`） |
+| `goblet_squat` | `hip_rise_first` | `together` | 沒有（`no`） |
+| `goblet_squat` | `hip_rise_first` | `hips_first` | 有（`yes`） |
 
 | 不可判的原因（judgeable 是 false 時的 reason） | 當成 |
 | --- | --- |
@@ -117,6 +141,7 @@ Form Judge 自己另有一組：`GC_JUDGE_YES_MIN`／`GC_JUDGE_NO_MAX`（它寫�
 
 ## 還沒定的
 
+- 划船 `about_45`、`level_with_back`、`slight` 與深蹲 `level_with_knee`、`moderate` 怎麼算，等 PM 確認；要改只改表的 `choice_stance.by_question`。
 - 「報告標明沒有模型根據」還沒人接：C8 能講時回 None，`basis()` 的 `kind=rule` 與 `note` 目前只有測試在讀。要由 D6b5（檢查清單）、D6a（報告句子）接上，C8 這邊已備好。
 - 一條規則對到多題時取第一題讀得出說法的；兩題一個說有、一個說沒有，結果看排序。現在每條規則只對一題，有第二題時再定。
 - 經 MCP 的 `verifier_check_claim` 目前沒有決策模型結果可讀（工具參數沒有這一欄，session 也不帶），所以經 MCP 查核時 C8 一律只靠規則；PM 12/11 代 Boss 定：之後另開小票接上。

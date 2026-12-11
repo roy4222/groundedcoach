@@ -28,7 +28,7 @@ import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, cast, get_args
 
 from groundedcoach.config import REPO_ROOT, load_settings
 from groundedcoach.counting.rules import ExerciseRules
@@ -64,13 +64,24 @@ def _validate_table(t: dict) -> dict:
     if sorted(t["combine_order"]) != sorted(codes):
         raise GCError(f"{TABLE_PATH.name}: combine_order must list every reason code once")
     cd = t["claim_direction"]
+    if cd["verdict"] not in get_args(Verdict):
+        raise GCError(
+            f"{TABLE_PATH.name}: claim_direction verdict must be one of {get_args(Verdict)}"
+        )
     if cd["reason_code"] not in codes or not set(cd["applies_to_status"]) <= {
         r["status"] for r in t["rows"] if r["can_say"]
     }:
         raise GCError(f"{TABLE_PATH.name}: claim_direction must use a reason code and can-say rows")
     ur = t["unjudgeable_reasons"]
+    by_q = [
+        state
+        for ex, qs in t["choice_stance"]["by_question"].items()
+        if not ex.startswith("$")
+        for opts in qs.values()
+        for state in opts.values()
+    ]
     for name, states in (
-        ("choice_stance", t["choice_stance"]["map"].values()),
+        ("choice_stance", [*t["choice_stance"]["map"].values(), *by_q]),
         ("unjudgeable_reasons", [*ur["map"].values(), ur["default"]]),
     ):
         if not set(states) <= set(model_ids):
@@ -101,9 +112,17 @@ def reason_codes() -> dict[str, str]:
 class QuestionBank:
     maps: dict[str, str | None]  # 題號 → 對到的規則 id（None＝不對到規則，例拍攝提醒、可見性）
     visibility: frozenset[str]  # 可見性題的題號
+    stance: dict[str, dict[str, str]] = field(default_factory=dict)  # 題號 → 選項 → 有／沒有…
 
 
 EMPTY_BANK = QuestionBank({}, frozenset())
+
+
+def _stance_overrides(exercise: str) -> dict[str, dict[str, str]]:
+    """裁定表 choice_stance.by_question 裡這個動作的各題選項對照。"""
+    by_q = load_table()["choice_stance"]["by_question"]
+    qs = by_q.get(exercise) if not exercise.startswith("$") else None
+    return {qid: dict(opts) for qid, opts in qs.items()} if isinstance(qs, dict) else {}
 
 
 def _question_entries(doc: Any) -> list[dict]:
@@ -111,7 +130,7 @@ def _question_entries(doc: Any) -> list[dict]:
     return [q for q in items if isinstance(q, dict)] if isinstance(items, list) else []
 
 
-def _bank_from_entries(entries: list[dict]) -> QuestionBank:
+def _bank_from_entries(entries: list[dict], exercise: str) -> QuestionBank:
     maps: dict[str, str | None] = {}
     vis: set[str] = set()
     for q in entries:
@@ -122,7 +141,7 @@ def _bank_from_entries(entries: list[dict]) -> QuestionBank:
         maps[qid] = rule if isinstance(rule, str) else None
         if q.get("type") == "noul" and maps[qid] is None:  # 同 judge.models.is_visibility
             vis.add(qid)
-    return QuestionBank(maps, frozenset(vis))
+    return QuestionBank(maps, frozenset(vis), _stance_overrides(exercise))
 
 
 @functools.lru_cache(maxsize=32)
@@ -131,13 +150,14 @@ def _bank_from_standards(exercise: str, exercises_dir: str, mtimes: tuple) -> Qu
     return QuestionBank(
         {q.question_id: q.maps_to_rule for q in std.questions},
         frozenset(q.question_id for q in std.questions if is_visibility(q)),
+        _stance_overrides(exercise),
     )
 
 
 def question_bank(judge_results: Any, exercise: str) -> QuestionBank:
     """題號 → 對到的規則，以及哪些是可見性題。沒有題庫回空的。"""
     if isinstance(judge_results, dict) and "questions" in judge_results:
-        return _bank_from_entries(_question_entries(judge_results["questions"]))
+        return _bank_from_entries(_question_entries(judge_results["questions"]), exercise)
     d = load_settings().exercises_dir
     qpath, rpath = d / exercise / QUESTIONS_FILE, d / exercise / RULES_FILE
     if not (qpath.is_file() and rpath.is_file()):
@@ -253,10 +273,18 @@ def _prob(x: Any) -> float | None:
     return float(x)
 
 
-def _stance(choice: Any) -> str | None:
+def _stance(choice: Any, overrides: dict[str, str] | None = None) -> str | None:
+    """選項代號 → 有／沒有／沒把握／看不到；先查這一題的對照（by_question），再查共用的 map。"""
     if choice is None:
         return None
-    return load_table()["choice_stance"]["map"].get(str(choice).lower())
+    key = str(choice).lower()
+    if overrides and key in overrides:
+        return overrides[key]
+    return load_table()["choice_stance"]["map"].get(key)
+
+
+def stance_for(bank: QuestionBank, question_id: str, choice: Any) -> str | None:
+    return _stance(choice, bank.stance.get(question_id))
 
 
 def _unjudgeable_state(r: dict) -> str:
@@ -282,7 +310,7 @@ def _visibility_failed(r: dict) -> bool:
     return r.get("judgeable") is False or _stance(r.get("choice")) in ("no", "cannot_see")
 
 
-def _read_one(r: dict, rep: Any, settings: XCheckSettings) -> ModelSide:
+def _read_one(r: dict, rep: Any, settings: XCheckSettings, bank: QuestionBank) -> ModelSide:
     """對到這條規則的一題 → 模型這一邊的說法。"""
     qid, choice = r.get("question_id"), r.get("choice")
     extra = {k: r[k] for k in ("provider", "model", "used_frames") if k in r}
@@ -298,11 +326,11 @@ def _read_one(r: dict, rep: Any, settings: XCheckSettings) -> ModelSide:
     if r.get("judgeable") is False:
         reason = f" ({r['reason']})" if r.get("reason") else ""
         return side("cannot_see", f"{qid} not judgeable on rep {rep}{reason}")
-    stance = _stance(choice)
+    stance = stance_for(bank, str(qid), choice)
     if stance is None:
         return side("no_result", f"{qid} choice {choice!r} not in choice_stance")
-    if stance == "cannot_see":
-        return side("cannot_see", f"{qid} chose {choice!r}")
+    if stance in ("cannot_see", "uncertain", "no_result"):  # 選項本身就是看不出來／剛好在門檻上
+        return side(stance, f"{qid} chose {choice!r}", probabilities=dict(probs))
     p = _prob(probs.get(str(choice)))
     if p is None:
         return side("no_result", f"{qid} has no probability for {choice!r}")
@@ -338,7 +366,7 @@ def model_side(
             extra={k: first[k] for k in ("provider", "model", "used_frames") if k in first},
         )
     # 一條規則對到好幾題（例 是非題＋等級題）：取第一個讀得出說法的
-    reads = [_read_one(r, rep, settings) for r in mapped]
+    reads = [_read_one(r, rep, settings, bank) for r in mapped]
     return next((m for m in reads if m.state != "no_result"), reads[0])
 
 
@@ -452,11 +480,13 @@ def cross_check_claim(
     ]
 
 
-def cites_rule_features(claim: dict, fc: dict) -> bool:
-    """句子的 evidence 有沒有引用這條規則的特徵（主要條件或「或」條件）；有的話 C7 會判方向。"""
+def reps_citing_rule_features(claim: dict, fc: dict) -> frozenset:
+    """evidence 引用了這條規則特徵（主要條件或「或」條件）的那幾下；C7 只判這幾下的方向。"""
     feats = set(_condition_features(fc))
-    return any(
-        isinstance(ev, dict) and ev.get("field") in feats for ev in claim.get("evidence") or []
+    return frozenset(
+        ev.get("rep")
+        for ev in claim.get("evidence") or []
+        if isinstance(ev, dict) and ev.get("field") in feats and isinstance(ev.get("rep"), int)
     )
 
 
@@ -464,14 +494,15 @@ def against_claim(
     checks: Sequence[CrossCheck],
     direction: str | None,
     section: str | None = None,
-    c7_decides: bool = False,
+    c7_reps: frozenset = frozenset(),
 ) -> list[CrossCheck]:
     """句子講的方向（fix＝有這個問題、good＝沒有）和能說的那幾下的說法相反 ⇒ 改成擋下。
 
     能說的列只有兩種，說法都看規則有沒有旗標：
     - 兩邊一致（agree）：一律看方向。
-    - 沒有模型結果、只靠規則（no_model_result）：句子引用了規則的特徵時（c7_decides）方向交給 C7，
-      C8 不另外判；沒引用（例 view、metrics.*、對不到規則的 judge.*）才照規則的方向擋。
+    - 沒有模型結果、只靠規則（no_model_result）：這一下 evidence 引用了規則的特徵（c7_reps）⇒
+      方向交給 C7，C8 不另外判；這一下沒引用（例 view、metrics.*、對不到規則的 judge.*）⇒
+      照規則的方向擋。按下算：C7 只看有引用特徵的那幾下。
     direction 是 None（沒有 section，期中格式）⇒ 不看方向。
     """
     cd = load_table()["claim_direction"]
@@ -482,7 +513,7 @@ def against_claim(
             direction in ("fix", "good")
             and c.can_say
             and c.status in cd["applies_to_status"]
-            and not (c7_decides and c.status == "no_model_result")
+            and not (c.rep in c7_reps and c.status == "no_model_result")
             and says_problem != (direction == "fix")
         ):
             sources = "the problem is there" if says_problem else "there is no problem"
@@ -539,6 +570,12 @@ def render_markdown(table: dict | None = None) -> str:
     ]
     lines += ["", "| 選項代號 | 當成 |", "| --- | --- |"]
     lines += [f"| `{k}` | {mz[v]}（`{v}`） |" for k, v in t["choice_stance"]["map"].items()]
+    lines += ["", "| 動作 | 題號 | 選項代號 | 當成 |", "| --- | --- | --- | --- |"]
+    for ex, qs in t["choice_stance"]["by_question"].items():
+        if ex.startswith("$"):
+            continue
+        for qid, opts in qs.items():
+            lines += [f"| `{ex}` | `{qid}` | `{k}` | {mz[v]}（`{v}`） |" for k, v in opts.items()]
     ur = t["unjudgeable_reasons"]
     lines += ["", "| 不可判的原因（judgeable 是 false 時的 reason） | 當成 |", "| --- | --- |"]
     lines += [f"| `{k}` | {mz[v]}（`{v}`） |" for k, v in ur["map"].items()]

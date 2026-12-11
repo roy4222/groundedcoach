@@ -47,10 +47,10 @@
     "applies_to_status": ["agree", "no_model_result"],
     "verdict": "contradicted",
     "reason_code": "claim_against_sources",
-    "how": "句子在要改的那段（to_fix／fix），引用的某一下規則沒旗標（兩邊都說沒有，或沒有模型結果時規則說沒有）；或句子在做得好的那段（did_well／good），引用的某一下規則有旗標。沒有模型結果、只靠規則時：句子引用了規則的特徵就交給 C7 判方向（C7 只看引用到的值），沒引用（例 view、metrics.*、對不到規則的 judge.*）才照規則的方向擋。"
+    "how": "句子在要改的那段（to_fix／fix），引用的某一下規則沒旗標（兩邊都說沒有，或沒有模型結果時規則說沒有）；或句子在做得好的那段（did_well／good），引用的某一下規則有旗標。沒有模型結果、只靠規則時按下算：這一下的 evidence 引用了規則的特徵就交給 C7 判方向（C7 只看引用到的值），這一下沒引用（例 view、metrics.*、對不到規則的 judge.*）才照規則的方向擋。"
   },
   "choice_stance": {
-    "$comment": "模型選的選項代號 → 有／沒有／看不到。題目是問「有沒有這個問題」，所以 true＝有。彎舉題庫（docs/standards/bicep_curl.md）寫明規則觸發 ⇔ 模型答 large，slight 在規則門檻以下，所以當成沒有（PM 12/11 代 Boss 同意）。沒列到的選項當成沒有模型結果，只靠規則。",
+    "$comment": "模型選的選項代號 → 有／沒有／沒把握／看不到。題目是問「有沒有這個問題」，所以 true＝有。先查 by_question（動作／題號），沒有再查 map。map 只放各題意思都一樣的代號；同一個代號在不同題意思相反時（例 upright：划船 torso_upright 是毛病、高腳杯深蹲 trunk_lean 是沒毛病）放 by_question。彎舉題庫寫明規則觸發 ⇔ 模型答 large，slight 在規則門檻以下，所以當成沒有（PM 12/11 代 Boss 同意）。沒列到的選項當成沒有模型結果，只靠規則。",
     "map": {
       "true": "yes",
       "yes": "yes",
@@ -61,6 +61,20 @@
       "slight": "no",
       "cannot_tell": "cannot_see",
       "unclear": "cannot_see"
+    },
+    "by_question": {
+      "$comment": "划船（docs/standards/bent_over_row.md）、高腳杯深蹲（docs/standards/goblet_squat.md）的題庫都寫明第一個選項是沒毛病；最後一個（cannot_tell 前）是有毛病。中間的選項是提案，等 PM 確認：about_45（約 45 度）、level_with_back（手肘和背齊）剛好落在規則門檻上（trunk_tilt_median < 45、max_elbow_lift < 0），兩邊都不算，當成沒把握；划船的 slight（手臂在拉，20 度門檻以下）、深蹲的 level_with_knee（大腿約平行，15 度門檻以內）、moderate（前傾但胸口朝前，45 度門檻以下）當成沒有。",
+      "bent_over_row": {
+        "torso_upright": {"near_parallel": "no", "about_45": "uncertain", "upright": "yes"},
+        "trunk_swing": {"still": "no", "slight": "no", "swings": "yes"},
+        "short_pull": {"above_back": "no", "level_with_back": "uncertain", "below_back": "yes"},
+        "shrug": {"stays_down": "no", "toward_ear": "yes"}
+      },
+      "goblet_squat": {
+        "depth_shallow": {"below_knee": "no", "level_with_knee": "no", "above_knee": "yes"},
+        "trunk_lean": {"upright": "no", "moderate": "no", "excessive": "yes"},
+        "hip_rise_first": {"together": "no", "hips_first": "yes"}
+      }
     }
   },
   "unjudgeable_reasons": {
