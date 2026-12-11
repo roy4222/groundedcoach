@@ -6,6 +6,8 @@
   ms（只有 end 與 mcp_call 有）、progress（{current, total}）、error（{code, message}）、
   kind／name／ok（只有 mcp_call 有；kind 是 tool｜resource｜prompt）。
 事件不放參數值、不放影像：這裡沒有任何收參數的欄位。
+emit() 也照合約的跨欄位規則檢查（state 是 failed／timeout 才有 error、mcp_call 的 state 跟 ok 一致、
+start／progress 是 running、progress 是 current ≤ total 的非負整數…），不合就丟 ValueError、不佔 seq。
 """
 
 from __future__ import annotations
@@ -64,8 +66,17 @@ def one_line(text: object, limit: int = MESSAGE_MAX) -> str:
     return s if len(s) <= limit else s[: limit - 1] + "…"
 
 
-def _num(x: float | int) -> float | int:
-    return int(x) if isinstance(x, float) and x.is_integer() else x
+def _count(x: object, what: str) -> int:
+    """合約 C1 的 Count：大於等於 0 的整數。2.0 這種整數值的浮點數收，0.5 不收。"""
+    if isinstance(x, bool) or not isinstance(x, (int, float)):
+        raise ValueError(f"progress.{what} 要是整數，收到 {x!r}")
+    if isinstance(x, float):
+        if not x.is_integer():
+            raise ValueError(f"progress.{what} 要是整數，收到 {x!r}")
+        x = int(x)
+    if x < 0:
+        raise ValueError(f"progress.{what} 不能是負數，收到 {x!r}")
+    return x
 
 
 def make_error(code: str, message: object) -> dict[str, str]:
@@ -123,8 +134,23 @@ class EventLog:
             raise ValueError("mcp_call 事件要有 kind（tool｜resource｜prompt）、name、ok")
         if not is_call and (kind is not None or name is not None or ok is not None):
             raise ValueError("kind／name／ok 只放在 mcp_call 事件")
+        # 以下照合約 C1 ProgressEvent 的跨欄位規則（contracts/src/job.ts）
+        if phase in ("start", "progress") and state != "running":
+            raise ValueError(f"{phase} 事件的 state 要是 running")
+        if phase == "end" and state == "running":
+            raise ValueError("end 事件的 state 不能是 running")
+        if is_call and state != ("done" if ok else "failed"):
+            raise ValueError("mcp_call 成功時 state 是 done，失敗時是 failed")
+        if (state in ("failed", "timeout")) != (error is not None):
+            raise ValueError("state 是 failed／timeout 時才有 error，其他時候填 None")
+        if phase == "progress" and progress is None:
+            raise ValueError("progress 事件一定要有 progress")
         if progress is not None:
-            progress = {"current": _num(progress["current"]), "total": _num(progress["total"])}
+            current = _count(progress["current"], "current")
+            total = _count(progress["total"], "total")
+            if current > total:
+                raise ValueError(f"progress.current（{current}）不能大於 total（{total}）")
+            progress = {"current": current, "total": total}
         if error is not None:
             error = make_error(error["code"], error["message"])
 
