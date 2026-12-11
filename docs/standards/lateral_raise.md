@@ -111,10 +111,10 @@ Verifier C2 的兩個副作用（共用程式，這張票不改）：
 
 ## 校正紀錄（`calibration.json`）
 
-每條規則一筆：`{rule_id, proposed_value, calibrated}`（PM 12/11 定的格式，同 ROY-612）。
-還沒校正時 `calibrated` 是 `null`、`rules.json` 的門檻等於 `proposed_value`。
-X2 校正後把 `calibrated` 填成物件（至少有 `value`），同時把 `rules.json` 的 `value` 改成它、`value_status` 改成 `calibrated`。
-測試 `test_calibration_record_matches_the_rules` 檢查兩個檔一致。
+每條規則一筆：`{rule_id, proposed_value, calibrated}`（PM 12/11 定的格式，同 ROY-612），順序和 `rules.json` 的 `form_checks` 一樣。
+還沒校正時 `calibrated` 是 `null`；本票交出去時 4 筆都是 `null`。
+X2 校正後只在 `calibration.json` 把 `calibrated` 填成物件（至少有數字 `value`）；`rules.json` 不動：門檻還是 `proposed_value`、`value_status` 還是 `proposed`（PM 12/11 定）。
+測試 `test_calibration_record_matches_the_rules`、`test_x2_fills_only_calibration_json` 檢查這件事：校正值寫進 `rules.json` 會紅，`calibrated` 沒有數字 `value` 也會紅。
 
 ## 準確度
 

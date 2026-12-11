@@ -285,20 +285,43 @@ def test_catalog_follows_c1c_and_points_at_real_rules():
     assert all(isinstance(v, int) and v >= 0 for v in rest.values())
 
 
-def test_calibration_record_matches_the_rules():
-    """每條規則一筆 {rule_id, proposed_value, calibrated}（PM 12/11 定）；沒校正前門檻＝提案值。"""
-    cal = json.loads((FOLDER / "calibration.json").read_text(encoding="utf-8"))
-    rules = load_exercise(EX, EXERCISES_DIR)
-    assert cal["exercise"] == EX and cal["rules_version"] == rules.rules_version
-    assert [c["rule_id"] for c in cal["rules"]] == RULE_IDS
-    by_id = {fc["id"]: fc for fc in rules.form_checks}
-    for c in cal["rules"]:
+def _json(name: str) -> dict[str, Any]:
+    return json.loads((FOLDER / name).read_text(encoding="utf-8"))
+
+
+def _check_calibration(cal: dict[str, Any], rules: dict[str, Any]) -> None:
+    """PM 12/11：校正值只寫 calibration.json；rules.json 永遠是提案值、狀態 proposed。"""
+    assert (cal["exercise"], cal["rules_version"]) == (EX, rules["rules_version"])
+    assert [c["rule_id"] for c in cal["rules"]] == [fc["id"] for fc in rules["form_checks"]]
+    for c, fc in zip(cal["rules"], rules["form_checks"], strict=True):
         assert set(c) == {"rule_id", "proposed_value", "calibrated"}
-        fc = by_id[c["rule_id"]]
-        if c["calibrated"] is None:
-            assert fc["value"] == c["proposed_value"] and fc["value_status"] == "proposed"
-        else:
-            assert fc["value"] == c["calibrated"]["value"] and fc["value_status"] == "calibrated"
+        assert (fc["value"], fc["value_status"]) == (c["proposed_value"], "proposed"), c
+        got = c["calibrated"]
+        if got is not None:
+            value = got.get("value") if isinstance(got, dict) else None
+            assert isinstance(value, int | float) and not isinstance(value, bool), c
+            assert math.isfinite(value), c
+
+
+def test_calibration_record_matches_the_rules():
+    """每條規則一筆 {rule_id, proposed_value, calibrated}（PM 12/11 定）。不論有沒有校正：
+    rules.json 的門檻＝提案值、狀態 proposed；calibrated 是 null 或有數字 value 的物件。"""
+    assert [c["rule_id"] for c in _json("calibration.json")["rules"]] == RULE_IDS
+    _check_calibration(_json("calibration.json"), _json("rules.json"))
+
+
+def test_x2_fills_only_calibration_json():
+    """PM 12/11：X2 校正後只在 calibration.json 填 calibrated，rules.json 不動。"""
+    cal, rules = _json("calibration.json"), _json("rules.json")
+    cal["rules"][0]["calibrated"] = {"value": 0.2}
+    _check_calibration(cal, rules)  # rules.json 不動：過
+    moved = json.loads(json.dumps(rules))
+    moved["form_checks"][0].update(value=0.2, value_status="calibrated")
+    with pytest.raises(AssertionError):  # 校正值寫進 rules.json：擋
+        _check_calibration(cal, moved)
+    cal["rules"][1]["calibrated"] = {"value": "0.08"}
+    with pytest.raises(AssertionError):  # calibrated 沒有數字 value：擋
+        _check_calibration(cal, rules)
 
 
 # ---- 合成：計次與規則 -----------------------------------------------------------------
