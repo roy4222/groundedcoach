@@ -1,0 +1,306 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "user_profile.schema.json",
+  "$comment": "由 contracts/src 產生，不要手改；改 src 後跑 npm --prefix contracts run export",
+  "$ref": "#/$defs/UserProfile",
+  "$defs": {
+    "UserProfile": {
+      "type": "object",
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "maxLength": 2000,
+          "allOf": [
+            {
+              "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+            },
+            {
+              "pattern": "^[a-z0-9_-]{3,64}$"
+            }
+          ]
+        },
+        "nickname": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 40,
+              "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "level": {
+          "type": "string",
+          "enum": [
+            "beginner",
+            "intermediate",
+            "advanced"
+          ]
+        },
+        "weekly_frequency": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 14
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sex": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "female",
+                "male",
+                "other"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "height_cm": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 80,
+              "maximum": 250
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "weight_kg": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 20,
+              "maximum": 300
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "injuries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "area": {
+                "type": "string",
+                "enum": [
+                  "neck",
+                  "shoulder",
+                  "elbow",
+                  "wrist",
+                  "lower_back",
+                  "hip",
+                  "knee",
+                  "ankle"
+                ]
+              },
+              "note": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "area",
+              "note"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "lang": {
+          "type": "string",
+          "enum": [
+            "en",
+            "zh"
+          ]
+        },
+        "updated_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "is_demo": {
+          "type": "boolean"
+        },
+        "is_default": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "user_id",
+        "nickname",
+        "level",
+        "weekly_frequency",
+        "sex",
+        "height_cm",
+        "weight_kg",
+        "injuries",
+        "lang",
+        "updated_at",
+        "is_demo",
+        "is_default"
+      ],
+      "additionalProperties": false
+    },
+    "ProfileUpdate": {
+      "type": "object",
+      "properties": {
+        "nickname": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 40,
+              "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "level": {
+          "type": "string",
+          "enum": [
+            "beginner",
+            "intermediate",
+            "advanced"
+          ]
+        },
+        "weekly_frequency": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 14
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sex": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "female",
+                "male",
+                "other"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "height_cm": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 80,
+              "maximum": 250
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "weight_kg": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 20,
+              "maximum": 300
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "injuries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "area": {
+                "type": "string",
+                "enum": [
+                  "neck",
+                  "shoulder",
+                  "elbow",
+                  "wrist",
+                  "lower_back",
+                  "hip",
+                  "knee",
+                  "ankle"
+                ]
+              },
+              "note": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "area",
+              "note"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "lang": {
+          "type": "string",
+          "enum": [
+            "en",
+            "zh"
+          ]
+        }
+      },
+      "required": [
+        "nickname",
+        "level",
+        "weekly_frequency",
+        "sex",
+        "height_cm",
+        "weight_kg",
+        "injuries",
+        "lang"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

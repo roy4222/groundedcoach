@@ -34,6 +34,13 @@ export const RelPathOrUrl = Id.regex(new RegExp(`^(?:https?://|${REL_PATH})`), {
 
 /** ISO 8601 時間，要帶時區（Z 或 +08:00）。 */
 export const DateTime = z.iso.datetime({ offset: true, error: "要是帶時區的 ISO 8601 時間" });
+/** 日期 YYYY-MM-DD（訓練日、週一、出處讀取日）。 */
+export const IsoDate = z.iso.date({ error: "要是 YYYY-MM-DD 日期" });
+
+/** 小寫英文開頭、小寫英數與底線：動作 id、規則 id、題號（ROY-605 `validate.py` 的 ID_RE）。 */
+export const Slug = Str.regex(/^[a-z][a-z0-9_]*$/, { error: "要是小寫英數與底線、英文開頭" });
+/** http(s) 網址（出處）。 */
+export const HttpUrl = Str.regex(/^https?:\/\/[^\s/]+\.[^\s]+$/, { error: "要是 http(s) 網址" });
 
 export const Lang = z.enum(["en", "zh"]);
 export const LocalizedText = z.strictObject({ en: Str, zh: Str });
@@ -82,7 +89,7 @@ export const ErrorResponse = z.strictObject({ error: ErrorBody });
 export const NumTable = z.record(Id, z.number().nullable());
 
 export type Endpoint = {
-  method: "GET" | "POST";
+  method: "GET" | "POST" | "PUT";
   path: string;
   /** 成功時的 HTTP 狀態碼。 */
   status: number;
@@ -90,6 +97,8 @@ export type Endpoint = {
   response: string | null;
   /** 這個端點的範例檔（相對 `fixtures/<概念>/`）。 */
   fixtures: string[];
+  /** 請求 body：JSON 填 schema 名（同一個概念的 schemas 裡）；上傳檔案填 "multipart"；沒有 body 不填。 */
+  request?: string;
   note?: string;
 };
 
