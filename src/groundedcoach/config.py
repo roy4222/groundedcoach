@@ -35,7 +35,10 @@ def _env_path(name: str, default: Path) -> Path:
 
 @dataclass(frozen=True)
 class Settings:
-    """一次讀完所有設定；測試用 Settings(...) 直接建，不碰環境變數。"""
+    """一次讀完所有設定；測試用 Settings(...) 直接建，不碰環境變數。
+
+    欄位在 ROY-635 之後凍結（tests/test_config_frozen.py）：新設定寫在各套件的 settings.py。
+    """
 
     data_dir: Path = field(default_factory=lambda: _env_path("GC_DATA_DIR", REPO_ROOT / "data"))
     video_dir: Path | None = None
