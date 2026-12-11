@@ -57,13 +57,21 @@ PIPELINE_MODES = ("sequential", "parallel")
 TARGET_PATHS = {
     "inproc": "client → main server (in-memory transport, same process) → mounted bench server",
     "http": "client → HTTP on 127.0.0.1 → main server (child process) → mounted bench server",
-    "proxy": "client → main server (same process) → fastmcp proxy → HTTP → remote bench server",
+    "proxy": (
+        "client → main server (same process) → D1g remote mount (GC_MCP_REMOTE_BENCH: fastmcp "
+        "proxy, new backend connection per request) → HTTP → remote bench server"
+    ),
     "direct": "client → HTTP → remote bench server",
 }
 CALL_TIMEOUT_S = 60.0
 # cpu 工具每次的圈數：Mac mini M4 的效能核單獨跑約 100 毫秒（12/11 量）。各 target、各次重跑用同一個數。
 DEFAULT_CPU_ITERS = 1_200_000
 READY_TIMEOUT_S = 30.0
+# 表二要量的是真的流程：D1f 的分析站（骨架與計次、Form Judge）不在就不是，寫 not measured。
+# main 先有了 45_rest、50_coach 這些後段的站，但沒有前段時它們一跑就 failed，整個工作只剩
+# 90_retention 0 毫秒，數字沒有意義。
+PIPELINE_REQUIRED_STATIONS = ("vision", "judge")
+STATION_FAILED = ("failed", "timeout")
 
 
 class UsageError(Exception):
@@ -92,6 +100,7 @@ class Options:
     network: str | None = None
     max_seconds: float = 1800.0
     summarize: Path | None = None  # --summarize：只重印原始 JSON 的表
+    pipeline_required: tuple[str, ...] = PIPELINE_REQUIRED_STATIONS  # 測試的假站換成 ()
     # 測試用：換掉站與子 server 的資料夾（None＝產品預設）
     stations_dir: Path | None = None
     pipeline_servers_dir: Path | None = None
@@ -233,20 +242,31 @@ def _bench_main(ws: Workspace, servers_dir: Path) -> Any:
     return build_main(settings=McpSettings(servers_dir=servers_dir, runs_dir=ws.runs_dir))
 
 
+@contextlib.contextmanager
+def _environ(values: dict[str, str]):
+    """暫時設環境變數，離開時照原樣放回（原本沒有的就拿掉）。"""
+    before = {k: os.environ.get(k) for k in values}
+    os.environ.update(values)
+    try:
+        yield
+    finally:
+        for k, v in before.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
 def proxy_main(ws: Workspace, remote: str, token: str) -> Any:
-    """同程序的主 server，用 fastmcp proxy 把別台的小 server 掛在 namespace bench。
+    """同程序的主 server，用 D1g 的遠端掛載把別台的小 server 掛在 namespace bench。
 
-    D1g（ROY-642）合併前先直接用 fastmcp 的 create_proxy（和 D1g 票面寫的同一個 API）；
-    proxy 拿到的是沒連線的 Client，所以每個請求都開一條新的後端連線（fastmcp 4.0.3 預設）。
+    走產品的路：設 GC_MCP_REMOTE_BENCH（網址）與 GC_MCP_REMOTE_BENCH_TOKEN，build_main() 的
+    groundedcoach.mcp.remote 安裝點照順序掛上（在稽核與唯讀守門之前），不自己另接 proxy。
+    D1g 的 proxy 每個請求都開一條新的後端連線（fastmcp 4.0.3 預設），所以要和 direct 分開列。
+    環境變數只在建 server 的這一下設，建完放回原樣（JSON 與畫面都不記網址與 token）。
     """
-    from fastmcp.server import create_proxy
-
-    from groundedcoach.mcp.main import mount
-
-    main = _bench_main(ws, ws.empty_servers_dir)
-    proxy = create_proxy(_client(remote, token))
-    mount(main, proxy, namespace="bench", source="X7a: fastmcp proxy to the remote bench server")
-    return main
+    with _environ({"GC_MCP_REMOTE_BENCH": remote, "GC_MCP_REMOTE_BENCH_TOKEN": token}):
+        return _bench_main(ws, ws.empty_servers_dir)
 
 
 async def _probe(url: str, token: str) -> None:
@@ -465,13 +485,18 @@ async def bench_pipeline(ws: Workspace, opts: Options) -> dict:
     if opts.pipeline_jobs <= 0:
         return {"not_measured": "--pipeline-jobs 0"}
     stations = load_stations(opts.stations_dir)
-    if not stations:
+    names = [ls.name for ls in stations]
+    missing = [n for n in opts.pipeline_required if n not in names]
+    if not stations or missing:
         return {
             "not_measured": (
-                "no stations in src/groundedcoach/agents/stations/ yet "
-                "(D1f / ROY-633 adds the real pipeline)"
+                "the real pipeline is not in src/groundedcoach/agents/stations/ yet: "
+                f"no {' / '.join(missing) or 'stations'} station (D1f / ROY-633 adds them); "
+                f"stations found: {', '.join(names) or 'none'}"
             )
         }
+    if "vision" in opts.pipeline_required and not opts.pipeline_video:
+        return {"not_measured": "no --pipeline-video given (the vision station needs a video)"}
     settings_kwargs: dict[str, Any] = {"runs_dir": ws.runs_dir}
     if opts.pipeline_servers_dir is not None:
         settings_kwargs["servers_dir"] = opts.pipeline_servers_dir
@@ -497,6 +522,8 @@ async def bench_pipeline(ws: Workspace, opts: Options) -> dict:
                         "warmup": i == 0,
                         "mode": mode,
                         "state": job_state(records),
+                        # 非必要的站 failed 時工作照樣 done，但那樣的時間不是整條流程：另記、不算進表
+                        "failed_stations": [r.name for r in records if r.status in STATION_FAILED],
                         "wall_ms": round(wall_ms, 3),
                         "stations": [
                             {"name": r.name, "stage": r.stage, "status": r.status, "ms": r.ms}
@@ -507,11 +534,16 @@ async def bench_pipeline(ws: Workspace, opts: Options) -> dict:
     return {"judge": judge_label(), "jobs": jobs, "rows": summarize_table2(jobs)}
 
 
+def job_ok(job: dict) -> bool:
+    """工作 done，而且沒有任何一站 failed 或 timeout（舊的原始檔沒有 failed_stations 欄）。"""
+    return job["state"] == "done" and not job.get("failed_stations")
+
+
 def summarize_table2(jobs: list[dict]) -> list[dict]:
     rows = []
     for mode in PIPELINE_MODES:
         measured = [j for j in jobs if not j["warmup"] and j["mode"] == mode]
-        ok = [j for j in measured if j["state"] == "done"]
+        ok = [j for j in measured if job_ok(j)]
         row: dict[str, Any] = {"mode": mode, "jobs_ok": len(ok), "jobs": len(measured)}
         if ok:
             row["wall"] = describe([j["wall_ms"] for j in ok])
@@ -810,9 +842,14 @@ def main(argv: list[str] | None = None) -> int:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print_result(result, opts)
-    failed = [j for j in result["raw"]["table2_jobs"] if j["state"] != "done"]
+    failed = [j for j in result["raw"]["table2_jobs"] if not job_ok(j)]
     if failed:
-        print(f"bench_mcp: {len(failed)} pipeline job(s) did not finish as done", file=sys.stderr)
+        stations = sorted({n for j in failed for n in j.get("failed_stations", [])})
+        print(
+            f"bench_mcp: {len(failed)} pipeline job(s) did not finish cleanly "
+            f"(state not done, or failed / timed-out stations: {', '.join(stations) or 'none'})",
+            file=sys.stderr,
+        )
         return 1
     return 0
 

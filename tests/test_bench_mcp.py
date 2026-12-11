@@ -46,6 +46,8 @@ def _isolated(tmp_path, monkeypatch):
     monkeypatch.delenv("GC_BENCH_REMOTE", raising=False)
     monkeypatch.delenv("GC_BENCH_TOKEN", raising=False)
     monkeypatch.delenv("GC_JUDGE_PROVIDER", raising=False)
+    for key in [k for k in os.environ if k.startswith("GC_MCP_REMOTE_")]:
+        monkeypatch.delenv(key)
 
 
 # ---- 統計與交錯 -----------------------------------------------------------------------
@@ -282,6 +284,29 @@ def test_proxy_and_direct_targets(remote_server, tmp_path, monkeypatch):
     assert all(0 < r["tool_ms_p50"] < 10_000 for r in result["table1"])  # proxy 也帶回工具時間
     assert result["env"]["remote_given"] is True
     assert token not in text and url not in text  # token 與網址都不進 JSON
+    assert "D1g remote mount" in result["params"]["target_paths"]["proxy"]
+
+
+def test_proxy_target_mounts_through_d1g_and_restores_env(remote_server, tmp_path, monkeypatch):
+    """proxy 組走 build_main() 的 D1g 安裝點（不是自己另接 proxy），環境變數建完就放回原樣。"""
+    from groundedcoach.mcp.main import get_state
+
+    url, token = remote_server
+    monkeypatch.setenv("GC_MCP_REMOTE_BENCH_TOKEN", "left-as-it-was")  # 原本有的值要放回
+    ws = bench_mcp.Workspace(tmp_path / "ws")
+    ws.root.mkdir()
+    main = bench_mcp.proxy_main(ws, url, token)
+    sources = {m.namespace: m.source for m in get_state(main).mounts}
+    assert sources["bench"].startswith("remote ")  # groundedcoach.mcp.remote.Remote.source
+    assert "GC_MCP_REMOTE_BENCH" not in os.environ
+    assert os.environ["GC_MCP_REMOTE_BENCH_TOKEN"] == "left-as-it-was"
+
+    async def go():
+        async with Client(main) as c:
+            r = await c.call_tool("bench_wait", {"ms": 5})
+            return r.structured_content
+
+    assert asyncio.run(go())["ms"] >= 4
 
 
 # ---- 表二：流程（假站） -----------------------------------------------------------------
@@ -323,6 +348,7 @@ def test_pipeline_runs_both_modes_and_reports_station_ms(tmp_path):
         pipeline_jobs=2,
         stations_dir=stations,
         pipeline_servers_dir=servers,
+        pipeline_required=(),  # 假站不叫 vision、judge
     )
     result = asyncio.run(bench_mcp.bench(opts))
     t2 = result["table2"]
@@ -348,6 +374,98 @@ def test_pipeline_without_stations_is_not_measured(tmp_path):
     )
     result = asyncio.run(bench_mcp.bench(opts))
     assert "ROY-633" in result["table2"]["not_measured"]
+
+
+def _station_dir(tmp_path: Path, names: list[str]) -> Path:
+    d = tmp_path / "stations"
+    d.mkdir()
+    for i, name in enumerate(names):
+        (d / f"{10 * (i + 1)}_{name}.py").write_text(STATION.format(name=name))
+    return d
+
+
+def test_pipeline_with_only_late_stations_is_not_measured(tmp_path):
+    """main 先有後段的站（rest、coach…）、還沒有 D1f 的 vision／judge：不量，不印 0 毫秒的流程。"""
+    opts = bench_mcp.Options(
+        rounds=1,
+        targets=("inproc",),
+        calls=2,
+        wait_ms=5,
+        cpu_iters=20_000,
+        stations_dir=_station_dir(tmp_path, ["coach", "retention"]),
+    )
+    reason = asyncio.run(bench_mcp.bench(opts))["table2"]["not_measured"]
+    assert "no vision / judge station" in reason and "coach, retention" in reason
+
+
+def test_pipeline_without_video_is_not_measured(tmp_path):
+    opts = bench_mcp.Options(
+        rounds=1,
+        targets=("inproc",),
+        calls=2,
+        wait_ms=5,
+        cpu_iters=20_000,
+        stations_dir=_station_dir(tmp_path, ["vision", "judge"]),
+    )
+    reason = asyncio.run(bench_mcp.bench(opts))["table2"]["not_measured"]
+    assert "--pipeline-video" in reason
+
+
+def test_default_command_on_this_tree_does_not_fake_table2(tmp_path, capsys):
+    """驗收的預設指令（不給影片）：表二要嘛 not measured，不會印出只剩一站的流程時間。"""
+    out = tmp_path / "x7a.json"
+    argv = ["--rounds", "1", "--targets", "inproc", *SMALL[:-2], "--pipeline-jobs", "1"]
+    assert bench_mcp.main([*argv, "--out", str(out)]) == 0
+    assert "not_measured" in json.loads(out.read_text())["table2"]
+    assert "Table 2 (pipeline): not measured" in capsys.readouterr().out
+
+
+OPTIONAL_FAILING = """from groundedcoach.agents import Station, StationError
+
+
+class _S(Station):
+    name = "flaky"
+    display_name = "flaky"
+    required = False
+
+    async def run(self, ctx):
+        raise StationError("boom", "optional station fails")
+
+
+station = _S()
+"""
+
+
+def test_failed_optional_station_does_not_count_as_a_clean_job(tmp_path, monkeypatch, capsys):
+    """非必要的站 failed 時 job_state 仍是 done；那樣的時間不能算進表二，結束碼 1。"""
+    stations = _station_dir(tmp_path, ["alpha"])
+    (stations / "20_flaky.py").write_text(OPTIONAL_FAILING)
+    servers = tmp_path / "servers"
+    servers.mkdir()
+    (servers / "bench.py").write_text(SERVER.read_text())
+    opts = bench_mcp.Options(
+        rounds=1,
+        targets=("inproc",),
+        calls=2,
+        wait_ms=5,
+        cpu_iters=20_000,
+        pipeline_jobs=1,
+        stations_dir=stations,
+        pipeline_servers_dir=servers,
+        pipeline_required=(),
+    )
+    result = asyncio.run(bench_mcp.bench(opts))
+    jobs = result["raw"]["table2_jobs"]
+    assert {j["state"] for j in jobs} == {"done"}
+    assert all(j["failed_stations"] == ["flaky"] for j in jobs)
+    assert all(r["jobs_ok"] == 0 for r in result["table2"]["rows"])
+
+    async def fake_run(_opts):
+        return result
+
+    monkeypatch.setattr(bench_mcp, "run_with_deadline", fake_run)
+    assert bench_mcp.main(["--rounds", "1", "--targets", "inproc", *SMALL]) == 1
+    assert "failed / timed-out stations: flaky" in capsys.readouterr().err
 
 
 # ---- 被停掉時不留下子程序 ----------------------------------------------------------------
