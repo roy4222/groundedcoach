@@ -141,17 +141,20 @@ ROY-731 的修法：框改照「最近 `hold_sec`＝3 秒內所有可信的點�
 `hold_sec` 換 1.5、6 秒時兩支是 13／15、13／15，都 ≤ 1 下（不是只對這兩支片調出來的值）。
 慢測試 `test_counts_within_one_rep_end_to_end` 已拿掉 xfail，分 `movenet`（crop 追蹤）、`default`（照設定的後端）兩種跑。
 
-規則觸發（產品路徑，fenris）：做得不好那支 13 下計入，`depth_shallow` 4 下、`trunk_lean` 1 下；
+規則觸發（MoveNet＋crop 追蹤，fenris）：做得不好那支 13 下計入，`depth_shallow` 4 下、`trunk_lean` 1 下；
 做得好那支 10 下計入，`trunk_lean` 10 下、`depth_shallow` 3 下、`hip_rise_first` 1 下（徒手蹲，見上面說明）。
 好動作被標 `depth_shallow`、`trunk_lean` 就照實記，不在這張票調門檻（等 X2）。
+ROY-731 改後：做得不好那支 14 下計入，`depth_shallow` 4、`trunk_lean` 2；做得好那支 14 下計入，`depth_shallow` 10、`trunk_lean` 11
+（全幀推論 4、11）。`depth_shallow` 的門檻 15 度剛好在每下最低大腿角的中間，同一下在框差一點點的兩次跑法間差到 5–10 度，
+所以這個數會跳（`hold_sec` 1.5、6 秒都是 6 下）；門檻等 X2 校正。
 
 ### 跑法
 
 ```bash
 export GC_MENDELEY_DIR="<資料集根目錄>"   # 底下有 squat/good/side/…
 export GC_MODEL_DIR="<放 115T/ 的那一層>"
-uv run pytest -q tests/exercises/test_goblet_squat_mendeley.py   # fenris：3 passed, 2 xfailed，約 70 秒
-uv run gc analyze "$GC_MENDELEY_DIR/squat/bad/side/subject_001_squat_bad_side.mp4" --exercise goblet_squat
+uv run pytest -q tests/exercises/test_goblet_squat_mendeley.py   # fenris：5 passed, 4 skipped（MediaPipe 缺 libGLESv2）
+GC_POSE_BACKEND=movenet uv run gc analyze "$GC_MENDELEY_DIR/squat/bad/side/subject_001_squat_bad_side.mp4" --exercise goblet_squat
 ```
 
 `gc analyze` 印 `reps_counted`，旁邊的 csv 是每下的數據表。csv 是期中固定的 18 欄，沒有 `min_thigh_angle`、`max_trunk_tilt`；

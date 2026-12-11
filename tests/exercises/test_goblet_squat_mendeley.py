@@ -101,9 +101,10 @@ def test_counts_within_one_rep_end_to_end(run: Run, key: str, how: str):
 
 
 @pytest.mark.slow
-def test_bad_clip_triggers_a_rule(run: Run):
-    """壞的那支（產品路徑）至少一下計入的有規則 id 的 flag。"""
-    res, _ = run("bad", "default")
+@pytest.mark.parametrize("how", ["movenet", "default"])
+def test_bad_clip_triggers_a_rule(run: Run, how: str):
+    """壞的那支至少一下計入的有規則 id 的 flag。"""
+    res, _ = run("bad", how)
     rule_ids = {fc["id"] for fc in load_exercise(EX, EXERCISES_DIR).form_checks}
     flagged = [r for r in res.rows if r.counted and rule_ids & set(r.flags)]
     assert flagged, [(r.rep, r.counted, r.flags) for r in res.rows]
