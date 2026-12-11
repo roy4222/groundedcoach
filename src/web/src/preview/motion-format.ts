@@ -11,7 +11,7 @@ import { JOINT_NAMES } from './joints.ts';
 export const MAX_MOTION_BYTES = 5120;
 
 const id = z.string().regex(/^[a-z][a-z0-9_]*$/);
-const bilingual = z.strictObject({ en: z.string().min(1), zh: z.string().min(1) });
+const bilingual = z.strictObject({ en: z.string().min(1), zh: z.string().min(1) }).meta({ id: 'bilingual' });
 const degrees = z.number().int().min(-180).max(180);
 
 /** 只列有動的關節：`[x, y, z]` 歐拉角（整數度、XYZ 順序），相對站姿。 */
@@ -34,7 +34,9 @@ const keyframes = z
       if (i > 0 && frame.phase <= frames[i - 1].phase)
         ctx.addIssue({ code: 'custom', message: 'phases must strictly increase', path: [i, 'phase'] });
     });
-  });
+  })
+  // 有 id 的片段在 schema 檔裡放進 $defs，正確版和 errors[] 共用一份。
+  .meta({ id: 'keyframes' });
 
 export const motionSchema = z
   .strictObject({
@@ -67,12 +69,27 @@ export type Motion = z.infer<typeof motionSchema>;
 export type Keyframe = z.infer<typeof keyframe>;
 export type JointAngles = z.infer<typeof jointAnglesSchema>;
 
-/** 讀一個動作檔的原文；不合格式就丟錯。TODO(ROY-622)：先紅，還沒檢查。 */
-export function parseMotion(text: string): Motion {
-  return JSON.parse(text) as Motion;
+/** 動作檔不合格式。`message` 列出每個問題和它在檔案裡的位置。 */
+export class MotionFormatError extends Error {
+  name = 'MotionFormatError';
 }
 
-/** 匯出成 JSON Schema（motions/motion.schema.json）。TODO(ROY-622)：先紅，還沒做。 */
+/** 讀一個動作檔的原文（要原文才量得到位元組數）；不合格式就丟 MotionFormatError。 */
+export function parseMotion(text: string): Motion {
+  const bytes = new TextEncoder().encode(text).length;
+  if (bytes > MAX_MOTION_BYTES) throw new MotionFormatError(`動作檔 ${bytes} 位元組，超過上限 ${MAX_MOTION_BYTES}`);
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch (err) {
+    throw new MotionFormatError(`動作檔不是合法的 JSON：${(err as Error).message}`);
+  }
+  const parsed = motionSchema.safeParse(data);
+  if (!parsed.success) throw new MotionFormatError(`動作檔格式不對：\n${z.prettifyError(parsed.error)}`);
+  return parsed.data;
+}
+
+/** 格式匯出成 JSON Schema（motions/motion.schema.json 的內容）。 */
 export function motionJsonSchema(): Record<string, unknown> {
-  return {};
+  return z.toJSONSchema(motionSchema, { target: 'draft-2020-12' });
 }

@@ -1,0 +1,211 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "description": "Motion id; the file name is <id>.json."
+    },
+    "name": {
+      "$ref": "#/$defs/bilingual"
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "read_at": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        }
+      },
+      "required": [
+        "url",
+        "read_at"
+      ],
+      "additionalProperties": false,
+      "description": "Where the form comes from; same {url, read_at} shape as the standards sources."
+    },
+    "loop_sec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 60,
+      "description": "Seconds for one rep (phase 0 to 1)."
+    },
+    "prop": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "dumbbell"
+            },
+            "hands": {
+              "type": "string",
+              "enum": [
+                "both",
+                "left",
+                "right"
+              ]
+            },
+            "grip": {
+              "type": "string",
+              "enum": [
+                "supinated",
+                "neutral",
+                "pronated"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "hands",
+            "grip"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "What the figure holds and how; null = nothing."
+    },
+    "keyframes": {
+      "$ref": "#/$defs/keyframes"
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "name": {
+            "$ref": "#/$defs/bilingual"
+          },
+          "keyframes": {
+            "$ref": "#/$defs/keyframes"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "keyframes"
+        ],
+        "additionalProperties": false
+      },
+      "description": "Common-mistake variants, each a full set of keyframes (filled by D9a3)."
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "source",
+    "loop_sec",
+    "prop",
+    "keyframes",
+    "errors"
+  ],
+  "additionalProperties": false,
+  "title": "GroundedCoach motion file",
+  "description": "Key poses of one exercise for the 3D figure. Files must also be at most 5120 bytes (checked by parseMotion, not expressible here).",
+  "$defs": {
+    "bilingual": {
+      "type": "object",
+      "properties": {
+        "en": {
+          "type": "string",
+          "minLength": 1
+        },
+        "zh": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "en",
+        "zh"
+      ],
+      "additionalProperties": false
+    },
+    "keyframes": {
+      "minItems": 2,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "phase": {
+            "type": "number",
+            "minimum": 0,
+            "exclusiveMaximum": 1,
+            "description": "Progress through one rep, 0 <= phase < 1."
+          },
+          "joints": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "enum": [
+                "pelvis",
+                "spine",
+                "chest",
+                "head",
+                "left_shoulder",
+                "left_elbow",
+                "left_wrist",
+                "right_shoulder",
+                "right_elbow",
+                "right_wrist",
+                "left_hip",
+                "left_knee",
+                "left_ankle",
+                "right_hip",
+                "right_knee",
+                "right_ankle"
+              ]
+            },
+            "additionalProperties": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "integer",
+                  "minimum": -180,
+                  "maximum": 180
+                },
+                {
+                  "type": "integer",
+                  "minimum": -180,
+                  "maximum": 180
+                },
+                {
+                  "type": "integer",
+                  "minimum": -180,
+                  "maximum": 180
+                }
+              ],
+              "items": false,
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "description": "Only joints that move. [x, y, z] Euler angles in integer degrees, XYZ order, relative to the rest pose."
+          }
+        },
+        "required": [
+          "phase",
+          "joints"
+        ],
+        "additionalProperties": false
+      },
+      "description": "First phase is 0, phases strictly increase; the last keyframe blends back into the first at phase 1."
+    }
+  }
+}
