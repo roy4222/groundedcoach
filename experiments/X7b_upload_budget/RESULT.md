@@ -60,8 +60,11 @@ uploads them under the alias as the file name):
 | Verify | Job status `ms` of `verify`. |
 | Save | Job status `ms` of `persist` + API finish (last station end → `done` event: report save, snapshot write). |
 | Other stations | Stations not mapped above (e.g. `rest`, `rep_checks`, `system1_compare`, `retention`), listed under the table. |
-| Gap | Total − sum of the rows above: poll granularity and report fetch; negative means stations overlapped (parallel mode). |
+| Gap | Total − sum of the rows above: poll granularity and report fetch. Negative when stations overlapped (parallel mode), or by the 202 return trip: Queue starts at the server's upload end, Upload ends when the client receives 202, so the two overlap by about half a round trip. |
 | Total | Client: send upload → `GET /api/sessions/{id}/report` returns 200. Error ≤ one poll interval (default 0.5 s). |
+
+Skipped stations (and stations without `ms`) are not counted; a segment with no station that ran is `TBD: no data`.
+The script sends `consent_cloud=true` by default (so the cloud decision and report models run) and records it in the raw JSON.
 
 A run is `FAKE` (kept in the raw JSON, left out of the tables and the conclusion) when any of these
 holds: a stub MCP call, the fixture runner, a fixture report or session, the report written without a

@@ -441,3 +441,66 @@ def test_main_reads_demo_code_and_label_from_env(video: Path, tmp_path: Path, mo
 )
 def test_usage_errors_exit_2(argv: list[str], video: Path) -> None:
     assert bench_e2e.main([a.replace("{video}", str(video)) for a in argv]) == 2
+
+
+# ---- 自查補的 ----
+
+
+def test_skipped_only_segment_is_tbd_not_zero() -> None:
+    status = {**DONE, "stages": [_stage("ingest", None, state="skipped"), _stage("judge", 5)]}
+    seg, other = bench_e2e.split_segments(status, [], upload_ms=1, total_ms=None)
+    assert seg["ingest"] is None and seg["judge"] == 5 and other == []
+
+
+def test_judge_model_given_as_plain_string_is_seen() -> None:
+    report = copy.deepcopy(REPORT)
+    report["reps"][0]["checks"][0]["model"] = "fake/judge-v0"
+    assert bench_e2e.models_used(report, SESSION)["judge"] == "fake/judge-v0"
+    assert "judge:fake/judge-v0" in bench_e2e.fake_reasons(DONE, report, SESSION, None)
+
+
+def test_consent_cloud_is_sent_and_recorded(video: Path, tmp_path: Path) -> None:
+    api = FakeApi()
+    out = tmp_path / "run.json"
+    assert _bench(api, video, "--runs", "1", out=out) == 0
+    assert b'name="consent_cloud"\r\n\r\ntrue' in api.uploads[0]
+    assert json.loads(out.read_text())["consent_cloud"] is True
+    api = FakeApi()
+    assert _bench(api, video, "--runs", "1", "--no-consent-cloud") == 0
+    assert b'name="consent_cloud"\r\n\r\nfalse' in api.uploads[0]
+
+
+def test_refuses_demo_code_over_plain_http_to_public(video: Path, monkeypatch) -> None:
+    monkeypatch.setenv("GC_DEMO_CODE", DEMO)
+    argv = ["--url", "http://bench-host.invalid", "--video", str(video), "--runs", "1"]
+    assert bench_e2e.main(argv) == 2
+
+
+def test_summarize_ignores_bad_label_env(video: Path, tmp_path: Path, monkeypatch) -> None:
+    out = tmp_path / "run.json"
+    assert _bench(FakeApi(), video, "--runs", "1", out=out) == 0
+    monkeypatch.setenv("GC_BENCH_LABEL", "Not A Label")
+    assert bench_e2e.main(["--summarize", str(out)]) == 0
+
+
+def test_large_other_gets_a_note() -> None:
+    segs = {k: None for k in bench_e2e.ROW_KEYS}
+    segs.update(upload=100, judge=500, other=9000, total=10000, gap=400)
+    run = {"run": 1, "ok": True, "fake": [], "segments": segs, "other_stages": ["pose_x"]}
+    run["models"] = {"pose": "p", "judge": "j", "report": "r"}
+    video = {"label": "x", "bytes": 1, "sha256": "0" * 64, "duration_sec": None, "fps": None}
+    doc = {
+        "runs": [run],
+        "summary": bench_e2e.summarize([run]),
+        "video": {**video, "width": None, "height": None},
+        "server": {},
+        "target": "loopback",
+        "scheme": "http",
+        "poll_s": 0.5,
+        "exercise": "bicep_curl",
+        "client_commit": "abc",
+        "date": "2026-12-11",
+    }
+    text = bench_e2e.render(doc)
+    assert "note: other stations p50 9000 ms is above the slowest segment" in text
+    assert text.rstrip().endswith("slowest: judge (Decision model) p50 500 ms")

@@ -12,7 +12,9 @@
            對不到的站記在 other。parallel 模式同段的站會重疊，相加會比實際牆鐘長。
   persist  另外加上 API 收尾（最後一站 end 到 done 事件：存報告、寫快照），raw 裡另記 finish_ms。
   total    送出到 GET /api/sessions/{sid}/report 回 200；誤差最多一個輪詢間隔（表頭有寫）。
-  gap      total 減掉上面各段的和（輪詢誤差、拿報告的時間；負數＝站有重疊）。
+  gap      total 減掉上面各段的和（輪詢誤差、拿報告的時間）。負數＝站有重疊（parallel），
+           或 upload 與 queue 重疊：queue 從伺服器的 upload end 起算，upload 算到發起端收到 202，
+           兩段重疊「202 回程」那一小段（約半個來回）。
 
 假站（FAKE）：stub 的 MCP 呼叫、fixture runner／報告／session、報告沒用語言模型（llm_fallback）、
 沒跑查核（verified_by 是 null）、fake 姿勢後端或決策模型。FAKE 的那次不算進分段表；全部都 FAKE 時
@@ -222,7 +224,7 @@ def split_segments(
     upload_ms: int | None,
     total_ms: int | None,
 ) -> tuple[dict[str, int | None], list[str]]:
-    """回（每段毫秒，進了 other 的站名）。段裡一個站都沒有就是 None（結果頁寫 TBD）。"""
+    """回（每段毫秒，進了 other 的站名）。段裡沒有跑過的站就是 None（結果頁寫 TBD）。"""
     seg: dict[str, int | None] = {k: None for k in ROW_KEYS}
     seg["upload"] = upload_ms
     seg["queue"] = queue_ms(events)
@@ -232,10 +234,12 @@ def split_segments(
         if sid == SERVER_UPLOAD_STAGE:
             continue
         key = STAGE_SEGMENTS.get(sid, "other")
+        ms = stage.get("ms")
+        if stage.get("state") == "skipped" or not isinstance(ms, int | float):
+            continue  # 沒跑的站不算：段裡一站都沒跑就是 TBD
         if key == "other":
             other_ids.append(str(sid))
-        ms = stage.get("ms")
-        seg[key] = (seg[key] or 0) + (round(ms) if isinstance(ms, int | float) else 0)
+        seg[key] = (seg[key] or 0) + round(ms)
     tail = finish_ms(events)
     if tail is not None:
         seg["persist"] = (seg["persist"] or 0) + tail
@@ -251,7 +255,9 @@ def judge_models(report: dict[str, Any]) -> list[str]:
     seen: set[str] = set()
 
     def add(m: Any) -> None:
-        if isinstance(m, dict) and m.get("model"):
+        if isinstance(m, str) and m:
+            seen.add(m)  # 只有模型名（judge 結果的 model 欄）
+        elif isinstance(m, dict) and m.get("model"):
             seen.add(f"{m['model']} ({m.get('provider') or '?'})")
 
     for rep in report.get("reps") or []:
@@ -344,6 +350,7 @@ def run_once(
     exercise: str,
     user_id: str,
     lang: str,
+    consent_cloud: bool,
     poll_s: float,
     timeout_s: float,
     health: dict[str, Any] | None,
@@ -378,7 +385,12 @@ def run_once(
         with video.open("rb") as fh:
             resp = client.post(
                 "/api/jobs",
-                data={"exercise": exercise, "user_id": user_id, "lang": lang},
+                data={
+                    "exercise": exercise,
+                    "user_id": user_id,
+                    "lang": lang,
+                    "consent_cloud": "true" if consent_cloud else "false",
+                },
                 files={"video": (upload_name, fh, mime)},
             )
         t_up = clock()
@@ -522,9 +534,17 @@ def render(doc: dict[str, Any]) -> str:
         lines += ["", f"other = stations not mapped to a segment: {', '.join(others)}"]
     lines.append("")
     if s["slowest"]:
-        p50 = _fmt(s["rows"][s["slowest"]]["p50"])
+        slow_p50 = s["rows"][s["slowest"]]["p50"]
+        other_p50 = s["rows"]["other"]["p50"]
+        if other_p50 is not None and other_p50 > slow_p50:
+            lines.append(
+                f"note: other stations p50 {_fmt(other_p50)} ms is above the slowest segment; "
+                "map them in STAGE_SEGMENTS before trusting the slowest line"
+            )
         tag = " [FAKE]" if s["basis"] == "fake" else ""
-        lines.append(f"slowest: {s['slowest']} ({LABELS[s['slowest']]}) p50 {p50} ms{tag}")
+        lines.append(
+            f"slowest: {s['slowest']} ({LABELS[s['slowest']]}) p50 {_fmt(slow_p50)} ms{tag}"
+        )
     else:
         lines.append("slowest: TBD (no finished run)")
     return "\n".join(lines)
@@ -556,6 +576,12 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--exercise", default="bicep_curl")
     p.add_argument("--user-id", default="bench_x7b")
     p.add_argument("--lang", default="en", choices=("en", "zh"))
+    p.add_argument(
+        "--consent-cloud",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="send consent_cloud (default true: measure the cloud-model path)",
+    )
     p.add_argument("--poll", type=float, default=0.5, help="poll interval in seconds")
     p.add_argument("--timeout", type=float, default=600.0, help="per-run limit in seconds")
     p.add_argument("--require-real", action="store_true", help="exit 3 at the first FAKE run")
@@ -568,10 +594,9 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
             raise UsageError("--video: file not found")
         if args.runs < 1 or args.poll <= 0 or args.timeout <= 0:
             raise UsageError("--runs must be >= 1, --poll and --timeout > 0")
-    label = args.label or os.environ.get("GC_BENCH_LABEL") or DEFAULT_LABEL
-    if not LABEL_RE.match(label):
-        raise UsageError("label must match ^[a-z0-9_]{1,40}$")
-    args.label = label
+        args.label = args.label or os.environ.get("GC_BENCH_LABEL") or DEFAULT_LABEL
+        if not LABEL_RE.match(args.label):
+            raise UsageError("label must match ^[a-z0-9_]{1,40}$")
     return args
 
 
@@ -606,6 +631,7 @@ def bench(
         "poll_s": args.poll,
         "timeout_s": args.timeout,
         "exercise": args.exercise,
+        "consent_cloud": args.consent_cloud,
         "video": video_meta(args.video, args.label),
         "runs": [],
         "summary": None,
@@ -620,6 +646,7 @@ def bench(
             exercise=args.exercise,
             user_id=args.user_id,
             lang=args.lang,
+            consent_cloud=args.consent_cloud,
             poll_s=args.poll,
             timeout_s=args.timeout,
             health=health,
@@ -659,7 +686,14 @@ def main(argv: list[str] | None = None) -> int:
         doc["summary"] = summarize(doc["runs"])
         print(render(doc))
         return 0
-    with make_client(args.url, demo_code()) as client:
+    code = demo_code()
+    if code and urlsplit(args.url).scheme != "https" and target_kind(args.url).startswith("public"):
+        print(
+            "bench_e2e: refusing to send the demo code over plain http to a public host; use https",
+            file=sys.stderr,
+        )
+        return 2
+    with make_client(args.url, code) as client:
         return bench(args, client)
 
 
