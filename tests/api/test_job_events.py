@@ -310,10 +310,13 @@ def test_required_station_failure_fails_job_without_running_stages(api_settings,
     assert events[-1]["error"] == final["error"]
 
 
-def test_default_orchestrator_without_stations_fails_with_no_report(api_settings, tiny_mp4):
-    """D1f 之前 agents/stations/ 是空的：跑完沒有報告，job 誠實地標 failed（no_report）。"""
+def test_orchestrator_without_stations_fails_with_no_report(api_settings, tiny_mp4, tmp_path):
+    """沒有任何站（D1f 之前的預設資料夾）：跑完沒有報告，job 誠實地標 failed（no_report）。"""
     settings = dataclasses.replace(api_settings, runner="orchestrator")
-    with LiveServer(create_app(settings)) as srv:
+    empty = tmp_path / "no_stations"
+    empty.mkdir()
+    runner = OrchestratorRunner(stations_dir=empty)
+    with LiveServer(create_app(settings, runner=runner)) as srv:
         job_id = post_job(srv.url, tiny_mp4).json()["job_id"]
         final = poll_job(srv.url, job_id)[-1]
         events = httpx.get(f"{srv.url}/api/jobs/{job_id}/events").json()

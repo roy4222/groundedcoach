@@ -291,8 +291,10 @@ def test_non_station_files_are_ignored(stations_dir, write_station):
 
 
 def test_default_stations_dir_loads():
-    # 這張票不放真的站；預設資料夾目前是空的，載入不會壞
-    assert load_stations() == []
+    # 預設資料夾的站（D1f 起有真的站）都載入得了，照段號排
+    loaded = load_stations()
+    assert loaded
+    assert [s.stage for s in loaded] == sorted(s.stage for s in loaded)
 
 
 @pytest.mark.parametrize(

@@ -188,7 +188,8 @@ def test_broken_security_module_refuses_start(api_settings, monkeypatch):
 
 def test_restart_keeps_report_and_interrupts_running_job(tmp_path, tiny_mp4, contracts_dir):
     runs = tmp_path / "runs"
-    fx = {"GC_CONTRACTS_DIR": str(contracts_dir)}
+    # 用 fixture runner：第二個程序靠 GC_API_FIXTURE_DELAY_MS 停在 running（D1f 起預設是 orchestrator）
+    fx = {"GC_CONTRACTS_DIR": str(contracts_dir), "GC_API_RUNNER": "fixture"}
     a = ApiProcess(runs, tmp_path / "a.log", **fx).start()
     try:
         job1 = post_job(a.url, tiny_mp4).json()["job_id"]
