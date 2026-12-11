@@ -370,7 +370,8 @@ def _rule_check_evidence(
     """rule_checks 說 flagged 的那一下：用實際觸發的那個條件當證據。
 
     - 觸發的特徵是數據列頂層欄位（例 trunk_swing_deg）→ 引用那個數字，而且要真的過門檻。
-    - 不是頂層欄位（合約的數據列是 strictObject，eccentric_sec 之類只在 rule_checks／metrics）
+    - 不是頂層欄位（PM 定 RepRow 頂層可放數字或 null、由 ROY-687 改合約；還沒放的數據列，
+      eccentric_sec 之類只在 rule_checks／metrics）
       → 照合約範例（ROY-618 步驟 2b）引用 `{rep, "flags", <rule_id>}`，數字放在 basis.rule。
       條件：規則代號真的在這一下的 flags 裡；主條件觸發的話，rule_checks 的值要真的過門檻。
     """

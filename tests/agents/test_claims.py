@@ -395,7 +395,7 @@ def test_rule_checks_use_the_condition_that_actually_fired(rules):
 
 
 def test_feature_not_on_the_row_cites_flags_and_keeps_the_number_in_basis(rules):
-    """合約的數據列是 strictObject：eccentric_sec、upper_arm_range_deg 只在 rule_checks 裡。"""
+    """數據列頂層沒有 eccentric_sec、upper_arm_range_deg（只在 rule_checks 裡）：引用 flags。"""
     d = build(contract_session(), rules, [], policy("advanced"), rest())
     ecc = next(c for c in d.to_fix if c.rule_id == "eccentric_fast")
     assert ecc.evidence == [{"rep": 5, "field": "flags", "value": "eccentric_fast"}]
@@ -406,6 +406,46 @@ def test_feature_not_on_the_row_cites_flags_and_keeps_the_number_in_basis(rules)
     upper = next(c for c in d.to_fix if c.rule_id == "upper_arm_swing")
     assert upper.evidence == [{"rep": 5, "field": "flags", "value": "upper_arm_swing"}]
     assert upper.basis["rule"]["value"] == 38.5
+
+
+def d2d_top_level_session() -> dict:
+    """PM 定（ROY-687）：RepRow 頂層可多放特徵值（數字或 null）。照 D2d 的做法把觸發的值放頂層。"""
+    s = contract_session()
+    for row in s["reps"]:
+        for rc in row["rule_checks"]:
+            if rc["status"] == "flagged" and rc["triggered_by"] == "primary":
+                row[rc["feature"]] = rc["value"]
+    s["reps"][5]["shoulder_shift_norm"] = 0.12  # 第 6 下 trunk_swing 是「或」條件觸發
+    return s
+
+
+def test_top_level_feature_values_are_cited_as_numbers_not_flags(rules):
+    d = build(d2d_top_level_session(), rules, [], policy("advanced"), rest())
+    by_rule = {c.rule_id: c for c in d.to_fix}
+    assert by_rule["eccentric_fast"].evidence == [
+        {"rep": 5, "field": "eccentric_sec", "value": 0.74}
+    ]
+    assert by_rule["upper_arm_swing"].evidence == [
+        {"rep": 5, "field": "upper_arm_range_deg", "value": 38.5}
+    ]
+    assert {"rep": 6, "field": "shoulder_shift_norm", "value": 0.12} in by_rule[
+        "trunk_swing"
+    ].evidence
+    assert not [ev for c in d.to_fix for ev in c.evidence if ev["field"] == "flags"]
+    assert [e for e in d.errors if e["code"].startswith("evidence_")] == []
+    assert d.grounded_count() == (4, 4)
+    assert_report_ok(d.to_report(), d)
+
+
+def test_top_level_null_for_the_feature_that_fired_is_blocked(rules):
+    """頂層有這個欄位、值卻是 null，rule_checks 又說觸發了：資料自相矛盾，不產生候選。"""
+    s = d2d_top_level_session()
+    s["reps"][4]["eccentric_sec"] = None
+    d = build(s, rules, [], policy("advanced"), rest())
+    assert all(c.rule_id != "eccentric_fast" for c in all_candidates(d))
+    assert ("eccentric_fast", "evidence_field_missing") in {
+        (e["rule_id"], e["code"]) for e in d.errors
+    }
 
 
 # ---- 7. 已知會被擋 -------------------------------------------------------------------------
