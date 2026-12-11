@@ -101,8 +101,9 @@ The motion advances by elapsed time, not by frame count, so a 30 fps cap does no
 | `preview-240-demo.png`, `preview-240-error.png` | `/preview` page on a 390×844 screen, 240×240 component |
 | `preview-enlarged-error.png` | After one tap: the same canvas covering the screen |
 
-Side-by-side with the reference style: TBD. The reference images (Repio) are not ours, and this repo will be
-public, so they are not committed here; the comparison is on the ticket (ROY-653).
+Side-by-side with the reference style: TBD. The reference images (Repio) are not ours and this repo will be
+public, so they are not committed here. Proposed: post that comparison only on the ticket (ROY-653), waiting
+for the PM's answer.
 
 ## Conclusion
 
