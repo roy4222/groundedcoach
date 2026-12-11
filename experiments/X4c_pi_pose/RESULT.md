@@ -1,6 +1,6 @@
 # X4c_pi_pose: pose model speed on Raspberry Pi 5 (ROY-668)
 
-> **The step 1 part of this page is pure inference.** It times only "RGB frame in → keypoints out". It does **not** include video decode, tracking, smoothing, rep counting or MCP, so it is **not** an end-to-end number. Step 2 (product pipeline, end to end) is TBD.
+> **The step 1 part of this page is pure inference.** It times only "RGB frame in → keypoints out". It does **not** include video decode, tracking, smoothing, rep counting or MCP, so it is **not** an end-to-end number. Step 2 is the product pipeline end to end (decode, pose, tracking, counting); its soak part is still TBD.
 >
 > Format: `experiments/_template/RESULT.md`. Each section has a step 1 part and a step 2 part.
 
@@ -8,7 +8,7 @@
 
 **Step 1 (pure inference).** Can a Raspberry Pi 5 run MediaPipe Pose Landmarker heavy and full, and MoveNet Thunder, fast enough for upload mode (pose stage of a 60 s clip within a proposed 90 s budget) and for live mode (≥ 15 fps)? The answer picks the upload model, the live model and the core count. lite and Lightning are reference rows. The decision rules are fixed in Setup, before the numbers.
 
-**Step 2 (end to end).** The same questions through the product pipeline, plus live load at 15 fps and a ≥ 10-minute soak. TBD: waits for X4a step 2, D2a1, D2a2, D2b and D1f (see ROY-668).
+**Step 2 (end to end).** The same questions through the product pipeline (`gc analyze` and the per-frame core `analysis.FrameProcessor`, product venv), plus live load at 15 fps and a ≥ 10-minute soak. The upload-path and live-load tables need only D2a1, D2a2 and D2b, which are merged. The soak runs the whole upload-to-report path through the local API, so it waits for X4a step 2 and D1f (TBD).
 
 ## Setup
 
@@ -110,7 +110,26 @@ Fixed before the full matrix ran; at that point only two smoke runs (heavy on 2 
 
 ### Step 2
 
-TBD.
+Machine, versions, date and commit: TBD (filled in from `e2e/raw/<stamp>.env.txt` when the run ends).
+
+#### Decision rules (written before the numbers; proposed, not calibrated)
+
+Committed while the full step-2 matrix was running and before any of its numbers were read. Seen before writing them: the step-1 tables above, and one smoke run (10 s live, 2 cores, `fixed_clip`, MoveNet Lightning and MediaPipe full only) that checked the scripts end to end. The budget, the 15 fps target and the priority order come from the ticket; the 15-frames-per-rep floor comes from ROY-627.
+
+1. **Upload mode.** Estimate the analysis stage of a 60 s clip recorded at 30 fps as 1800 ÷ `e2e_fps`. `e2e_fps` is what `gc analyze` itself reports: decode + pose + counting for every frame, measured from the first frame to the last (model load and the session write are not in it; they are listed separately as the process wall time). Use the **4-core** row and the **slower of the two videos**.
+   - Budget: **90 s** (proposal; Boss has not confirmed).
+   - Priority heavy → full → Thunder; take the first that fits. If only Thunder fits, report to the lead. If none fits, the Pi does not cope in upload mode: report, with the levers (sampling cap, Mac mini host).
+   - Same premise as step 1: the clip is ≤ 30 fps or the upload path caps sampling at 30 fps (`scripts/pi_bench.sh` passes `--max-fps 30`; both test clips are ≤ 30 fps, so every frame is analysed).
+2. **Live mode.** A model **holds at F fps** if, in the live-load run with **2 cores** (`taskset -c 0-1`; the other two cores are left for transport and the servers), on **both** videos:
+   - dropped frames ≤ **1 %** of the frames offered over the 2 minutes (no sustained dropping), and
+   - processed fps ≥ 0.98 × F, and
+   - every counted rep got ≥ **15** processed frames (ROY-627). This only bites when reps are short: in these two clips a rep lasts about 3–4 s.
+   - Priority heavy → full → Thunder at **15 fps**; take the first that holds. If none holds with 2 cores, say whether it holds with 4 (= the whole Pi, nothing left for the servers).
+   - If none holds at 15 fps, re-run the candidates at **10 fps** and apply the same three tests. A 10 fps result is valid only for reps of ≥ 1.5 s (15 frames ÷ 10 fps), so it is reported together with that limit; on ROY-627's 1-second reps it fails by arithmetic (10 frames).
+   - lite and Lightning are reference rows, as in step 1.
+3. **Core count.** The smallest core count with which the chosen live model holds. For upload mode, report whether 2 and 4 cores differ (step 1 found MediaPipe 1.3.0 uses one core).
+4. **Does the Pi cope?** Yes if the upload model fits the budget **and** a live model holds at 15 fps with 2 cores, with `get_throttled` = `0x0` throughout. Otherwise say which part fails and suggest the host the ticket names (Mac mini).
+5. These rules rest on two videos, one of them with known reps (`fixed_clip`). Throttling (`get_throttled` ≠ `0x0`) in any row is reported next to that row.
 
 ## Numbers
 
