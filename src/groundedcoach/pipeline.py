@@ -166,7 +166,14 @@ def analyze_video(
         if rep_gates is None:
             rep_gates = _fp.load_registered(_fp.GATE_REGISTRY, ctx)
         proc = FrameProcessor(
-            exercise, rules, backend, counter_mode, observers, rep_gates, session_id=session_id
+            exercise,
+            rules,
+            backend,
+            counter_mode,
+            observers,
+            rep_gates,
+            session_id=session_id,
+            exercises_dir=settings.exercises_dir,
         )
         for frame_idx, t_sec, rgb in iter_frames(video, max_fps=max_fps):
             out = proc.push(rgb, frame_idx, t_sec)

@@ -226,7 +226,8 @@ class FrameProcessor:
 
     backend：姿勢後端（vision.backends.PoseBackend，ROY-674）。用到 process、meta；
     有 conf_min／view_thresholds 就用後端的，沒有才退回規則檔的 conf_min 與預設門檻。
-    backend 由呼叫端建立與 close。
+    backend 由呼叫端建立與 close。exercises_dir：動作外掛的資料夾（沒給 ⇒ GC_EXERCISES_DIR），
+    呼叫端手上有 Settings.exercises_dir 就傳進來，外掛才會和規則檔來自同一個資料夾。
     """
 
     def __init__(
@@ -239,8 +240,10 @@ class FrameProcessor:
         rep_gates: Sequence = (),
         *,
         session_id: str | None = None,
+        exercises_dir: Path | None = None,
     ):
         self.exercise = exercise
+        self.exercises_dir = exercises_dir  # 動作外掛的資料夾；要和規則檔同一個（D2c）
         self.rules = rules
         self.backend = backend
         self.counter_mode = counter_mode
@@ -272,7 +275,9 @@ class FrameProcessor:
         t_a = time.perf_counter()
         pose = self.backend.process(rgb, frame_idx, t_sec)
         t_b = time.perf_counter()
-        feats = frame_features(pose, self.exercise, self._conf_min)
+        feats = frame_features(
+            pose, self.exercise, self._conf_min, exercises_dir=self.exercises_dir
+        )
         ratio = shoulder_torso_ratio(pose.keypoints, pose.frame_w, pose.frame_h, self._conf_min)
         st.ratios[t_sec] = ratio
         value, side = counter_feature(feats, self.rules)
@@ -323,7 +328,9 @@ class FrameProcessor:
                         "without a reject_reason"
                     )
                 ev = replace(ev, counted=False, reject_reason=str(reason))
-        row = build_rep_row(ev, self.rules, self.exercise, view, view_conf)
+        row = build_rep_row(
+            ev, self.rules, self.exercise, view, view_conf, exercises_dir=self.exercises_dir
+        )
         self._rows.append(row)
         return ev, row
 

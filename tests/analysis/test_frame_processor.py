@@ -497,8 +497,6 @@ def _resolve(node: dict, root: dict) -> dict:
 
 
 def test_allowed_keys_match_contract_session_schema():
-    if not CONTRACT_SESSION.is_file():
-        pytest.skip("C1 合約（ROY-618）還沒合併：contracts/schema/session.schema.json 不存在")
     root = json.loads(CONTRACT_SESSION.read_text(encoding="utf-8"))
     session = _resolve(root.get("$defs", {}).get("Session", root), root)
     props = session["properties"]
@@ -508,3 +506,52 @@ def test_allowed_keys_match_contract_session_schema():
     assert set(SESSION_PERF_FIELDS) | set(SESSION_PERF_EXTRA_FIELDS) <= set(perf["properties"])
     media = _resolve(props["media"], root)
     assert tuple(media["properties"]) == SESSION_MEDIA_FIELDS  # 存檔那一站照這兩欄補
+
+
+# ---------------------------------------------------------------- 動作外掛和規則檔同一個資料夾（D2c）
+
+
+def test_plugins_come_from_settings_exercises_dir(video13, tmp_path, monkeypatch, golden):
+    """settings.exercises_dir 指到別的資料夾時，特徵外掛也要從那裡載（不靠 GC_EXERCISES_DIR）。"""
+    import shutil
+
+    ex_dir = tmp_path / "exercises"
+    shutil.copytree(Settings().exercises_dir / "bicep_curl", ex_dir / "bicep_curl")
+    monkeypatch.setenv("GC_EXERCISES_DIR", str(tmp_path / "no_such_dir"))
+    s = Settings(
+        data_dir=tmp_path, runs_dir=tmp_path / "runs", pose_model="fake", exercises_dir=ex_dir
+    )
+    res = analyze_video(video13, "bicep_curl", settings=s)
+    assert [r.to_dict() for r in res.rows] == golden["reps"]
+
+
+# 存檔那一站要補的（PM 12/11 回覆：分析核心不補）。值是合約允許的最小值，只為了驗核心自己產的部分
+PERSIST_FILLS = {
+    "schema_version": "1.0",
+    "user_id": "u-test",
+    "created_at": "2026-12-11T00:00:00Z",
+    "keyframes": [],
+    "set_metrics": {},
+    "metrics_meta": [],
+    "framing": None,
+    "set_bounds": None,
+    "series_ref": None,
+    "media": {"video_url": None, "expires_at": None},
+}
+REP_FILLS = {"metrics": {}, "rule_checks": []}  # 每下的指標（D13）與規則檢查（D2d 步驟 2）
+
+
+def test_core_output_fits_contract_once_persist_fills_the_rest(video13, fake_settings):
+    """核心產的部分（期中 10 鍵、perf 5 欄、source.type=upload、每下 18 欄）都合合約；
+    缺的只有存檔那一站補的頂層鍵與每下的 metrics／rule_checks。"""
+    import jsonschema
+
+    s = analyze_video(video13, "bicep_curl", settings=fake_settings).session
+    root = json.loads(CONTRACT_SESSION.read_text(encoding="utf-8"))
+    v = jsonschema.Draft202012Validator(root)
+    missing = {e.message for e in v.iter_errors(s) if not e.absolute_path}
+    assert missing == {f"'{k}' is a required property" for k in SESSION_EXTRA_FIELDS}
+
+    filled = {**s, **PERSIST_FILLS, "reps": [{**r, **REP_FILLS} for r in s["reps"]]}
+    errors = [f"{list(e.absolute_path)}: {e.message}" for e in v.iter_errors(filled)]
+    assert errors == []
