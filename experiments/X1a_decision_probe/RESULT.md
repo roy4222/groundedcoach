@@ -36,7 +36,7 @@ Inputs:
 
 Columns:
 
-- **Run**: start time (local, +08:00) · machine · commit (`-dirty` means `run.py` had uncommitted changes).
+- **Run**: start time (local, +08:00) · machine · commit (`+dirty` means the repo had uncommitted changes when the run started).
 - **OK**: calls with HTTP 200 and all 4 answers / all calls.
 - **Latency per call (s)**: from sending the request to receiving the full response.
 - **Input tokens, Cost per call (USD)**: `usage.input_tokens` and `usage.cost` from each response. Shown once when every call has the same value.

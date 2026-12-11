@@ -15,12 +15,12 @@
 ## 先準備
 
 1. 在 repo 根目錄跑 `uv sync`。
-2. 金鑰：環境檔裡要有一行 `OPENROUTER_API_KEY=…`。程式這樣找：
-   1. 環境變數 `OPENROUTER_API_KEY` 有非空的值，就用它。
-   2. 給了 `--env-file <檔>`，就只看那個檔，不再往下找。
-   3. 沒給的話依序找，找到就停：環境變數 `GC_ENV_FILE` 指的檔 → 目前目錄的 `.env` → `~/.config/groundedcoach/.env`（Mac mini 放這裡）。
+2. 金鑰：照 repo 的設定規則讀（`src/groundedcoach/config.py` 的 `Settings.api_key`），三種給法擇一：
+   - 環境變數 `OPENROUTER_API_KEY` 已經有值。
+   - 環境變數 `GC_ENV_FILE` 指到一個環境檔，裡面有一行 `OPENROUTER_API_KEY=…`。沒設 `GC_ENV_FILE` 時，讀目前目錄的 `.env`。
+   - 加參數 `--env-file <環境檔>`。程式會再載入這個檔，但不覆蓋已經在環境變數裡的值。
 
-   程式只從環境檔取 `OPENROUTER_API_KEY` 這一個值，其他變數不帶進來。
+   環境檔放在哪台機器的哪裡，各機器自己決定，不寫進 repo。
    不要把金鑰打在指令列上，也不要把它印出來或寫進任何檔案。程式只把它放進 HTTP 的 `Authorization` 標頭。
 3. 費用：3 家各 5 次，一共約 0.001 美元（12/11 實測 0.00101）。程式會累加回應裡的 `usage.cost`，每次呼叫前檢查，累計到 `--max-cost-usd`（預設 0.05）就不再打；所以最後一次可能稍微超過上限。200 回應裡沒有 `usage.cost` 時花費算不出來，程式也會停。
 
@@ -40,9 +40,9 @@ echo "exit=$?"
 | `--image` | （必填） | CC BY 影格，JPEG 或 PNG。每邊 256–1,568 px（Jev 的限制）、小於 300 KB（Clef-flash 的限制） |
 | `--runs` | 5 | 每家打幾次（1–20） |
 | `--models` | 上表三個 | 逗號分隔的 model id；重複的只打一次 |
-| `--env-file` | — | 放金鑰的環境檔（找法見上面） |
-| `--max-cost-usd` | 0.05 | 累計費用到這裡就停（每次呼叫前檢查） |
-| `--machine` | 自動（Mac 是 `hw.model`＋macOS 版本，例：`Mac16,10` 是 Mac mini） | 結果表的機器欄；也可設環境變數 `GC_MACHINE_LABEL` |
+| `--env-file` | — | 再載入這個環境檔，不覆蓋已有的環境變數（見上面） |
+| `--max-cost-usd` | 0.05 | 累計費用到這裡就停（每次呼叫前檢查）；要大於 0 |
+| `--machine` | 自動（Mac 是 `hw.model`＋macOS 版本，例：`Mac16,10` 是 Mac mini） | 結果表的機器欄 |
 | `--raw-dir`、`--result` | `raw/`、`RESULT.md` | 測試用；平常不用改 |
 
 ## 怎麼看結果
@@ -60,7 +60,7 @@ echo "exit=$?"
    |---|---|
    | 0 | 全部 `status=200`，而且 4 題都有答案 |
    | 1 | 有呼叫失敗（非 200、網路錯誤印 `status=-1`、答案不滿 4 題），或撞到費用上限，或 200 回應沒有 `usage.cost` |
-   | 2 | 參數、圖片、金鑰或 RESULT.md 有問題；還沒打 API |
+   | 2 | 參數（含 `--max-cost-usd` 不是正數）、圖片、金鑰或 RESULT.md 有問題；還沒打 API。訊息來自 `groundedcoach.errors` 的 `GCError`／`MissingAPIKey` |
    | 3 | 回應裡出現金鑰（已遮蔽）；不更新 RESULT.md |
 
 3. **RESULT.md**：表的最後多出每家一列。失敗也照實記（`OK` 欄會少於總次數）。RESULT.md 照 ROY-651（PR #3）的實驗結果模板寫英文四段：Question、Setup、Numbers、Conclusion。
@@ -70,7 +70,7 @@ echo "exit=$?"
 ## 審查的人怎麼重跑
 
 1. 在自己的 clone 或暫存目錄 checkout 這個分支，跑 `uv sync`。
-2. 照「跑」那段跑一次，記下指令、結束碼、輸出全文。
+2. 照「先準備」第 2 點給金鑰（例：`GC_ENV_FILE=<你的環境檔> uv run python …`），照「跑」那段跑一次，記下指令、結束碼、輸出全文（15 行都要貼）。
 3. 核對：
    - 15 行都是 `status=200`、`answers=4/4`，最後一行 `X1a: PASS`，結束碼 0。
    - RESULT.md 多了 3 列，舊的列沒變（`git diff experiments/X1a_decision_probe/RESULT.md` 只有新增）。

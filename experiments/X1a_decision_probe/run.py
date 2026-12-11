@@ -1,7 +1,7 @@
 """X1a：三家決策模型的連線測試（OpenRouter Decisions API）。一個指令重跑，結果表跟著更新。
 
 用法、輸出格式、怎麼算過：見同資料夾 README.md。
-金鑰只從環境檔載入成 OPENROUTER_API_KEY，只放進 Authorization 標頭；不印、不寫進任何檔。
+金鑰照 groundedcoach.config 的規則讀（OPENROUTER_API_KEY），只放進 Authorization 標頭；不印、不寫進任何檔。
 """
 
 from __future__ import annotations
@@ -10,6 +10,7 @@ import argparse
 import base64
 import hashlib
 import json
+import math
 import os
 import platform
 import statistics
@@ -24,12 +25,14 @@ from pathlib import Path
 import cv2
 import httpx
 import numpy as np
-from dotenv import dotenv_values
+from dotenv import load_dotenv
+
+from groundedcoach.config import load_settings
+from groundedcoach.errors import GCError, MissingAPIKey
 
 HERE = Path(__file__).resolve().parent
 API_URL = "https://openrouter.ai/api/alpha/decisions"
 MODELS = ("typesafe/jev-1.14", "cloudflare/clef-flash", "google/gemini-decision-1")
-HOME_ENV_FILE = "~/.config/groundedcoach/.env"  # 找金鑰的最後一站（Mac mini 放這裡）
 RESULT_MARKER = "<!-- X1a: run.py inserts new rows above this line; do not delete it -->"
 TIMEOUT_S = 60.0
 MIN_SIDE, MAX_SIDE = 256, 1568  # Jev：每邊 256–1,568 px，太小回 400、太大回 413
@@ -68,10 +71,6 @@ QUESTIONS = {
 }
 
 
-class UsageError(Exception):
-    """參數、圖片、結果檔或金鑰有問題：還沒打 API 就停，結束碼 2。"""
-
-
 @dataclass
 class Call:
     run: int
@@ -101,40 +100,39 @@ def usd(x: float | None) -> str:
 
 
 def load_api_key(env_file: str | None) -> str:
-    """環境變數有非空值就用；否則從環境檔只取 OPENROUTER_API_KEY（其他變數不帶進來）。
+    """金鑰照 repo 的設定規則讀：groundedcoach.config 在 import 時已載入 GC_ENV_FILE（預設 ./.env）。
 
-    給了 --env-file 就只看那個檔；沒給就依序找 GC_ENV_FILE → ./.env → HOME_ENV_FILE。
+    給了 --env-file 就再 load_dotenv(override=False)：已經在環境變數裡的值優先。
     """
-    key = os.environ.get("OPENROUTER_API_KEY", "").strip()
-    if key:
-        return key
-    if env_file and not Path(env_file).expanduser().is_file():
-        raise UsageError("--env-file 指到的檔不存在")
-    candidates = [env_file] if env_file else [os.environ.get("GC_ENV_FILE"), ".env", HOME_ENV_FILE]
-    for c in candidates:
-        if c and Path(c).expanduser().is_file():
-            key = (dotenv_values(Path(c).expanduser()).get("OPENROUTER_API_KEY") or "").strip()
-            if key:
-                return key
-    raise UsageError("找不到 OPENROUTER_API_KEY：用 --env-file 或 GC_ENV_FILE 指到環境檔")
+    if env_file:
+        path = Path(env_file).expanduser()
+        if not path.is_file():
+            raise GCError("--env-file 指到的檔不存在")
+        load_dotenv(path, override=False)
+    key = (load_settings().api_key or "").strip()
+    if not key:
+        raise MissingAPIKey(
+            "找不到 OPENROUTER_API_KEY：設環境變數，或用 GC_ENV_FILE／--env-file 指到環境檔"
+        )
+    return key
 
 
 def load_image(path: Path) -> tuple[bytes, str, int, int]:
     """格式看檔頭，不看副檔名。"""
     if not path.is_file():
-        raise UsageError(f"找不到圖片：{path.name}")
+        raise GCError(f"找不到圖片：{path.name}")
     data = path.read_bytes()
     mime = next((m for magic, m in MAGIC if data.startswith(magic)), None)
     if mime is None:
-        raise UsageError("圖片要是 JPEG 或 PNG（Jev 只收這兩種）")
+        raise GCError("圖片要是 JPEG 或 PNG（Jev 只收這兩種）")
     img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_UNCHANGED)
     if img is None:
-        raise UsageError(f"圖片讀不出來：{path.name}")
+        raise GCError(f"圖片讀不出來：{path.name}")
     h, w = img.shape[:2]
     if min(w, h) < MIN_SIDE or max(w, h) > MAX_SIDE:
-        raise UsageError(f"圖片 {w}×{h}：每邊要在 {MIN_SIDE}–{MAX_SIDE} px（Jev 的限制）")
+        raise GCError(f"圖片 {w}×{h}：每邊要在 {MIN_SIDE}–{MAX_SIDE} px（Jev 的限制）")
     if len(data) > MAX_IMAGE_BYTES:
-        raise UsageError(f"圖片 {len(data)} bytes：要小於 {MAX_IMAGE_BYTES}（Clef-flash 的限制）")
+        raise GCError(f"圖片 {len(data)} bytes：要小於 {MAX_IMAGE_BYTES}（Clef-flash 的限制）")
     return data, mime, w, h
 
 
@@ -219,7 +217,7 @@ def new_run_dir(base: Path) -> Path:
             return d
         except FileExistsError:
             continue
-    raise UsageError(f"{base.name} 開頭的資料夾太多了")
+    raise GCError(f"{base.name} 開頭的資料夾太多了")
 
 
 def git_commit() -> str:
@@ -228,12 +226,10 @@ def git_commit() -> str:
         return r.stdout.strip() if r.returncode == 0 else ""
 
     sha = git("rev-parse", "--short", "HEAD") or "unknown"
-    return sha + ("-dirty" if git("status", "--porcelain", "--", str(HERE / "run.py")) else "")
+    return sha + ("+dirty" if git("status", "--porcelain") else "")  # 整個 repo 有沒提交的改動
 
 
 def machine_label() -> str:
-    if os.environ.get("GC_MACHINE_LABEL"):
-        return os.environ["GC_MACHINE_LABEL"]
     if sys.platform == "darwin":
         r = subprocess.run(["sysctl", "-n", "hw.model"], capture_output=True, text=True)
         return f"{r.stdout.strip()} macOS {platform.mac_ver()[0]} {platform.machine()}".strip()
@@ -245,8 +241,8 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
     ap.add_argument("--image", type=Path, required=True, help="CC BY 影格（JPEG／PNG）")
     ap.add_argument("--runs", type=int, default=5, help="每家打幾次（1–20，預設 5）")
     ap.add_argument("--models", default=",".join(MODELS), help="逗號分隔的 model id")
-    ap.add_argument("--env-file", help="放 OPENROUTER_API_KEY 的環境檔（找法見 README）")
-    ap.add_argument("--max-cost-usd", type=float, default=0.05, help="累計費用到這裡就停")
+    ap.add_argument("--env-file", help="再載入這個環境檔（不覆蓋已有的環境變數）")
+    ap.add_argument("--max-cost-usd", type=float, default=0.05, help="累計費用到這裡就停（> 0）")
     ap.add_argument("--machine", help="結果表的機器欄（預設自動）")
     ap.add_argument("--raw-dir", type=Path, default=HERE / "raw")
     ap.add_argument("--result", type=Path, default=HERE / "RESULT.md")
@@ -254,12 +250,14 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
     models = list(dict.fromkeys(m.strip() for m in args.models.split(",") if m.strip()))
     try:
         if not 1 <= args.runs <= 20 or not models:
-            raise UsageError("--runs 要在 1–20，--models 不能空")
+            raise GCError("--runs 要在 1–20，--models 不能空")
+        if not (math.isfinite(args.max_cost_usd) and args.max_cost_usd > 0):
+            raise GCError("--max-cost-usd 要是大於 0 的有限數字")
         if not args.result.is_file() or RESULT_MARKER not in args.result.read_text("utf-8"):
-            raise UsageError(f"{args.result.name} 不存在或少了插入標記那一行")
+            raise GCError(f"{args.result.name} 不存在或少了插入標記那一行")
         image, mime, w, h = load_image(args.image)
         key = load_api_key(args.env_file)
-    except UsageError as e:
+    except GCError as e:
         print(f"run.py: {e}", file=sys.stderr)
         return 2
 
@@ -316,10 +314,11 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
     if leaked:
         print("run.py: 回應裡出現金鑰（已遮蔽），不更新結果表", file=sys.stderr)
         return 3
-    label = f"{started:%Y-%m-%d %H:%M} · {machine} · {commit}"
-    text = args.result.read_text("utf-8")
-    rows = "\n".join(summary_rows(calls, label, out_rel))
-    args.result.write_text(text.replace(RESULT_MARKER, f"{rows}\n{RESULT_MARKER}", 1), "utf-8")
+    if calls:
+        label = f"{started:%Y-%m-%d %H:%M} · {machine} · {commit}"
+        text = args.result.read_text("utf-8")
+        rows = "\n".join(summary_rows(calls, label, out_rel))
+        args.result.write_text(text.replace(RESULT_MARKER, f"{rows}\n{RESULT_MARKER}", 1), "utf-8")
 
     n_ok, n_all = sum(c.ok for c in calls), args.runs * len(models)
     print(f"total_cost_usd={usd(total)} ok={n_ok}/{n_all} raw={out_rel}/ result={args.result.name}")
@@ -328,7 +327,9 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
     elif stopped:
         print(f"run.py: 累計費用到上限 {args.max_cost_usd} 美元，後面的呼叫沒打", file=sys.stderr)
     passed = n_ok == n_all
-    print(f"X1a: {'PASS' if passed else 'FAIL'}（{n_ok}/{n_all} 次 status=200 且 4 題都有答案）")
+    print(
+        f"X1a: {'PASS' if passed else 'FAIL'}（{n_ok}/{n_all} 次 status=200 且 {len(QUESTIONS)} 題都有答案）"
+    )
     return 0 if passed else 1
 
 
