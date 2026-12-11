@@ -159,7 +159,8 @@ export const CheckRow = z
         probabilities: Probabilities.nullable(),
         /**
          * 裁定用的機率：「有這個錯」的機率；不用 confidence。是非題（noul）就是 probabilities["true"]；
-         * 單選題是題庫標成「有」的選項機率加總（哪些選項算有、算沒有由題庫定；cannot_tell 兩邊都不算）。
+         * 單選題（choice、score 題）是題庫標成「有」的選項機率加總（哪些選項算有、算沒有由題庫定；
+         * cannot_tell 兩邊都不算）。
          */
         probability: Ratio01.nullable(),
         threshold_yes: Ratio01,
@@ -201,8 +202,9 @@ export const CheckRow = z
           const want = p >= m.threshold_yes ? "yes" : p <= m.threshold_no ? "no" : "uncertain";
           if (m.verdict !== want) issue(["verdict"], `probability ${p} 照門檻 ${m.threshold_no}／${m.threshold_yes} 應該是 ${want}`);
         } else {
-          // 單選題（ROY-606）：probability＝題庫標成「有」的選項加總；「沒有」的加總 ≥ threshold_yes 才是 no，
-          // 所以 no 時 probability 一定 ≤ threshold_no；cannot_tell 很高時兩邊都不到門檻，是 uncertain
+          // 單選題（choice、score 題；Form Judge 在 #20 提的）：probability＝題庫標成「有」的選項加總。
+          // yes ⇔ probability ≥ threshold_yes；寫 no 時 probability 要 ≤ threshold_no。cannot_tell 很高時兩邊都不到
+          // 門檻，是 uncertain。機率加總容許差 0.02，四捨五入後可能「沒有」≥ 0.7、「有」卻 > 0.3，這時也填 uncertain
           if ((m.verdict === "yes") !== p >= m.threshold_yes)
             issue(["verdict"], `單選題「有」的機率加總 ${p}：≥ ${m.threshold_yes} 才是 yes，反過來也一樣`);
           if (m.verdict === "no" && p > m.threshold_no)

@@ -144,9 +144,17 @@ function withChoiceRow(probs: Record<string, number>, pYes: number, verdict: str
   });
   row.cross_check = verdict === "no"
     ? { status: "agree", reason_code: null, can_say: true }
-    : { status: "rule_only", reason_code: "model_uncertain", can_say: false };
+    : verdict === "yes"
+      ? { status: "disagree", reason_code: "rule_model_disagree", can_say: false }
+      : { status: "rule_only", reason_code: "model_uncertain", can_say: false };
   row.outcome = verdict === "no" ? "ok" : "undecidable";
   return r;
+}
+
+// 被擋時，要確定是 verdict 這條規則擋的，不是剛好被別條擋
+function blockedByVerdict(r: unknown): boolean {
+  const res = parse(Report, r);
+  return !res.success && res.error.issues.some((i) => i.path.slice(-2).join(".") === "model.verdict");
 }
 
 test("單選題：cannot_tell 0.95 時 verdict 是 uncertain，不被擋（PR #20 ROY-606）", () => {
@@ -157,8 +165,31 @@ test("單選題：cannot_tell 0.95 時 verdict 是 uncertain，不被擋（PR #2
 
 test("單選題：「沒有」加總 ≥ 0.7 是 no；「有」的加總沒到 0.7 卻寫 yes 就擋", () => {
   assert.equal(parse(Report, withChoiceRow({ none: 0.9, slight: 0.04, large: 0.01, cannot_tell: 0.05 }, 0.05, "no")).success, true);
-  assert.equal(parse(Report, withChoiceRow({ none: 0.4, slight: 0.3, large: 0.2, cannot_tell: 0.1 }, 0.5, "yes")).success, false);
-  assert.equal(parse(Report, withChoiceRow({ none: 0.4, slight: 0.3, large: 0.2, cannot_tell: 0.1 }, 0.5, "no")).success, false);
+  assert.equal(blockedByVerdict(withChoiceRow({ none: 0.4, slight: 0.3, large: 0.2, cannot_tell: 0.1 }, 0.5, "yes")), true);
+  assert.equal(blockedByVerdict(withChoiceRow({ none: 0.4, slight: 0.3, large: 0.2, cannot_tell: 0.1 }, 0.5, "no")), true);
+});
+
+test("單選題：「有」的加總 ≥ 0.7 卻寫 uncertain 或 no 就擋", () => {
+  const probs = { none: 0.1, slight: 0.5, large: 0.35, cannot_tell: 0.05 };
+  assert.equal(blockedByVerdict(withChoiceRow(probs, 0.85, "uncertain")), true, "寫 uncertain 要擋");
+  assert.equal(blockedByVerdict(withChoiceRow(probs, 0.85, "no")), true, "寫 no 要擋");
+});
+
+test("單選題門檻邊界：「有」剛好 0.7 寫 yes、剛好 0.3 寫 no 都過", () => {
+  for (const [probs, p, verdict] of [
+    [{ none: 0.3, slight: 0.5, large: 0.2, cannot_tell: 0 }, 0.7, "yes"],
+    [{ none: 0.7, slight: 0.2, large: 0.1, cannot_tell: 0 }, 0.3, "no"],
+  ] as const) {
+    const res = parse(Report, withChoiceRow(probs, p, verdict));
+    assert.equal(res.success, true, `${p} ${verdict}: ${res.error?.issues.map((i) => i.message).join("\n")}`);
+  }
+});
+
+test("單選題四捨五入：「沒有」0.70、「有」0.31（加總 1.01）寫 no 會擋，要填 uncertain", () => {
+  const probs = { none: 0.7, slight: 0.16, large: 0.15, cannot_tell: 0 };
+  assert.equal(blockedByVerdict(withChoiceRow(probs, 0.31, "no")), true, "寫 no 要擋");
+  const res = parse(Report, withChoiceRow(probs, 0.31, "uncertain"));
+  assert.equal(res.success, true, res.error?.issues.map((i) => i.message).join("\n"));
 });
 
 test("決策模型結果範例：ok 的三種題型與逾時都過", () => {
