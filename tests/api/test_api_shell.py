@@ -9,7 +9,9 @@ import asyncio
 import dataclasses
 import hashlib
 import http.client
+import importlib
 import importlib.metadata
+import importlib.util
 import json
 import re
 import shutil
@@ -65,13 +67,14 @@ def test_upload_returns_202_then_done_and_report_passes_contract(
 
         rep = httpx.get(f"{srv.url}/api/sessions/{final['session_id']}/report")
         assert rep.status_code == 200
-        # 報告正本經 ROY-675 的存檔函式存在 data/users/<user_id>/reports，不寫 runs/reports
-        assert fake_report_store.calls == [("demo", final["session_id"])]
-        saved = report_store / "users" / "demo" / "reports" / f"{final['session_id']}.json"
-        stored = json.loads(saved.read_text(encoding="utf-8"))
-        for key in ("session_id", "user_id", "trace"):  # 只比 D1e 負責的鍵
-            assert stored[key] == rep.json()[key], key
+        # 報告正本經 ROY-675 的存檔函式存，不寫 runs/reports
         assert not (api_settings.runs_dir / "reports").exists()
+        if fake_report_store.is_active():  # 替身才看得到呼叫紀錄和檔案位置；真的存檔層只看 HTTP
+            assert fake_report_store.calls == [("demo", final["session_id"])]
+            saved = report_store / "users" / "demo" / "reports" / f"{final['session_id']}.json"
+            stored = json.loads(saved.read_text(encoding="utf-8"))
+            for key in ("session_id", "user_id", "trace"):  # 只比 D1e 負責的鍵
+                assert stored[key] == rep.json()[key], key
         assert contract_errors("report", rep.json()) == []
         assert rep.json()["session_id"] == final["session_id"]
         assert rep.json()["user_id"] == "demo"
@@ -435,10 +438,94 @@ def test_report_save_failure_fails_job(api_settings, tiny_mp4, monkeypatch):
     def boom(user_id, session_id, report):
         raise OSError("disk full")
 
-    monkeypatch.setattr(sys.modules["groundedcoach.store.sessions"], "save_report", boom)
+    # 替身或真的存檔層都一樣：import 進來再換掉 save_report
+    sessions = importlib.import_module("groundedcoach.store.sessions")
+    monkeypatch.setattr(sessions, "save_report", boom)
     with LiveServer(create_app(api_settings)) as srv:
         job_id = post_job(srv.url, tiny_mp4).json()["job_id"]
         final = poll_job(srv.url, job_id)[-1]
     assert final["state"] == "failed"
     assert final["error"] == {"code": "report_save_failed", "message": "disk full"}
     assert all(s["state"] in ("done", "skipped") for s in final["stages"])
+
+
+# ---- 替身只在真的存檔層不存在時才裝（ROY-675 加檔後不能被蓋掉）----
+
+REAL_SESSIONS = """
+CALLS = []
+_REPORTS = {}
+
+def save_report(user_id, session_id, report):
+    CALLS.append((user_id, session_id))
+    _REPORTS[session_id] = report
+
+def get_report(session_id):
+    return _REPORTS.get(session_id)
+"""
+
+
+@pytest.fixture
+def real_store_pkg(tmp_path, monkeypatch):
+    """模擬 ROY-675 照票面加了真的 groundedcoach.store（磁碟上的套件，含 profiles；可選 sessions）。"""
+    before = set(sys.modules)
+
+    def make(*, with_sessions: bool) -> types.ModuleType:
+        pkg_dir = tmp_path / "real_store"
+        pkg_dir.mkdir()
+        (pkg_dir / "__init__.py").write_text("", encoding="utf-8")
+        (pkg_dir / "profiles.py").write_text(
+            "def get_profile(user_id):\n    return {'user_id': user_id}\n", encoding="utf-8"
+        )
+        if with_sessions:
+            (pkg_dir / "sessions.py").write_text(REAL_SESSIONS, encoding="utf-8")
+        for name in [k for k in sys.modules if k.split(".")[:2] == ["groundedcoach", "store"]]:
+            monkeypatch.delitem(sys.modules, name)  # autouse 的 report_store 先裝的替身拿掉
+        spec = importlib.util.spec_from_file_location(
+            "groundedcoach.store",
+            pkg_dir / "__init__.py",
+            submodule_search_locations=[str(pkg_dir)],
+        )
+        real = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(real)
+        monkeypatch.setitem(sys.modules, "groundedcoach.store", real)
+        return real
+
+    yield make
+    for name in set(sys.modules) - before:  # 測試中 import 進來的 groundedcoach.store.* 清掉
+        if name.split(".")[:2] == ["groundedcoach", "store"]:
+            del sys.modules[name]
+
+
+def test_fake_store_does_not_replace_real_store(real_store_pkg):
+    real = real_store_pkg(with_sessions=True)
+    assert fake_report_store.real_store_exists()
+    assert fake_report_store.modules() == {}
+    fake_report_store.install()  # 子程序的 LAUNCH 也是呼叫它
+    assert sys.modules["groundedcoach.store"] is real
+    assert not fake_report_store.is_active()
+    sessions = importlib.import_module("groundedcoach.store.sessions")
+    assert sessions.__file__.endswith("real_store/sessions.py")
+    profiles = importlib.import_module("groundedcoach.store.profiles")  # 同套件的其他模組照樣在
+    assert profiles.get_profile("demo") == {"user_id": "demo"}
+
+
+def test_fake_store_only_fills_missing_sessions(real_store_pkg):
+    real = real_store_pkg(with_sessions=False)
+    fake_report_store.install()
+    assert sys.modules["groundedcoach.store"] is real  # 套件不蓋掉，只補 sessions
+    assert fake_report_store.is_active()
+    assert importlib.import_module("groundedcoach.store.profiles").get_profile("x")
+
+
+def test_real_store_is_used_end_to_end(real_store_pkg, api_settings, tiny_mp4):
+    real_store_pkg(with_sessions=True)
+    fake_report_store.install()  # 跟子程序的 LAUNCH 一樣先 install，真的在就不能被蓋掉
+    with LiveServer(create_app(api_settings)) as srv:
+        job_id = post_job(srv.url, tiny_mp4).json()["job_id"]
+        final = poll_job(srv.url, job_id)[-1]
+        rep = httpx.get(f"{srv.url}/api/sessions/{final['session_id']}/report")
+    assert final["state"] == "done", final["error"]
+    sessions = importlib.import_module("groundedcoach.store.sessions")
+    assert sessions.CALLS == [("demo", final["session_id"])]  # 存進真的存檔層，不是替身
+    assert fake_report_store.calls == []
+    assert rep.status_code == 200 and rep.json()["trace"]["job_id"] == job_id
