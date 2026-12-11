@@ -148,9 +148,12 @@
 
 ## 校正紀錄（`calibration.json`）
 
-每條規則一筆：`{rule_id, proposed_value, calibrated}`（PM 12/11 定，ROY-612 留言）。還沒校正時 `calibrated` 是 `null`、
-`rules.json` 的門檻等於 `proposed_value`。X2 校正後把 `calibrated` 填成物件（至少有 `value`），
-同時把 `rules.json` 的 `value` 改成它、`value_status` 改成 `calibrated`。測試 `test_calibration_record_matches_the_rules` 檢查兩邊一致。
+每條規則一筆：`{rule_id, proposed_value, calibrated}`（PM 12/11 定，ROY-612 留言），順序和 `form_checks` 一樣。
+還沒校正時 `calibrated` 是 `null`（X2 會在旁邊寫 `not_calibrated_reason`）。X2 校正後**只**把 `calibrated` 填成物件
+（至少有數字 `value`；X2 另記 `value_status`、`n_train_reps`、`method`），**`rules.json` 不動**：門檻一直等於 `proposed_value`、
+狀態一直是 `proposed`（PM 12/11 定，ROY-610 留言）。分析還不讀 `calibration.json`，要改用校正值得另開票。
+格式和 `experiments/X2_rule_baseline/RESULT.md`「`calibration.json`」、高腳杯深蹲一樣；測試 `test_calibration_record_matches_the_rules`、
+`test_x2_fills_only_calibration_json` 檢查（校正值寫進 `rules.json` 會擋）。
 
 12/11 照下面的 Mendeley 抽查改了兩條的提案值：`trunk_swing` 15 → 20、`shrug` 0.08 → 0.25（`rules_version` 0.1.0 → 0.2.0）。
 照肩推 0.2.0 的做法（PM 12/11 同意）：真片驗收失敗後用資料定的新門檻寫進 `rules.json` 當新的提案值，仍是 `proposed`、
