@@ -37,7 +37,7 @@ function checkConcept(c: Concept) {
   const listed = new Set(Object.keys(c.fixtures));
 
   for (const f of onDisk)
-    if (!listed.has(f)) fail(`${c.name}/${f}`, ["沒有列在 src/" + c.name + ".ts 的 fixtures，不知道要用哪個 schema 驗"]);
+    if (!listed.has(f)) fail(`${c.name}/${f}`, [`沒有列在 src/${c.file} 的 fixtures，不知道要用哪個 schema 驗`]);
 
   for (const ep of c.endpoints) {
     if (ep.response !== null && !(ep.response in c.schemas))

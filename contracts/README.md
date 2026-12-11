@@ -70,6 +70,7 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 - `sections`：`overview`（概況句＋次數、視角、時長、取景）、`to_fix`（句子 id，最多 3 個，也不能超過 `policy.max_to_fix`）、`did_well`（句子 id 或 null）、`next_set`（句子 id、`focus_rule_id`、`rest_sec`、`rest_basis`）。段落指到的句子，`section` 要和段落一致。
 - 每句＝期中 7 鍵＋`section`、`check_ids`、`basis`、`keyframes`、`certainty`、`rank_reason`、`verifier`。form 類句子一定要有 `basis.rule` 或 `basis.model`。不是 verified 的句子要有 `reason_code`；rewritten 要留 `original_text`。
 - `reps[]`：筆數等於 `sections.overview.reps_counted`。每列 `check_id`＝`r<第幾下>:<rule_id>`，全報告不重複；句子的 `check_ids` 要指得到。`n_issues`＝outcome 是 fix 的列數；有 fix 才是 `status: fix`。
+- 檢查清單的 `model.probability`＝「是」那個答案的機率（noul 題就是 `probabilities.true`）；`verdict` 照它和 `threshold_yes`／`threshold_no` 判。`reps[].rep`、`to_fix`、句子 id（含 `removed`）都不能重複；`removed`、`omitted` 的 `check_ids` 也要指得到。
 - `system1`：沒帶 compare 時是 null；有的話 `text` 是 null 就要有 `error`。
 
 **JudgeResult**（`src/judge.ts`，匯出檔與範例目錄叫 `judge_result`）

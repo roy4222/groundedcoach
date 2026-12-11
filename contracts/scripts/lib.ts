@@ -15,6 +15,8 @@ export const SCHEMA_DIR = join(ROOT, "schema");
 
 export type Concept = {
   name: string;
+  /** 來源檔（src/ 底下的檔名）。 */
+  file: string;
   schemas: Record<string, z.ZodType>;
   contractNames: Record<string, string>;
   endpoints: Endpoint[];
@@ -35,6 +37,7 @@ export async function loadConcepts(): Promise<Concept[]> {
     if (!mod.schemas) continue;
     out.push({
       name: mod.concept ?? f.replace(/\.ts$/, ""),
+      file: f,
       schemas: mod.schemas,
       contractNames: mod.contractNames ?? {},
       endpoints: mod.endpoints ?? [],

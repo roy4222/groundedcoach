@@ -26,6 +26,22 @@ export const QuestionType = z.enum(["noul", "choice", "score"]);
 /** ≥0.7 算 yes、≤0.3 算 no、中間 uncertain；看不到（不可判）是 not_visible。 */
 export const JudgeVerdict = z.enum(["yes", "no", "uncertain", "not_visible"]);
 
+type Issue = (path: (string | number)[], message: string) => void;
+
+/**
+ * 模型答案內部要一致；JudgeResult、檢查清單的 model、句子的 basis.model 共用。
+ * choice 是字串時要是 probabilities 的一個選項；有 verdict 和 judgeable 時，不可判 ⇔ not_visible。
+ */
+export function checkModelAnswer(
+  m: { choice: string | number | null; probabilities: Record<string, number> | null; verdict?: string | null; judgeable?: boolean },
+  issue: Issue,
+) {
+  if (typeof m.choice === "string" && m.probabilities && !Object.hasOwn(m.probabilities, m.choice))
+    issue(["choice"], `choice ${m.choice} 不在 probabilities 的選項裡`);
+  if (m.verdict != null && m.judgeable !== undefined && (m.verdict === "not_visible") === m.judgeable)
+    issue(["verdict"], "judgeable 是 false 時 verdict 是 not_visible，反過來也一樣");
+}
+
 export const JudgeResult = z
   .strictObject({
     rep: RepNo,
@@ -49,10 +65,19 @@ export const JudgeResult = z
     for (const k of ["choice", "probabilities", "verdict"] as const)
       if (ok !== (j[k] !== null)) issue(k, `status 是 ok 才有 ${k}，timeout／unavailable 時填 null`);
     if (!ok && j.judgeable) issue("judgeable", "status 不是 ok 時 judgeable 要是 false");
-    if (ok && (j.verdict === "not_visible") === j.judgeable)
-      issue("verdict", "judgeable 是 false 時 verdict 是 not_visible，反過來也一樣");
-    if (j.probabilities && j.choice !== null && !(String(j.choice) in j.probabilities) && j.type !== "score")
-      issue("choice", `choice ${j.choice} 不在 probabilities 的選項裡`);
+    if (!ok) return;
+    checkModelAnswer(j, (p, m) => issue(String(p[0]), m));
+    const keys = Object.keys(j.probabilities ?? {}).sort();
+    if (j.type === "score") {
+      if (typeof j.choice !== "number") issue("choice", "score 題的 choice 是數字");
+      if (!keys.every((k) => /^\d+$/.test(k))) issue("probabilities", "score 題的選項是等級編號（\"0\"、\"1\"…）");
+    } else if (typeof j.choice !== "string") issue("choice", `${j.type} 題的 choice 是選項字串`);
+    if (j.type === "noul") {
+      if (keys.join() !== "false,true") issue("probabilities", "noul 題的選項剛好是 \"true\"、\"false\"");
+      const p = j.probabilities?.true;
+      if (p !== undefined && ((j.verdict === "yes" && p <= 0.5) || (j.verdict === "no" && p >= 0.5)))
+        issue("verdict", `verdict 是 ${j.verdict}，"true" 的機率卻是 ${p}`);
+    }
   });
 
 /** 匯出檔 schema/judge_result.schema.json、範例 fixtures/judge_result/。 */
@@ -70,4 +95,7 @@ export const fixtures: FixtureManifest = {
   "timeout.json": "JudgeResult",
   "invalid/probabilities_sum_not_one.json": { schema: "JudgeResult", expect: "$.probabilities: 機率加總要是 1" },
   "invalid/timeout_with_probabilities.json": { schema: "JudgeResult", expect: "status 是 ok 才有 probabilities" },
+  "invalid/score_choice_string.json": { schema: "JudgeResult", expect: "score 題的 choice 是數字" },
+  "invalid/noul_wrong_keys.json": { schema: "JudgeResult", expect: "noul 題的選項剛好是" },
+  "invalid/noul_verdict_against_probability.json": { schema: "JudgeResult", expect: "verdict 是 yes，\"true\" 的機率卻是 0.05" },
 };

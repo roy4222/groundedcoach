@@ -21,7 +21,7 @@ import {
   View,
 } from "./common.ts";
 import { Stage } from "./job.ts";
-import { Choice, JudgeVerdict, Probabilities } from "./judge.ts";
+import { Choice, checkModelAnswer, JudgeVerdict, Probabilities } from "./judge.ts";
 
 /** 檢查清單一列的代號：`r<第幾下>:<rule_id>`，例 `r3:trunk_swing`。 */
 export const CheckId = Str.regex(/^r[1-9]\d*:[a-z0-9_]+$/, { error: "check_id 要是 r<第幾下>:<rule_id>，例 r3:trunk_swing" });
@@ -36,16 +36,18 @@ const RuleBasis = z.strictObject({
   source_url: Str.nullable(),
 });
 
-const ModelBasis = z.strictObject({
-  provider: Id,
-  model: Id,
-  question_id: Id,
-  question_text: Str,
-  choice: Choice,
-  probabilities: Probabilities,
-  confidence: Ratio01.nullable(),
-  threshold: Ratio01,
-});
+const ModelBasis = z
+  .strictObject({
+    provider: Id,
+    model: Id,
+    question_id: Id,
+    question_text: Str,
+    choice: Choice,
+    probabilities: Probabilities,
+    confidence: Ratio01.nullable(),
+    threshold: Ratio01,
+  })
+  .superRefine((m, ctx) => checkModelAnswer(m, (path, message) => ctx.addIssue({ code: "custom", path, message })));
 
 /** 這句話的根據：rule、model、both 要附對應的物件；count（數次數）、none 兩個都填 null。 */
 export const Basis = z
@@ -137,7 +139,7 @@ export const CheckRow = z
         question_text: Str,
         choice: Choice.nullable(),
         probabilities: Probabilities.nullable(),
-        /** 裁定用的機率（選到的那個選項）；不用 confidence。 */
+        /** 裁定用的機率：「是」那個答案的機率（noul 題就是 probabilities["true"]）；不用 confidence。 */
         probability: Ratio01.nullable(),
         threshold_yes: Ratio01,
         threshold_no: Ratio01,
@@ -156,6 +158,18 @@ export const CheckRow = z
     keyframes: z.array(Id),
   })
   .superRefine((c, ctx) => {
+    const m = c.model;
+    if (m) {
+      const issue = (path: (string | number)[], message: string) => ctx.addIssue({ code: "custom", path: ["model", ...path], message });
+      checkModelAnswer(m, issue);
+      const pTrue = m.probabilities?.true;
+      if (pTrue !== undefined && m.probability !== pTrue) issue(["probability"], `probability 要等於 probabilities.true（${pTrue}）`);
+      const p = m.probability;
+      if (m.judgeable && p !== null && m.verdict !== null) {
+        const want = p >= m.threshold_yes ? "yes" : p <= m.threshold_no ? "no" : "uncertain";
+        if (m.verdict !== want) issue(["verdict"], `probability ${p} 照門檻 ${m.threshold_no}／${m.threshold_yes} 應該是 ${want}`);
+      }
+    }
     if (c.check_id !== `r${c.rep}:${c.rule_id}`)
       ctx.addIssue({ code: "custom", path: ["check_id"], message: `check_id 要是 r${c.rep}:${c.rule_id}` });
     const needsModel = ["agree", "disagree", "model_only"].includes(c.cross_check.status);
@@ -248,6 +262,11 @@ export const Report = z
       if (ids.has(c.id)) issue(["claims", i, "id"], `句子 id ${c.id} 重複`);
       ids.set(c.id, i);
     });
+    const removedIds = new Set<string>();
+    r.removed.forEach((c, i) => {
+      if (ids.has(c.id) || removedIds.has(c.id)) issue(["removed", i, "id"], `句子 id ${c.id} 和其他句子重複`);
+      removedIds.add(c.id);
+    });
     const ref = (path: (string | number)[], id: string | null, section: string) => {
       if (id === null) return;
       const i = ids.get(id);
@@ -259,22 +278,29 @@ export const Report = z
     s.to_fix.forEach((id, i) => ref(["sections", "to_fix", i], id, "to_fix"));
     ref(["sections", "did_well"], s.did_well, "did_well");
     ref(["sections", "next_set", "sentence_id"], s.next_set.sentence_id, "next_set");
+    if (new Set(s.to_fix).size !== s.to_fix.length) issue(["sections", "to_fix"], "同一句不能在 to_fix 出現兩次");
     if (s.to_fix.length > r.policy.max_to_fix)
       issue(["sections", "to_fix"], `要改的有 ${s.to_fix.length} 個，超過 policy.max_to_fix ${r.policy.max_to_fix}`);
     if (r.reps.length !== s.overview.reps_counted)
       issue(["reps"], `reps 有 ${r.reps.length} 筆，計入的有 ${s.overview.reps_counted} 下，要一樣多`);
     const checkIds = new Set<string>();
+    const repNos = new Set<number>();
+    r.reps.forEach((rep, i) => {
+      if (repNos.has(rep.rep)) issue(["reps", i, "rep"], `第 ${rep.rep} 下重複`);
+      repNos.add(rep.rep);
+    });
     r.reps.forEach((rep, i) =>
       rep.checks.forEach((c, j) => {
         if (checkIds.has(c.check_id)) issue(["reps", i, "checks", j, "check_id"], `${c.check_id} 重複`);
         checkIds.add(c.check_id);
       }),
     );
-    r.claims.forEach((c, i) =>
-      c.check_ids.forEach((id, j) => {
-        if (!checkIds.has(id)) issue(["claims", i, "check_ids", j], `${id} 不在 reps[].checks 裡`);
-      }),
-    );
+    for (const key of ["claims", "removed", "omitted"] as const)
+      r[key].forEach((c, i) =>
+        c.check_ids.forEach((id, j) => {
+          if (!checkIds.has(id)) issue([key, i, "check_ids", j], `${id} 不在 reps[].checks 裡`);
+        }),
+      );
   });
 
 export const schemas = { Report, sentence: Sentence, check_row: CheckRow };
@@ -305,4 +331,12 @@ export const fixtures: FixtureManifest = {
   "invalid/check_id_bad_format.json": { schema: "Report", expect: "check_id 要是 r<第幾下>:<rule_id>" },
   "invalid/reps_empty.json": { schema: "Report", expect: "$.reps: reps 有 0 筆，計入的有 6 下" },
   "invalid/beginner_over_quota.json": { schema: "Report", expect: "超過 policy.max_to_fix 2" },
+  "invalid/check_probability_mismatch.json": { schema: "Report", expect: "probability 要等於 probabilities.true（0.12）" },
+  "invalid/check_verdict_against_threshold.json": { schema: "Report", expect: "probability 0.12 照門檻 0.3／0.7 應該是 no" },
+  "invalid/check_not_judgeable_with_verdict.json": { schema: "Report", expect: "$.reps[0].checks[0].model.verdict: judgeable 是 false" },
+  "invalid/basis_choice_not_option.json": { schema: "Report", expect: "$.claims[1].basis.model.choice: choice zzz 不在" },
+  "invalid/rep_duplicate.json": { schema: "Report", expect: "$.reps[1].rep: 第 1 下重複" },
+  "invalid/to_fix_duplicate.json": { schema: "Report", expect: "同一句不能在 to_fix 出現兩次" },
+  "invalid/removed_id_clash.json": { schema: "Report", expect: "$.removed[0].id: 句子 id s1 和其他句子重複" },
+  "invalid/omitted_bad_check_id.json": { schema: "Report", expect: "$.omitted[0].check_ids[0]: r99:upper_arm_swing 不在" },
 };
