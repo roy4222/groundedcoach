@@ -3,7 +3,7 @@ import type { RestAdvice } from '@contracts/rest_advice'
 import { api } from '@/lib/api/client'
 import { on } from '@/lib/events'
 import { defineStrings } from '@/lib/i18n'
-import { FALLBACK_REST_SEC } from './timer'
+import { FALLBACK_REST_SEC, type RestState, type RestTimer } from './timer'
 
 /**
  * 倒數開始前先問休息建議（C1c 的 GET /api/sessions/{session_id}/rest）。
@@ -89,6 +89,54 @@ export function rememberJobSessions(): () => void {
 }
 export function sessionForJob(jobId: string): string | null {
   return sessionOfJob.get(jobId) ?? null
+}
+
+/** 倒數起點和錄完那刻差多少毫秒內算同一刻（兩邊都在同一次 set_end 裡記時間，實際只差幾毫秒）。 */
+const SAME_MOMENT_MS = 500
+const startedAtOf = (s: { endsAt: number; totalSec: number }) => s.endsAt - s.totalSec * 1000
+
+/**
+ * 頁面內錄完（set_end）的倒數先用預設秒數；這組分析完（set_end 之後第一個 job_done）帶 session 就去問建議，
+ * 問到就改成建議秒數，起點維持錄完那刻（問建議的時間也算在休息裡），面板換成後端給的理由。
+ * 只改「錄完自動開始、還在跑、使用者沒調過」的那次倒數：手動 ±15、關掉、已經開始下一次倒數，晚到的建議都作廢；
+ * 問不到（404、逾時、格式不合）就維持預設值。建議秒數已經過完時，timer 會直接轉成休息結束。回傳取消訂閱的函式。
+ */
+export function retargetOnJobDone(timer: RestTimer, now: () => number = Date.now): () => void {
+  /** 每次 set_end 加一：問建議途中又錄了一組，上一組的建議作廢 */
+  let round = 0
+  /** 還在等 job_done 的那組錄完的時間；拿到第一個 job_done 就清掉 */
+  let setEndAt: number | null = null
+  /** 那組錄完自動開始的倒數。調過、關掉、重開、結束都會換成新的狀態物件，比對同一個物件就知道沒被動過 */
+  let auto: Extract<RestState, { phase: 'running' }> | null = null
+
+  const offTimer = timer.subscribe(() => {
+    const state = timer.get()
+    if (setEndAt === null || auto || state.phase !== 'running') return
+    if (Math.abs(startedAtOf(state) - setEndAt) <= SAME_MOMENT_MS) auto = state
+  })
+  const offSetEnd = on('set_end', () => {
+    round += 1
+    setEndAt = now()
+    auto = null
+  })
+  const offJobDone = on('job_done', ({ state, sessionId }) => {
+    if (setEndAt === null) return
+    const target = auto
+    setEndAt = null
+    auto = null
+    if (state !== 'done' || !sessionId || !target || timer.get() !== target) return
+    const mine = round
+    void restPlan(sessionId, async () => target.totalSec).then((plan) => {
+      if (plan.source !== 'advice' || mine !== round || timer.get() !== target) return
+      planStore.set(plan)
+      timer.start(plan.seconds, startedAtOf(target))
+    })
+  })
+  return () => {
+    offTimer()
+    offSetEnd()
+    offJobDone()
+  }
 }
 
 /** 倒數面板上「理由／預設值」那一行的字（放這裡，不動 rest-timer 的共用字串檔）。 */

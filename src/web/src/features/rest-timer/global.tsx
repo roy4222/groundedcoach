@@ -9,7 +9,7 @@ import { api } from '@/lib/api/client'
 import { useLang, useStrings } from '@/lib/i18n'
 import { getSetting } from '@/lib/settings'
 import { useWakeLock } from '@/lib/useWakeLock'
-import { adviceStrings, clearPlan, planSeconds, planStore, rememberJobSessions, sessionForJob } from './advice'
+import { adviceStrings, clearPlan, planSeconds, planStore, rememberJobSessions, retargetOnJobDone, sessionForJob } from './advice'
 import strings from './strings'
 import { createRestTimer, FALLBACK_REST_SEC, restSecondsFor, startOnSetEnd, STEP_SEC } from './timer'
 
@@ -134,6 +134,8 @@ export default function RestTimer() {
       }),
     [],
   )
+  // 錄完先用預設秒數；這組分析完（job_done）就改成建議秒數，起點仍是錄完那刻
+  useEffect(() => retargetOnJobDone(timer), [])
   // 手機的觸控要到 click／touchend 才算使用者手勢（pointerdown 不算），聲音在這時解鎖
   useEffect(() => {
     for (const type of UNLOCK_EVENTS) document.addEventListener(type, unlockAudio)
