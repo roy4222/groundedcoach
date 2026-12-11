@@ -25,7 +25,6 @@ export default defineStrings({
     err_record: 'Recording failed.',
     noExercise: 'Pick an exercise first.',
     pickExercise: 'Choose an exercise',
-    demoSlot: '3D demo',
   },
   zh: {
     title: '錄一組',
@@ -50,6 +49,5 @@ export default defineStrings({
     err_record: '錄影失敗。',
     noExercise: '請先選動作。',
     pickExercise: '去選動作',
-    demoSlot: '3D 示範',
   },
 })

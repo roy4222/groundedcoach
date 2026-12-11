@@ -83,6 +83,9 @@ test('開相機 → 倒數 → 錄 3 秒 → 停 → 預覽 → 送出 → 進�
   const { errors, urls } = await prepare(page)
   await openCamera(page)
   const setEnds = await countSetEnd(page)
+  // 右上角是預覽位元件（demo 模式），只有一個
+  await expect(page.getByTestId('capture-demo').getByTestId('preview-slot')).toHaveAttribute('data-mode', 'demo')
+  await expect(page.getByTestId('preview-slot')).toHaveCount(1)
 
   // 不收音守門：每一次開相機都要 audio: false，而且是後鏡頭 1280×720
   const calls = await gumCalls(page)
@@ -140,7 +143,8 @@ test('錄到上限自動停（上限調成 2 秒）', async ({ page }) => {
   // 不按停止
   await expect(page.getByTestId('take-preview')).toBeVisible({ timeout: 6000 })
   const elapsed = Date.now() - started
-  expect(elapsed).toBeGreaterThan(1500)
+  // 錄滿的總長＝上限減餘裕（recorder.ts 的 MARGIN_MS，0.5 秒）＝約 1.5 秒，再加上畫面反應的時間
+  expect(elapsed).toBeGreaterThan(1000)
   expect(elapsed).toBeLessThan(4500)
   expect((await takeInfo(page)).size).toBeGreaterThan(0)
   expect(await setEnds()).toHaveLength(1)
@@ -161,10 +165,12 @@ test('相機權限被拒：顯示說明與「改用選片上傳」', async ({ pa
 
 test('沒帶動作：不開相機，請使用者先選動作', async ({ page }) => {
   const { errors } = await prepare(page)
-  await page.goto('/capture')
-  await expect(page.getByText('Pick an exercise first.')).toBeVisible()
-  await page.waitForTimeout(500)
-  expect(await gumCalls(page)).toEqual([])
+  for (const url of ['/capture', '/capture?exercise=']) {
+    await page.goto(url)
+    await expect(page.getByText('Pick an exercise first.')).toBeVisible()
+    await page.waitForTimeout(500)
+    expect(await gumCalls(page)).toEqual([])
+  }
   expect(errors).toEqual([])
 })
 

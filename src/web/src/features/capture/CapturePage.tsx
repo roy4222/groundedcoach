@@ -1,8 +1,9 @@
-import { type ComponentType, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import type { z } from 'zod'
 import type { Limits } from '@contracts/limits'
 import { PATHS } from '@/app/paths'
+import { PreviewSlot } from '@/components/PreviewSlot'
 import { api } from '@/lib/api/client'
 import {
   canRecordInPage,
@@ -22,13 +23,9 @@ import strings from './strings'
 /** /api/limits 讀不到時的上限（和 C1c 範例檔同值）。 */
 const FALLBACK_MAX_SEC = 60
 
-// 前置票的檔還沒合併時是空的：錄完照樣能預覽、能進上傳頁，只是不交棒；合併後自動接上（不寫死 import）。
+// 上傳流程的 clipStore 還沒合併時是空的：錄完照樣能預覽、能進上傳頁，只是不交棒；合併後自動接上（不寫死 import）。
 type ClipStore = { setPendingClip?: (clip: File) => void }
 const clipStore = Object.values(import.meta.glob<ClipStore>('/src/lib/clipStore.ts', { eager: true }))[0]
-type SlotProps = { exerciseId: string; mode: 'demo' | 'error'; size: number }
-type SlotModule = { PreviewSlot?: ComponentType<SlotProps>; default?: ComponentType<SlotProps> }
-const slotModule = Object.values(import.meta.glob<SlotModule>('/src/components/PreviewSlot.tsx', { eager: true }))[0]
-const PreviewSlot = slotModule?.PreviewSlot ?? slotModule?.default
 
 type Phase =
   | { name: 'camera' }
@@ -55,8 +52,8 @@ export default function CapturePage() {
   const exercise = params.get('exercise')
   const uploadHref = `${PATHS.upload}${exercise ? `?exercise=${encodeURIComponent(exercise)}` : ''}`
   const supported = canRecordInPage()
-  /** 有動作、瀏覽器能錄，才開相機 */
-  const active = supported && exercise !== null
+  /** 有動作、瀏覽器能錄，才開相機（`?exercise=` 空字串也算沒有動作） */
+  const active = supported && !!exercise
 
   const camera = useCamera(RECORD_CONSTRAINTS)
   const { start: startCamera } = camera
@@ -82,8 +79,9 @@ export default function CapturePage() {
     return () => ctl.abort()
   }, [active, startCamera])
 
+  // 換階段時畫面元素可能重建，要重新接上；同一個串流不重設，免得畫面重新載入、閃一下
   useEffect(() => {
-    if (live.current) live.current.srcObject = camera.stream
+    if (live.current && live.current.srcObject !== camera.stream) live.current.srcObject = camera.stream
   }, [camera.stream, phase.name])
 
   // 離開頁面：丟掉錄到一半的、放掉預覽用的網址
@@ -219,12 +217,9 @@ export default function CapturePage() {
             muted
             className="max-h-[60dvh] min-h-48 w-full object-contain"
           />
-          <div
-            data-testid="preview-slot"
-            aria-label={t.demoSlot}
-            className="absolute right-(--gc-space-2) top-(--gc-space-2) size-60 rounded-(--gc-radius) border border-dashed border-white/50"
-          >
-            {PreviewSlot && <PreviewSlot exerciseId={exercise} mode="demo" size={240} />}
+          {/* 右上角的 3D 示範：預覽位只有 sm／md／lg 三種高度，取最接近票面 240 的 md（256），寬度配成正方形 */}
+          <div data-testid="capture-demo" className="absolute right-(--gc-space-2) top-(--gc-space-2) w-64">
+            <PreviewSlot exerciseId={exercise} mode="demo" size="md" />
           </div>
           {phase.name === 'countdown' && (
             <div

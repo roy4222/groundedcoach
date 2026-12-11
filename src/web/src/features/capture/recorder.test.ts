@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { type RecorderLike, startRecording, TAIL_MS, type Take } from './recorder'
+import { MARGIN_MS, type RecorderLike, startRecording, TAIL_MS, type Take } from './recorder'
 
 /** 假的 MediaRecorder：start 後每次 tick 吐一段資料；stop 時吐最後一段再發 onstop。 */
 class FakeRecorder {
@@ -40,12 +40,12 @@ function record(maxMs: number) {
 }
 
 describe('startRecording', () => {
-  it('到上限自動停：上限減尾巴時發一組結束，再多錄尾巴，總長不超過上限', async () => {
+  it('到上限自動停：上限減尾巴、再減餘裕時發一組結束，再多錄尾巴，總長短於上限', async () => {
     const { onSetEnd, takes } = record(2000)
     expect(rec.start).toHaveBeenCalledOnce()
     rec.emitChunk('a')
 
-    vi.advanceTimersByTime(2000 - TAIL_MS - 1)
+    vi.advanceTimersByTime(2000 - TAIL_MS - MARGIN_MS - 1)
     expect(onSetEnd).not.toHaveBeenCalled()
     vi.advanceTimersByTime(1)
     expect(onSetEnd).toHaveBeenCalledOnce()
@@ -54,9 +54,31 @@ describe('startRecording', () => {
     vi.advanceTimersByTime(TAIL_MS)
     expect(rec.stop).toHaveBeenCalledOnce()
     expect(takes).toHaveLength(1)
-    expect(takes[0]!.durationMs).toBe(2000)
+    expect(takes[0]!.durationMs).toBe(2000 - MARGIN_MS)
+    expect(takes[0]!.durationMs).toBeLessThan(2000)
     expect(takes[0]!.mimeType).toBe('video/webm')
     expect(await takes[0]!.blob.text()).toBe('atail')
+  })
+
+  it('計時器每次都晚到（手機忙、切到背景）：錄滿的一組仍短於上限', () => {
+    const LATE_MS = 200
+    const onSetEnd = vi.fn()
+    const takes: Take[] = []
+    startRecording(rec as unknown as RecorderLike, {
+      maxMs: 60_000,
+      mimeType: 'video/webm',
+      onSetEnd,
+      onDone: (t) => takes.push(t),
+      clock: {
+        now: () => Date.now(),
+        setTimeout: (fn, ms) => setTimeout(fn, ms + LATE_MS),
+        clearTimeout: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
+      },
+    })
+    vi.advanceTimersByTime(70_000)
+    expect(onSetEnd).toHaveBeenCalledOnce()
+    expect(takes).toHaveLength(1)
+    expect(takes[0]!.durationMs).toBeLessThan(60_000)
   })
 
   it('使用者按停：一組結束只發一次（連按、再撞上限都一樣）', () => {
