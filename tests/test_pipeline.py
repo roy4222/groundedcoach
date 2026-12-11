@@ -78,7 +78,7 @@ def test_fake_pose_pipeline_counts_five(synthetic, fake_settings):
     assert all(isinstance(s["perf"][k], float) for k in ("e2e_fps", "pose_ms_p50", "pose_ms_p95"))
     assert s["perf"]["e2e_fps"] > 0
     assert s["model"]["pose"] == "fake_sine"
-    assert s["source"] == {"type": "file", "path_or_url": "synthetic.mp4", "license": None}
+    assert s["source"] == {"type": "upload", "path_or_url": "synthetic.mp4", "license": None}
     assert s["summary"]["dominant_view"] == "34"
     assert 0 <= s["summary"]["mean_keypoint_conf"] <= 1
     # 每一下的 view 來自 window 內 ratio 中位數；FakeSinePose 肩寬／軀幹長 0.5

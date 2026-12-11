@@ -23,8 +23,10 @@ from groundedcoach.schema.llm import LLM_CALL_FIELDS
 from groundedcoach.schema.pose import KEYPOINT_NAMES, KP, FramePose, Side, View
 from groundedcoach.schema.rep import REP_ROW_FIELDS, RepRow
 from groundedcoach.schema.session import (
+    SESSION_EXTRA_FIELDS,
     SESSION_FIELDS,
     SESSION_MODEL_FIELDS,
+    SESSION_PERF_EXTRA_FIELDS,
     SESSION_PERF_FIELDS,
     SESSION_SOURCE_FIELDS,
     SESSION_SUMMARY_FIELDS,
@@ -47,6 +49,8 @@ __all__ = [
     "SESSION_MODEL_FIELDS",
     "SESSION_SUMMARY_FIELDS",
     "SESSION_PERF_FIELDS",
+    "SESSION_EXTRA_FIELDS",
+    "SESSION_PERF_EXTRA_FIELDS",
     # llm
     "LLM_CALL_FIELDS",
     # coach
