@@ -12,16 +12,22 @@ export const ROOT = resolve(import.meta.dirname, "..");
 export const SRC = join(ROOT, "src");
 export const FIXTURES = join(ROOT, "fixtures");
 export const SCHEMA_DIR = join(ROOT, "schema");
+export const MANIFEST_PATH = join(SCHEMA_DIR, "fixtures.manifest.json");
 
 export type Concept = {
   name: string;
+  /** 來源檔（src/ 底下的檔名）。 */
+  file: string;
   schemas: Record<string, z.ZodType>;
   contractNames: Record<string, string>;
   endpoints: Endpoint[];
   fixtures: FixtureManifest;
 };
 
-/** src/<概念>.ts 裡有匯出 `schemas` 的才算概念（common.ts 不算）。加概念只要加檔。 */
+/**
+ * src/<概念>.ts 裡有匯出 `schemas` 的才算概念（common.ts 不算）。加概念只要加檔。
+ * 概念名預設是檔名；模組匯出 `concept` 時用它（例：judge.ts 的匯出檔與範例目錄叫 judge_result）。
+ */
 export async function loadConcepts(): Promise<Concept[]> {
   const files = readdirSync(SRC)
     .filter((f) => f.endsWith(".ts"))
@@ -31,7 +37,8 @@ export async function loadConcepts(): Promise<Concept[]> {
     const mod = await import(pathToFileURL(join(SRC, f)).href);
     if (!mod.schemas) continue;
     out.push({
-      name: f.replace(/\.ts$/, ""),
+      name: mod.concept ?? f.replace(/\.ts$/, ""),
+      file: f,
       schemas: mod.schemas,
       contractNames: mod.contractNames ?? {},
       endpoints: mod.endpoints ?? [],
@@ -95,6 +102,42 @@ export function buildSchemaFile(c: Concept): string {
   };
   if (mains.length === 1) doc.$ref = `#/$defs/${mains[0]}`;
   doc.$defs = defs;
+  return `${JSON.stringify(doc, null, 2)}\n`;
+}
+
+/**
+ * 不分語言的範例清單（給後端 contract_check --all-fixtures 讀）：每份範例用哪個匯出檔的哪個 $defs 驗、是不是壞檔。
+ * 壞檔另有 json_schema_blocks：只靠 JSON Schema 擋不擋得住。擋下原因全是 Zod refine（跨欄位規則）時是 false，
+ * 這種壞檔 Python 端只讀 JSON Schema 會放過，要用 npm run validate 才驗得到。
+ */
+export function buildManifest(concepts: Concept[]): string {
+  const fixtures: Record<string, unknown>[] = [];
+  for (const c of concepts)
+    for (const [f, spec] of Object.entries(c.fixtures)) {
+      const def = typeof spec === "string" ? spec : spec.schema;
+      const entry: Record<string, unknown> = {
+        fixture: `fixtures/${c.name}/${f}`,
+        schema_file: `schema/${c.name}.schema.json`,
+        def,
+        valid: typeof spec === "string",
+      };
+      if (typeof spec !== "string") {
+        let blocks: boolean | null = null;
+        const schema = c.schemas[def];
+        try {
+          const r = schema ? parse(schema, readJson(join(FIXTURES, c.name, f))) : null;
+          if (r && !r.success) blocks = r.error.issues.some((i) => i.code !== "custom");
+        } catch {
+          blocks = null; // 檔案不存在或不是 JSON：check 會另外報 FAIL
+        }
+        Object.assign(entry, { expect: spec.expect, json_schema_blocks: blocks });
+      }
+      fixtures.push(entry);
+    }
+  const doc = {
+    $comment: "由 contracts/src 產生，不要手改；路徑相對 contracts/。json_schema_blocks=false 的壞檔只有 npm run validate 擋得住",
+    fixtures,
+  };
   return `${JSON.stringify(doc, null, 2)}\n`;
 }
 
