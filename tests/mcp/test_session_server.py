@@ -222,6 +222,23 @@ def test_midterm_tools_return_the_same_content(dirs):
     assert all(set(r) <= set(REP_ROW_FIELDS) for r in rows)
 
 
+def test_midterm_read_tools_do_not_touch_runs_sessions(dirs):
+    # 期中 tests/test_mcp_server.py 的 test_audit_readonly：讀取工具不改 runs/sessions 的檔（ROY-685）
+    sessions = dirs.runs / "sessions"
+
+    def snapshot():
+        return {p.name: p.stat().st_mtime_ns for p in sessions.iterdir()}
+
+    before = snapshot()
+    sess, reps = _calls(
+        build_main(),
+        ("session_get_session", {"session_id": MIDTERM_SESSION_ID}),
+        ("session_get_rep_table", {"session_id": MIDTERM_SESSION_ID}),
+    )
+    assert not sess.is_error and not reps.is_error
+    assert snapshot() == before
+
+
 # ---- 報告的歸屬、重存、列表 -------------------------------------------------------------
 
 
