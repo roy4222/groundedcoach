@@ -171,7 +171,15 @@ test("端點表：schema 都在、範例檔用回應 schema、api.md 每個端�
     assert.ok(ep.response in schemas, `${ep.path} 的回應 ${ep.response}`);
     if (ep.request !== null) assert.ok(ep.request in schemas, `${ep.path} 的請求 ${ep.request}`);
     for (const f of ep.fixtures) assert.equal(fixtures[f], ep.response === "LiveEvent" ? "LiveEventTimeline" : ep.response, f);
-    assert.ok(api.includes(`| ${ep.method} | \`${ep.path}\` | ${ep.status} |`), `api.md 沒有 ${ep.method} ${ep.path}`);
+    const row = api.split("\n").find((l) => l.startsWith(`| ${ep.method} | \`${ep.path}\` |`));
+    assert.ok(row, `api.md 沒有 ${ep.method} ${ep.path}`);
+    // 逐欄比對：成功碼、驗證、請求、回應、範例檔（api.md 這張表是手寫的，不能和 liveEndpoints 漂移）
+    const [, , status, auth, request, response, files] = row.split(" | ").map((c) => c.replace(/^\| | \|$/g, ""));
+    assert.equal(status, String(ep.status), `${ep.path} 的成功碼`);
+    assert.equal(auth, ep.auth === "demo_code" ? "示範碼" : "live_id", `${ep.path} 的驗證`);
+    assert.ok(ep.request === null ? request === "—" : request!.startsWith(ep.request), `${ep.path} 的請求：${request}`);
+    assert.equal(response, ep.response, `${ep.path} 的回應`);
+    assert.equal(files, ep.fixtures.map((f) => `\`${f}\``).join("、"), `${ep.path} 的範例檔`);
   }
   assert.ok(api.includes(`\`${DATA_CHANNEL_LABEL}\``));
 });
@@ -184,6 +192,18 @@ test("WebSocket 關閉碼：表裡每一個都寫進 api.md；被接走的舊連
   const cut = tl.findIndex((e: any) => e.type === "rep_counted" && e.count === 3);
   const old = [...tl.slice(0, cut + 1), { type: "closed", seq: tl[cut].seq + 1, t: tl[cut].t, reason: "superseded" }];
   assert.deepEqual(reasons(LiveEventTimeline, old), []);
+  // 同一支手機換連線、舊連線還開著：closed（superseded）後緊接同一場續接的 hello，接著算
+  const hello = { ...tl[0], seq: tl[cut].seq + 2, t: tl[cut].t, resumed: true, set: 1, count: 3, transport: "webrtc" };
+  const next = { ...tl[cut + 1], seq: tl[cut].seq + 3 };
+  assert.equal(next.type, "rep_counted");
+  assert.deepEqual(reasons(LiveEventTimeline, [...old, hello, next]), []);
+  // 其他原因的 closed、隔了一則才接、換成別場的 hello 都擋
+  const idle = old.map((e: any) => (e.type === "closed" ? { ...e, reason: "idle" } : e));
+  assert.ok(reasons(LiveEventTimeline, [...idle, hello]).some((x) => x.includes("已經 closed")));
+  const late = [...old, { type: "stats", seq: hello.seq - 1, t: hello.t, received: 1, dropped: 0, fps: 0 }, hello];
+  assert.ok(reasons(LiveEventTimeline, late).some((x) => x.includes("已經 closed")));
+  const other = { ...hello, live_id: "00000000000000000000000000000000" };
+  assert.ok(reasons(LiveEventTimeline, [...old, other]).some((x) => x.includes("續接的 hello 要是同一場")));
 });
 
 test("和 C1c 共用：user_id、exercise 用同一個 UserId、Slug；「即時」一節寫的錯誤代碼都在代碼表、狀態碼對得上", () => {
@@ -193,7 +213,7 @@ test("和 C1c 共用：user_id、exercise 用同一個 UserId、Slug；「即時
   assert.ok(reasons(LiveSession, { ...created, user_id: "Demo/User" }).some((x) => x.startsWith("$.user_id:")));
   const api = readFileSync(join(ROOT, "api.md"), "utf8");
   const live = api.slice(api.indexOf("## 7. 即時"));
-  const used = [...live.matchAll(/(\d{3}) `([a-z_]+)`/g)].map((m) => [Number(m[1]), m[2]!] as const);
+  const used = [...live.matchAll(/(?<!\d)(\d{3}) `([a-z_]+)`/g)].map((m) => [Number(m[1]), m[2]!] as const);
   assert.ok(used.length >= 3, `只找到 ${used.length} 個錯誤代碼`);
   const table: Record<string, { status: number | null }> = ERROR_CODES;
   for (const [status, code] of used) assert.equal(table[code]?.status, status, `${status} ${code} 不在代碼表或狀態碼不同`);

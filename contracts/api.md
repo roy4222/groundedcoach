@@ -81,7 +81,7 @@ npm --prefix contracts run mock:assets                              # 只產生�
 
 正本是 `src/live.ts`（事件、控制訊息、HTTP 格式、端點表 `liveEndpoints`）；範例在 `fixtures/live_event/`；匯出檔 `schema/live_event.schema.json` 整個檔就是一則 `LiveEvent`，後端送出前可以直接拿它驗形狀；跨欄位的規則（例：提示的 `reps` 要連續、`dropped` 不大於 `received`、一組最多 3 則）是 Zod 的 refine，匯不進 JSON Schema，要連這些一起驗用 `npm --prefix contracts run validate -- LiveEvent <檔>`（時間軸用 `LiveEventTimeline`）。前端 import `@groundedcoach/contracts/live`。
 
-即時端點不在 `api:list`、`api:check`、mock 裡：要先建立場次、靠 `live_id` 串起來，還有 WebSocket，無狀態的 HTTP 探測做不了。前端的假傳輸照 `fixtures/live_event/` 兩段時間軸的 `t` 重播。
+即時端點不在 `api:list`、`api:check`、mock 裡：要先建立場次、靠 `live_id` 串起來，還有 WebSocket，無狀態的 HTTP 探測做不了。所以這一節自己列端點表（開頭「端點表不寫在這裡」的例外），表的每一欄由 `tests/live.test.ts` 和 `liveEndpoints` 比對。前端的假傳輸照 `fixtures/live_event/` 兩段時間軸的 `t` 重播。
 
 ### 端點（`liveEndpoints`）
 
@@ -101,10 +101,11 @@ WebSocket 的關閉碼（`WS_CLOSE_CODES`）：
 | 關閉碼 | 什麼時候 | 手機要重連嗎 |
 |---|---|---|
 | 1000 | 這一場結束，`closed` 事件送完後 | 不要 |
-| 1009 | 單則訊息超過 `GC_WS_MAX_BYTES` | `GC_LIVE_RESUME_SEC` 內可以用同一個 `live_id` 再連 |
+| 1009 | 單則訊息超過 `GC_WS_MAX_BYTES` | `GC_LIVE_RESUME_SEC` 內可以用同一個 `live_id` 再連；不要重送那一幀 |
 | 4404 | `live_id` 不存在、過期或那一場已結束 | 不要 |
-| 4408 | 超過 `GC_WS_IDLE_SEC` 沒收到手機的任何訊息（影格、控制訊息都算） | 同 1009 |
+| 4408 | 超過 `GC_WS_IDLE_SEC`（後端預設 30，要比手機 ping 的 10 秒長得多）沒收到手機的任何訊息（影格、控制訊息都算） | `GC_LIVE_RESUME_SEC` 內可以再連 |
 | 4409 | 同一個 `live_id` 被新連線接走（先送 `closed`（superseded）） | 不要 |
+| 其他 | 1001、1006、1011 這類網路或伺服器異常 | `GC_LIVE_RESUME_SEC` 內可以再連 |
 
 ### 流程
 
@@ -129,7 +130,7 @@ WebSocket 的關閉碼（`WS_CLOSE_CODES`）：
 - **同一個 `live_id` 再接上**（續接、換傳輸、另一個分頁）：舊連線收到 `closed`（superseded）後結束（WebSocket 關閉碼 4409；WebRTC 沒有關閉碼，靠這則事件），這一場沒結束，在新連線上繼續，新連線拿到 `resumed` 是 true 的 `hello`。收到 `closed` 的一律不要重連。
 - **驗證（第 4 節的例外）**：建立場次和拿 ICE 照第 4 節帶示範碼；其他四個（GET、DELETE 場次、送 offer、WebSocket）只認 `live_id`，不帶 `Authorization`（128 位元隨機值，過了 `expires_at` 失效；瀏覽器的 WebSocket 帶不了標頭），守門要放行這四個。
 - **跨來源**：結束場次用 `DELETE`，CORS 允許的方法要多列 `DELETE`。
-- **錯誤**：照第 3 節的代碼表。body、`exercise`、`user_id`（第 4 節的格式）不對回 400 `bad_request`；`live_id` 不存在、過期或那一場已結束回 404 `not_found`。
+- **錯誤**：照第 3 節的代碼表。body 不對、`user_id` 不合第 4 節的格式、`exercise` 不在動作目錄（是 body 的欄位，不是路徑，所以不回 404）都回 400 `bad_request`；`live_id` 不存在、過期或那一場已結束回 404 `not_found`。
 - **事件**：一則一個 JSON。`seq` 從 1 起每則加 1，續接後接著編，斷線期間的事件不補送（會跳號）；`t` 是從建立場次起算的秒數（後端時鐘）。
 - **hello**：接上或續接後的第一則，前端收到才算連上。續接時 `resumed` 是 true，帶目前的 `set`、`count`，畫面以它為準。
 - **計次**：`rep_counted` 的 `count` 從 1 起每則加 1。一組結束（`set_end` 或 `set_discarded`）後 `set` 加 1、`count` 從 0 重來。

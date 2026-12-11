@@ -48,7 +48,7 @@ export const WS_CLOSE_CODES = {
   1009: "單則訊息超過 GC_WS_MAX_BYTES",
   4404: "live_id 不存在、過期或那一場已結束",
   4408: "超過 GC_WS_IDLE_SEC 沒收到手機的任何訊息（影格、控制訊息都算）",
-  4409: "同一個 live_id 被新連線接走（續接或換傳輸）：先送 closed（superseded），這一場在新連線上繼續",
+  4409: "同一個 live_id 被新連線接走（續接、換傳輸或另一個分頁）：先送 closed（superseded），這一場在新連線上繼續",
 } as const;
 
 // ---------------------------------------------------------------- 共用
@@ -319,8 +319,9 @@ const Stalled = z.strictObject({ ...base("stalled"), idle_sec: Seconds });
 
 /**
  * 這條連線不會再有事件，手機不要重連。通常是這一場結束，live_id 也不能再用。
- * 例外：同一個 live_id 被新連線接走（續接或換傳輸）時，舊連線收到 superseded，這一場在新連線上繼續
- * （WebSocket 接著用關閉碼 4409；WebRTC 沒有關閉碼，只能靠這則事件分辨）。
+ * 例外：同一個 live_id 被新連線接走（續接、換傳輸或另一個分頁）時，舊連線收到 superseded，這一場在新連線上繼續
+ * （WebSocket 接著用關閉碼 4409）。兩種 superseded 手機的做法一樣：停在這條連線、不重連；
+ * 要知道這一場還在不在，用 GET /api/live/sessions/{live_id} 看 state。
  */
 const Closed = z.strictObject({ ...base("closed"), reason: CloseReason });
 
@@ -362,9 +363,9 @@ export type LiveEventType = LiveEvent["type"];
 export type LiveControl = z.infer<typeof LiveControl>;
 
 /**
- * 一段事件時間軸（範例檔、前端假傳輸重播、後端測試錄下來的序列），是一支手機看到的（斷線後自己續接也算同一段；
- * 被新連線接走的舊連線，最後一則是 closed（superseded））。跨則的規則：
- * 第一則是 hello；seq 遞增、t 不倒退；closed 之後沒有事件；續接的 hello 是同一場（live_id、exercise 相同）；
+ * 一段事件時間軸（範例檔、前端假傳輸重播、後端測試錄下來的序列），是一支手機看到的：斷線後自己續接也算同一段；
+ * 換連線時舊連線還開著，就是 closed（superseded）後緊接續接的 hello。跨則的規則：
+ * 第一則是 hello；seq 遞增、t 不倒退；closed 之後沒有事件（只有上面那個例外）；續接的 hello 是同一場（live_id、exercise 相同）；
  * 每一組的 count 從 1 起每則加 1，提示不超過 3 則、n_in_set 照順序、只指已算到的下；set_end、set_discarded 的 count 等於那一組算到的；
  * 一組結束後下一組的編號加 1；續接的 hello 帶目前的 set、count；report_ready 的 session_id 要是那一組 set_end 給的。
  */
@@ -377,6 +378,8 @@ export const LiveEventTimeline = z
     let count = 0;
     let cues = 0;
     let closedAt = -1;
+    /** 上一個 closed 是 superseded：同一支手機換了連線，緊接著可以是續接的 hello。 */
+    let handover = false;
     const first = list[0]?.type === "hello" ? list[0] : null;
     const saved = new Map<number, string>();
     list.forEach((e, i) => {
@@ -384,7 +387,12 @@ export const LiveEventTimeline = z
       if (i === 0 && e.type !== "hello") issue(i, "type", "第一則要是 hello");
       if (prev && e.seq <= prev.seq) issue(i, "seq", `seq 要遞增：前一則是 ${prev.seq}，這則是 ${e.seq}`);
       if (prev && e.t < prev.t) issue(i, "t", `t 不能倒退：前一則是 ${prev.t}，這則是 ${e.t}`);
-      if (closedAt >= 0) issue(i, "type", `第 ${closedAt} 則已經 closed，之後不能再有事件`);
+      const resumesAfterHandover = handover && e.type === "hello" && i === closedAt + 1;
+      if (closedAt >= 0 && !resumesAfterHandover) issue(i, "type", `第 ${closedAt} 則已經 closed，之後不能再有事件`);
+      if (resumesAfterHandover) {
+        closedAt = -1;
+        handover = false;
+      }
       const sameSet = (s: number) => {
         if (s !== set) issue(i, "set", `現在是第 ${set} 組，這則寫第 ${s} 組`);
       };
@@ -434,6 +442,7 @@ export const LiveEventTimeline = z
           break;
         case "closed":
           closedAt = i;
+          handover = e.reason === "superseded";
           break;
       }
     });
