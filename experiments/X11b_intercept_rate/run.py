@@ -63,6 +63,7 @@ from groundedcoach.counting.rules import load_exercise  # noqa: E402
 from groundedcoach.errors import GCError  # noqa: E402
 from groundedcoach.eval.claim_split import describe_rules, split, to_claim  # noqa: E402
 from groundedcoach.schema import ERROR_TYPES  # noqa: E402
+from groundedcoach.verifier.grounding import grounding as report_grounding  # noqa: E402
 from groundedcoach.verifier.rules_verifier import verify_claim  # noqa: E402
 
 RAW = HERE / "raw"
@@ -81,8 +82,6 @@ SPOTCHECK_SEED = 686
 TARGET_SENTENCES = 60
 TRUE = ("1", "true", "yes", "y", "wrong")
 FALSE = ("0", "false", "no", "n", "right", "correct")
-COUNTED_SECTIONS = ("to_fix", "did_well")  # 根據率：D6b3（PM 12/11）的定義
-COUNTED_TYPES = ("form", "tempo")
 
 
 # ---- 句子與裁定 -------------------------------------------------------------------------------
@@ -332,30 +331,25 @@ def table1(sents: list[dict], labels: dict[str, dict[str, Label]]) -> dict[str, 
 
 
 def grounding(report: dict) -> tuple[int, int]:
-    """D6b3 根據率（PM 12/11）：to_fix／did_well 的 form／tempo 句，帶 rule_id 或模型機率、而且有 evidence。"""
-    rows = [
-        c
-        for c in report.get("claims") or []
-        if isinstance(c, dict)
-        and c.get("section") in COUNTED_SECTIONS
-        and c.get("type") in COUNTED_TYPES
-    ]
-    ok = 0
-    for c in rows:
-        raw_basis = c.get("basis")
-        basis = raw_basis if isinstance(raw_basis, dict) else {}
-        if (c.get("rule_id") or basis.get("model")) and c.get("evidence"):
-            ok += 1
-    return ok, len(rows)
+    """D6b3 根據率（PM 12/11）：直接用出站守門那一份（verifier/grounding.py），回 (分子, 分母)。"""
+    g = report_grounding(report)
+    return g.n_grounded, g.n_total
 
 
-def table2(records: list[Any]) -> dict[str, Any]:
+GROUNDING_GATE = "grounding_below_100"  # 60 站出站守門：根據率不是 100% ⇒ 工作失敗（ROY-673）
+
+
+def table2(records: list[Any], failures: Iterable[dict] = ()) -> dict[str, Any]:
+    """System 2 報告。failures：failures.jsonl 的列；被出站守門擋下的工作沒有報告，只在這裡數得到。"""
     out: dict[str, Any] = {}
-    for rec in records:
-        row = out.setdefault(
-            rec.sample.category,
+
+    def row_of(category: str) -> dict[str, Any]:
+        return out.setdefault(
+            category,
             {
                 "sessions": 0,
+                "failed": 0,
+                "grounding_gate": 0,
                 "llm_fallback": 0,
                 "claims": 0,
                 "verified": 0,
@@ -366,6 +360,13 @@ def table2(records: list[Any]) -> dict[str, Any]:
                 "grounding_total": 0,
             },
         )
+
+    for f in failures:
+        row = row_of(str(f.get("category") or "?"))
+        row["failed"] += 1
+        row["grounding_gate"] += GROUNDING_GATE in (f.get("codes") or [])
+    for rec in records:
+        row = row_of(rec.sample.category)
         row["sessions"] += 1
         if (rec.report.get("meta") or {}).get("llm_fallback"):
             row["llm_fallback"] += 1  # 語言模型沒回、用內建訊息：不是 System 2 寫的，句子不算
@@ -541,12 +542,17 @@ def render(res: dict[str, Any]) -> str:
         "",
         "**Table 2 — System 2 reports of the same sessions** (outbound sentences = `report.claims`; "
         "grounding = D6b3 definition: `to_fix`/`did_well` form/tempo sentences with a rule_id or a "
-        "model probability and non-empty evidence).",
+        "model probability and non-empty evidence, computed by `verifier/grounding.py`). The verify "
+        "step fails a job whose outbound grounding is below 100% (`grounding_below_100`); such jobs "
+        "have no report and are counted under *of which grounding gate*, so the rate column alone "
+        "is 100% by construction.",
         "",
         col.md_table(
             [
                 "Source",
                 "Sessions",
+                "Jobs failed",
+                "of which grounding gate",
                 "LLM fallback (not counted)",
                 "Outbound sentences",
                 "verified",
@@ -559,6 +565,8 @@ def render(res: dict[str, Any]) -> str:
                 [
                     cat,
                     r["sessions"],
+                    r["failed"],
+                    r["grounding_gate"],
                     r["llm_fallback"],
                     r["claims"],
                     r["verified"],
@@ -569,7 +577,7 @@ def render(res: dict[str, Any]) -> str:
                 ]
                 for cat, r in t2.items()
             ]
-            or [["TBD"] * 9],
+            or [["TBD"] * 11],
         ),
     ]
     return "\n".join(out)
@@ -774,7 +782,7 @@ def compute(run_dir: Path, labels_path: Path, *, allow_fake: bool, exercises_dir
         "types": dict(sorted(types.items())),
         "blocked_by_type": dict(Counter(s["type"] for s in sents if s["blocked"])),
         "table1": t1,
-        "table2": table2(public),
+        "table2": table2(public, col.read_jsonl(run_dir / "failures.jsonl")),
         "private_sessions": len(private),
         "_records": records,
         "_sentences": sents,
@@ -783,7 +791,7 @@ def compute(run_dir: Path, labels_path: Path, *, allow_fake: bool, exercises_dir
             "sentences": psents,
             "labels": plabels,
             "table1": table1(psents, plabels),
-            "table2": table2(private),
+            "table2": table2(private, col.read_jsonl(run_dir / "private" / "failures.jsonl")),
         },
     }
 

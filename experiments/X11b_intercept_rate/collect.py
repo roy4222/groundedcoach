@@ -183,14 +183,36 @@ class ApiRunner:
             self.sleep(self.poll_s)
             waited += self.poll_s
         if job["state"] == "failed":
-            err = job.get("error") or {}
-            raise GCError(f"job {job_id} failed: {err.get('code')}")
+            raise JobFailed(job_id, failure_codes(job))
         sid = job["session_id"]
         return {
             "job": job,
             "session": self._get(f"/api/sessions/{sid}"),
             "report": self._get(f"/api/sessions/{sid}/report"),
         }
+
+
+class JobFailed(GCError):
+    """工作失敗；codes 是工作和失敗的站各自的 error.code（例：出站守門的 grounding_below_100）。"""
+
+    def __init__(self, job_id: str, codes: list[str]):
+        self.codes = codes
+        super().__init__(f"job {job_id} failed: {', '.join(codes) or 'unknown'}")
+
+
+def failure_codes(job: dict) -> list[str]:
+    """工作的 error.code，加上失敗或逾時的站的 error.code（去重、照出現順序）。"""
+    codes: list[str] = []
+    errors = [job.get("error")] + [
+        st.get("error")
+        for st in job.get("stages") or []
+        if isinstance(st, dict) and st.get("state") in ("failed", "timeout")
+    ]
+    for err in errors:
+        code = err.get("code") if isinstance(err, dict) else None
+        if code and str(code) not in codes:
+            codes.append(str(code))
+    return codes
 
 
 # ---- raw/ -------------------------------------------------------------------------------------
@@ -313,7 +335,14 @@ def collect(
             failed += 1
             _append_jsonl(
                 _base(run_dir, s.private) / "failures.jsonl",
-                [{"video": name, "category": s.category, "error": f"{type(e).__name__}: {e}"}],
+                [
+                    {
+                        "video": name,
+                        "category": s.category,
+                        "error": f"{type(e).__name__}: {e}",
+                        "codes": list(getattr(e, "codes", [])),
+                    }
+                ],
             )
             log(f"[{i}/{len(samples)}] FAILED: {name}: {type(e).__name__}")
             continue

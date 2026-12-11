@@ -363,8 +363,41 @@ def test_job_failure_and_timeout(tmp_path):
             )
         ),
     )
-    with pytest.raises(col.GCError, match="failed"):
+    with pytest.raises(col.JobFailed, match="failed: timeout") as err:
         col.ApiRunner(client, sleep=lambda s: None).run(video, "x", compare=False, lang="en")
+    assert err.value.codes == ["timeout"]
+
+
+def gate_failed_job() -> dict:
+    """60 站出站守門擋下（根據率不是 100%）的工作：合約 failed.json 改成 verify 那一站失敗。"""
+    job = load_json("job/failed.json")
+    gate = {"code": "grounding_below_100", "message": "grounding 1/2 = 50.0%"}
+    for st in job["stages"]:
+        st["state"], st["error"] = ("failed", gate) if st["id"] == "verify" else ("done", None)
+    job["error"] = {"code": "station_failed", "message": "verify failed"}  # 工作層的代碼不一定一樣
+    return job
+
+
+def test_failure_codes_include_the_failed_stage():
+    assert col.failure_codes(load_json("job/failed.json")) == ["timeout"]
+    assert col.failure_codes(gate_failed_job()) == ["station_failed", "grounding_below_100"]
+    assert col.failure_codes(load_json("job/done.json")) == []
+
+
+def test_grounding_gate_failures_are_counted_in_table2(tmp_path):
+    write_session(tmp_path / "raw", SID, system1=TEXT)
+    fails = [
+        {"video": "a.mp4", "category": "midterm_cc", "error": "JobFailed: x",
+         "codes": col.failure_codes(gate_failed_job())},
+        {"video": "b.mp4", "category": "midterm_cc", "error": "video not found"},
+    ]  # fmt: skip
+    (tmp_path / "raw" / RUN_ID / "failures.jsonl").write_text(
+        "\n".join(json.dumps(f) for f in fails), encoding="utf-8"
+    )
+    rc, res_md = run(tmp_path, None)
+    t2 = results(tmp_path)["table2"]["midterm_cc"]
+    assert rc == 0 and (t2["sessions"], t2["failed"], t2["grounding_gate"]) == (1, 2, 1)
+    assert "| midterm_cc | 1 | 2 | 1 | 0 | 5 |" in res_md.read_text("utf-8")
 
 
 def test_copy_call_logs_filters_by_session(tmp_path):

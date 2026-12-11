@@ -41,7 +41,7 @@ Method:
 
 - System 1 text → sentences with `groundedcoach.eval.claim_split.split` (fixed rules, no language model; the rules and the keyword tables are printed at the end of the generated block). Each sentence becomes a claim with its keyword type, no rule_id and no evidence, and goes through `verify_claim` (checks C1–C7 today; the cross-model check joins when D6b4 merges). Blocked = verdict is not `supported`; the blocking check is the first check that is not `supported`.
 - Gold label: only sentences that **both** annotators label, and label the same way, are in the main numbers (PM decision on Linear, 2026-12-11). Sentences they disagree on are listed with the verdict; each annotator's own rates are shown too. Sentences with one annotator are not in the main numbers.
-- Grounding rate (Table 2) uses the D6b3 definition (PM 2026-12-11): `to_fix` and `did_well` sentences of type form or tempo that carry a rule_id or a model probability and non-empty evidence.
+- Grounding rate (Table 2) uses the D6b3 definition (PM 2026-12-11): `to_fix` and `did_well` sentences of type form or tempo that carry a rule_id or a model probability and non-empty evidence; computed by the same code as the outbound gate (`src/groundedcoach/verifier/grounding.py`). The verify step fails a job whose grounding is below 100% (`grounding_below_100`), so Table 2 also counts failed jobs and how many of them that gate stopped (from `failures.jsonl`, which keeps the job's and the failed step's error codes).
 - Sessions that used a stub, a fake language model or a fake decision model are left out (`collect.fake_reasons`).
 - Reports where the language model failed and the built-in fallback message was used (`meta.llm_fallback`) are counted in Table 2 but their sentences are not.
 
