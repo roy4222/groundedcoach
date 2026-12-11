@@ -1,4 +1,5 @@
 import { Quaternion, Vector3 } from 'three';
+import { z } from 'zod';
 import { JOINT_NAMES, type JointName } from './joints';
 import { type JointAngles, jointAnglesSchema, type Motion } from './motion-format';
 import { createRig, type Rig } from './rig';
@@ -38,6 +39,6 @@ export function parsePoseParam(raw: string): JointAngles {
     joints[name.trim()] = angles.split(',').map((s) => (s.trim() === '' ? Number.NaN : Number(s)));
   }
   const parsed = jointAnglesSchema.safeParse(joints);
-  if (!parsed.success) throw new Error(`?pose= 寫錯了（${raw}）：${parsed.error.message}`);
+  if (!parsed.success) throw new Error(`?pose= 寫錯了（${raw}）：\n${z.prettifyError(parsed.error)}`);
   return parsed.data;
 }

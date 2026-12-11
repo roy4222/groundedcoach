@@ -11,7 +11,7 @@ import { JOINT_NAMES } from './joints.ts';
 export const MAX_MOTION_BYTES = 5120;
 
 const id = z.string().regex(/^[a-z][a-z0-9_]*$/);
-const bilingual = z.strictObject({ en: z.string().min(1), zh: z.string().min(1) }).meta({ id: 'bilingual' });
+const bilingual = z.strictObject({ en: z.string().min(1), zh: z.string().min(1) }).meta({ id: 'motion_bilingual' });
 const degrees = z.number().int().min(-180).max(180);
 
 /** 只列有動的關節：`[x, y, z]` 歐拉角（整數度、XYZ 順序），相對站姿。 */
@@ -35,8 +35,8 @@ const keyframes = z
         ctx.addIssue({ code: 'custom', message: 'phases must strictly increase', path: [i, 'phase'] });
     });
   })
-  // 有 id 的片段在 schema 檔裡放進 $defs，正確版和 errors[] 共用一份。
-  .meta({ id: 'keyframes' });
+  // 有 id 的片段在 schema 檔裡放進 $defs，正確版和 errors[] 共用一份；id 加 motion_ 免得跟 contracts 的撞名。
+  .meta({ id: 'motion_keyframes' });
 
 export const motionSchema = z
   .strictObject({

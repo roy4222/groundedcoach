@@ -11,7 +11,7 @@
       "description": "Motion id; the file name is <id>.json."
     },
     "name": {
-      "$ref": "#/$defs/bilingual"
+      "$ref": "#/$defs/motion_bilingual"
     },
     "source": {
       "type": "object",
@@ -79,7 +79,7 @@
       "description": "What the figure holds and how; null = nothing."
     },
     "keyframes": {
-      "$ref": "#/$defs/keyframes"
+      "$ref": "#/$defs/motion_keyframes"
     },
     "errors": {
       "type": "array",
@@ -91,10 +91,10 @@
             "pattern": "^[a-z][a-z0-9_]*$"
           },
           "name": {
-            "$ref": "#/$defs/bilingual"
+            "$ref": "#/$defs/motion_bilingual"
           },
           "keyframes": {
-            "$ref": "#/$defs/keyframes"
+            "$ref": "#/$defs/motion_keyframes"
           }
         },
         "required": [
@@ -120,7 +120,7 @@
   "title": "GroundedCoach motion file",
   "description": "Key poses of one exercise for the 3D figure. Files must also be at most 5120 bytes (checked by parseMotion, not expressible here).",
   "$defs": {
-    "bilingual": {
+    "motion_bilingual": {
       "type": "object",
       "properties": {
         "en": {
@@ -138,7 +138,7 @@
       ],
       "additionalProperties": false
     },
-    "keyframes": {
+    "motion_keyframes": {
       "minItems": 2,
       "type": "array",
       "items": {

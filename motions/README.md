@@ -78,7 +78,7 @@ only the elbows move (`docs/standards/form_standards.md` §1.1).
 | Phase | Pose | Elbow angle (shoulder–elbow–wrist) |
 |---|---|---|
 | 0 | Bottom: arms almost straight (`-5`) | about 175° |
-| 0.5 | Top: dumbbells up towards the shoulders (`-140`) | about 40° |
+| 0.5 | Top: dumbbells up towards the shoulders (`-140`) | about 41° |
 
 The rep counter in `src/groundedcoach/exercises/bicep_curl/rules.json` counts a rep below 70° and
 above 150°; the tests check the figure stays inside those limits.
