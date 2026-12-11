@@ -79,6 +79,9 @@ CACHE_FORMAT = 1  # X0 evalkit/cache.py 的 FORMAT_VERSION
 BAD_SHARE = 0.5  # 同 X2：判得了的下裡 ≥ 一半有錯 ⇒ 影片判壞
 MIN_PER_CLASS = 5  # 同 X2：一格的好、壞影片各少於這個數 ⇒ TBD；train 少於這個數就不校正
 MIN_TEST_VIDEOS = 20  # 票面：一個動作的 test 影片少於 20 支不下結論
+# 用哪些動作校正門檻、選主用（PM 代 Boss 12/11，ROY-611 留言 aa2f8661）：先只用彎舉。
+# 其他動作照樣算表、只列參考；肩推等 X0 把資料夾 shoulder 對上 shoulder_press 再補一列。
+DECIDES = ("bicep_curl",)
 FAULT_CHOICE = "large"  # 單選題選 large 才算有錯；slight 算沒有（C8 choice_stance，PM 12/11）
 DEFAULT_TH = (0.7, 0.3)  # settings.py 現在的 GC_JUDGE_YES_MIN、GC_JUDGE_NO_MAX
 YES_GRID = tuple(
@@ -616,7 +619,9 @@ def render(res: dict[str, Any]) -> str:
         f"choice question's verdict is `{FAULT_CHOICE}` (`slight` counts as no). A video is bad when at least "
         f"{BAD_SHARE:.0%} of its judged sampled reps are faulty (same rule as X2). Thresholds are calibrated on "
         f"train subjects only; P / R / F1 are test only (bad = positive). Cells with fewer than {MIN_PER_CLASS} "
-        f"good or bad videos are TBD. No conclusion for an exercise with fewer than {MIN_TEST_VIDEOS} test videos.",
+        f"good or bad videos are TBD. No conclusion for an exercise with fewer than {MIN_TEST_VIDEOS} test videos. "
+        f"Scope: only {', '.join(res.get('decided_on') or DECIDES)} calibrates the thresholds and decides the "
+        "primary and fallback (PM, 2026-12-11); any other exercise is listed for reference only.",
         "",
         "### Coverage",
         "",
@@ -632,7 +637,7 @@ def render(res: dict[str, Any]) -> str:
             L.append(
                 f"| {ex} | {s} | {c['videos']} | {c['reps']} | {e['picks'].get('pose', 0)} / {e['picks'].get('time', 0)} "
                 f"| {e['excluded'].get('duplicate', 0)} / {e['excluded'].get('no_video', 0)} | "
-                f"{'ok' if e['enough_test_videos'] else f'fewer than {MIN_TEST_VIDEOS} test videos: no conclusion'} |"
+                f"{('ok' if e.get('decides') else 'reference only') if e['enough_test_videos'] else f'fewer than {MIN_TEST_VIDEOS} test videos: no conclusion'} |"
             )  # fmt: skip
     L += [
         "",
@@ -877,8 +882,15 @@ def score_all(
             "excluded": dict(plan.excluded),
             "enough_test_videos": cov["test"]["videos"] >= MIN_TEST_VIDEOS,
         }
-    # 校正、選主用只用 test 影片夠多的動作（都不夠就全用來算表，但不選主用）
-    fit_plans = [p for p in plans if res["exercises"][p.exercise]["enough_test_videos"]]
+    # 校正、選主用只用 DECIDES 裡、test 影片夠多的動作（都不夠就全用來算表，但不選主用）
+    for p in plans:
+        res["exercises"][p.exercise]["decides"] = p.exercise in DECIDES
+    res["decided_on"] = list(DECIDES)
+    fit_plans = [
+        p
+        for p in plans
+        if p.exercise in DECIDES and res["exercises"][p.exercise]["enough_test_videos"]
+    ]
     use_no = any(q.maps_to_rule and q.type == "noul" for p in plans for q in p.bank)
     by_cfg: dict[str, dict[str, dict[tuple[str, int], Job]]] = {}
     for j in order:

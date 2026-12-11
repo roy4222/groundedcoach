@@ -564,3 +564,19 @@ def test_rep_ending_on_the_last_frame_is_not_dropped(env):
 def test_summary_that_is_not_an_object_is_a_data_error(env):
     (env["x0"] / "summary.json").write_text("[]", "utf-8")
     assert run.main(env["args"]) == 2
+
+
+def test_only_bicep_curl_decides(env, monkeypatch):
+    """PM 12/11：只用彎舉校正門檻、選主用；其他動作只列參考。"""
+    args = [*env["args"], "--models", "gemini", "--frames", "1"]
+    assert run.main(args, transport=FakeAPI().transport(), api_key=lambda: KEY) == 0
+    res = _results(env)
+    assert res["decided_on"] == ["bicep_curl"] and res["exercises"]["bicep_curl"]["decides"]
+    assert res["selection"]["status"] == "ok"
+    assert "Scope: only bicep_curl calibrates" in (env["out"] / "RESULT.md").read_text("utf-8")
+    monkeypatch.setattr(run, "DECIDES", ("shoulder",))  # 彎舉不在名單：照樣算表，但不選主用
+    assert run.main(args, transport=FakeAPI().transport(), api_key=lambda: KEY) == 0
+    res = _results(env)
+    assert not res["exercises"]["bicep_curl"]["decides"] and res["selection"]["status"] == "TBD"
+    assert res["configs"]["gemini_1f"]["exercises"]["bicep_curl"]["test"]["all"]["f1"] == 1.0
+    assert "reference only" in (env["out"] / "RESULT.md").read_text("utf-8")

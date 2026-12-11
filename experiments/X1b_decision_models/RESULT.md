@@ -22,6 +22,12 @@ form from 1, 2 or 3 keyframes per rep?
   (now the uncalibrated 0.7 / 0.3 in `src/groundedcoach/judge/settings.py`), and the fewest
   keyframes per rep that are enough.
 
+**Scope: bicep curl only.** Only bicep curl calibrates the thresholds and decides the primary and
+the fallback (PM for Boss, 2026-12-11, on ROY-611). The other exercises cannot be scored yet:
+squat has no question bank, row has no exercise plugin, and X0 does not cut shoulder reps because
+its `shoulder` folder does not map to the `shoulder_press` plugin. A shoulder-press row is added
+once X0 maps them; it is listed for reference and does not change the choice.
+
 Candidates (OpenRouter Decisions API, D3b adapter): `google/gemini-decision-1` (gemini),
 `typesafe/jev-1.14` (jev), `cloudflare/clef-flash` (clef, always pinned to the Cloudflare provider;
 unpinned Clef numbers are not evidence and the script refuses to run without the pin).
@@ -92,8 +98,8 @@ Method:
    faulty; a video with no judged rep counts as good. Difference from X2: X1b looks at the
    sampled reps, X2 at all counted reps.
 7. **Thresholds.** For each model × frame count, `yes_min` is picked from 0.35–0.95 (step 0.05;
-   Jev only returns two decimals) to maximise train video-level F1 pooled over the exercises that
-   have at least 20 test videos; ties go to the value closest to 0.7. `no_max` only matters for
+   Jev only returns two decimals) to maximise train video-level F1 on bicep curl (the only exercise
+   in scope; it needs at least 20 test videos); ties go to the value closest to 0.7. `no_max` only matters for
    yes/no form questions; the current banks have none, so it stays 0.3 and is marked unused.
    If train has fewer than 5 good or 5 bad videos, the defaults stay.
 8. **Choice (train only, decided before seeing test).** Per model, the fewest frames whose train
@@ -142,8 +148,8 @@ the fallback and the fewest keyframes, with the rule that decided it.
 Limits known in advance:
 
 - Accuracy is per video, not per rep (the dataset has only whole-video good/bad labels).
-- Only exercises with a question bank are scored. Today that is bicep curl (and shoulder press if
-  X0 has counted shoulder reps). Squat and row are TBD.
+- Bicep curl only (see Scope). Shoulder press, squat and row are TBD; the choice may need a second
+  look once shoulder press is added.
 - Per-call latency includes image preparation and at most one retry, measured from the machine
   that runs it with `--concurrency` requests in flight (default 4).
 - The fallback is chosen from accuracy and cost only. A timeout on the primary retries the same
