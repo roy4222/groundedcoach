@@ -1,0 +1,171 @@
+import { describe, expect, it, vi } from 'vitest'
+import { DASH, formatValue } from './format'
+import { containRect, frameAt, jointVisible, nearestFrame, phaseAt, repAt } from './frames'
+import { collectLayers, layers, type LayerDef } from './layers'
+import { collectPanels, panels, type PanelDef } from './panels'
+import { countingAngle, linePath } from './panels/angle_chart'
+import { createPlayhead } from './playhead'
+import { dropUnknownUnits, type Series } from './useAnalysisData'
+
+const kp = (y: number, x: number, s = 0.9) => Array.from({ length: 17 }, () => [y, x, s] as [number, number, number])
+const series = {
+  duration_sec: 2,
+  keypoint_names: [],
+  angle_meta: [
+    { key: 'a', label: 'A', unit: 'deg', marker: '①', anchor: 'right_elbow', side: 'right' },
+    { key: 'b', label: 'B', unit: 'deg', marker: null, anchor: null, side: null },
+  ],
+  frames: [
+    { t_sec: 0, kp: kp(0.2, 0.2), angles: { a: 100, b: 10 }, counter_value: 100 },
+    { t_sec: 1, kp: kp(0.6, 0.4), angles: { a: 60, b: null }, counter_value: 60 },
+    { t_sec: 2, kp: kp(0.2, 0.2), angles: { a: null, b: 12 }, counter_value: null },
+  ],
+  reps: [
+    {
+      rep: 1, side: 'right', counted: true, t_start: 0.2, t_end: 1.8,
+      phases: [
+        { name: 'ascent', t_start: 0.2, t_end: 0.8 },
+        { name: 'top', t_start: 0.8, t_end: 1.0 },
+        { name: 'descent', t_start: 1.0, t_end: 1.6 },
+        { name: 'bottom', t_start: 1.6, t_end: 1.8 },
+      ],
+      key_times: { bottom: 0.2, mid: 0.5, top: 0.9 },
+    },
+  ],
+} as unknown as Series
+
+describe('formatValue：只顯示後端給的數字，沒量到不顯示 0', () => {
+  it('null、undefined、NaN → —', () => {
+    expect(formatValue(null, 'deg')).toBe(DASH)
+    expect(formatValue(undefined, 'sec')).toBe(DASH)
+    expect(formatValue(Number.NaN, 'pct')).toBe(DASH)
+    expect(formatValue(0, 'deg')).toBe('0°')
+  })
+  it('不認得的單位（公分、公尺）→ —', () => {
+    expect(formatValue(12, 'cm')).toBe(DASH)
+    expect(formatValue(1.2, 'm')).toBe(DASH)
+  })
+  it('合約的單位照常排版', () => {
+    expect(formatValue(151.7, 'deg')).toBe('151.7°')
+    expect(formatValue(125, 'deg')).toBe('125°')
+    expect(formatValue(1.42, 'sec')).toBe('1.42 s')
+    expect(formatValue(88, 'pct_of_first_rep')).toBe('88% of rep 1')
+    expect(formatValue(88, 'pct_of_first_rep', 'zh')).toBe('第 1 下的 88%')
+  })
+})
+
+describe('frames：內插、最近一幀、第幾下、階段', () => {
+  it('關鍵點兩筆之間線性內插', () => {
+    const f = frameAt(series, 0.5)!
+    expect(f.kp[0]![0]).toBeCloseTo(0.4)
+    expect(f.kp[0]![1]).toBeCloseTo(0.3)
+  })
+  it('數值用最近的那一幀，不內插', () => {
+    expect(nearestFrame(series, 0.4)!.angles.a).toBe(100)
+    expect(nearestFrame(series, 0.6)!.angles.a).toBe(60)
+  })
+  it('repAt：最後一個已經開始的那一下；還沒開始是第一下', () => {
+    const reps = [
+      { rep: 1, t_start: 1, t_end: 2 },
+      { rep: 2, t_start: 3, t_end: 4 },
+    ]
+    expect(repAt(reps, 0)?.rep).toBe(1)
+    expect(repAt(reps, 2.5)?.rep).toBe(1)
+    expect(repAt(reps, 3)?.rep).toBe(2)
+  })
+  it('phaseAt', () => {
+    expect(phaseAt(series, 0.5)).toBe('ascent')
+    expect(phaseAt(series, 0.9)).toBe('top')
+    expect(phaseAt(series, 1.3)).toBe('descent')
+    expect(phaseAt(series, 1.95)).toBe(null)
+  })
+  it('containRect 扣掉留白', () => {
+    expect(containRect(400, 400, 3, 4)).toEqual({ x: 50, y: 0, w: 300, h: 400 })
+  })
+})
+
+describe('角度曲線', () => {
+  it('null 的地方斷開，不連線', () => {
+    const d = linePath(
+      [{ t: 0, v: 1 }, { t: 1, v: 2 }, { t: 2, v: null }, { t: 3, v: 3 }],
+      (t) => t,
+      (v) => v,
+    )
+    expect(d.match(/M/g)).toHaveLength(2)
+  })
+  it('預設畫 counter_value 對得上的那個角度', () => {
+    expect(countingAngle(series)).toBe('a')
+  })
+})
+
+describe('單位守門：dropUnknownUnits', () => {
+  it('拿掉單位不認得的指標並留警告，其他照留', () => {
+    const raw = {
+      metrics_meta: [
+        { key: 'rom', unit: 'cm' },
+        { key: 'tempo', unit: 'sec' },
+      ],
+      reps: [{ metrics: { rom: 30, tempo: 1.2 } }],
+      set_metrics: { rom: 1 },
+    }
+    const { session, warnings } = dropUnknownUnits(raw)
+    expect(warnings).toEqual([{ kind: 'unit', key: 'rom', unit: 'cm' }])
+    expect(session).toEqual({ metrics_meta: [{ key: 'tempo', unit: 'sec' }], reps: [{ metrics: { tempo: 1.2 } }], set_metrics: {} })
+    expect(raw.metrics_meta).toHaveLength(2) // 不改原物件
+  })
+})
+
+describe('外掛點：只加檔就多一塊', () => {
+  it('面板照 order 排；多一個檔就多一塊；id 重複直接丟錯', () => {
+    expect(panels.map((p) => p.id)).toEqual(['header', 'phase', 'rep_chips', 'angle_chart', 'rep_numbers', 'frame_values'])
+    const dummy: PanelDef = { id: 'zz', order: 1, Component: () => null }
+    const more = collectPanels({ ...Object.fromEntries(panels.map((p) => [`./${p.id}.tsx`, p])), './zz.tsx': dummy })
+    expect(more.map((p) => p.id)).toEqual(['zz', ...panels.map((p) => p.id)])
+    expect(() => collectPanels({ './a.tsx': dummy, './b.tsx': dummy })).toThrow(/重複/)
+  })
+  it('圖層：skeleton、markers 預設開', () => {
+    expect(layers.map((l) => [l.id, l.defaultOn])).toEqual([['skeleton', true], ['markers', true]])
+    const bad = { id: 'x' } as unknown as LayerDef
+    expect(() => collectLayers({ './x.ts': bad })).toThrow(/預設匯出/)
+  })
+})
+
+describe('自查修正', () => {
+  it('整組都是 null 的角度不會被當成計次角度', () => {
+    const s = {
+      ...series,
+      angle_meta: [{ key: 'z', label: 'Z', unit: 'deg', marker: null, anchor: null, side: null }, ...series.angle_meta],
+      frames: series.frames.map((f) => ({ ...f, angles: { ...f.angles, z: null } })),
+    } as unknown as Series
+    expect(countingAngle(s)).toBe('a')
+  })
+  it('in_frame 是 false 的關節看不到；內插時兩幀都在才算在', () => {
+    const all = Array.from({ length: 17 }, () => true)
+    const out8 = all.map((_, i) => i !== 8)
+    const s = { ...series, frames: series.frames.map((f, i) => ({ ...f, in_frame: i === 1 ? out8 : all })) } as unknown as Series
+    expect(jointVisible(frameAt(s, 0)!, 8)).toBe(true)
+    expect(jointVisible(frameAt(s, 0.5)!, 8)).toBe(false)
+    expect(jointVisible(frameAt(s, 0.5)!, 7)).toBe(true)
+    expect(jointVisible(frameAt(s, 1)!, 8)).toBe(false)
+  })
+  it('影片拔掉後不會卡在播放中，長度回到序列的長度，按播放就會走', () => {
+    vi.stubGlobal('requestAnimationFrame', () => 1)
+    vi.stubGlobal('cancelAnimationFrame', () => {})
+    try {
+      const store = createPlayhead({ duration: 2, reps: [] })
+      const el = Object.assign(new EventTarget(), {
+        paused: false, ended: false, currentTime: 5, duration: 13.5, playbackRate: 1, readyState: 1,
+        requestVideoFrameCallback: () => 1, cancelVideoFrameCallback: () => {},
+      }) as unknown as HTMLVideoElement
+      store.attachVideo(el)
+      expect(store.getSnapshot()).toMatchObject({ playing: true, duration: 13.5, t: 5 })
+      store.attachVideo(null)
+      expect(store.getSnapshot()).toMatchObject({ playing: false, duration: 2, t: 2 })
+      store.play()
+      expect(store.getSnapshot()).toMatchObject({ playing: true, t: 0 })
+      store.dispose()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})

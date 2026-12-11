@@ -1,0 +1,161 @@
+/// <reference lib="dom" />
+import { expect, test, type Page } from '@playwright/test'
+import { collectErrors, deg, makeData, mockApi, openAnalysis, rep, seekVideo, videoReady, videoTime } from './analysis.fixtures.ts'
+
+// ROY-676 步驟 2：面板上半（動作與第幾下、階段、每下色塊、這一下的數字）。兩個尺寸各跑一次。
+const SIZES = [
+  { width: 1280, height: 800 },
+  { width: 390, height: 844 },
+]
+
+const metric = (page: Page, key: string) => page.locator(`[data-panel="rep_numbers"] [data-metric="${key}"]`)
+
+/** 手機上數字面板先收起一部分：有「看全部」就打開。 */
+async function expandNumbers(page: Page) {
+  const more = page.locator('[data-panel="rep_numbers"]').getByRole('button', { name: /show all|看全部/i })
+  if (await more.isVisible()) await more.click()
+}
+
+for (const viewport of SIZES) {
+  const tag = `${viewport.width}x${viewport.height}`
+  test.describe(`分析面板 ${tag}`, () => {
+    test.use({ viewport })
+
+    test('色塊數＝下數、退掉的下標原因；點色塊跳到那一下，第幾下與數字跟著換', async ({ page }, info) => {
+      const data = makeData()
+      const errors = collectErrors(page)
+      await mockApi(page, data, { video: true })
+      await openAnalysis(page)
+      await videoReady(page)
+      const chips = page.locator('[data-rep-chip]')
+      await expect(chips).toHaveCount(data.session.reps.length)
+      // 報告的狀態：第 4、5 下要改，其餘沒問題；第 7 下沒計入並標原因
+      await expect(page.locator('[data-rep-chip="5"]')).toHaveAttribute('data-status', 'fix')
+      await expect(page.locator('[data-rep-chip="1"]')).toHaveAttribute('data-status', 'ok')
+      const rejected = page.locator('[data-rep-chip="7"]')
+      await expect(rejected).toHaveAttribute('data-status', 'rejected')
+      await expect(rejected.locator('[data-reject-reason]')).toHaveText(/outside the set|不在這一組的範圍內/i)
+      // 每塊下方的小格＝這一下的檢查數
+      await expect(page.locator('[data-rep-chip="5"] [data-check]')).toHaveCount(data.report.reps[4].checks.length)
+
+      await expandNumbers(page)
+      for (const n of [3, 5]) {
+        await page.locator(`[data-rep-chip="${n}"]`).click()
+        await expect.poll(async () => Math.abs((await videoTime(page)) - rep(data, n).t_start)).toBeLessThan(0.1)
+        await expect(page.getByTestId('rep-position')).toHaveText(new RegExp(`(Rep ${n} / 7|第 ${n} 下／共 7 下)`))
+        await expect(page.locator(`[data-rep-chip="${n}"]`)).toHaveAttribute('aria-pressed', 'true')
+        await expect(metric(page, 'rom_deg').locator('[data-value]')).toHaveText(deg(rep(data, n).metrics.rom_deg))
+      }
+      await page.screenshot({ path: info.outputPath(`panels-${tag}.png`), fullPage: true })
+      expect(errors).toEqual([])
+    })
+
+    test('播放時階段的亮燈跟著時間換', async ({ page }) => {
+      const data = makeData()
+      await mockApi(page, data, { video: true })
+      await openAnalysis(page)
+      await videoReady(page)
+      const r2 = data.series.reps.find((r: { rep: number }) => r.rep === 2)
+      for (const p of r2.phases) {
+        await seekVideo(page, (p.t_start + p.t_end) / 2)
+        await expect(page.locator('[data-phase][data-active="true"]')).toHaveAttribute('data-phase', p.name)
+      }
+      // 從第 2 下開頭播 1.5 秒，至少看到 3 個不同的階段亮過
+      await seekVideo(page, r2.t_start)
+      const seen = new Set<string>()
+      await page.getByRole('button', { name: /^(play|播放)$/i }).click()
+      const until = Date.now() + 1800
+      while (Date.now() < until) {
+        const on = await page.locator('[data-phase][data-active="true"]').getAttribute('data-phase').catch(() => null)
+        if (on) seen.add(on)
+        await page.waitForTimeout(50)
+      }
+      expect(seen.size).toBeGreaterThanOrEqual(3)
+    })
+
+    test('欄位由資料決定：metrics_meta 多一個指標，面板多一個數字', async ({ page }) => {
+      const base = makeData()
+      await mockApi(page, base)
+      await openAnalysis(page)
+      await expandNumbers(page)
+      const n0 = await page.locator('[data-panel="rep_numbers"] [data-metric]').count()
+      expect(n0).toBeGreaterThan(0)
+
+      const data = makeData()
+      data.session.metrics_meta.push({ key: 'e2e_hold_sec', label: 'Hold at top', unit: 'sec', description: 'e2e', null_reason: null })
+      for (const r of data.session.reps) r.metrics.e2e_hold_sec = 0.4
+      await page.unrouteAll()
+      await mockApi(page, data)
+      await openAnalysis(page)
+      await expandNumbers(page)
+      await expect(page.locator('[data-panel="rep_numbers"] [data-metric]')).toHaveCount(n0 + 1)
+      await expect(metric(page, 'e2e_hold_sec')).toContainText('Hold at top')
+      await expect(metric(page, 'e2e_hold_sec').locator('[data-value]')).toHaveText('0.4 s')
+    })
+
+    test('null 顯示「—」不是 0；有值時顯示數字', async ({ page }) => {
+      const data = makeData()
+      // 範例：lr_diff_deg 是 null（原因 view_not_front）
+      expect(rep(data, 1).metrics.lr_diff_deg).toBeNull()
+      await mockApi(page, data)
+      await openAnalysis(page)
+      await expandNumbers(page)
+      await expect(metric(page, 'lr_diff_deg').locator('[data-value]')).toHaveText('—')
+      await expect(metric(page, 'lr_diff_deg')).toContainText(/front view|正面/i)
+      await expect(metric(page, 'lr_diff_deg').locator('[data-value]')).not.toHaveText(/0/)
+
+      const withValue = makeData()
+      for (const r of withValue.session.reps) r.metrics.lr_diff_deg = 4.2
+      withValue.session.metrics_meta.find((m: { key: string }) => m.key === 'lr_diff_deg').null_reason = null
+      await page.unrouteAll()
+      await mockApi(page, withValue)
+      await openAnalysis(page)
+      await expandNumbers(page)
+      await expect(metric(page, 'lr_diff_deg').locator('[data-value]')).toHaveText('4.2°')
+    })
+
+    test('單位守門：單位改成公分，面板不顯示那個數字並留警告；合法單位照常顯示', async ({ page }) => {
+      const data = makeData()
+      data.session.metrics_meta.find((m: { key: string }) => m.key === 'rom_deg').unit = 'cm'
+      await mockApi(page, data)
+      await openAnalysis(page)
+      await expandNumbers(page)
+      await expect(page.getByTestId('unit-warning')).toBeVisible()
+      await expect(page.getByTestId('unit-warning')).toContainText('rom_deg')
+      await expect(metric(page, 'rom_deg')).toHaveCount(0)
+      await expect(page.locator('[data-panel="rep_numbers"]')).not.toContainText(/\bcm\b|公分/)
+      await expect(metric(page, 'tempo_eccentric_sec').locator('[data-value]')).toHaveText(`${rep(data, 1).metrics.tempo_eccentric_sec} s`)
+
+      await page.unrouteAll()
+      await mockApi(page, makeData())
+      await openAnalysis(page)
+      await expandNumbers(page)
+      await expect(page.getByTestId('unit-warning')).toHaveCount(0)
+      await expect(metric(page, 'rom_deg').locator('[data-value]')).toHaveText(deg(rep(data, 1).metrics.rom_deg))
+    })
+
+    test('畫面沒有總分；390 寬不橫向溢出；取景不合格時有提醒', async ({ page }, info) => {
+      const data = makeData()
+      data.session.framing = { ...data.session.framing, ok: false, hint_code: 'move_camera_back' }
+      await mockApi(page, data, { video: true })
+      await openAnalysis(page)
+      await expect(page.locator('[data-rep-chip]')).toHaveCount(data.session.reps.length)
+      await expect(page.getByTestId('framing-hint')).toHaveText(/farther|遠一點/i)
+      const text = await page.locator('body').innerText()
+      expect(text).not.toMatch(/score|分數|總分|\/\s*100/i)
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+      expect(overflow).toBeLessThanOrEqual(0)
+      await page.screenshot({ path: info.outputPath(`no-overflow-${tag}.png`), fullPage: true })
+    })
+  })
+}
+
+test('報告還沒到：色塊是中性色，面板照樣顯示序列', async ({ page }) => {
+  const data = makeData()
+  data.report = null
+  await mockApi(page, data)
+  await openAnalysis(page)
+  await expect(page.locator('[data-rep-chip="1"]')).toHaveAttribute('data-status', 'pending')
+  await expect(page.locator('[data-panel="angle_chart"]')).toBeVisible()
+  await expect(page.locator('[data-panel="phase"]')).toBeVisible()
+})
