@@ -1,0 +1,299 @@
+"""D13 步驟 1：指標註冊表（加指標只加檔、期中 18 欄不動、被擋的輸入、CSV、每組觀察者）。"""
+
+from __future__ import annotations
+
+import json
+import math
+import textwrap
+
+import pandas as pd
+import pytest
+
+from groundedcoach.config import EXERCISES_DIR
+from groundedcoach.counting import rep_metrics, set_metrics
+from groundedcoach.counting.rep_metrics import METRIC_UNITS
+from groundedcoach.counting.rep_table import build_rep_row, rows_to_csv
+from groundedcoach.counting.rules import load_exercise
+from groundedcoach.counting.session import assert_no_image, build_session
+from groundedcoach.counting.set_metrics import SetMetricsObserver
+from groundedcoach.counting.state_machine import RepCounter
+from groundedcoach.errors import GCError
+from groundedcoach.schema import REP_ROW_FIELDS
+from tests.fixtures.counting.synth import curl_sequence, feats_for
+
+# 期中 schema.py:42-46 的 18 欄（固定清單，不從程式讀）
+MIDTERM_18 = (
+    "rep", "exercise", "side", "t_start", "t_end", "counted", "reject_reason",
+    "min_elbow", "max_elbow", "shoulder_rise", "trunk_swing_deg", "body_line_deg",
+    "min_knee", "keypoint_conf", "view", "view_confidence", "visible_joints", "flags",
+)  # fmt: skip
+# 合約 C1 步驟 1 Session 在期中 10 鍵之後的新鍵（ROY-618 票面）
+SESSION_NEW_KEYS = {
+    "schema_version", "user_id", "created_at", "keyframes", "set_metrics", "metrics_meta",
+    "framing", "set_bounds", "series_ref", "media",
+}  # fmt: skip
+META_KEYS = ("key", "label", "unit", "description", "null_reason")
+
+TOY = """
+NAME = "toy_const"
+UNIT = "ratio"
+DESCRIPTION = "Always 1.0. Registry test metric."
+
+
+def compute(window, side, rules, plugin, view):
+    return 1.0
+"""
+
+
+def _metric_file(name: str, unit: str = "deg", body: str = "return 1.0") -> str:
+    return textwrap.dedent(f"""
+        NAME = "{name}"
+        UNIT = "{unit}"
+        DESCRIPTION = "Test metric {name}."
+
+
+        def compute(window, side, rules, plugin, view):
+            {body}
+        """)
+
+
+@pytest.fixture
+def curl_rules():
+    return load_exercise("bicep_curl", EXERCISES_DIR)
+
+
+@pytest.fixture
+def rep_dir(tmp_path, monkeypatch):
+    """每下指標只掃這個暫存資料夾。"""
+    d = tmp_path / "rep_metrics_tmp"
+    d.mkdir()
+    monkeypatch.setattr(rep_metrics, "METRIC_DIRS", [d])
+    return d
+
+
+@pytest.fixture
+def set_dir(tmp_path, monkeypatch):
+    d = tmp_path / "set_metrics_tmp"
+    d.mkdir()
+    monkeypatch.setattr(set_metrics, "SET_METRIC_DIRS", [d])
+    return d
+
+
+def _rows(rules, reps: int = 5, view: str = "34"):
+    rc = RepCounter(rules)
+    rows = []
+    for t, v in curl_sequence(reps, 30, 50, 170, 2.0):
+        ev = rc.update(t, v, "right", feats_for("bicep_curl", v))
+        if ev:
+            rows.append(build_rep_row(ev, rules, "bicep_curl", view, 0.8))
+    assert len(rows) == reps
+    return rows
+
+
+def _observe(rows, rules=None, **kw):
+    obs = SetMetricsObserver(rules, **kw)
+    for r in rows:
+        obs.on_rep(None, r)
+    return obs.finish()
+
+
+# ---- 驗收 1：加指標只加檔 ----
+
+
+def test_toy_metric_only_adds_a_file(rep_dir, set_dir, curl_rules):
+    (rep_dir / "toy.py").write_text(TOY, encoding="utf-8")
+    rows = _rows(curl_rules)
+    print("AC1 rep row metrics:", [r.to_dict()["metrics"] for r in rows])
+    assert all(r.to_dict()["metrics"] == {"toy_const": 1.0} for r in rows)
+    out = _observe(rows, curl_rules)
+    print("AC1 metrics_meta:", json.dumps(out["metrics_meta"]))
+    assert out["metrics_meta"] == [
+        {
+            "key": "toy_const",
+            "label": "toy_const",
+            "unit": "ratio",
+            "description": "Always 1.0. Registry test metric.",
+            "null_reason": None,
+        }
+    ]
+    assert out["set_metrics"] == {}
+
+
+# ---- 驗收 2：期中 18 欄不動；第 19 個是 metrics；沒有指標檔時 metrics 是空物件 ----
+
+
+def test_midterm_18_fields_unchanged_and_metrics_is_19th():
+    assert REP_ROW_FIELDS[:18] == MIDTERM_18
+    assert REP_ROW_FIELDS[18] == "metrics"
+
+
+def test_no_metric_files_gives_empty_metrics(rep_dir, set_dir, curl_rules):
+    rows = _rows(curl_rules, reps=2)
+    d = rows[0].to_dict()
+    assert tuple(d)[:18] == MIDTERM_18 and d["metrics"] == {}
+    assert _observe(rows, curl_rules) == {"set_metrics": {}, "metrics_meta": []}
+
+
+# ---- 驗收 3：會被擋的輸入 ----
+
+
+def test_duplicate_name_fails_at_startup_naming_both_files(rep_dir, curl_rules):
+    (rep_dir / "first.py").write_text(_metric_file("same_name"), encoding="utf-8")
+    (rep_dir / "second.py").write_text(_metric_file("same_name"), encoding="utf-8")
+    with pytest.raises(GCError) as e:
+        SetMetricsObserver(curl_rules)
+    print("AC3 duplicate:", e.value)
+    assert "same_name" in str(e.value)
+    assert "first.py" in str(e.value) and "second.py" in str(e.value)
+    with pytest.raises(GCError, match="first.py and .*second.py"):
+        _rows(curl_rules, reps=1)  # 不經過觀察者，第一下就報
+
+
+def test_unit_not_in_contract_fails_at_startup_naming_file(rep_dir, curl_rules):
+    (rep_dir / "bad_unit.py").write_text(_metric_file("wrist_cm", unit="cm"), encoding="utf-8")
+    with pytest.raises(GCError) as e:
+        SetMetricsObserver(curl_rules)
+    print("AC3 unit:", e.value)
+    assert "bad_unit.py" in str(e.value) and "'cm'" in str(e.value)
+
+
+def test_set_metric_name_clashing_with_rep_metric_fails(rep_dir, set_dir, curl_rules):
+    (rep_dir / "a.py").write_text(_metric_file("clash"), encoding="utf-8")
+    (set_dir / "b.py").write_text(
+        _metric_file("clash").replace("window, side, rules, plugin, view", "rows, rules"),
+        encoding="utf-8",
+    )
+    with pytest.raises(GCError, match=r"'clash'.*a\.py and .*b\.py"):
+        SetMetricsObserver(curl_rules)
+
+
+@pytest.mark.parametrize(
+    ("body", "want"),
+    [
+        ("NAME = 'x'\nUNIT = 'deg'\nDESCRIPTION = 'X.'\n", "missing compute"),
+        ("UNIT = 'deg'\nDESCRIPTION = 'X.'\ncompute = len\n", "missing NAME"),
+        ("NAME = 'Bad-Name'\nUNIT = 'deg'\nDESCRIPTION = 'X.'\ncompute = len\n", "NAME"),
+        ("NAME = 'x'\nUNIT = 'deg'\nDESCRIPTION = '中文說明'\ncompute = len\n", "English"),
+        ("import nope_not_a_module\n", "import failed"),
+        ("METRICS = ['not a Metric']\n", "list of Metric"),
+    ],
+)
+def test_broken_metric_file_fails_at_startup(rep_dir, curl_rules, body, want):
+    (rep_dir / "broken.py").write_text(body, encoding="utf-8")
+    with pytest.raises(GCError, match=want) as e:
+        SetMetricsObserver(curl_rules)
+    assert "broken.py" in str(e.value)
+
+
+def test_relative_to_must_name_a_computed_rep_metric(rep_dir, curl_rules):
+    (rep_dir / "rel.py").write_text(
+        "from groundedcoach.counting.rep_metrics import Metric\n"
+        "METRICS = [Metric(name='x_pct', unit='pct_of_first_rep', description='X.',"
+        " relative_to='nope')]\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(GCError, match="rel.py.*relative_to 'nope'"):
+        SetMetricsObserver(curl_rules)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "return 'fast'",  # 字串
+        "return float('nan')",  # NaN
+        "return float('inf')",
+        "return None",  # 沒帶原因
+        "return True",
+        "raise ZeroDivisionError('boom')",
+        "return (None, 'Not A Code!')",
+    ],
+)
+def test_bad_value_is_null_with_compute_error_and_rep_survives(rep_dir, set_dir, curl_rules, body):
+    (rep_dir / "toy.py").write_text(TOY, encoding="utf-8")
+    (rep_dir / "zz_bad.py").write_text(_metric_file("bad_metric", body=body), encoding="utf-8")
+    rows = _rows(curl_rules, reps=3)  # 每一下都還在
+    for r in rows:
+        assert r.to_dict()["metrics"] == {"toy_const": 1.0, "bad_metric": None}
+        assert r.counted is True
+    meta = {m["key"]: m for m in _observe(rows, curl_rules)["metrics_meta"]}
+    print(f"AC3 {body!r} ->", meta["bad_metric"])
+    assert meta["bad_metric"]["null_reason"] == "compute_error"
+    assert meta["toy_const"]["null_reason"] is None
+
+
+# ---- 驗收 4：CSV 把 metrics 展開成 metrics.<名>，pandas 讀得回來 ----
+
+
+def test_rows_to_csv_expands_metrics(tmp_path, curl_rules):
+    rows = _rows(curl_rules)
+    p = tmp_path / "t.csv"
+    rows_to_csv(rows, p)
+    df = pd.read_csv(p)
+    names = list(rows[0].metrics)
+    print("AC4 CSV columns:", list(df.columns))
+    assert list(df.columns) == list(MIDTERM_18) + [f"metrics.{k}" for k in names]
+    assert len(names) >= 7
+    assert df["counted"].tolist() == [True] * 5
+    assert df["visible_joints"][0] == "right_shoulder;right_elbow;right_wrist;right_hip"
+    for i, r in enumerate(rows):
+        for k, v in r.metrics.items():
+            got = df[f"metrics.{k}"][i]
+            assert (v is None and math.isnan(got)) or got == pytest.approx(v), k
+
+
+def test_rows_to_csv_without_metric_files(tmp_path, rep_dir, curl_rules):
+    p = tmp_path / "t.csv"
+    rows_to_csv(_rows(curl_rules, reps=2), p)
+    assert list(pd.read_csv(p).columns) == list(MIDTERM_18)
+
+
+# ---- 驗收 5：SetMetricsObserver.finish() 回 set_metrics 與 metrics_meta ----
+
+
+def test_observer_finish_keys_are_allowed_session_keys(curl_rules):
+    rows = _rows(curl_rules)
+    obs = SetMetricsObserver(curl_rules)
+    assert obs.on_frame(None, None) is None
+    for r in rows:
+        obs.on_rep(None, r)
+    out = obs.finish()
+    assert tuple(out) == ("set_metrics", "metrics_meta")
+    assert set(out) <= SESSION_NEW_KEYS
+    assert_no_image(out)
+    assert isinstance(out["metrics_meta"], list)
+    for m in out["metrics_meta"]:
+        assert tuple(m) == META_KEYS and m["unit"] in METRIC_UNITS
+    keys = [m["key"] for m in out["metrics_meta"]]
+    assert keys == list(rows[0].metrics) + list(out["set_metrics"])
+    assert set(out["set_metrics"]) == {"velocity_loss_pct", "mean_rep_sec"}
+    # 一份帶 metrics 與 set_metrics 的 session 片段（證據）
+    session = build_session(
+        session_id="d13-sample",
+        source={"type": "fixture", "path_or_url": "synth.mp4", "license": None},
+        exercise="bicep_curl",
+        model={},
+        rules=curl_rules,
+        counter_mode="hysteresis",
+        rows=rows,
+        poses_meta=None,
+        perf=None,
+    )
+    session.update(out)
+    assert_no_image(session)
+    print("AC5 session fragment:")
+    print(json.dumps({"reps": session["reps"][:1], **out}, indent=2))
+
+
+def test_default_registry_names_and_units():
+    rep = {m.name: m.unit for m in rep_metrics.registry()}
+    st = {m.name: m.unit for m in set_metrics.registry()}
+    assert rep == {
+        "rom_deg": "deg",
+        "rom_pct_of_first": "pct_of_first_rep",
+        "lr_diff_deg": "deg",
+        "tempo_concentric_sec": "sec",
+        "tempo_eccentric_sec": "sec",
+        "peak_velocity_deg_s": "deg_per_sec",
+        "peak_velocity_pct_of_first": "pct_of_first_rep",
+    }
+    assert st == {"velocity_loss_pct": "pct", "mean_rep_sec": "sec"}

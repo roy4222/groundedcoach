@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import csv
+import json
 import operator
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 
+from groundedcoach.counting import rep_metrics
 from groundedcoach.counting.features import EXERCISE_JOINTS, counter_feature
 from groundedcoach.counting.rules import ExerciseRules
 from groundedcoach.counting.state_machine import RepEvent
@@ -175,6 +178,9 @@ def build_rep_row(
             if m is not None and m >= conf_min:
                 visible_joints.append(f"{s}_{j}")
     is_curl = exercise == "bicep_curl"
+    # TODO(ROY-679)：D2c 合併後換成 exercises.load_plugin(exercise)
+    plugin = SimpleNamespace(CONCENTRIC="increasing" if exercise == "squat" else "decreasing")
+    metrics, reasons = rep_metrics.compute_rep_metrics(ev.window, ev.side, rules, plugin, view)
     return RepRow(
         rep=ev.rep_index,
         exercise=exercise,
@@ -194,6 +200,8 @@ def build_rep_row(
         view_confidence=view_conf,
         visible_joints=visible_joints,
         flags=flags,
+        metrics=metrics,
+        metric_reasons=reasons,
     )
 
 
@@ -204,17 +212,30 @@ def _r(v, nd: int = 3):
 def _cell(v) -> str:
     if v is None:
         return ""
-    if isinstance(v, list):
+    if isinstance(v, list) and not any(isinstance(x, dict | list) for x in v):
         return ";".join(str(x) for x in v)
+    if isinstance(v, dict | list):  # 物件型的欄：JSON
+        return json.dumps(v, ensure_ascii=False)
     return str(v)
+
+
+def _csv_columns(dicts: list[dict]) -> list[str]:
+    """REP_ROW_FIELDS，metrics 展開成 metrics.<名>（各列出現過的名字，照第一次出現的順序）。"""
+    names = list(dict.fromkeys(k for d in dicts for k in d["metrics"]))
+    cols: list[str] = []
+    for f in REP_ROW_FIELDS:
+        cols += [f"metrics.{k}" for k in names] if f == "metrics" else [f]
+    return cols
 
 
 def rows_to_csv(rows: list[RepRow], path: Path) -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    dicts = [row.to_dict() for row in rows]
+    cols = _csv_columns(dicts)
     with path.open("w", newline="", encoding="utf-8") as fh:
         wr = csv.writer(fh)
-        wr.writerow(REP_ROW_FIELDS)
-        for row in rows:
-            d = row.to_dict()
-            wr.writerow([_cell(d[k]) for k in REP_ROW_FIELDS])
+        wr.writerow(cols)
+        for d in dicts:
+            m = d["metrics"]
+            wr.writerow([_cell(m.get(c[8:]) if c.startswith("metrics.") else d[c]) for c in cols])

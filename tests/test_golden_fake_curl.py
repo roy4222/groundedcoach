@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 from groundedcoach.config import REPO_ROOT
+from groundedcoach.schema import REP_ROW_FIELDS
 from tests.test_pipeline import make_synthetic_video
 
 GOLDEN = REPO_ROOT / "tests" / "fixtures" / "golden" / "fake_curl_session.json"
@@ -30,5 +31,10 @@ def test_fake_curl_session_matches_golden(tmp_path: Path):
     assert r.returncode == 0, r.stderr
     got = json.loads(r.stdout)
     del got["session_id"], got["perf"]
+    # 基準檔只有期中 18 欄；D13 起每一下在後面多了新欄（metrics），先確認位置再拿掉，比那 18 欄
+    for r in got["reps"]:
+        assert list(r)[18:] == list(REP_ROW_FIELDS[18:])
+        for k in REP_ROW_FIELDS[18:]:
+            del r[k]
     assert got == json.loads(GOLDEN.read_text(encoding="utf-8"))
     assert list(got) == list(json.loads(GOLDEN.read_text(encoding="utf-8")))  # key 順序也一樣
