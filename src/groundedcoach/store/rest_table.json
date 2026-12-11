@@ -1,0 +1,97 @@
+{
+  "$comment": "D5a3（ROY-647）組間休息表。秒數＝（動作的基本秒數＋速度衰退加的秒數）× 使用者的休息倍率（policy.rest_multiplier），四捨五入到 round_to_sec，再夾在 bounds_sec 之間。每條都要有依據：value_status 是 source 時 source 一定要有網址；proposed（提案值）可以附上它參考的出處。source 的網址都要列在 sources，附原文。",
+  "sources": [
+    {
+      "url": "https://doi.org/10.1249/MSS.0b013e3181915670",
+      "pubmed": "https://pubmed.ncbi.nlm.nih.gov/19204579/",
+      "title": "American College of Sports Medicine position stand. Progression models in resistance training for healthy adults. Med Sci Sports Exerc. 2009;41(3):687-708.",
+      "quote": [
+        "For loading, it is recommended that loads corresponding to 1-12 RM be used in periodized fashion with emphasis on the 6-12 RM zone using 1- to 2-min rest periods between sets at a moderate velocity.",
+        "...with eventual emphasis on heavy loading (1-6 RM) using 3- to 5-min rest periods between sets...",
+        "For novice (untrained individuals with no RT experience or who have not trained for several years) training, it is recommended that loads correspond to a repetition range of an 8-12 repetition maximum (RM)."
+      ],
+      "accessed": "2026-12-11",
+      "read_from": "PubMed 摘要（NCBI E-utilities efetch，PMID 19204579）"
+    },
+    {
+      "url": "https://doi.org/10.1249/MSS.0b013e318213f880",
+      "pubmed": "https://pubmed.ncbi.nlm.nih.gov/21311352/",
+      "title": "Sánchez-Medina L, González-Badillo JJ. Velocity loss as an indicator of neuromuscular fatigue during resistance training. Med Sci Sports Exerc. 2011;43(9):1725-34.",
+      "quote": [
+        "The high correlations found between mechanical (velocity and countermovement jump height losses) and metabolic (lactate, ammonia) measures of fatigue support the validity of using velocity loss to objectively quantify neuromuscular fatigue during resistance training."
+      ],
+      "accessed": "2026-12-11",
+      "read_from": "PubMed 摘要（NCBI E-utilities efetch，PMID 21311352）"
+    }
+  ],
+  "round_to_sec": 5,
+  "bounds_sec": {
+    "min": 30,
+    "max": 300,
+    "value_status": "proposed",
+    "source": "https://doi.org/10.1249/MSS.0b013e3181915670",
+    "why": "上限 300 秒＝ACSM 大重量（1–6 RM）組間 3–5 分鐘的上緣；下限 30 秒是提案值。"
+  },
+  "velocity_loss": {
+    "valid_pct": [0, 100],
+    "steps": [
+      { "min_pct": 20, "add_sec": 15 },
+      { "min_pct": 30, "add_sec": 30 },
+      { "min_pct": 40, "add_sec": 45 }
+    ],
+    "value_status": "proposed",
+    "source": "https://doi.org/10.1249/MSS.0b013e318213f880",
+    "why": "組內速度掉越多、疲勞越大（Sánchez-Medina 2011 用速度衰退量化神經肌肉疲勞），所以多休息；從幾 % 開始加、加幾秒是提案值。不在 0–100% 的值當成沒有疲勞資料。"
+  },
+  "generic": {
+    "base_sec": 90,
+    "range_sec": [60, 120],
+    "value_status": "proposed",
+    "source": "https://doi.org/10.1249/MSS.0b013e3181915670",
+    "why": "沒有專用設定的動作：取 ACSM 6–12 RM 組間 1–2 分鐘的中間值。"
+  },
+  "exercises": {
+    "bicep_curl": {
+      "base_sec": 75,
+      "range_sec": [60, 120],
+      "value_status": "proposed",
+      "source": "https://doi.org/10.1249/MSS.0b013e3181915670",
+      "why": "單關節、小肌群，練在 8–12 RM：取 ACSM 1–2 分鐘範圍裡偏短的 75 秒（提案）。"
+    },
+    "lateral_raise": {
+      "base_sec": 75,
+      "range_sec": [60, 120],
+      "value_status": "proposed",
+      "source": "https://doi.org/10.1249/MSS.0b013e3181915670",
+      "why": "單關節、小肌群：同彎舉（提案）。"
+    },
+    "shoulder_press": {
+      "base_sec": 90,
+      "range_sec": [60, 120],
+      "value_status": "proposed",
+      "source": "https://doi.org/10.1249/MSS.0b013e3181915670",
+      "why": "多關節：取 ACSM 1–2 分鐘的中間值（提案）。"
+    },
+    "bent_over_row": {
+      "base_sec": 90,
+      "range_sec": [60, 120],
+      "value_status": "proposed",
+      "source": "https://doi.org/10.1249/MSS.0b013e3181915670",
+      "why": "多關節：取 ACSM 1–2 分鐘的中間值（提案）。"
+    },
+    "goblet_squat": {
+      "base_sec": 90,
+      "range_sec": [60, 120],
+      "value_status": "proposed",
+      "source": "https://doi.org/10.1249/MSS.0b013e3181915670",
+      "why": "多關節、大肌群：取 ACSM 1–2 分鐘的中間值（提案）。"
+    },
+    "squat": {
+      "base_sec": 90,
+      "range_sec": [60, 120],
+      "value_status": "proposed",
+      "source": "https://doi.org/10.1249/MSS.0b013e3181915670",
+      "why": "期中的深蹲外掛：同高腳杯深蹲（提案）。"
+    }
+  }
+}
