@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 from groundedcoach.errors import GCError
 from groundedcoach.schema import (
@@ -16,7 +16,10 @@ from groundedcoach.schema import (
 )
 
 COUNTER_MODES = ("hysteresis", "single_threshold")
-DIRECTIONS = ("down_then_up",)
+# down_then_up：角度先變小再變大（彎舉、深蹲）；up_then_down：先變大再變小（肩推、側平舉）
+DIRECTIONS = ("down_then_up", "up_then_down")
+# 依使用者程度給不同門檻：不做（門檻不因使用者而變），規則檔出現就擋
+LEVEL_KEYS = ("value_by_level", "for_level")
 
 
 @dataclass
@@ -32,11 +35,34 @@ def _missing(d: dict, keys: tuple[str, ...]) -> list[str]:
     return [k for k in keys if k not in d]
 
 
+def _is_num(x: Any) -> TypeGuard[float]:
+    return isinstance(x, int | float) and not isinstance(x, bool)
+
+
+def _level_paths(obj: Any, path: str = "") -> list[str]:
+    """obj 裡所有 LEVEL_KEYS 的位置（例 "form_checks[0].value_by_level"）。"""
+    found: list[str] = []
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            p = f"{path}.{k}" if path else str(k)
+            if k in LEVEL_KEYS:
+                found.append(p)
+            found += _level_paths(v, p)
+    elif isinstance(obj, list):
+        for i, v in enumerate(obj):
+            found += _level_paths(v, f"{path}[{i}]")
+    return found
+
+
 def validate_exercise(data: Any, where: str) -> list[str]:
-    """回傳問題清單（空＝合法）。多的 key 不擋。"""
+    """回傳問題清單（空＝合法）。多的 key 不擋；LEVEL_KEYS 例外（門檻不因使用者而變）。"""
     if not isinstance(data, dict):
         return [f"{where}: top level must be an object"]
     problems = [f"{where}: missing {k}" for k in _missing(data, EXERCISE_FILE_FIELDS)]
+    problems += [
+        f"{where}: {p} not allowed: thresholds are the same for every user (no per-level values)"
+        for p in _level_paths(data)
+    ]
     counter = data.get("counter")
     if isinstance(counter, dict):
         problems += [f"{where}: counter missing {k}" for k in _missing(counter, COUNTER_FIELDS)]
@@ -45,6 +71,17 @@ def validate_exercise(data: Any, where: str) -> list[str]:
         if "direction" in counter and counter["direction"] not in DIRECTIONS:
             problems.append(
                 f"{where}: counter.direction {counter['direction']!r} not in {DIRECTIONS}"
+            )
+        enter, exit_ = counter.get("enter_threshold"), counter.get("exit_threshold")
+        if (
+            counter.get("direction") == "up_then_down"
+            and _is_num(enter)
+            and _is_num(exit_)
+            and enter < exit_
+        ):
+            problems.append(
+                f"{where}: counter.direction up_then_down needs enter_threshold >= exit_threshold"
+                f" (got {enter} < {exit_}; enter is the top of the rep, exit the start)"
             )
     elif "counter" in data:
         problems.append(f"{where}: counter must be an object")
