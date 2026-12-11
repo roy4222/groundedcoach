@@ -1,0 +1,40 @@
+{
+  "$comment": "X16 精簡版報告 schema（v0）。合約 C1 步驟 2 的 report schema 還沒合併，先用這份；四段＝概況、最多 3 個要改的、1 個做得好的、下一組建議。休息秒數由程式填，不在這裡。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["overview", "fix", "good", "next_set"],
+  "properties": {
+    "overview": {"type": "string"},
+    "fix": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["rule_id", "reps", "text"],
+        "properties": {
+          "rule_id": {"type": "string"},
+          "reps": {"type": "array", "items": {"type": "integer"}},
+          "text": {"type": "string"}
+        }
+      }
+    },
+    "good": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rule_id", "text"],
+      "properties": {
+        "rule_id": {"type": ["string", "null"]},
+        "text": {"type": "string"}
+      }
+    },
+    "next_set": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["focus_rule_id", "text"],
+      "properties": {
+        "focus_rule_id": {"type": ["string", "null"]},
+        "text": {"type": "string"}
+      }
+    }
+  }
+}

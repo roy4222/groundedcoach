@@ -1,0 +1,155 @@
+{
+ "task": "report",
+ "config": "qwen_json",
+ "case": "bicep_old",
+ "i": 5,
+ "messages_sha256": "76a2811070cbb60a504bf7c2470efe98565c8f48a705da6f947dc5119f792568",
+ "request": {
+  "model": "qwen/qwen4-35b-a3b",
+  "response_format": {
+   "type": "json_schema",
+   "json_schema": {
+    "name": "report",
+    "strict": true,
+    "schema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "overview",
+      "fix",
+      "good",
+      "next_set"
+     ],
+     "properties": {
+      "overview": {
+       "type": "string"
+      },
+      "fix": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "rule_id",
+         "reps",
+         "text"
+        ],
+        "properties": {
+         "rule_id": {
+          "type": "string"
+         },
+         "reps": {
+          "type": "array",
+          "items": {
+           "type": "integer"
+          }
+         },
+         "text": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "good": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "rule_id",
+        "text"
+       ],
+       "properties": {
+        "rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      },
+      "next_set": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "focus_rule_id",
+        "text"
+       ],
+       "properties": {
+        "focus_rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "reasoning": {
+   "enabled": false
+  },
+  "provider": {
+   "require_parameters": true,
+   "data_collection": "deny"
+  },
+  "max_tokens": 1500,
+  "temperature": 0.2
+ },
+ "started_at": "2026-12-11T01:08:10+00:00",
+ "latency_s": 2.074,
+ "http_status": 200,
+ "response": {
+  "id": "gen-1796951290-AUsMJY3Y81oyAGBHeKGf",
+  "object": "chat.completion",
+  "created": 1796951290,
+  "model": "qwen/qwen4-35b-a3b",
+  "provider": "PrimeIntellect",
+  "system_fingerprint": "vllm-0.1.dev26393+gf247de72b-ed2441c0",
+  "service_tier": "priority",
+  "choices": [
+   {
+    "index": 0,
+    "logprobs": null,
+    "finish_reason": "stop",
+    "native_finish_reason": "stop",
+    "message": {
+     "role": "assistant",
+     "content": "{\n  \"overview\": \"You completed 9 counted reps over 12 seconds from a 3/4 side view, with one rep rejected for not reaching full range of motion. Most reps showed solid form, though trunk swing crept in on at least one rep.\",\n  \"fix\": [\n    {\n      \"rule_id\": \"trunk_swing\",\n      \"reps\": [2],\n      \"text\": \"Keep your body still; move only at the elbow — your torso swung 12° on rep 2.\"\n    },\n    {\n      \"rule_id\": \"elbow_flare\",\n      \"reps\": [],\n      \"text\": \"Keep your elbows tucked in — this rule could not be fully assessed from the current camera angle.\"\n    }\n  ],\n  \"good\": {\n    \"rule_id\": null,\n    \"text\": \"Your trunk stayed well controlled across most reps, with swing kept to 4° or less on reps 1 and 3.\"\n  },\n  \"next_set\": {\n    \"focus_rule_id\": \"trunk_swing\",\n    \"text\": \"Brace your core before each curl so your torso stays locked in place throughout the set.\"\n  }\n}",
+     "refusal": null,
+     "reasoning": null
+    }
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 1526,
+   "completion_tokens": 271,
+   "total_tokens": 1797,
+   "cost": 0.00037824,
+   "is_byok": false,
+   "prompt_tokens_details": {
+    "cached_tokens": 0,
+    "cache_write_tokens": 0,
+    "audio_tokens": 0,
+    "video_tokens": 0
+   },
+   "cost_details": {
+    "upstream_inference_cost": 0.00037824,
+    "upstream_inference_prompt_cost": 0.00018312,
+    "upstream_inference_completions_cost": 0.00019512
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 0,
+    "image_tokens": 0,
+    "audio_tokens": 0
+   }
+  }
+ },
+ "error": null
+}
