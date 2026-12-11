@@ -7,7 +7,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { z } from "zod";
-import { JobStatus, ProgressEventList } from "../src/job.ts";
 import { RepRow, Session } from "../src/session.ts";
 import { buildSchemaFile, formatIssues, loadConcepts, parse } from "../scripts/lib.ts";
 
@@ -85,18 +84,16 @@ function setAt(obj: any, path: (string | number)[], value: unknown) {
   return copy;
 }
 
-const GUARDED: [string, z.ZodType][] = [
-  ["session/bicep_curl.json", Session],
-  ["job/running_judge.json", JobStatus],
-  ["job/failed.json", JobStatus],
-  ["job/events.json", ProgressEventList],
-];
-
-test("無影像守門：範例檔裡任何一個字串換成 base64 影像或超過 2000 字都會被擋", () => {
-  for (const [rel, schema] of GUARDED) {
+test("無影像守門：每個概念的合法範例裡，任何一個字串換成 base64 影像或超過 2000 字都會被擋", async () => {
+  const guarded: [string, z.ZodType][] = [];
+  for (const c of await loadConcepts())
+    for (const [f, spec] of Object.entries(c.fixtures))
+      if (typeof spec === "string") guarded.push([`${c.name}/${f}`, c.schemas[spec] as z.ZodType]);
+  let total = 0;
+  for (const [rel, schema] of guarded) {
     const data = load(rel);
     const leaves = stringLeaves(data);
-    assert.ok(leaves.length > 5, `${rel} 字串太少`);
+    total += leaves.length;
     for (const leaf of leaves) {
       for (const bad of ["data:image/jpeg;base64,/9j/4AAQSkZJRg", "x".repeat(2001)]) {
         const r = parse(schema, setAt(data, leaf, bad));
@@ -104,6 +101,7 @@ test("無影像守門：範例檔裡任何一個字串換成 base64 影像或超
       }
     }
   }
+  assert.ok(guarded.length >= 8 && total > 100, `只掃到 ${guarded.length} 份、${total} 個字串`);
 });
 
 test("job 範例有四種：排隊中、問決策模型第 3 下／共 6 下、完成、某一步失敗", () => {

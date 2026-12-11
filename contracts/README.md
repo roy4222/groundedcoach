@@ -32,11 +32,11 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 | session | `contracts/schema/session.schema.json` | Session |
 | job_status | `contracts/schema/job.schema.json` | JobStatus |
 | event | `contracts/schema/job.schema.json` | ProgressEvent |
-| report | `contracts/schema/report.schema.json` | Report（步驟 2 加） |
-| judge_result | `contracts/schema/judge_result.schema.json` | JudgeResult（步驟 2 加） |
+| report | `contracts/schema/report.schema.json` | Report |
+| judge_result | `contracts/schema/judge_result.schema.json` | JudgeResult |
 | series | `contracts/schema/series.schema.json` | Series（步驟 3 加） |
 
-`validate` 也認 schema 名本身（例：`ProgressEventList`、`JobCreated`、`ErrorResponse`）。
+`validate` 也認 schema 名本身（例：`ProgressEventList`、`JobCreated`、`ErrorResponse`）。`$defs` 另外放了給別處單獨引用的子定義：`rep_row`、`keyframe`（session）、`sentence`、`check_row`（report）。
 
 ## 規則
 
@@ -65,6 +65,21 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 - 事件的 `kind`、`name`、`ok` 只有 `phase`＝mcp_call 有值，其他 phase 填 null。mcp_call 成功時 `state` 是 done，失敗是 failed。
 - `ms`：只有 end 與 mcp_call 有值。`error`：`state` 是 failed／timeout 才有。
 
+**Report**（`src/report.ts`）＝期中 coach 輸出 5 鍵＋`schema_version`、`session_id`、`user_id`、`exercise`、`trace`、`system1`、`removed`、`omitted`、`errors`、`meta`、`policy`、`sections`、`reps`。
+
+- `sections`：`overview`（概況句＋次數、視角、時長、取景）、`to_fix`（句子 id，最多 3 個，也不能超過 `policy.max_to_fix`）、`did_well`（句子 id 或 null）、`next_set`（句子 id、`focus_rule_id`、`rest_sec`、`rest_basis`）。段落指到的句子，`section` 要和段落一致。
+- 每句＝期中 7 鍵＋`section`、`check_ids`、`basis`、`keyframes`、`certainty`、`rank_reason`、`verifier`。form 類句子一定要有 `basis.rule` 或 `basis.model`。不是 verified 的句子要有 `reason_code`；rewritten 要留 `original_text`。
+- `reps[]`：筆數等於 `sections.overview.reps_counted`。每列 `check_id`＝`r<第幾下>:<rule_id>`，全報告不重複；句子的 `check_ids` 要指得到。`n_issues`＝outcome 是 fix 的列數；有 fix 才是 `status: fix`。
+- `system1`：沒帶 compare 時是 null；有的話 `text` 是 null 就要有 `error`。
+
+**JudgeResult**（`src/judge.ts`，匯出檔與範例目錄叫 `judge_result`）
+
+- `probabilities`：選項→機率（noul 的鍵是 `"true"`、`"false"`；score 的鍵是等級編號）。至少兩個選項，加總 1 ± 0.02。這是模型回傳的選項機率，沒有校準過。
+- `choice`：noul、choice 是選項字串，score 是數字。`confidence` 可以是 null（有的模型 score 題回 0）。
+- `verdict`：yes（≥0.7）、no（≤0.3）、uncertain、not_visible（不可判，`judgeable` 是 false）。0.7／0.3 是提案值、未校正。
+- `status` 不是 ok（timeout、unavailable）時，`choice`、`probabilities`、`verdict` 填 null，`judgeable` 是 false。
+- `used_frames`：用到的關鍵幀 id（session 的 `keyframes[].id`）。
+
 ## 端點
 
 | 方法 | 路徑 | 成功 | 回應 schema | 範例檔 |
@@ -75,6 +90,7 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 | GET | `/api/sessions/{session_id}` | 200 | Session | `session/bicep_curl.json` |
 | GET | `/api/sessions/{session_id}/keyframes/{keyframe_id}` | 200 | （JPEG） | — |
 | GET | `/api/sessions/{session_id}/video`（選配） | 200 | （影片） | — |
+| GET | `/api/sessions/{session_id}/report` | 200 | Report | `report/` 五份 |
 
 `POST /api/jobs` 的 multipart 欄位見 `src/job.ts` 的 `UPLOAD_FIELDS`。錯誤一律回 `{error:{code,message}}`（`ErrorResponse`）；錯誤碼與 HTTP 狀態碼的規則在 C1c。
 
@@ -83,6 +99,7 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 只加檔，不改腳本：
 
 1. `src/<概念>.ts` 匯出 `schemas`（名稱→Zod）、`contractNames`（`--schema` 名→schema 名）、`endpoints`、`fixtures`（範例檔→schema 名；壞檔寫 `{schema, expect}`，`expect` 是擋下原因一定要出現的字）。
+   概念名預設是檔名；要不同時另外匯出 `concept`（例：`judge.ts` 匯出 `concept = "judge_result"`）。
 2. 範例檔放 `fixtures/<概念>/`，壞檔放 `fixtures/<概念>/invalid/`。`fixtures/` 底下沒列進 `fixtures` 的檔，`check` 會報 FAIL。
 3. 跑 `export`，提交 `schema/<概念>.schema.json`。
 
