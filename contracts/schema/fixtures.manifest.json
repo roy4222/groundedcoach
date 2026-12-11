@@ -76,6 +76,12 @@
       "valid": true
     },
     {
+      "fixture": "fixtures/job/done_optional_failed.json",
+      "schema_file": "schema/job.schema.json",
+      "def": "JobStatus",
+      "valid": true
+    },
+    {
       "fixture": "fixtures/job/failed.json",
       "schema_file": "schema/job.schema.json",
       "def": "JobStatus",
@@ -130,7 +136,15 @@
       "schema_file": "schema/job.schema.json",
       "def": "JobStatus",
       "valid": false,
-      "expect": "done 時每一站都要是 done 或 skipped",
+      "expect": "$.stages[3].state: done 時不能有 running 或 pending 的站",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/job/invalid/done_with_pending_stage.json",
+      "schema_file": "schema/job.schema.json",
+      "def": "JobStatus",
+      "valid": false,
+      "expect": "$.stages[8].state: done 時不能有 running 或 pending 的站",
       "json_schema_blocks": false
     },
     {

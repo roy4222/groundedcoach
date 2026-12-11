@@ -118,3 +118,12 @@ test("api.md 的錯誤代碼表和 src/errors.ts 一樣（不漂移）", () => {
   assert.deepEqual(rows, Object.entries(ERROR_CODES).map(([k, v]) => [k, v.status]));
   for (const code of ["bad_request", "not_found"]) assert.ok(code in ERROR_CODES, `PM 12/11：${code} 要在表裡`);
 });
+
+test("自查補的守門：路徑參數的 % 跳脫壞掉回 400 不當掉；情境名是 toString 這類內建屬性時照常回範例", async () => {
+  const bad = await get("/api/users/%E0/profile");
+  assert.deepEqual([bad.status, ((await bad.json()) as any).error.code], [400, "bad_request"]);
+  for (const s of ["toString", "constructor", "__proto__"]) {
+    const r = await get(`/api/limits?scenario=${s}`);
+    assert.equal(r.status, 200, `scenario=${s}`);
+  }
+});

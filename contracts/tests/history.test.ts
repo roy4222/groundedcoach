@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { History } from "../src/history.ts";
-import { CLOUDFLARE_MAX_BYTES, Limits } from "../src/limits.ts";
+import { CLOUDFLARE_MAX_BYTES, Limits, MULTIPART_MARGIN_BYTES } from "../src/limits.ts";
 import { RestAdvice } from "../src/rest_advice.ts";
 import { DEMO_USERS } from "../src/user_profile.ts";
 import { WeeklyStats } from "../src/weekly_stats.ts";
@@ -92,4 +92,7 @@ test("上傳限制：mock 回 95 MB、60 秒；超過 Cloudflare 的 100 MB 就�
   assert.deepEqual([l.max_bytes, l.max_duration_sec], [95_000_000, 60]);
   assert.ok(l.max_bytes < CLOUDFLARE_MAX_BYTES);
   assert.equal(parse(Limits, { ...l, max_bytes: CLOUDFLARE_MAX_BYTES }).success, false);
+  // 檔案剛好卡在上限時，multipart 的表頭還要佔位：留 1 MB，貼著 100 MB 的值也要擋。
+  assert.equal(parse(Limits, { ...l, max_bytes: CLOUDFLARE_MAX_BYTES - 1 }).success, false);
+  assert.equal(parse(Limits, { ...l, max_bytes: CLOUDFLARE_MAX_BYTES - MULTIPART_MARGIN_BYTES }).success, true);
 });

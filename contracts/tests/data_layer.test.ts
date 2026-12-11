@@ -69,12 +69,25 @@ test("user_profile：三位示範使用者＋一份沒填背景的預設（新�
   assert.ok(formatIssues(parse(UserProfile, d).error!).some((x) => x.includes("is_default 時是預設值")));
 });
 
-test("身高、體重要大於 0（PM 12/11）；沒填可以是 null", () => {
+test("身高至少 50（PM 12/11，ROY-631）、體重要大於 0；沒填可以是 null", () => {
   const p = load("user_profile/demo_novice.json");
-  for (const [k, v] of [["height_cm", 0], ["weight_kg", 0], ["height_cm", -170], ["weight_kg", -1]] as const) {
-    assert.ok(formatIssues(parse(UserProfile, { ...p, [k]: v }).error!).some((x) => x.startsWith(`$.${k}: ${k} 要大於 0`)), `${k}=${v}`);
+  const cases = [["height_cm", 49, "height_cm 至少 50"], ["height_cm", 0, "height_cm 至少 50"], ["height_cm", -170, "height_cm 至少 50"],
+    ["weight_kg", 0, "weight_kg 要大於 0"], ["weight_kg", -1, "weight_kg 要大於 0"]] as const;
+  for (const [k, v, msg] of cases) {
+    const r = parse(UserProfile, { ...p, [k]: v });
+    assert.equal(r.success, false, `${k}=${v} 應該被擋`);
+    assert.ok(formatIssues(r.error!).some((x) => x.startsWith(`$.${k}: ${msg}`)), `${k}=${v}`);
   }
+  assert.equal(parse(UserProfile, { ...p, height_cm: 50 }).success, true);
   assert.equal(parse(UserProfile, { ...p, height_cm: null, weight_kg: null }).success, true);
+});
+
+test("動作目錄的拍攝提示不寫距離（PM 12/11，ROY-631）：只說哪些部位要入鏡", () => {
+  const DISTANCE = /steps? away|meters?|\bm\b|公尺|公分|幾步|兩三步|步遠|離.{0,3}步/;
+  for (const f of ["catalog/exercises.json", "catalog/one_exercise.json"])
+    for (const e of load(f).exercises)
+      for (const t of Object.values(e.camera?.tips ?? {}) as string[])
+        assert.doesNotMatch(t, DISTANCE, `${f} ${e.id}: ${t}`);
 });
 
 test("PUT 的 body（ProfileUpdate）只收使用者自己填的鍵", () => {
@@ -132,4 +145,18 @@ test("catalog：A 區塊的 5 個動作；彎舉可用、常見錯誤都對到�
   const bad = structuredClone(c);
   bad.exercises[0].camera = null;
   assert.ok(formatIssues(parse(Catalog, bad).error!).some((x) => x.includes("available 的動作要有 camera")));
+});
+
+test("standards 的 extra 也不能放圖片（ROY-618 的無影像守門）：巢狀字串換成 base64 影像或超過 2000 字都擋", () => {
+  const s = load("standards/bicep_curl.json");
+  assert.equal(parse(Standards, s).success, true);
+  const at = s.rules.findIndex((r: any) => r.extra && Object.keys(r.extra).length > 0);
+  assert.ok(at >= 0, "範例要有一條規則帶 extra，這條測試才有東西驗");
+  for (const bad of ["data:image/jpeg;base64,/9j/4AAQSkZJRg", "x".repeat(2001)]) {
+    for (const extra of [{ note: bad }, { or: [{ feature: bad, op: ">", value: 0.1 }] }]) {
+      const copy = structuredClone(s);
+      copy.rules[at].extra = extra;
+      assert.equal(parse(Standards, copy).success, false, `${JSON.stringify(extra).slice(0, 60)} 沒被擋`);
+    }
+  }
 });
