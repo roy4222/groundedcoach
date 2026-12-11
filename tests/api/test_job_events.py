@@ -22,6 +22,7 @@ from groundedcoach.api.jobs import (
 )
 from groundedcoach.api.run_log import EventRejected, RunLog
 from tests.agents.conftest import ServerProbe, make_server, station_source
+from tests.api import fake_report_store
 from tests.api.conftest import (
     LiveServer,
     contract_errors,
@@ -528,3 +529,22 @@ def test_end_event_with_image_is_dropped_but_done_job_passes_zod(
     assert zod_errors("ProgressEventList", events, tmp_path / "zod") == []
     log = (api_settings.runs_dir / "jobs" / f"{job_id}.events.jsonl").read_text("utf-8")
     assert "data:image" not in log
+
+
+def test_saved_report_user_id_is_the_uploader(api_settings, tiny_mp4, stations, tmp_path):
+    """站回的報告帶別人的 user_id（例：合約範例的 demo-user）：存下來的要換成上傳的人。"""
+    report = json.loads(
+        (api_settings.contracts_dir / "fixtures/report/all_verified.json").read_text("utf-8")
+    )
+    assert report["user_id"] != "demo"  # 前提：範例報告不是這個使用者的
+    stations("10_profile.py", 'await ctx.mcp.call_tool("slow_read", {"tag": "p"})')
+    stations("65_report.py", f"import json\nctx.report.update(json.loads({json.dumps(report)!r}))")
+    runner = OrchestratorRunner(stations_dir=stations.dir, open_mcp=_open_mcp(ServerProbe()))
+    with LiveServer(create_app(api_settings, runner=runner)) as srv:
+        job_id = post_job(srv.url, tiny_mp4).json()["job_id"]  # user_id=demo
+        final = poll_job(srv.url, job_id)[-1]
+        rep = httpx.get(f"{srv.url}/api/sessions/{final['session_id']}/report")
+    assert final["state"] == "done", final["error"]
+    assert rep.status_code == 200 and rep.json()["user_id"] == "demo"
+    if fake_report_store.is_active():  # 替身看得到存檔呼叫：參數和內容都是上傳的人
+        assert fake_report_store.calls == [("demo", final["session_id"])]
