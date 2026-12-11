@@ -23,7 +23,7 @@
       "op": "<",
       "value": 125,
       "message": {"zh": "把啞鈴推到頭頂上方，手臂伸直", "en": "Press the dumbbells all the way up overhead until your arms are straight"},
-      "required_joints": ["shoulder", "elbow"],
+      "required_joints": ["shoulder", "elbow", "hip"],
       "required_view": ["front", "side", "34"],
       "applicable_views": ["front", "side", "34"],
       "source": "https://www.acefitness.org/resources/everyone/exercise-library/45/seated-overhead-press/",

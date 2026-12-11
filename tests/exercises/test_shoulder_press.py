@@ -144,6 +144,19 @@ def press_pose(
     return kp
 
 
+def schedule(reps: int = 5, rep_sec: float = 2.5, pickup: bool = False) -> list[float]:
+    """press_set 每幀的推起進度 p（左手；reach、lag 之前）。"""
+    n_rest, n_rep = round(FPS), round(rep_sec * FPS)
+    ps = [0.0] * n_rest
+    for _ in range(reps):
+        ps += [(1 - math.cos(2 * math.pi * i / n_rep)) / 2 for i in range(n_rep)]
+    ps += [0.0] * (n_rest + 1)
+    if pickup:
+        lift = [-1.0 + i / n_rest for i in range(n_rest)]
+        ps = [-1.0] * n_rest + lift + ps + lift[::-1] + [-1.0] * n_rest
+    return ps
+
+
 def press_set(
     reps: int = 5,
     rep_sec: float = 2.5,
@@ -159,14 +172,7 @@ def press_set(
     lag > 1 ⇒ 右手落後（p 的 lag 次方）；reach < 1 ⇒ 只推到那個進度（reach_right 只管右手）；
     lean 隨 p 變大（推到頂時後仰最多）；pickup ⇒ 前後加「手垂著 → 拿到肩膀」的 1 秒。
     """
-    n_rest, n_rep = round(FPS), round(rep_sec * FPS)
-    ps = [0.0] * n_rest
-    for _ in range(reps):
-        ps += [(1 - math.cos(2 * math.pi * i / n_rep)) / 2 for i in range(n_rep)]
-    ps += [0.0] * (n_rest + 1)
-    if pickup:
-        lift = [-1.0 + i / n_rest for i in range(n_rest)]
-        ps = [-1.0] * n_rest + lift + ps + lift[::-1] + [-1.0] * n_rest
+    ps = schedule(reps, rep_sec, pickup)
     rr = reach if reach_right is None else reach_right
     out = []
     for k, p in enumerate(ps):
@@ -377,6 +383,49 @@ def test_elbows_that_never_pass_the_shoulders_are_not_counted():
     """手肘沒抬過肩膀（上臂不到 100 度）：沒有一下算數。"""
     _, rows = analyze(press_set(view="front", reach=0.1))
     assert not any(r.counted for r in rows)
+
+
+def test_both_arms_must_pass_the_shoulders():
+    """side_policy min：左手每下都推到頂、右手肘一直沒過肩膀 ⇒ 不算推起（best 會算 5 下）。"""
+    _, rows = analyze(press_set(view="front", reach_right=0.1))
+    assert not any(r.counted for r in rows)
+
+
+def test_lockout_still_seen_when_the_shoulders_narrow_at_the_top():
+    """真片正面推到頂時肩寬÷軀幹長只剩 0.53–0.71：縮到 0.55 仍算面對鏡頭，top_arm_raise 照算。"""
+    frames = press_set(view="front")
+    half = 0.55 * 0.5 * SCALE / 2  # 肩寬 0.55 個軀幹長（0.5 公尺）的一半，像素
+    for (_, kp), p in zip(frames, schedule(), strict=True):
+        if p > 0.3:  # 一下裡約六成的幀
+            kp[KP["left_shoulder"], 1] = (W / 2 + half) / W
+            kp[KP["right_shoulder"], 1] = (W / 2 - half) / W
+    events, rows = analyze(frames)
+    assert [r.counted for r in rows] == [True] * 5
+    assert all("no_lockout" not in r.flags for r in rows)
+    assert all(rep_feats(ev)["top_arm_raise"] > 150 for ev in events)
+
+
+def test_an_arm_seen_only_at_the_bottom_does_not_decide_lockout():
+    """右手肘只在放低時看得到（不到一半的幀）：不能拿它低處的上臂角判沒推到頂。"""
+    frames = press_set(view="front")
+    for (_, kp), p in zip(frames, schedule(), strict=True):
+        if p >= 0.3:
+            kp[KP["right_elbow"], 2] = 0.1
+    events, rows = analyze(frames)
+    assert [r.counted for r in rows] == [True] * 5
+    assert all("no_lockout" not in r.flags for r in rows)
+    assert all(rep_feats(ev)["top_arm_raise"] > 150 for ev in events)
+
+
+def test_uneven_arms_ignores_a_wrist_outside_the_frame():
+    """模型把出畫面的手腕放在 y < 0：那隻手腕的高度是猜的，左右差不算。"""
+    frames = press_set(view="front", lag=3.0)
+    for _, kp in frames:
+        kp[KP["right_wrist"], 0] = -0.02
+    events, rows = analyze(frames)
+    assert [r.counted for r in rows] == [True] * 5
+    assert all("uneven_arms" not in r.flags for r in rows)
+    assert all(rep_feats(ev)["wrist_level_diff_max"] is None for ev in events)
 
 
 def test_uneven_arms_from_the_front():
