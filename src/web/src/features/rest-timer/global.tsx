@@ -1,5 +1,5 @@
 import { X } from 'lucide-react'
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { matchPath, useLocation } from 'react-router'
 import type { z } from 'zod'
 import type { Catalog } from '@contracts/catalog'
@@ -97,10 +97,35 @@ const BUTTON =
 const PANEL =
   'fixed inset-x-(--gc-space-4) bottom-[calc(var(--gc-nav-height)+var(--gc-space-2))] z-20 mx-auto max-w-(--gc-content-max) rounded-(--gc-radius) border p-(--gc-space-3) shadow-lg md:bottom-(--gc-space-4)'
 
+/**
+ * 倒數面板浮在導覽列上方：頁面最後放一塊和面板一樣高（再加上面板離導覽列的距離）的空白，
+ * 捲到底時最後的內容（例：上傳鈕）在面板上方，不會被蓋住。
+ */
+function PanelSpace({ panel }: { panel: HTMLElement | null }) {
+  const [h, setH] = useState(0)
+  useLayoutEffect(() => {
+    if (!panel) return
+    const measure = () => setH(panel.offsetHeight)
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(panel)
+    return () => ro.disconnect()
+  }, [panel])
+  return (
+    <div
+      aria-hidden
+      data-testid="rest-panel-spacer"
+      style={{ '--rest-panel-h': `${h}px` } as CSSProperties}
+      className="h-[calc(var(--rest-panel-h)+var(--gc-space-2))] md:h-[calc(var(--rest-panel-h)+var(--gc-space-4))]"
+    />
+  )
+}
+
 export default function RestTimer() {
   const t = useStrings(strings)
   const state = useSyncExternalStore(timer.subscribe, timer.get)
   const [, setTick] = useState(0)
+  const [panel, setPanel] = useState<HTMLElement | null>(null)
   const location = useLocation()
   const queryExercise = new URLSearchParams(location.search).get('exercise')
   const running = state.phase === 'running'
@@ -178,44 +203,57 @@ export default function RestTimer() {
 
   if (state.phase === 'done')
     return (
-      <section
-        aria-label={t.region}
-        data-testid="rest-timer"
-        data-phase="done"
-        className={`${PANEL} border-(--gc-status-ok) bg-(--gc-status-ok-bg)`}
-      >
-        <div className="flex items-center gap-(--gc-space-2)">
-          <p role="alert" className="flex-1 text-(length:--gc-text-lg) font-bold text-(--gc-status-ok)">
-            {t.done}
-          </p>
-          {plus}
-          {close}
-        </div>
-      </section>
+      <>
+        <PanelSpace panel={panel} />
+        <section
+          ref={setPanel}
+          aria-label={t.region}
+          data-testid="rest-timer"
+          data-phase="done"
+          className={`${PANEL} border-(--gc-status-ok) bg-(--gc-status-ok-bg)`}
+        >
+          <div className="flex items-center gap-(--gc-space-2)">
+            <p role="alert" className="flex-1 text-(length:--gc-text-lg) font-bold text-(--gc-status-ok)">
+              {t.done}
+            </p>
+            {plus}
+            {close}
+          </div>
+        </section>
+      </>
     )
 
   const sec = timer.remaining()
   return (
-    <section aria-label={t.region} data-testid="rest-timer" data-phase="running" className={`${PANEL} border-(--gc-border) bg-(--gc-surface)`}>
-      <div className="flex items-center gap-(--gc-space-2)">
-        <div className="flex flex-1 flex-col">
-          <span className="text-(length:--gc-text-sm) text-(--gc-muted)">{t.resting}</span>
-          <span
-            role="timer"
-            aria-label={t.remaining}
-            data-testid="rest-remaining"
-            data-sec={sec}
-            className="font-mono text-[calc(var(--gc-text-2xl)*1.5)] font-bold leading-none tabular-nums"
-          >
-            {mmss(sec)}
-          </span>
+    <>
+      <PanelSpace panel={panel} />
+      <section
+        ref={setPanel}
+        aria-label={t.region}
+        data-testid="rest-timer"
+        data-phase="running"
+        className={`${PANEL} border-(--gc-border) bg-(--gc-surface)`}
+      >
+        <div className="flex items-center gap-(--gc-space-2)">
+          <div className="flex flex-1 flex-col">
+            <span className="text-(length:--gc-text-sm) text-(--gc-muted)">{t.resting}</span>
+            <span
+              role="timer"
+              aria-label={t.remaining}
+              data-testid="rest-remaining"
+              data-sec={sec}
+              className="font-mono text-[calc(var(--gc-text-2xl)*1.5)] font-bold leading-none tabular-nums"
+            >
+              {mmss(sec)}
+            </span>
+          </div>
+          <button type="button" className={BUTTON} aria-label={fill(t.minusLabel)} onClick={() => timer.adjust(-STEP_SEC)}>
+            {fill(t.minus)}
+          </button>
+          {plus}
+          {close}
         </div>
-        <button type="button" className={BUTTON} aria-label={fill(t.minusLabel)} onClick={() => timer.adjust(-STEP_SEC)}>
-          {fill(t.minus)}
-        </button>
-        {plus}
-        {close}
-      </div>
-    </section>
+      </section>
+    </>
   )
 }

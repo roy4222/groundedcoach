@@ -197,35 +197,55 @@ async function coveredByRest(page: Page): Promise<string[]> {
   })
 }
 
-test.describe('「開始休息」不蓋住可點的內容（390×844）', () => {
-  test.use({ viewport: { width: 390, height: 844 } })
+for (const viewport of [
+  { width: 390, height: 844 },
+  { width: 1280, height: 800 },
+]) {
+  const tag = `${viewport.width}x${viewport.height}`
+  test.describe(`「開始休息」不蓋住可點的內容 ${tag}`, () => {
+    test.use({ viewport })
 
-  test('上傳頁：捲到底看得到整個「上傳並分析」鈕，點得到', async ({ page, browser }, testInfo) => {
-    const assets = await ensureAssets(browser)
-    await page.goto('/upload')
-    await page.locator('input[type=file]').setInputFiles(assets.ok)
-    await page.getByRole('checkbox').check()
-    await expect(page.getByTestId('rest-start')).toBeVisible()
-    expect(await coveredByRest(page)).toEqual([])
-    const submit = page.getByRole('button', { name: 'Upload and analyze' })
-    const box = (await submit.boundingBox())!
-    expect(box.y + box.height).toBeLessThanOrEqual((await page.getByTestId('rest-start').boundingBox())!.y)
-    await page.screenshot({ path: testInfo.outputPath('rest-start-upload.png') })
-    // 真的點得到（被蓋住時 Playwright 會說別的元素接走了點擊）
-    await submit.click({ trial: true, timeout: 2000 })
-  })
+    test('上傳頁：捲到底看得到整個「上傳並分析」鈕，點得到；開始倒數後面板也不蓋住它', async ({ page, browser }, testInfo) => {
+      const assets = await ensureAssets(browser)
+      await page.goto('/upload')
+      await page.locator('input[type=file]').setInputFiles(assets.ok)
+      await page.getByRole('checkbox').check()
+      await expect(page.getByTestId('rest-start')).toBeVisible()
+      expect(await coveredByRest(page)).toEqual([])
+      const submit = page.getByRole('button', { name: 'Upload and analyze' })
+      const box = (await submit.boundingBox())!
+      expect(box.y + box.height).toBeLessThanOrEqual((await page.getByTestId('rest-start').boundingBox())!.y)
+      await page.screenshot({ path: testInfo.outputPath(`rest-start-upload-${tag}.png`) })
+      // 真的點得到（被蓋住時 Playwright 會說別的元素接走了點擊）
+      await submit.click({ trial: true, timeout: 2000 })
 
-  test('報告頁：每下的按鈕、圖、建議裡的連結都不被蓋住；捲到底也一樣', async ({ page }, testInfo) => {
-    await mockApi(page, makeData(), { video: true })
-    await openAnalysis(page)
-    await videoReady(page)
-    await expect(page.getByTestId('checklist')).toBeVisible()
-    await expect(page.getByTestId('rest-start')).toBeVisible()
-    await page.screenshot({ path: testInfo.outputPath('rest-start-report-top.png') })
-    expect(await coveredByRest(page)).toEqual([])
-    await page.screenshot({ path: testInfo.outputPath('rest-start-report-bottom.png') })
-    // 休息鈕本身照樣能按、按了開始倒數
-    await page.getByTestId('rest-start').click()
-    await expect(page.getByTestId('rest-timer')).toHaveAttribute('data-phase', 'running')
+      // 按「開始休息」：倒數面板浮在導覽列上方，捲到底時上傳鈕仍在它上方
+      await page.getByTestId('rest-start').click()
+      const panel = page.getByTestId('rest-timer')
+      await expect(panel).toHaveAttribute('data-phase', 'running')
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+      await expect
+        .poll(async () => {
+          const b = (await submit.boundingBox())!
+          return b.y + b.height - (await panel.boundingBox())!.y
+        })
+        .toBeLessThanOrEqual(0)
+      await page.screenshot({ path: testInfo.outputPath(`rest-running-upload-${tag}.png`) })
+      await submit.click({ trial: true, timeout: 2000 })
+    })
+
+    test('報告頁：每下的按鈕、圖、影片控制列、建議裡的連結都不被蓋住；捲到底也一樣', async ({ page }, testInfo) => {
+      await mockApi(page, makeData(), { video: true })
+      await openAnalysis(page)
+      await videoReady(page)
+      await expect(page.getByTestId('checklist')).toBeVisible()
+      await expect(page.getByTestId('rest-start')).toBeVisible()
+      await page.screenshot({ path: testInfo.outputPath(`rest-start-report-top-${tag}.png`) })
+      expect(await coveredByRest(page)).toEqual([])
+      await page.screenshot({ path: testInfo.outputPath(`rest-start-report-bottom-${tag}.png`) })
+      // 休息鈕本身照樣能按、按了開始倒數
+      await page.getByTestId('rest-start').click()
+      await expect(page.getByTestId('rest-timer')).toHaveAttribute('data-phase', 'running')
+    })
   })
-})
+}

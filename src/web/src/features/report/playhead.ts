@@ -58,6 +58,9 @@ export function createPlayhead(opts: { duration: number; reps: readonly Rep[]; s
   /** 影片的時間：暫停時用 currentTime（就是拖到的位置）；播放時用這一幀真正顯示的時間。 */
   const syncFromVideo = (mediaTime?: number) => {
     if (!video) return
+    // 還沒有中繼資料（剛接上，或換了來源被瀏覽器重設成 0 並發 timeupdate）：影片的時間還不算數，
+    // 播放頭留在原位，等 loadedmetadata 再把影片對過來
+    if (video.readyState === 0) return
     const t = !video.paused && mediaTime !== undefined ? mediaTime : video.currentTime
     set({ t, playing: !video.paused && !video.ended, rate: video.playbackRate })
   }
