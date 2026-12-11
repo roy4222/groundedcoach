@@ -1,6 +1,6 @@
-import { Euler, Group, Mesh, type MeshBasicMaterial, Object3D, Quaternion, Vector3 } from 'three';
+import { Euler, Group, Mesh, Object3D, Quaternion, Vector3 } from 'three';
 import { JOINT_NAMES, JOINT_PARENT, type JointName } from './joints';
-import { createToonMaterials, type PaletteKey, type ToonMaterials } from './materials';
+import { createToonMaterials, type PaletteKey } from './materials';
 import { addOutlineHull, createOutlineMaterial, type PartShape, shapeGeometry } from './outline';
 
 export interface Rig {
@@ -8,13 +8,6 @@ export interface Rig {
   root: Group;
   /** 關節表：每個名稱對應一個 Object3D，轉它就帶動下層的關節與身體部位。 */
   joints: Record<JointName, Object3D>;
-}
-
-export interface CreateRigOptions {
-  /** 卡通材質；不給就自己建一組。 */
-  materials?: ToonMaterials;
-  /** 描邊材質；不給就自己建一個。 */
-  outline?: MeshBasicMaterial;
 }
 
 /** 站姿（手垂在身側、掌心朝前）時，每個關節相對上一層關節的位置。整個人偶約 2.2 單位高。 */
@@ -41,6 +34,7 @@ const SIDES = [
   { sign: 1, prefix: 'left' },
   { sign: -1, prefix: 'right' },
 ] as const;
+type SidePrefix = (typeof SIDES)[number]['prefix'];
 
 const UP = new Vector3(0, 1, 0);
 /** 讓沿 y 軸的膠囊／圓柱改成沿 x 軸（左右）。 */
@@ -58,28 +52,30 @@ interface Placement {
   scale?: Vector3;
 }
 
-/** 掛身體部位的小工具：每個部位都是卡通材質的本體＋一個描邊殼。 */
-function partBuilder(materials: ToonMaterials, outline: MeshBasicMaterial) {
+/** 掛身體部位的小工具：每個部位都是卡通材質的本體＋一個描邊殼。整個人偶共用一組材質。 */
+function partBuilder() {
+  const materials = createToonMaterials();
+  const outline = createOutlineMaterial();
+
   const part = (
     joint: Object3D,
     name: string,
     shape: PartShape,
     color: PaletteKey,
     placement: Placement = {},
-  ): Mesh => {
+  ): void => {
     const mesh = new Mesh(shapeGeometry(shape), materials[color]);
     mesh.name = name;
     if (placement.position) mesh.position.copy(placement.position);
     if (placement.quaternion) mesh.quaternion.copy(placement.quaternion);
     else if (placement.rotation) mesh.quaternion.setFromEuler(placement.rotation);
     if (placement.scale) mesh.scale.copy(placement.scale);
-    joint.add(mesh);
     addOutlineHull(mesh, shape, outline);
-    return mesh;
+    joint.add(mesh);
   };
 
   /** 從關節拉到下一個關節的一節肢體（膠囊）。 */
-  const segment = (joint: Object3D, name: string, to: Vector3, radius: number) =>
+  const segment = (joint: Object3D, name: string, to: Vector3, radius: number): void =>
     part(joint, name, { kind: 'capsule', radius, height: to.length() }, 'limb', {
       position: to.clone().multiplyScalar(0.5),
       quaternion: new Quaternion().setFromUnitVectors(UP, to.clone().normalize()),
@@ -88,10 +84,10 @@ function partBuilder(materials: ToonMaterials, outline: MeshBasicMaterial) {
   return { part, segment };
 }
 
-type Part = ReturnType<typeof partBuilder>['part'];
+type Builder = ReturnType<typeof partBuilder>;
 
 /** 沒有臉的頭，加一條紅頭帶，後腦勺打結、垂兩條帶尾。 */
-function addHead(part: Part, head: Object3D) {
+function addHead({ part }: Builder, head: Object3D) {
   part(head, 'head', { kind: 'sphere', radius: HEAD_RADIUS }, 'body', { position: HEAD_CENTER });
   // 頭帶比頭的最大半徑再大一點，整圈都浮在頭皮外。
   const bandCenter = HEAD_CENTER.clone().add(new Vector3(0, 0.06, 0));
@@ -109,7 +105,7 @@ function addHead(part: Part, head: Object3D) {
 }
 
 /** 手掌與啞鈴：掌心朝前握住，握把沿左右方向，兩片黃色片子。 */
-function addHandWithDumbbell(part: Part, wrist: Object3D, prefix: 'left' | 'right') {
+function addHandWithDumbbell({ part }: Builder, wrist: Object3D, prefix: SidePrefix) {
   const grip = new Vector3(0, -0.05, 0);
   part(wrist, `${prefix}_hand`, { kind: 'sphere', radius: 0.075 }, 'limb', { position: grip });
   part(wrist, `${prefix}_dumbbell_handle`, { kind: 'cylinder', radius: 0.024, height: 0.24 }, 'handle', {
@@ -124,8 +120,8 @@ function addHandWithDumbbell(part: Part, wrist: Object3D, prefix: 'left' | 'righ
   }
 }
 
-function addBody(joints: Record<JointName, Object3D>, materials: ToonMaterials, outline: MeshBasicMaterial) {
-  const { part, segment } = partBuilder(materials, outline);
+function addBody(joints: Record<JointName, Object3D>, builder: Builder) {
+  const { part, segment } = builder;
 
   // 軀幹是一整塊前後壓扁的灰色膠囊（像連帽衣），掛在 spine：彎腰時整塊一起動。
   // 分成好幾節會在接縫冒出描邊，看起來像毛毛蟲。
@@ -138,12 +134,12 @@ function addBody(joints: Record<JointName, Object3D>, materials: ToonMaterials, 
     position: new Vector3(0, -0.07, 0),
     rotation: ALONG_X,
   });
-  addHead(part, joints.head);
+  addHead(builder, joints.head);
 
   for (const { prefix } of SIDES) {
     segment(joints[`${prefix}_shoulder`], `${prefix}_upper_arm`, REST_OFFSET[`${prefix}_elbow`], 0.062);
     segment(joints[`${prefix}_elbow`], `${prefix}_forearm`, REST_OFFSET[`${prefix}_wrist`], 0.056);
-    addHandWithDumbbell(part, joints[`${prefix}_wrist`], prefix);
+    addHandWithDumbbell(builder, joints[`${prefix}_wrist`], prefix);
     segment(joints[`${prefix}_hip`], `${prefix}_thigh`, REST_OFFSET[`${prefix}_knee`], 0.072);
     segment(joints[`${prefix}_knee`], `${prefix}_shin`, REST_OFFSET[`${prefix}_ankle`], 0.064);
     // 腳掌朝前；腳踝離地 0.065、腳掌半徑 0.065，腳底剛好落在 y = 0（小腿半徑較小，不會穿出地面）。
@@ -155,7 +151,7 @@ function addBody(joints: Record<JointName, Object3D>, materials: ToonMaterials, 
 }
 
 /** 建一個站著、兩手各拿一個啞鈴的 Q 版人偶。 */
-export function createRig(options: CreateRigOptions = {}): Rig {
+export function createRig(): Rig {
   const root = new Group();
   root.name = 'figure';
   const joints = {} as Record<JointName, Object3D>;
@@ -168,10 +164,6 @@ export function createRig(options: CreateRigOptions = {}): Rig {
     (parentName === null ? root : joints[parentName]).add(joint);
     joints[name] = joint;
   }
-  addBody(
-    joints,
-    options.materials ?? createToonMaterials(),
-    options.outline ?? createOutlineMaterial(),
-  );
+  addBody(joints, partBuilder());
   return { root, joints };
 }

@@ -49,6 +49,12 @@ function boundingRadius(mesh: Mesh): number {
   return mesh.geometry.boundingSphere?.radius ?? 0;
 }
 
+/** 只算網格自己的幾何（不含子物件，例如描邊殼）在世界座標的外框。 */
+function ownWorldBox(mesh: Mesh): Box3 {
+  mesh.geometry.computeBoundingBox();
+  return new Box3().copy(mesh.geometry.boundingBox ?? new Box3()).applyMatrix4(mesh.matrixWorld);
+}
+
 function worldCenter(obj: Object3D): Vector3 {
   obj.updateWorldMatrix(true, true);
   const box = new Box3().setFromObject(obj);
@@ -61,7 +67,7 @@ describe('createRig 的身體部位與描邊', () => {
     const { root } = createRig();
     root.updateMatrixWorld(true);
     const body = new Box3();
-    for (const fill of meshesOf(root).fills) body.expandByObject(fill);
+    for (const fill of meshesOf(root).fills) body.union(ownWorldBox(fill));
     expect(body.min.y).toBeCloseTo(0, 3);
   });
 
@@ -81,19 +87,15 @@ describe('createRig 的身體部位與描邊', () => {
     expect(right1.distanceTo(right0)).toBeLessThan(1e-9);
   });
 
-  it('每個部位旁邊都有描邊殼：同型幾何、比本體大一點、只畫背面、黑色', () => {
+  it('每個部位都有描邊殼：同一個位置、同型幾何、比本體大一點、只畫背面、黑色', () => {
     const { root } = createRig();
+    root.updateMatrixWorld(true);
     const { fills, hulls } = meshesOf(root);
     expect(fills.length).toBeGreaterThan(0);
     expect(hulls).toHaveLength(fills.length);
     for (const fill of fills) {
-      const hull = fill.parent?.children.find(
-        (obj): obj is Mesh =>
-          obj instanceof Mesh &&
-          (obj.material as Material).side === BackSide &&
-          obj.geometry.type === fill.geometry.type &&
-          obj.position.equals(fill.position) &&
-          obj.quaternion.equals(fill.quaternion),
+      const hull = hulls.find(
+        (h) => h.geometry.type === fill.geometry.type && h.matrixWorld.equals(fill.matrixWorld),
       );
       expect(hull, `${fill.name} 沒有描邊殼`).toBeDefined();
       if (!hull) continue;

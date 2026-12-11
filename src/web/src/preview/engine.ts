@@ -5,6 +5,7 @@ import {
   Color,
   DirectionalLight,
   type Material,
+  MathUtils,
   Mesh,
   MeshBasicMaterial,
   OrthographicCamera,
@@ -23,12 +24,13 @@ export interface PreviewEngineOptions {
   yaw?: number;
 }
 
-export const BACKGROUND_COLOR = 0xf1f0ec;
+/** 跟 preview-dev.html 的頁面底色一致，第一張畫好前不會閃。 */
+const BACKGROUND_COLOR = 0xf1f0ec;
 const MAX_PIXEL_RATIO = 2;
 const DEFAULT_SPIN_SPEED = 0.35;
 const DEFAULT_YAW = -0.6;
 /** 鏡頭仰角：從斜上方約 30 度往下看。 */
-const CAMERA_ELEVATION = (30 * Math.PI) / 180;
+const CAMERA_ELEVATION = MathUtils.degToRad(30);
 const LOOK_AT = new Vector3(0, 1.0, 0);
 /** 畫面至少要看得到的世界範圍（高、寬），人偶連啞鈴約 2.2 高、1 寬。 */
 const VIEW_HEIGHT = 2.75;
@@ -78,6 +80,8 @@ export class PreviewEngine {
     if (this.renderer) throw new Error('PreviewEngine 已經 mount 過了');
     this.renderer = new WebGLRenderer({ canvas, antialias: true });
     this.timer.connect(canvas.ownerDocument);
+    // Timer 從建構時開始計時；不歸零的話，晚一點才 mount 會讓第一幀轉一大下。
+    this.timer.reset();
     this.resize();
     this.renderer.setAnimationLoop((timestamp) => this.frame(timestamp));
   }

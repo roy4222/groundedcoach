@@ -9,8 +9,8 @@ import {
 } from 'three';
 
 /** 描邊粗細（世界單位）。人偶約 2.2 單位高，480 px 畫面上約 5 px、240 px 上約 2.5 px。 */
-export const OUTLINE_WIDTH = 0.03;
-export const OUTLINE_COLOR = 0x141414;
+const OUTLINE_WIDTH = 0.03;
+const OUTLINE_COLOR = 0x141414;
 
 /**
  * 身體部位的形狀。用參數描述而不是直接給幾何，描邊才能用「同型幾何、半徑加一點」重做一份。
@@ -45,20 +45,11 @@ export function createOutlineMaterial(): MeshBasicMaterial {
 }
 
 /**
- * 反轉外殼描邊：在本體旁邊放一個同型、外擴 width 的殼，只畫背面。
- * 殼的正面被剔除，只剩本體輪廓外的一圈黑邊看得見。
+ * 反轉外殼描邊：給本體加一個同型、外擴 OUTLINE_WIDTH 的殼，只畫背面。
+ * 殼是本體的子物件，跟著本體移動；殼的正面被剔除，只剩本體輪廓外的一圈黑邊看得見。
  */
-export function addOutlineHull(
-  fill: Mesh,
-  shape: PartShape,
-  material: MeshBasicMaterial,
-  width = OUTLINE_WIDTH,
-): Mesh {
-  const hull = new Mesh(shapeGeometry(shape, width), material);
+export function addOutlineHull(fill: Mesh, shape: PartShape, material: MeshBasicMaterial): void {
+  const hull = new Mesh(shapeGeometry(shape, OUTLINE_WIDTH), material);
   hull.name = `${fill.name}_outline`;
-  hull.position.copy(fill.position);
-  hull.quaternion.copy(fill.quaternion);
-  hull.scale.copy(fill.scale);
-  fill.parent?.add(hull);
-  return hull;
+  fill.add(hull);
 }

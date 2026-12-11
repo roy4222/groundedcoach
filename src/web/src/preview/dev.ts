@@ -2,6 +2,7 @@
  * preview-dev.html 的進入點：只給開發和截圖用，不進正式頁面。
  * 網址參數：`?spin=0` 不轉、`?yaw=30` 起始朝向（度）。
  */
+import { MathUtils } from 'three';
 import { PreviewEngine } from './engine';
 
 function numberParam(params: URLSearchParams, key: string): number | undefined {
@@ -18,7 +19,7 @@ const params = new URLSearchParams(window.location.search);
 const yawDegrees = numberParam(params, 'yaw');
 const engine = new PreviewEngine({
   spinSpeed: numberParam(params, 'spin'),
-  yaw: yawDegrees === undefined ? undefined : (yawDegrees * Math.PI) / 180,
+  yaw: yawDegrees === undefined ? undefined : MathUtils.degToRad(yawDegrees),
 });
 engine.mount(canvas);
 
