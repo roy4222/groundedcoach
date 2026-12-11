@@ -3,7 +3,7 @@
 > How to rerun: [README.md](README.md) (Traditional Chinese). Why each question is worded the way it is: `docs/standards/bicep_curl.md`.
 
 **Status: not run yet.** The question bank (`questions_version` 1.0.0) and `run.py` are in place and tested offline with a fake model.
-No real model has been asked, and nobody has reviewed any rep. Nothing below counts as evidence until the Numbers section is filled from a real run.
+No real model has been asked, and nobody has reviewed any rep. Nothing below counts as evidence until Numbers is filled from a real run.
 
 ## Question
 
@@ -11,33 +11,47 @@ For each bicep curl question in `src/groundedcoach/exercises/bicep_curl/question
 Which wordings produce unreasonable or unstable answers, and what did we change?
 
 Pass: at least 20 reps reviewed, one row per rep, with the reviewer named; every question's answer distribution reported; every rep marked 不合理 listed with the model's answer.
-Out of scope: comparing the three models and calibrating thresholds (X1b), lowering speed (no question; the rule `eccentric_fast` handles it).
+This feeds the Form Judge (ROY-606/607) and the Verifier cross-check (ROY-683). Out of scope: comparing the three models and calibrating thresholds (X1b), lowering speed (no question; the rule `eccentric_fast` handles it).
 
 ## Setup
 
 | Item | Value |
 |---|---|
+| machine | TBD |
+| network | TBD |
+| versions | TBD (OS, Python, pose model used by `gc analyze`, model id returned by the provider) |
+| date | TBD |
+| commit | TBD |
 | questions | `bicep_curl` `questions_version` 1.0.0: `whole_body_in_frame`, `arm_visible`, `upper_arm_swing`, `torso_swing`, `top_range`, `elbow_flare` |
 | frames per rep | 3 keyframes from ROY-656 (`bottom`, `mid`, `top`), sent in time order |
-| reps | 3 per video, spread out, skipping the first and last counted reps |
-| videos | 5 CC BY bicep curl videos from `docs/standards/SOURCES.md` + 2 private videos from Boss (text results only, no frames) |
+| reps | 3 per video, spread out, skipping the first and last counted reps when there are enough |
 | model | main model, provisionally `google/gemini-decision-1` (ROY-599, 2026-12-10), through the Form Judge provider (ROY-606 interface, ROY-607 OpenRouter) |
-| thresholds | Form Judge defaults: chosen option ≥ 0.7 counts; otherwise `cannot_tell`. Proposed values, not calibrated |
-| machine, date, commit | TBD |
-| command | TBD (see README.md) |
+| thresholds | Form Judge defaults: chosen option ≥ 0.7 counts, otherwise `cannot_tell`. Proposed values, not calibrated |
 | reviewer | TBD (name a person; an AI reviewer must be labelled as such) |
 
-Not run on 2026-12-11 because the machine used for this ticket (fenris-isaac) has no test videos and no OpenRouter key, and ROY-606, ROY-607 and ROY-656 were not merged yet.
+Command(s) used, copied exactly:
+
+```bash
+TBD
+```
+
+Inputs: the 5 CC BY bicep curl videos listed in `docs/standards/SOURCES.md` (thumbnails allowed here, with attribution) and Boss's 2 videos (2026-10-30 self-recorded, 2026-12-10 side close-up; text results only, named `private1`, `private2`). No video is committed.
+
+Not run on 2026-12-11: the machine used for this ticket has no test videos and no OpenRouter key, and ROY-606, ROY-607 and ROY-656 were not merged yet.
 
 ## Numbers
 
 TBD. Paste the tables from `run.py summarize` (`summary-<run>.md`) here:
 
-1. Answer distribution per question (verdicts, top choice with mean probability, human marks).
-2. Per-rep record (at least 20 rows).
-3. Reps marked 不合理, with CC BY thumbnails from `frames/` and their attribution; private videos as text only.
+| Table | Value |
+|---|---|
+| Answer distribution per question (verdicts, top choice with mean probability, human marks) | TBD |
+| Per-rep record (at least 20 rows) | TBD |
+| Reps marked 不合理, with CC BY thumbnails from `frames/` and attribution | TBD |
 
-## Wording changes
+Raw files: TBD (`answers.jsonl`, `review-<run>.csv`, `summary-<run>.md` from the run's output folder).
+
+### Wording changes
 
 Before the first real run, from the ticket draft to 1.0.0 (details and reasons: `docs/standards/bicep_curl.md`, section 措辭怎麼來的):
 
@@ -54,4 +68,4 @@ After the real run: TBD (before / after text, and the answer distribution of bot
 
 ## Conclusion
 
-TBD.
+TBD. Nothing has been measured yet.
