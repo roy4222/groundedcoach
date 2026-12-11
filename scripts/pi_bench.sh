@@ -24,14 +24,22 @@
 # GC_BENCH_COOLDOWN：兩次 analyze 之間停幾秒（預設 0；量整張表時讓溫度回落）。
 # 沒有 vcgencmd 溫度欄寫 TBD；沒有 /proc（Mac）CPU、記憶體寫 TBD；spinning 欄固定 0
 # （make_session_options 固定關 spinning，可用 `gc analyze --print-ort-config` 對）。
-# 結束碼：0 全部跑完；1 某次 analyze 失敗；2 參數或設定錯。
+# --soak-min M（連跑，驗收第 7 條第三張表）：不跑 analyze；後端要先用 deploy/pi/start.sh 起好，
+#   經本機 API 反覆上傳第一支影片（一次一支，跑滿 M 分鐘、最後一支跑完才停），每 GC_SOAK_INTERVAL
+#   秒（預設 30）記溫度、get_throttled、後端程序樹的 CPU／記憶體。後端與模型用後端自己的設定，所以
+#   不能和 --backends／--cores 一起給。網址 GC_SOAK_URL（預設 http://127.0.0.1:<run/gc-backend.state
+#   的 port，否則 GC_API_PORT 或 8080>），pid 讀 <部署根>/run/gc-backend.pid；後端要示範碼時放
+#   GC_BENCH_API_KEY（不印、不寫檔）。輸出 <ts>.soak.csv、<ts>.soak_jobs.csv、<ts>.soak.vcgencmd.txt、
+#   <ts>.videos.txt。上傳的影片和報告留在後端的 runs／data 底下（不刪）。
+# 結束碼：0 全部跑完（連跑：跑滿且每支都 done）；1 某次 analyze／上傳失敗；2 參數或設定錯（連跑：
+#   後端沒起來）。
 set -u
 cd "$(dirname "$0")/.." || exit 2
 
-VIDEOS=""; DRY=0; EXERCISE=""; MAXFPS=30; BACKENDS=""; CORES=""
+VIDEOS=""; DRY=0; EXERCISE=""; MAXFPS=30; BACKENDS=""; CORES=""; SOAK_MIN=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --videos|--exercise|--backends|--cores)
+    --videos|--exercise|--backends|--cores|--soak-min)
       opt="$1"; val=""
       # 下一個是別的選項（或沒有）⇒ 這個選項的值是空的，不吃掉下一個參數
       if [ $# -ge 2 ] && [ "${2#--}" = "$2" ]; then val="$2"; shift 2; else shift 1; fi
@@ -40,6 +48,7 @@ while [ $# -gt 0 ]; do
         --exercise) EXERCISE="$val" ;;
         --backends) BACKENDS="$val" ;;
         --cores) CORES="$val" ;;
+        --soak-min) SOAK_MIN="$val"; [ -n "$val" ] || SOAK_MIN="missing" ;;
       esac ;;
     --dry-run) DRY=1; shift ;;
     *) echo "pi_bench: 未知參數 $1" >&2; exit 2 ;;
@@ -63,6 +72,13 @@ for c in "${CORE_LIST[@]}"; do
     *[!0-9]*|0*) echo "pi_bench: --cores 要正整數，收到 $c" >&2; exit 2 ;;
   esac
 done
+
+if [ -n "$SOAK_MIN" ]; then
+  [[ "$SOAK_MIN" =~ ^[0-9]+([.][0-9]+)?$ ]] && [[ "$SOAK_MIN" =~ [1-9] ]] \
+    || { echo "pi_bench: --soak-min 要大於 0 的分鐘數，收到 $SOAK_MIN" >&2; exit 2; }
+  [ -z "$BACKENDS$CORES" ] \
+    || { echo "pi_bench: --soak-min 用後端自己的設定，不能和 --backends／--cores 一起給" >&2; exit 2; }
+fi
 
 DEPLOY_ROOT="${GC_DEPLOY_ROOT:-$HOME/fitness_coach/gc-final}"
 if [ -z "$VIDEOS" ]; then
@@ -123,6 +139,20 @@ has_label() { [[ "$1" =~ ^[A-Za-z0-9_.-]+= ]]; }
 label_of() { if has_label "$1"; then echo "${1%%=*}"; else basename "$1"; fi; }
 path_of() { if has_label "$1"; then echo "${1#*=}"; else echo "$1"; fi; }
 
+# 連跑的部署根（run/ 底下有後端的 pid 與 port）：明寫的 GC_DEPLOY_ROOT → app/ 的上一層 → 預設
+SOAK_ROOT="${GC_DEPLOY_ROOT:-${ROOT_ABS:-$DEPLOY_ROOT}}"
+soak_url() {
+  local port=""
+  [ -f "$SOAK_ROOT/run/gc-backend.state" ] && port="$(sed -n 's/^port=//p' "$SOAK_ROOT/run/gc-backend.state" | head -n 1)"
+  printf '%s' "${GC_SOAK_URL:-http://127.0.0.1:${port:-${GC_API_PORT:-8080}}}"
+}
+
+if [ "$DRY" = 1 ] && [ -n "$SOAK_MIN" ]; then
+  echo "# dry-run：只印指令（連跑）"
+  echo "$PY -m groundedcoach.eval.pi_probe soak --url $(soak_url) --video <$(label_of "${VIDEOS%%,*}")> --exercise <動作> --minutes $SOAK_MIN --interval ${GC_SOAK_INTERVAL:-30} --pid <run/gc-backend.pid>"
+  echo "→ $RUNS/pi_bench/<ts>.soak.csv、<ts>.soak_jobs.csv、<ts>.soak.vcgencmd.txt"
+  exit 0
+fi
 if [ "$DRY" = 1 ]; then
   echo "# dry-run：只印指令"
   echo "$PY -m groundedcoach.eval.pi_probe temp   # 前後各一次（無 vcgencmd 印 TBD）"
@@ -145,6 +175,44 @@ fi
 
 OUT_DIR="$RUNS/pi_bench"; mkdir -p "$OUT_DIR" || exit 1
 TS="$(date +%Y%m%dT%H%M%S)"
+
+# guess_exercise <相對路徑>：--exercise → 上一層資料夾名 → 檔名第一個 _ 前的字 → squat
+guess_exercise() {
+  local d f
+  if [ -n "$EXERCISE" ]; then echo "$EXERCISE"; return 0; fi
+  d="$(basename "$(dirname "$1")")"
+  f="$(basename "$1")"; f="${f%%_*}"
+  if [ -f "$EX_DIR/$d/rules.json" ]; then echo "$d"
+  elif [ -f "$EX_DIR/$f/rules.json" ]; then echo "$f"
+  else echo "squat"; echo "pi_bench: 推不出動作，用 squat（只量 FPS）" >&2; fi
+}
+video_path() {
+  local rel; rel="$(path_of "$1")"
+  case "$rel" in /*) ;; *) [ -n "$VIDEO_DIR" ] && rel="$VIDEO_DIR/$rel" ;; esac
+  printf '%s' "$rel"
+}
+
+if [ -n "$SOAK_MIN" ]; then
+  v="${LIST[0]}"; label="$(label_of "$v")"; path="$(video_path "$v")"
+  [ ${#LIST[@]} -gt 1 ] && echo "pi_bench: 連跑只用第一支影片（代稱 ${label}）" >&2
+  [ -f "$path" ] || { echo "pi_bench: 找不到影片（代稱 ${label}）" >&2; exit 2; }
+  VINFO="$OUT_DIR/$TS.videos.txt"
+  $PY -m groundedcoach.eval.pi_probe video-info "$path" --label "$label" > "$VINFO" || exit 1
+  ex="$(guess_exercise "$(path_of "$v")")"
+  pid=""; [ -f "$SOAK_ROOT/run/gc-backend.pid" ] && pid="$(head -n 1 "$SOAK_ROOT/run/gc-backend.pid")"
+  case "$pid" in ''|*[!0-9]*) pid=""; echo "pi_bench: 找不到後端 pid（${SOAK_ROOT##*/}/run/gc-backend.pid），CPU／記憶體寫 TBD" >&2 ;; esac
+  echo "soak: video=$label exercise=$ex minutes=$SOAK_MIN interval=${GC_SOAK_INTERVAL:-30} url=$(soak_url)"
+  $PY -m groundedcoach.eval.pi_probe soak --url "$(soak_url)" --video "$path" --exercise "$ex" \
+    --minutes "$SOAK_MIN" --interval "${GC_SOAK_INTERVAL:-30}" ${pid:+--pid "$pid"} \
+    --samples "$OUT_DIR/$TS.soak.csv" --jobs "$OUT_DIR/$TS.soak_jobs.csv" \
+    --raw "$OUT_DIR/$TS.soak.vcgencmd.txt"
+  rc=$?
+  echo "samples: $OUT_DIR/$TS.soak.csv"
+  echo "jobs: $OUT_DIR/$TS.soak_jobs.csv"
+  echo "vcgencmd raw: $OUT_DIR/$TS.soak.vcgencmd.txt"
+  echo "videos: $VINFO"
+  exit "$rc"
+fi
 OUT="$OUT_DIR/$TS.csv"; RAW="$OUT_DIR/$TS.vcgencmd.txt"; VINFO="$OUT_DIR/$TS.videos.txt"
 PROCLOG="$OUT_DIR/$TS.proc.jsonl"; STATS="$OUT_DIR/$TS.stats.tmp.json"
 : > "$RAW"; : > "$VINFO"; : > "$PROCLOG"
@@ -155,19 +223,10 @@ case "$COOLDOWN" in ''|*[!0-9]*) echo "pi_bench: GC_BENCH_COOLDOWN 要非負整�
 NRUN=0
 for v in "${LIST[@]}"; do
   label="$(label_of "$v")"
-  rel="$(path_of "$v")"
-  path="$rel"
-  case "$rel" in /*) ;; *) [ -n "$VIDEO_DIR" ] && path="$VIDEO_DIR/$rel" ;; esac
+  path="$(video_path "$v")"
   [ -f "$path" ] || { echo "pi_bench: 找不到影片（代稱 ${label}）" >&2; exit 2; }
   $PY -m groundedcoach.eval.pi_probe video-info "$path" --label "$label" >> "$VINFO" || exit 1
-  ex="$EXERCISE"
-  if [ -z "$ex" ]; then
-    d="$(basename "$(dirname "$rel")")"
-    f="$(basename "$rel")"; f="${f%%_*}"
-    if [ -f "$EX_DIR/$d/rules.json" ]; then ex="$d"
-    elif [ -f "$EX_DIR/$f/rules.json" ]; then ex="$f"
-    else ex="squat"; echo "pi_bench: 推不出動作，用 squat（只量 FPS）" >&2; fi
-  fi
+  ex="$(guess_exercise "$(path_of "$v")")"
 
   for b in "${BACKEND_LIST[@]}"; do
     for c in "${CORE_LIST[@]}"; do
@@ -197,26 +256,29 @@ for v in "${LIST[@]}"; do
         echo "after measure_temp: $r_t1"; echo "after get_throttled: $r_th1"
       } >> "$RAW"
       session="$(printf '%s\n' "$out" | sed -n 's/^json: //p' | head -1)"
+      reps="$($PY -c 'import json, sys
+print(json.load(open(sys.argv[1], encoding="utf-8"))["summary"]["reps_counted"])' "$session" 2>/dev/null)" \
+        || reps="TBD"
       echo "$out" | grep '^ort:' >&2
       row="$($PY -m groundedcoach.eval.pi_probe row --video "$label" --session "$session" \
         --temp-before "$t0" --temp-after "$t1" --throttled "$th" --spinning 0 --stats "$STATS")" \
         || exit 1
       echo "$row" >> "$OUT"
       $PY -c 'import json, sys
-keys = ("video", "backend", "cores", "loadavg_before", "throttled_before")
-rec = dict(zip(keys, sys.argv[1:6]))
-with open(sys.argv[6], encoding="utf-8") as fh:
+keys = ("video", "backend", "cores", "loadavg_before", "throttled_before", "reps")
+rec = dict(zip(keys, sys.argv[1:7]))
+with open(sys.argv[7], encoding="utf-8") as fh:
     rec["stats"] = json.load(fh)
-print(json.dumps(rec))' "$label" "${b:-setting}" "${c:-all}" "$load0" "$th0" "$STATS" >> "$PROCLOG" || exit 1
+print(json.dumps(rec))' "$label" "${b:-setting}" "${c:-all}" "$load0" "$th0" "$reps" "$STATS" >> "$PROCLOG" || exit 1
       rm -f "$STATS"
       # 一列摘要（重跑核對用）：欄位名＝值
-      $PY - "$row" <<'PYEOF'
+      $PY - "$row" "$reps" <<'PYEOF'
 import csv, sys
 from groundedcoach.eval.pi_probe import BENCH_FIELDS
 vals = dict(zip(BENCH_FIELDS, next(csv.reader([sys.argv[1]]))))
 keys = ("video", "backend", "variant", "threads", "e2e_fps", "pose_ms_p50", "pose_ms_p95",
         "cpu_pct", "rss_mb", "temp_before", "temp_after", "throttled")
-print("run: " + " ".join(f"{k}={vals.get(k, 'TBD')}" for k in keys))
+print("run: " + " ".join(f"{k}={vals.get(k, 'TBD')}" for k in keys) + f" reps={sys.argv[2]}")
 PYEOF
     done
   done

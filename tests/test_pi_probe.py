@@ -9,6 +9,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from groundedcoach.config import REPO_ROOT
 from groundedcoach.eval import pi_probe
 from tests.test_pipeline import make_synthetic_video
@@ -298,3 +300,173 @@ def test_pi_bench_label_with_quote_stays_parseable(tmp_path: Path):
     (proc,) = raw.glob("*.proc.jsonl")
     rec = json.loads(proc.read_text().splitlines()[0])
     assert rec["video"] == 'my "q" x.mp4' and "cpu_pct" in rec["stats"]
+
+
+# ---- ROY-668 步驟 2：連跑（--soak-min）、程序樹、計次欄 ----
+
+
+def _proc_entry(root: Path, pid: int, ppid: int, *, ticks: tuple[int, int, int, int], rss_kb: int):
+    d = root / str(pid)
+    d.mkdir(parents=True)
+    # 第 3 欄起：state ppid … utime stime cutime cstime（全行第 14–17 欄）
+    rest = ["S", str(ppid)] + ["0"] * 9 + [str(t) for t in ticks] + ["0"] * 30
+    (d / "stat").write_text(f"{pid} (gc worker) " + " ".join(rest) + "\n")
+    (d / "status").write_text(f"Name:\tpython\nVmRSS:\t {rss_kb} kB\nVmHWM:\t {rss_kb} kB\n")
+
+
+def test_read_tree_sums_backend_and_descendants(tmp_path: Path):
+    _proc_entry(tmp_path, 10, 1, ticks=(100, 50, 30, 20), rss_kb=102400)  # 後端（含已回收的子程序）
+    _proc_entry(tmp_path, 11, 10, ticks=(200, 0, 0, 0), rss_kb=51200)  # MCP server
+    _proc_entry(tmp_path, 12, 11, ticks=(0, 100, 0, 0), rss_kb=10240)  # 孫程序
+    _proc_entry(tmp_path, 13, 1, ticks=(999, 999, 0, 0), rss_kb=999999)  # 不相干
+    (tmp_path / "self").mkdir()  # 非數字的項目跳過
+    tree = pi_probe.read_tree(10, proc_root=tmp_path, clk_tck=100)
+    assert tree == {"cpu_sec": 5.0, "rss_mb": 160.0, "procs": 3}
+    assert pi_probe.read_tree(99, proc_root=tmp_path) is None
+
+
+@pytest.fixture
+def fixture_api(tmp_path, monkeypatch):
+    """真的開埠的後端（fixture runner：每站都是 stub），給連跑打。"""
+    from groundedcoach.api.app import create_app
+    from groundedcoach.api.settings import ApiSettings
+    from groundedcoach.config import EXERCISES_DIR
+    from tests.api import fake_report_store
+    from tests.api.conftest import LiveServer
+
+    monkeypatch.setenv("GC_API_OPEN", "1")
+    monkeypatch.setenv("GC_DATA_DIR", str(tmp_path / "data"))
+    for name, mod in fake_report_store.modules().items():
+        monkeypatch.setitem(sys.modules, name, mod)
+    settings = ApiSettings(runs_dir=tmp_path / "runs", exercises_dir=EXERCISES_DIR, open=True,
+                           contracts_dir=REPO_ROOT / "contracts")  # fmt: skip
+    with LiveServer(create_app(settings)) as srv:
+        yield srv.url
+
+
+def test_run_soak_against_real_api(tmp_path: Path, fixture_api):
+    video = make_synthetic_video(tmp_path / "private_name_xyz.mp4", seconds=1.0)
+    client = pi_probe.ApiClient(fixture_api)
+    paths = {k: tmp_path / f"s.{k}" for k in ("samples", "jobs", "raw")}
+    res = pi_probe.run_soak(
+        client, video, exercise="bicep_curl", minutes=0.01, interval=0.2,
+        samples_path=paths["samples"], jobs_path=paths["jobs"], raw_path=paths["raw"],
+        pid=os.getpid(), poll_every=0.02,
+    )  # fmt: skip
+    assert res["ok"] and res["minutes"] >= 0.01 and res["jobs"] == res["done"] >= 1, res
+    jobs = list(csv.DictReader(paths["jobs"].open()))
+    assert list(jobs[0]) == pi_probe.SOAK_JOB_FIELDS
+    assert all(j["state"] == "done" for j in jobs)
+    assert "judge:" in jobs[0]["stub_calls"]  # fixture runner 的每站都標 stub，表頭要寫明
+    assert jobs[0]["stages_ms"].startswith("upload:")
+    samples = list(csv.DictReader(paths["samples"].open()))
+    assert list(samples[0]) == pi_probe.SOAK_SAMPLE_FIELDS
+    assert len(samples) >= 3  # 開始一筆、中間至少一筆、結束一筆
+    assert samples[0]["backend_cpu_pct"] == "TBD"  # 第一筆沒有前一筆可以減
+    assert float(samples[-1]["backend_cpu_pct"]) >= 0 and float(samples[-1]["backend_rss_mb"]) > 0
+    assert samples[-1]["jobs_done"] == str(res["done"]) and samples[-1]["job_running"] == "TBD"
+    if pi_probe.read_temp() is None:
+        assert {s["temp_c"] for s in samples} == {"TBD"} and res["temp_max"] == "TBD"
+    raw = paths["raw"].read_text()
+    assert raw.count("get_throttled:") == len(samples)
+    assert not any("private_name_xyz" in p.read_text() for p in paths.values())
+
+
+def test_soak_job_reports_rejected_upload(fixture_api, tmp_path: Path):
+    client = pi_probe.ApiClient(fixture_api)
+    ctype, body = pi_probe.encode_multipart({"exercise": "nope", "user_id": "x4c_soak"}, "video",
+                                            b"not a video")  # fmt: skip
+    rec = pi_probe.soak_job(client, ctype, body, poll_every=0.01, job_timeout=5)
+    assert rec == {"state": "rejected", "error_code": "http_400:bad_request"}
+
+
+def test_run_soak_stops_on_rejected_upload_and_on_failures_in_row(tmp_path: Path, fixture_api):
+    """被拒或一直失敗時不能空轉滿 minutes 分鐘（每支失敗的 job 都會留一份影片）。"""
+    video = make_synthetic_video(tmp_path / "v.mp4", seconds=0.5)
+    paths = {k: tmp_path / f"s.{k}" for k in ("samples", "jobs", "raw")}
+    kw = dict(minutes=5, interval=10, samples_path=paths["samples"], jobs_path=paths["jobs"],
+              raw_path=paths["raw"], poll_every=0.02)  # fmt: skip
+    client = pi_probe.ApiClient(fixture_api)
+    res = pi_probe.run_soak(client, video, exercise="nope", **kw)
+    assert not res["ok"] and res["jobs"] == 1 and res["minutes"] < 1
+    assert res["stop"] == "stopped: rejected http_400:bad_request"
+
+    calls = []
+
+    def failing_job(*a, **k):
+        calls.append(1)
+        return {"state": "failed", "error_code": "pose_failed"}
+
+    import unittest.mock as um
+
+    with um.patch.object(pi_probe, "soak_job", failing_job):
+        res = pi_probe.run_soak(client, video, exercise="bicep_curl", **kw)
+    assert not res["ok"] and len(calls) == 3 and res["failed"] == 3
+    assert res["stop"] == "stopped: failed pose_failed"
+
+
+def test_soak_cli_refuses_when_backend_is_down(tmp_path: Path, capsys):
+    import socket
+
+    with socket.socket() as s:  # 一個沒人聽的埠
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    video = make_synthetic_video(tmp_path / "v.mp4", seconds=0.5)
+    args = ["soak", "--url", f"http://127.0.0.1:{port}", "--video", str(video), "--exercise",
+            "bicep_curl", "--minutes", "1", "--samples", str(tmp_path / "a"), "--jobs",
+            str(tmp_path / "b"), "--raw", str(tmp_path / "c")]  # fmt: skip
+    assert pi_probe.main(args) == 2
+    assert "not 200" in capsys.readouterr().err
+    assert not (tmp_path / "a").exists()
+
+
+def test_pi_bench_soak_end_to_end(tmp_path: Path, fixture_api):
+    """`pi_bench.sh --soak-min`：網址照 GC_SOAK_URL，pid 讀部署根的 run/gc-backend.pid。"""
+    import socket
+
+    video = make_synthetic_video(tmp_path / "private_name_xyz.mp4", seconds=1.0)
+    root = tmp_path / "deploy"
+    (root / "run").mkdir(parents=True)
+    (root / "run" / "gc-backend.pid").write_text(f"{os.getpid()}\n")
+    env = _bench_env(tmp_path, GC_SOAK_URL=fixture_api, GC_SOAK_INTERVAL="0.3",
+                     GC_DEPLOY_ROOT=str(root))  # fmt: skip
+    args = ["--soak-min", "0.02", "--videos", f"fixed_clip={video}", "--exercise", "bicep_curl"]
+    r = _run("pi_bench.sh", args, env, cwd=REPO_ROOT)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "soak: ok=True" in r.stdout and "找不到後端 pid" not in r.stderr
+    assert "soak: backend commit=" in r.stdout and "runner=fixture" in r.stdout
+    assert socket.gethostname() not in r.stdout  # health 的 hostname 不印
+    out = tmp_path / "r" / "pi_bench"
+    (samples,) = out.glob("*.soak.csv")
+    (jobs,) = out.glob("*.soak_jobs.csv")
+    assert float(list(csv.DictReader(samples.open()))[-1]["backend_cpu_pct"]) >= 0
+    assert list(csv.DictReader(jobs.open()))[0]["state"] == "done"
+    (vids,) = out.glob("*.videos.txt")
+    assert "label=fixed_clip" in vids.read_text()
+    assert not any("private_name_xyz" in p.read_text() for p in out.iterdir())
+
+
+def test_pi_bench_soak_usage(tmp_path: Path):
+    env = _bench_env(tmp_path)
+    video = make_synthetic_video(tmp_path / "v.mp4", seconds=0.5)
+    for bad in (["--soak-min", "0"], ["--soak-min", "x"], ["--soak-min"],
+                ["--soak-min", "1", "--backends", "fake"], ["--soak-min", "1", "--cores", "2"]):  # fmt: skip
+        r = _run("pi_bench.sh", ["--videos", str(video), *bad], env, cwd=REPO_ROOT)
+        assert r.returncode == 2, (bad, r.stderr)
+    r = _run("pi_bench.sh", ["--dry-run", "--soak-min", "10", "--videos", "fixed_clip=/x/a.mp4"],
+             {**env, "GC_SOAK_URL": "http://127.0.0.1:9"}, cwd=REPO_ROOT)  # fmt: skip
+    assert r.returncode == 0, r.stderr
+    assert "pi_probe soak --url http://127.0.0.1:9 --video <fixed_clip>" in r.stdout
+    assert "--minutes 10 --interval 30" in r.stdout
+    assert not (tmp_path / "r" / "pi_bench").exists()
+
+
+def test_pi_bench_records_reps(tmp_path: Path):
+    """每次 analyze 的計次寫進 proc.jsonl 與 `run:` 行（720p 比對計次用）。"""
+    video = make_synthetic_video(tmp_path / "v.mp4", seconds=2.0)
+    r = _run("pi_bench.sh", ["--videos", f"clip={video}", "--exercise", "bicep_curl"],
+             _bench_env(tmp_path), cwd=REPO_ROOT)  # fmt: skip
+    assert r.returncode == 0, r.stderr
+    (proc,) = (tmp_path / "r" / "pi_bench").glob("*.proc.jsonl")
+    reps = json.loads(proc.read_text().splitlines()[0])["reps"]
+    assert reps.isdigit() and f"reps={reps}" in r.stdout
