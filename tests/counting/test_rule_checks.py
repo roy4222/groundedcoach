@@ -13,6 +13,7 @@ import pytest
 
 from groundedcoach.config import REPO_ROOT, Settings
 from groundedcoach.counting import rule_checks
+from groundedcoach.counting.rep_table import check_triggered
 from groundedcoach.counting.rule_checks import RuleCheck, evaluate
 from groundedcoach.counting.rules import load_exercise
 from groundedcoach.errors import GCError
@@ -131,7 +132,57 @@ def test_time_series_feature_same_as_midterm():
     short_run = [(i * 0.1, 2.0 if i == 3 else 0.5) for i in range(10)]
     hit = evaluate(check, {"r": long_run}, "side", {})
     assert (hit.status, hit.value, hit.triggered_by) == ("flagged", 2.0, "primary")
-    assert evaluate(check, {"r": short_run}, "side", {}).status == "ok"
+    miss = evaluate(check, {"r": short_run}, "side", {})
+    # ok 的數字是「持續夠久的極值」：只有一幀的 2.0 不算，數字不會越過門檻
+    assert (miss.status, miss.value) == ("ok", 0.5)
+
+
+def test_time_series_value_agrees_with_decision():
+    """隨機序列：記下的數字越過門檻 ⇔ 判成 flagged（期中的持續時間判法）。"""
+    import random
+
+    rng = random.Random(687)
+    for op in (">", "<", ">=", "<="):
+        check = {
+            "id": "r", "feature": "r", "op": op, "value": 1.0, "min_duration_sec": 0.2,
+            "required_joints": [], "required_view": ["side"],
+        }  # fmt: skip
+        for _ in range(200):
+            ser = [
+                (i / 30, None if rng.random() < 0.05 else rng.choice([0.5, 1.0, 1.5]))
+                for i in range(rng.randint(5, 60))
+            ]
+            rc = evaluate(check, {"r": ser}, "side", {})
+            if rc.status == "unobservable":
+                continue
+            crosses = rule_checks.OPS[op](rc.value, 1.0)
+            assert crosses == (rc.status == "flagged"), (op, ser, rc)
+            assert rc.status == ("flagged" if check_triggered(check, {"r": ser}) else "ok")
+
+
+def test_infinite_values_are_not_written():
+    """深蹲的比值遇到除以 0 會有 inf：判定照舊，記下的數字是 None（JSON 沒有 Infinity）。"""
+    check = {
+        "id": "hip_rise_first", "feature": "r", "op": ">", "value": 1.5, "min_duration_sec": 0.2,
+        "required_joints": [], "required_view": ["side"],
+    }  # fmt: skip
+    ser = [(i / 30, float("inf") if i >= 3 else 0.5) for i in range(30)]
+    rc = evaluate(check, {"r": ser}, "side", {})
+    assert (rc.status, rc.value) == ("flagged", None)
+    ev = rule_checks.evidence_values([check], [rc], {"r": ser})
+    assert json.dumps(ev, allow_nan=False) == '{"r": null}'
+    scalar = {**check, "min_duration_sec": 0.0}
+    assert evaluate(scalar, {"r": float("inf")}, "side", {}).value is None
+
+
+def test_numpy_numbers_count_as_values(curl_rules):
+    """外掛回 numpy 的數字型別（float32、int64）也照常判（期中直接拿來比大小）。"""
+    import numpy as np
+
+    check = _check(curl_rules, "upper_arm_swing")
+    for v in (np.float32(40.0), np.int64(40), np.float64(40.0)):
+        rc = evaluate(check, {"upper_arm_range_deg": v}, "side", {})
+        assert (rc.status, rc.value) == ("flagged", 40.0)
 
 
 # ---------------------------------------------------------------- 6. 沒觸發的也有紀錄

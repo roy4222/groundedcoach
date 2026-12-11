@@ -51,6 +51,16 @@ def test_full_body_in_frame_is_ok():
     assert f["parts"] == {"head": 1.0, "hips": 1.0, "feet": 1.0}
 
 
+def test_ok_uses_unrounded_ratio():
+    """0.7996 四捨五入是 0.8，但還是低於門檻 0.8 ⇒ 不合格。"""
+    obs = FramingObserver(min_ratio=0.8)
+    obs.n_frames = 5000
+    obs._hits = {"head": 5000, "hips": 5000, "feet": 3998}
+    f = obs.summary()
+    assert f["parts"]["feet"] == 0.8 and f["ok"] is False
+    assert FramingObserver(min_ratio=0.8).finish() == {"framing": None}  # 一幀都沒有 ⇒ null
+
+
 def test_ratio_is_fraction_of_frames():
     """一半的幀太近：髖、腳各 0.5（低於 0.8）⇒ 不合格。"""
     frames = [*hold(2.0), *hold(2.0, close=True)]
@@ -133,8 +143,8 @@ def test_no_hint_when_full_body(tmp_path):
 
 
 def test_progress_callback_without_note_still_works(tmp_path):
-    """沒有提示時照舊只傳兩個參數，舊的 on_progress(done, total) 不會壞。"""
-    frames = sequence(curls(1))
+    """只收兩個參數的舊回呼：手機太近也照舊只傳 (done, total)，不會因為多一個 note 而壞。"""
+    frames = sequence(curls(1), close=True)
     video = make_synthetic_video(tmp_path / "v.mp4", seconds=len(frames) / 30.0, fps=30)
     got: list = []
     analyze_video(

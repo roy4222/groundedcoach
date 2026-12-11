@@ -13,12 +13,14 @@
    否則 ok。
 
 flagged 的那筆，feature／op／threshold／value 記「觸發的那個條件」；其他狀態記主要條件。
-unobservable 的 value 一律 None（看不到就不給數字）。
+unobservable 的 value 一律 None（看不到就不給數字）。時間序列的特徵記「持續夠久的極值」，
+所以 ok 的那筆數字不會越過門檻；非有限值（例：深蹲比值除以 0 得到的 inf）記 None。
 """
 
 from __future__ import annotations
 
 import math
+import numbers
 import operator
 import os
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -79,10 +81,17 @@ def inframe_min_ratio() -> float:
     return v
 
 
-def _num(v: Any) -> float | None:
-    if isinstance(v, bool) or not isinstance(v, int | float):
+def _real(v: Any) -> float | None:
+    """實數（含 numpy 的數字型別與 ±inf）⇒ float；None、NaN、bool、其他型別 ⇒ None。"""
+    if isinstance(v, bool) or not isinstance(v, numbers.Real):
         return None
-    return None if math.isnan(v) else float(v)
+    x = float(v)
+    return None if math.isnan(x) else x
+
+
+def _finite(x: float | None) -> float | None:
+    """記到 rule_checks 與頂層的數字只放有限值（JSON 沒有 Infinity）。"""
+    return x if x is not None and math.isfinite(x) else None
 
 
 def _r(v: float | None, nd: int = 3) -> float | None:
@@ -98,7 +107,7 @@ def _series_triggered(val: list, cond: Mapping) -> bool:
     need = float(cond.get("min_duration_sec", 0.0))
     run_start = prev_t = None
     for t, v in val:
-        if _cond(v, cond["op"], cond["value"]):
+        if _cond(_real(v), cond["op"], cond["value"]):
             if run_start is None:
                 run_start = prev_t if prev_t is not None else t
             if t - run_start > need:
@@ -109,14 +118,56 @@ def _series_triggered(val: list, cond: Mapping) -> bool:
     return False
 
 
-def _shown_value(val: Any, op: str) -> float | None:
-    """記在 rule_checks 的數字：純量原樣；時間序列取往觸發方向最極端的值。"""
+def _sustained(val: list, op: str, need: float) -> float | None:
+    """時間序列「持續超過 need 秒」的極值：每段連續（沒有 None）且夠長的區間取區間內最不極端的值，
+    再取各段中最極端的。和 _series_triggered 一致：這個值 op 門檻 ⇔ 觸發（起點的算法同期中）。
+    沒有夠長的區間 ⇒ None。
+    """
+    pts = [(float(t), _real(v)) for t, v in val]
+    high = op in (">", ">=")
+    best: float | None = None
+    for i, (t_i, v_i) in enumerate(pts):
+        if v_i is None:
+            continue
+        start = pts[i - 1][0] if i > 0 else t_i
+        worst = v_i
+        for t_j, v_j in pts[i:]:
+            if v_j is None:
+                break
+            worst = min(worst, v_j) if high else max(worst, v_j)
+            if t_j - start > need and (best is None or (worst > best if high else worst < best)):
+                best = worst
+    return best
+
+
+def _shown_value(val: Any, cond: Mapping) -> float | None:
+    """記在 rule_checks 與頂層的數字：純量原樣；時間序列記持續夠久的極值（_sustained），
+    所以 ok 的那筆不會出現越過門檻的數字。非有限值 ⇒ None。
+    """
     if isinstance(val, list):
-        xs = [x for x in (_num(v) for _, v in val) if x is not None]
-        if not xs:
-            return None
-        return max(xs) if op in (">", ">=") else min(xs)
-    return _num(val)
+        need = float(cond.get("min_duration_sec", 0.0))
+        return _finite(_sustained(val, str(cond["op"]), need))
+    return _finite(_real(val))
+
+
+def _trigger(check: Mapping, feats: Mapping) -> tuple[Mapping, str] | None:
+    """第一個成立的條件與 triggered_by；都不成立 ⇒ None。判法同期中 check_triggered：
+    主要條件是時間序列時要連續成立 min_duration_sec，而且不看 or。
+    """
+    primary = feats.get(check["feature"])
+    if isinstance(primary, list):
+        return (check, "primary") if _series_triggered(primary, check) else None
+    if _cond(_real(primary), check["op"], check["value"]):
+        return check, "primary"
+    for alt in check.get("or", []):
+        if _cond(_real(feats.get(alt["feature"])), alt["op"], alt["value"]):
+            return alt, f"or:{alt['feature']}"
+    return None
+
+
+def triggered(check: Mapping, feats: Mapping) -> bool:
+    """只看條件、不看視角與入鏡的觸發判斷（期中 rep_table.check_triggered 改呼叫這個）。"""
+    return _trigger(check, feats) is not None
 
 
 def _check(cond: Mapping, rule_id: str, status: str, value, reason=None, trig=None) -> RuleCheck:
@@ -154,18 +205,13 @@ def evaluate(
         r = ratios.get(j)
         if r is not None and r < th:
             return _check(check, rid, "unobservable", None, "joint_out_of_frame")
-    primary = feats.get(check["feature"])
-    if isinstance(primary, list):
-        if _series_triggered(primary, check):
-            return _check(check, rid, "flagged", _shown_value(primary, check["op"]), trig="primary")
-    else:
-        if _cond(_num(primary), check["op"], check["value"]):
-            return _check(check, rid, "flagged", _num(primary), trig="primary")
-        for alt in check.get("or", []):
-            v = _num(feats.get(alt["feature"]))
-            if _cond(v, alt["op"], alt["value"]):
-                return _check(alt, rid, "flagged", v, trig=f"or:{alt['feature']}")
-    shown = _shown_value(primary, check["op"])
+    hit = _trigger(check, feats)
+    if hit is not None:
+        cond, trig = hit
+        return _check(
+            cond, rid, "flagged", _shown_value(feats.get(cond["feature"]), cond), trig=trig
+        )
+    shown = _shown_value(feats.get(check["feature"]), check)
     if shown is None:
         return _check(check, rid, "unobservable", None, "low_confidence")
     return _check(check, rid, "ok", shown)
@@ -223,5 +269,5 @@ def evidence_values(
         for cond in (check, *check.get("or", [])):
             name = str(cond["feature"])
             if name not in out:
-                out[name] = _r(_shown_value(feats.get(name), str(cond["op"])))
+                out[name] = _r(_shown_value(feats.get(name), cond))
     return out

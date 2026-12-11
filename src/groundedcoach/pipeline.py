@@ -8,6 +8,7 @@ session → write_session／rows_to_csv。每一幀怎麼算（PoseBackend.proce
 from __future__ import annotations
 
 import csv
+import inspect
 import secrets
 from collections.abc import Callable, Sequence
 from dataclasses import replace
@@ -100,8 +101,9 @@ def analyze_video(
     舊參數名（cli、flaw_run 用）。後端只用一次：一支影片一個（tracker 有狀態），用完就 close。
     observers／rep_gates：None ⇒ 預先登記且模組存在的那些；[] ⇒ 不掛。
     on_progress(done, total)：done＝已讀到第幾幀（含跳過的），total＝影片總幀數。
-    有暫時的提示（D2d 取景：分析到第 15 幀起、手機太近）時改呼叫
-    on_progress(done, total, note=<提示代碼>)，和 agents 的 progress(current, total, note) 同一個樣子。
+    有暫時的提示（D2d 取景：分析到第 15 幀起、手機太近），而且回呼收 note（有 note 參數或
+    **kwargs）時，改呼叫 on_progress(done, total, note=<提示代碼>)，和 agents 的
+    progress(current, total, note) 同一個樣子；只收兩個參數的舊回呼照舊、拿不到提示。
     """
     video = Path(video)
     if backend is not None and pose_model is not None:
@@ -144,12 +146,13 @@ def analyze_video(
             exercises_dir=settings.exercises_dir,
         )
         noters = _progress_noters([*observers, *rep_gates])
+        with_note = on_progress is not None and _accepts_note(on_progress)
         for frame_idx, t_sec, rgb in iter_frames(video, max_fps=max_fps):
             out = proc.push(rgb, frame_idx, t_sec)
             if dump_poses:
                 dump.append(_dump_row(out))
             if on_progress is not None:
-                note = _progress_note(noters)
+                note = _progress_note(noters) if with_note else None
                 if note is None:
                     on_progress(frame_idx + 1, info.n_frames)
                 else:
@@ -169,6 +172,15 @@ def analyze_video(
             wr.writerow(POSES_CSV_FIELDS)
             wr.writerows(["" if c is None else c for c in r] for r in dump)
     return replace(res, json_path=json_path, csv_path=csv_path, poses_csv=poses_csv)
+
+
+def _accepts_note(fn: Callable) -> bool:
+    """回呼收不收 note 參數（有 note 或 **kwargs）。舊的 on_progress(done, total) 就不傳 note。"""
+    try:
+        params = inspect.signature(fn).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(p.name == "note" or p.kind is p.VAR_KEYWORD for p in params)
 
 
 def _progress_noters(objs: Sequence) -> list:

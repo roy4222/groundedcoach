@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 
 from groundedcoach.counting import rule_checks
-from groundedcoach.counting.rule_checks import OPS
+from groundedcoach.counting.rule_checks import OPS as OPS  # c7、standards 從這裡 import
 from groundedcoach.counting.rules import ExerciseRules
 from groundedcoach.counting.state_machine import RepEvent
 from groundedcoach.exercises import load_plugin
@@ -60,31 +60,9 @@ def rep_features(
     return r
 
 
-def _cond(value, op: str, th: float) -> bool:
-    return value is not None and OPS[op](value, th)
-
-
 def check_triggered(check: dict, feats: dict) -> bool:
-    """單一 form_check 是否觸發。feature 為時間序列時需連續成立 ≥ min_duration_sec。"""
-    val = feats.get(check["feature"])
-    if isinstance(val, list):
-        need = float(check.get("min_duration_sec", 0.0))
-        run_start = prev_t = None
-        for t, v in val:
-            if _cond(v, check["op"], check["value"]):
-                if run_start is None:
-                    run_start = prev_t if prev_t is not None else t
-                if t - run_start > need:
-                    return True
-            else:
-                run_start = None
-            prev_t = t
-        return False
-    if _cond(val, check["op"], check["value"]):
-        return True
-    return any(
-        _cond(feats.get(alt["feature"]), alt["op"], alt["value"]) for alt in check.get("or", [])
-    )
+    """單一 form_check 是否觸發（不看視角與入鏡）。判法在 rule_checks，這裡留給舊的呼叫端。"""
+    return rule_checks.triggered(check, feats)
 
 
 def build_rep_row(

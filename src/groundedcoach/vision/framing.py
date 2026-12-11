@@ -106,20 +106,24 @@ class FramingObserver:
         """取景只看每幀，不看每一下。"""
 
     def finish(self) -> dict:
-        return {"framing": self.summary()}
+        """一幀都沒分析到 ⇒ framing 是 null（沒有東西可判，不提醒）。"""
+        return {"framing": self.summary() if self.n_frames else None}
 
     # ---- 查詢 ----
-    def ratios(self) -> dict[str, float]:
+    def _raw(self) -> dict[str, float]:
         n = self.n_frames
-        return {p: round(self._hits[p] / n, 3) if n else 0.0 for p in PARTS}
+        return {p: self._hits[p] / n if n else 0.0 for p in PARTS}
+
+    def ratios(self) -> dict[str, float]:
+        """各部位在畫面內的比例（三位小數，輸出用）。"""
+        return {p: round(v, 3) for p, v in self._raw().items()}
 
     def summary(self) -> dict[str, Any]:
-        """合約 C1 的 framing：parts、ok、hint_code、min_ratio、basis。"""
-        parts = self.ratios()
-        ok = self.n_frames > 0 and all(v >= self.min_ratio for v in parts.values())
+        """合約 C1 的 framing：parts、ok、hint_code、min_ratio、basis。合不合格用沒四捨五入的比例判。"""
+        ok = self.n_frames > 0 and all(v >= self.min_ratio for v in self._raw().values())
         return {
             "ok": ok,
-            "parts": parts,
+            "parts": self.ratios(),
             "hint_code": None if ok else HINT_MOVE_CAMERA_BACK,
             "min_ratio": self.min_ratio,
             "basis": BASIS,
