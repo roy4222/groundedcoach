@@ -60,6 +60,23 @@ def test_hits_list_file_and_line_without_the_secret(tmp_path: Path):
         assert secret not in r.stdout
 
 
+def test_github_actions_uses_is_not_an_account(tmp_path: Path):
+    """`uses: owner/repo@ref` 是 GitHub Actions 的固定寫法，不是帳號@主機；同檔其他行照掃。"""
+    wf = tmp_path / "ci.yml"
+    wf.write_text(
+        "steps:\n"
+        "  - uses: actions/checkout" + "@" + "3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n"
+        "  - uses: 'astral-sh/setup-uv" + "@" + "v10.4.2'\n"
+        "  - uses: owner/repo/sub/path" + "@" + "main\n"
+        f"  - run: ssh {ACCOUNT_AT_HOST}\n"
+        f"  - uses: actions/cache" + "@" + f"v4 # {ACCOUNT_AT_HOST}\n"
+    )
+    r = _scan("--path", str(tmp_path))
+    assert r.returncode == 1, r.stdout + r.stderr
+    hits = [ln for ln in r.stdout.splitlines() if "[account-or-email]" in ln]
+    assert hits == [f"{wf}:5: [account-or-email]", f"{wf}:6: [account-or-email]"], r.stdout
+
+
 def test_media_files_are_hits(tmp_path: Path):
     (tmp_path / "clip.mov").write_bytes(b"\x00\x01")
     (tmp_path / "pose.task").write_bytes(b"\x00\x01")
