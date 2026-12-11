@@ -272,10 +272,8 @@ def _check_calibration(cal: dict[str, Any], rules: dict[str, Any]) -> None:
 
 
 def test_calibration_record_matches_the_rules():
-    """還沒校正：每條規則的 calibrated 是 null，rules.json 的門檻＝提案值、狀態 proposed。"""
-    cal = _json("calibration.json")
-    assert [r["calibrated"] for r in cal["rules"]] == [None, None, None]
-    _check_calibration(cal, _json("rules.json"))
+    """不論有沒有校正：rules.json 的門檻＝提案值、狀態 proposed；calibrated 是 null 或有數字 value 的物件。"""
+    _check_calibration(_json("calibration.json"), _json("rules.json"))
 
 
 def test_x2_fills_only_calibration_json():

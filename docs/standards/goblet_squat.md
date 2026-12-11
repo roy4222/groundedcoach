@@ -76,7 +76,7 @@
 
 ## 校正紀錄（`calibration.json`）
 
-每條規則一筆：`{rule_id, proposed_value, calibrated}`，順序和 `rules.json` 的 `form_checks` 一樣。還沒校正時 `calibrated` 是 `null`。
+每條規則一筆：`{rule_id, proposed_value, calibrated}`，順序和 `rules.json` 的 `form_checks` 一樣。還沒校正時 `calibrated` 是 `null`；本票交出去時 3 筆都是 `null`（這件事只記在這裡，測試不擋，X2 填了也要能過）。
 X2 校正後只在 `calibration.json` 把 `calibrated` 填成物件（至少有數字 `value`）；`rules.json` 不動，門檻還是 `proposed_value`、`value_status` 還是 `proposed`。
 測試 `test_calibration_record_matches_the_rules`、`test_x2_fills_only_calibration_json` 檢查這件事：校正值寫進 `rules.json` 會紅。格式是這張票提的，PM 代 Boss 12/11 同意（ROY-612 留言）。
 
@@ -188,3 +188,5 @@ for ev in events:
           f"  {fmt(r['max_trunk_tilt'])}  {fmt(ratio)}  {';'.join(row.flags) or '-'}")
 EOF
 ```
+
+`max_hip_shoulder_ratio` 是單幀最大值；`hip_rise_first` 要持續 0.2 秒才算，所以單幀雜訊可能印出 `inf` 卻沒觸發。有沒有觸發看 `flags`。
