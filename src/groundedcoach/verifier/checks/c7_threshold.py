@@ -55,7 +55,7 @@ def run(claim: dict, ctx: CheckContext) -> CheckResult | None:
     # (下, 特徵, 句子寫的值, 表上的值)；C5 已確認這一下和這個欄位在表上
     cited = []
     for ev in claim.get("evidence") or []:
-        if isinstance(ev, dict) and ev.get("field") in by_feature:
+        if isinstance(ev, dict) and isinstance(ev.get("field"), str) and ev["field"] in by_feature:
             row = rows.get(ev.get("rep")) or {}
             cited.append((ev.get("rep"), ev["field"], ev.get("value"), row.get(ev["field"])))
     if not cited:

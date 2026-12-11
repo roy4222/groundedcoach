@@ -292,6 +292,33 @@ def test_non_scalar_extra_field_is_unknown(field, table, said, session, claims, 
     assert "unknown field" in v.detail
 
 
+# ---- review r2 必修 1：evidence 的 field 不是字串、rep 不能當鍵時，不當掉 ----
+@pytest.mark.parametrize(
+    "ev",
+    [
+        {"rep": 1, "field": ["x"], "value": 1},
+        {"rep": 1, "field": {"a": 1}, "value": 1},
+        {"rep": [1], "field": "shoulder_shift_norm", "value": 0.12},
+    ],
+    ids=["field-list", "field-dict", "rep-list"],
+)
+def test_unhashable_evidence_is_unknown_field(ev, session, claims, rules):
+    c = copy.deepcopy(claims["r1210_trunk_swing"])
+    c["evidence"] = [ev]
+    v = verify_claim(c, session, rules)
+    assert (v.verdict, v.check) == ("contradicted", "evidence")
+    assert "unknown field" in v.detail
+
+
+@pytest.mark.parametrize("field", [["trunk_swing_deg"], {"a": 1}], ids=["list", "dict"])
+def test_threshold_ignores_non_string_field(field, session, rules):
+    # 正常流程 C5 先擋；C7 單獨跑也不當掉，當成 evidence 裡沒有這條規則的特徵
+    claim = {"type": "form", "section": "to_fix", "rule_id": "trunk_swing"}
+    claim["evidence"] = [{"rep": 1, "field": field, "value": 1}]
+    ctx = CheckContext(session=session, rules=rules)
+    assert _threshold_check().run(claim, ctx) is None
+
+
 # ---- 驗收 7 的「先紅」留在測試裡：拿掉 C7 就判 supported ----
 def test_without_threshold_check_it_was_supported(session, claims, rules):
     checks = [c for c in list_checks() if c.id != "threshold"]

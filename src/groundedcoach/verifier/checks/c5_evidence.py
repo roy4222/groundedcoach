@@ -31,7 +31,11 @@ def _close(said, real, field_name: str, tol_deg: float, tol_rel: float) -> bool:
     return abs(float(said) - float(real)) <= tol
 
 
-def _scalar_extra(row: dict | None, fld) -> bool:
+def _is_scalar_extra_field(rows: dict, rep: object, fld: object) -> bool:
+    # field 不是字串、rep 不能當 dict 的鍵（list、dict）⇒ 不認，不去查表（r2 必修 1）
+    if not isinstance(fld, str) or isinstance(rep, list | dict):
+        return False
+    row = rows.get(rep)
     return row is not None and fld in row and isinstance(row[fld], SCALAR_TYPES)
 
 
@@ -43,7 +47,7 @@ def _check_evidence(claim: dict, ctx: CheckContext) -> CheckResult | None:
         rep, fld, said = ev["rep"], ev["field"], ev["value"]
         # 期中 18 欄以外，數據列實際帶的純量欄位也認（例：實際觸發旗標的 shoulder_shift_norm）。
         # dict、list 這類值（metrics、rule_checks、時間序列）不認，免得不可信的 evidence 弄壞查核。
-        if fld not in REP_ROW_FIELDS and not _scalar_extra(rows.get(rep), fld):
+        if fld not in REP_ROW_FIELDS and not _is_scalar_extra_field(rows, rep, fld):
             return "contradicted", f"unknown field {fld!r}"
         if rep not in rows:
             return "contradicted", f"rep {rep} not in table"
