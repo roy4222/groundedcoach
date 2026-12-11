@@ -40,9 +40,11 @@ DEFAULT_MODEL = "full"  # ROY-668：Pi 5 跑不動 heavy，上傳、即時都用
 MODEL_SUBDIR = "mediapipe"  # <GC_MODEL_DIR>/mediapipe/
 FETCH_HINT = "scripts/fetch_pose_models.sh"
 
-# proposed：visibility 和 MoveNet 的 score 意義不同，先用 MediaPipe 自己的 0.5（官方三個信心門檻的
-# 預設值）。D2b2 比對結果頁（experiments/D2b2_pose_backend_compare/RESULT.md）有實測。
-CONF_MIN = 0.5
+# proposed：visibility 和 MoveNet 的 score 意義不同，還沒用標註過的片子校過（ROY-714）。
+# 取 0.3：ROY-684 起特徵改用後端的 conf_min，0.3 能逐字重現 D2b2 結果頁的三張表（當時 pipeline 用規則檔的 0.3）。
+# 12/11 在 #36 合入後預跑：0.5 會改掉 fitnessyard 等 3 支的數字；0.2 次數相同但表 2 的對齊與一致率會變
+# （固定測試片 heavy 0.2 是 6 下、0.3 是 4 下；那是 D2d 的範圍）。
+CONF_MIN = 0.3
 # 視角門檻（D2b2 結果頁表 3）：MediaPipe 的肩寬／軀幹長比 MoveNet 小（9 支影片的中位數比值 0.87）。
 # front_min calibrated：正面 3 支 0.628–0.718、非正面 6 支 ≤0.541，取中點 0.58。
 # side_max proposed：側面和 3/4 重疊，分不開；先把 MoveNet 的 proposed 0.30 乘 0.87。

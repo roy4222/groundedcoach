@@ -119,6 +119,11 @@ def test_flaw_rerun_command_reproduces_mediapipe(clean_pose_env, tmp_path):
     assert mpb.model_size() == "heavy"
 
 
+def test_conf_min_reproduces_d2b2_tables():
+    """ROY-684 起特徵用後端的 conf_min；0.3 ＝ D2b2 結果頁當時用的值（改它要重跑三張表）。"""
+    assert mpb.MediaPipeBackend.conf_min == 0.3
+
+
 def test_view_thresholds_are_mediapipe_own():
     """D2b2 表 3：MediaPipe 的比值比 MoveNet 小，正面門檻另外校（0.58），不沿用 MoveNet 的 0.66。"""
     from groundedcoach.vision.view import DEFAULT_VIEW_THRESHOLDS, classify_view
