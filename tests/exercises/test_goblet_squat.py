@@ -344,7 +344,9 @@ def test_mediapipe_like_legs_count_the_bent_leg():
 
 
 def test_movenet_like_far_leg_jitter_is_ignored():
-    """MoveNet 側拍：遠的右腿信心 0.4（還算看得到）、站著時亂跳到 100 度。信心差 0.4 ⇒ 和 best 一樣只看近的腿。"""
+    """兩腿信心差 0.4（像 MoveNet 側拍遠的腿被擋）：遠的右腿站著時亂跳到 100 度，deepest 和 best 一樣只看近的腿。
+
+    真片上 MoveNet 兩腿信心也常差不到 0.1，那時一樣會換腿（goblet_squat.md「MediaPipe 與計次選腿」）。"""
 
     def right(i: int, t: float) -> float | None:
         return 100.0 if 0.1 <= t < 0.9 else LEFT_KNEE[i][1]
@@ -478,6 +480,35 @@ def test_analyze_video_with_goblet_squat(tmp_path):
     assert {r["view"] for r in s["reps"]} == {"side"}
     assert res.json_path is not None and res.json_path.is_file()
     assert res.csv_path is not None and res.csv_path.is_file()
+
+
+def _foreshortened_right_leg(seq, score: float = 0.95):
+    """像 MediaPipe 側拍：右腿朝鏡頭、2D 看起來幾乎打直（膝角約 170 度），信心還比左腿（0.9）高一點。"""
+    out = []
+    for t, kp in seq:
+        kp = kp.copy()
+        hy, hx = (float(v) for v in kp[KP["right_hip"], :2])
+        kp[KP["right_hip"], 2] = score
+        kp[KP["right_knee"]] = (hy + THIGH, hx + 0.014, score)
+        kp[KP["right_ankle"]] = (hy + 2 * THIGH, hx, score)
+        out.append((t, kp))
+    return out
+
+
+@pytest.mark.parametrize(("policy", "want"), [(None, 3), ("best", 0)])
+def test_analyze_video_counts_the_bent_leg(tmp_path, policy, want):
+    """走 analyze_video（外掛自己的 side_conf、tracker、平滑都是真的）：repo 的規則（deepest）數到 3 下，
+    改回 best 就選到打直的右腿、一下都不算。"""
+    seq = _foreshortened_right_leg(pose_sequence(GOOD, reps=3, lead=1.0))
+    video = _blank_video(tmp_path / "goblet.mp4", len(seq))
+    settings = Settings(data_dir=tmp_path, runs_dir=tmp_path / "runs", pose_model="fake")
+    rules = load_exercise(EX, EXERCISES_DIR) if policy is None else _with_policy(policy)
+    res = analyze_video(
+        video, EX, settings=settings, pose_model=GobletFakeBackend(seq), rules=rules
+    )
+    assert res.session["summary"]["reps_counted"] == want
+    if policy is None:  # 深度等規則看的是彎的左腿：好動作不被標
+        assert [(r.side, r.flags) for r in res.rows] == [("left", [])] * 3
 
 
 # ---- Form Judge（ROY-606）：題庫問得起來 ----
