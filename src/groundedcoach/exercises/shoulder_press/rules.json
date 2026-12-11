@@ -22,6 +22,7 @@
       "feature": "top_arm_raise",
       "op": "<",
       "value": 125,
+      "unit": "deg",
       "message": {"zh": "把啞鈴推到頭頂上方，手臂伸直", "en": "Press the dumbbells all the way up overhead until your arms are straight"},
       "required_joints": ["shoulder", "elbow", "hip"],
       "required_view": ["front", "side", "34"],

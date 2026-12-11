@@ -47,6 +47,14 @@ ARM_SEEN_MIN = 0.5
 # 肩膀會往內收，Mendeley 正面片推到頂時只有 0.53–0.71，常被判成 34；側面片多半 < 0.3。
 FRONTAL_MIN = 0.45
 
+# 選填（ROY-662 逐幀序列的 angle_meta）。計次值 arm_raise 是角度，名字推不出單位（引擎會當成
+# 軀幹長倍數），所以寫 unit。label 是英文（中文由前端照 key 對）；左右同一種角度用同一個編號。
+ANGLES_META = {
+    "arm_raise_left": {"marker": "①", "anchor": "left_shoulder", "label": "Left upper arm raise", "unit": "deg"},
+    "arm_raise_right": {"marker": "①", "anchor": "right_shoulder", "label": "Right upper arm raise", "unit": "deg"},
+    "trunk_tilt": {"marker": "②", "anchor": "right_hip", "label": "Torso lean"},
+}  # fmt: skip
+
 
 def _lean_deg(top, bottom) -> float:
     """bottom→top 偏離「正上方」的有號角度（度）；top 在 bottom 的右邊（影像 +x）為正。"""

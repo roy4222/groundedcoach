@@ -424,26 +424,65 @@ def test_up_then_down_exercise_peak_is_the_maximum():
 
 
 def test_shoulder_press_through_the_core_starts_with_ascent(tmp_path):
-    """真的肩推外掛（ROY-613，up_then_down、CONCENTRIC increasing）走分析核心：
-    肘角 90° 推到 170°（1.0 秒）再放回 90°（2.0 秒）⇒ 第一段 ascent，頂點在 170°。"""
-    lo, hi = 90.0, 170.0
-    n_up, n_down = round(1.0 * FPS), round(2.0 * FPS)
-    angles, starts = [lo] * round(FPS), []
-    for _ in range(2):
-        starts.append(len(angles) / FPS)
-        angles += [lo + (hi - lo) * k / n_up for k in range(n_up)]
-        angles += [hi - (hi - lo) * j / n_down for j in range(n_down)]
-        angles += [lo] * round(0.5 * FPS)
-    angles += [lo] * round(FPS)
-    res, data = run_series(tmp_path, angles, exercise="shoulder_press")
-    assert len(data["reps"]) == len(res.session["reps"]) == 2
-    for rep, s0 in zip(data["reps"], starts, strict=True):
+    """真的肩推外掛（ROY-613 0.2.0，up_then_down、CONCENTRIC increasing）走分析核心：
+    計次值是上臂抬起角（arm_raise），用肩推測試的合成姿勢（正面、每下 2 秒、餘弦 0→1→0）
+    ⇒ 第一段 ascent，頂點在每下的中間。"""
+    from tests.exercises.test_shoulder_press import FPS as PRESS_FPS
+    from tests.exercises.test_shoulder_press import H, W, press_set  # 同一套合成姿勢
+
+    rep_sec, n_reps = 2.0, 2
+    frames = press_set(reps=n_reps, rep_sec=rep_sec, view="front")
+    settings = Settings(data_dir=tmp_path, runs_dir=tmp_path / "runs", pose_model="fake")
+    rules = load_exercise("shoulder_press", settings.exercises_dir)
+    ctx = AnalysisContext(
+        session_id="t-press-0001",
+        exercise="shoulder_press",
+        rules=rules,
+        counter_mode="hysteresis",
+        fps=PRESS_FPS,
+        settings=settings,
+    )
+
+    class Frames:
+        conf_min = 0.3
+        view_thresholds = None
+
+        def process(self, rgb, frame_idx, t_sec):
+            return FramePose(frame_idx, t_sec, frames[frame_idx][1], frame_w=W, frame_h=H)
+
+        def meta(self):
+            return {"pose": "scripted", "onnx": None, "threads": 1}
+
+        def close(self):
+            pass
+
+    proc = FrameProcessor(
+        "shoulder_press",
+        rules,
+        Frames(),
+        "hysteresis",
+        [SeriesObserver(ctx)],
+        [],
+        session_id=ctx.session_id,
+        exercises_dir=settings.exercises_dir,
+    )
+    rgb = np.zeros((4, 4, 3), np.uint8)
+    for i, (t, _) in enumerate(frames):
+        proc.push(rgb, i, t)
+    res = proc.finish(
+        {"type": "fixture", "path_or_url": None, "license": None}, len(frames) / PRESS_FPS
+    )
+    data = json.loads((settings.runs_dir / res.session["series_ref"]).read_text("utf-8"))
+    assert len(data["reps"]) == len(res.session["reps"]) == n_reps
+    for k, rep in enumerate(data["reps"]):
         assert [p["name"] for p in rep["phases"]] == list(PHASES_CONCENTRIC_FIRST)
-        assert abs(rep["t_peak"] - (s0 + 1.0)) <= 1 / FPS
+        peak = 1.0 + k * rep_sec + rep_sec / 2  # 前面停 1 秒，每下中間推到頂
+        assert abs(rep["t_peak"] - peak) <= 1 / PRESS_FPS + 1e-9
         assert rep["key_times"]["top"] == rep["t_peak"]
         assert rep["key_times"]["bottom"] == rep["t_start"]
-    meta = data["angle_meta"]  # 外掛沒寫 ANGLES_META：計次角度左右＋軀幹傾角，說明是 null
-    assert [a["key"] for a in meta] == ["elbow_angle_left", "elbow_angle_right", "trunk_tilt"]
+    # arm_raise 是角度，名字推不出來（feature_unit 會當成軀幹長倍數）：外掛的 ANGLES_META 寫 deg
+    units = {a["key"]: a["unit"] for a in data["angle_meta"]}
+    assert units == {"arm_raise_left": "deg", "arm_raise_right": "deg", "trunk_tilt": "deg"}
     assert data["track"]["available"] is True
     assert contracts.validate("series", data) == [] and refine_problems(data) == []
 
