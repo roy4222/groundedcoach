@@ -25,7 +25,9 @@
       "message": {"zh": "蹲得不夠深，試著蹲到大腿接近平行地面", "en": "Squat deeper; aim for thighs about parallel to the floor"},
       "required_joints": ["hip", "knee", "ankle"],
       "required_view": ["side", "34"],
+      "applicable_views": ["side", "34"],
       "source": "https://www.acefitness.org/resources/everyone/exercise-library/135/bodyweight-squat/",
+      "source_read_at": "2026-10-29",
       "value_status": "proposed"
     },
     {
@@ -36,7 +38,9 @@
       "message": {"zh": "上身前傾太多，挺胸", "en": "Your torso leans too far forward; keep your chest up"},
       "required_joints": ["shoulder", "hip"],
       "required_view": ["side", "34"],
+      "applicable_views": ["side", "34"],
       "source": "https://www.acefitness.org/resources/everyone/exercise-library/135/bodyweight-squat/",
+      "source_read_at": "2026-10-29",
       "value_status": "proposed"
     },
     {
@@ -47,7 +51,9 @@
       "message": {"zh": "最低點時軀幹和小腿盡量保持平行", "en": "At the bottom, keep your torso roughly parallel to your shins"},
       "required_joints": ["shoulder", "hip", "knee", "ankle"],
       "required_view": ["side", "34"],
+      "applicable_views": ["side", "34"],
       "source": "https://www.acefitness.org/resources/everyone/exercise-library/135/bodyweight-squat/",
+      "source_read_at": "2026-10-29",
       "value_status": "proposed"
     },
     {
@@ -59,7 +65,9 @@
       "message": {"zh": "起身時髖和胸口一起上升，不要臀部先抬", "en": "Rise with hips and chest together; don't lead with your hips"},
       "required_joints": ["shoulder", "hip"],
       "required_view": ["side", "34"],
+      "applicable_views": ["side", "34"],
       "source": "https://www.acefitness.org/resources/everyone/exercise-library/135/bodyweight-squat/",
+      "source_read_at": "2026-10-29",
       "value_status": "proposed"
     },
     {
@@ -70,7 +78,9 @@
       "message": {"zh": "膝蓋對準腳尖（僅提醒，正面 2D 量測不精確）", "en": "Keep your knees in line with your toes (reminder only; 2D front view is imprecise)"},
       "required_joints": ["knee", "ankle"],
       "required_view": ["front"],
+      "applicable_views": ["front"],
       "source": "https://pubmed.ncbi.nlm.nih.gov/29895235/",
+      "source_read_at": "2026-10-29",
       "value_status": "proposed"
     }
   ],

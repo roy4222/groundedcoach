@@ -109,7 +109,13 @@ def load_denylist() -> list[tuple[str, re.Pattern[str]]]:
     return out
 
 
+# GitHub Actions 的 `uses: owner/repo[/path]@ref` 不是帳號@主機：只把那個 @ 換成空白，
+# owner、repo、ref 和同一行其他部分照掃。
+_GH_USES = re.compile(r"""(\buses:\s*["']?[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+)@""")
+
+
 def scan_line(text: str, patterns: list[tuple[str, re.Pattern[str]]]) -> list[str]:
+    text = _GH_USES.sub(r"\1 ", text)
     hits = []
     for name, pat in patterns:
         for m in pat.finditer(text):
