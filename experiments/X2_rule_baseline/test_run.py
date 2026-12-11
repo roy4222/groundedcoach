@@ -548,3 +548,29 @@ def test_generated_block_is_english(tmp_path, x0):
     block = md[md.index(run.BEGIN) : md.index(run.END)]
     assert "### bicep_curl" in block and "TBD: waits for D12b" in block
     assert not CJK.findall(block), CJK.findall(block)[:10]
+
+
+# ---- 建議 a：視角門檻用快取那個姿勢後端的（和 pipeline 一樣，ROY-674）----
+def test_view_thresholds_come_from_the_cache_backend(tmp_path, x0, monkeypatch, capsys):
+    from groundedcoach.vision.backends.fake import FakeBackend
+    from groundedcoach.vision.backends.movenet import MoveNetBackend
+    from groundedcoach.vision.view import ViewThresholds
+
+    assert run.view_thresholds_for("movenet_thunder") == MoveNetBackend.view_thresholds
+    assert run.view_thresholds_for("fake_sine") == FakeBackend.view_thresholds
+    with pytest.raises(run.GCError):
+        run.view_thresholds_for("nosuchmodel_x")
+    rc, o = run_x2(tmp_path, x0, "--exercises", "bicep_curl", out="default")
+    assert rc == 0
+    rates = _results(o)["exercises"]["bicep_curl"]["test"]["before"]["fire_rates"]
+    assert rates["elbow_flare"]["good"]["reps"] == 25  # 正面影片（比值 0.8）判成 front
+    # 後端的正面門檻改成 0.9：同一批快取，正面影片改判 34，只判正面的 elbow_flare 就沒有適用的下
+    monkeypatch.setattr(MoveNetBackend, "view_thresholds", ViewThresholds(front_min=0.9))
+    rc, o = run_x2(tmp_path, x0, "--exercises", "bicep_curl", out="strict")
+    assert rc == 0
+    res = _results(o)
+    assert res["view_thresholds"]["front_min"] == 0.9
+    rates = res["exercises"]["bicep_curl"]["test"]["before"]["fire_rates"]
+    assert rates["elbow_flare"]["good"]["reps"] == 0
+    rc, _ = run_x2(tmp_path, x0, "--exercises", "bicep_curl", "--pose-backend", "nosuchmodel_x")
+    assert rc == 2 and "nosuchmodel_x" in capsys.readouterr().err

@@ -80,8 +80,10 @@ not match `rules.json`, or missing markers in this file.
 1. Replay the mid-term rep counter on the cached poses, frame by frame:
    `frame_features` → `counter_feature` → `RepCounter("hysteresis")`. This is the same chain as
    `pipeline.analyze_video`; only the poses come from the cache.
-2. Give each rep a camera view with `classify_view`, the same way the product does. A rule whose
-   `required_view` does not include that view is not checked on that rep.
+2. Give each rep a camera view with `classify_view`, the same way the product does. It uses the
+   view thresholds of the pose backend that made the cache (`view_thresholds`, as in
+   `pipeline.analyze_video` since ROY-674). An unknown backend stops the run with exit code 2.
+   A rule whose `required_view` does not include that view is not checked on that rep.
 3. Use counted reps only. Reps the counter rejects (`partial_range`, `too_fast`, and so on) are not
    form errors.
 4. A rep is a problem rep when any rule fires on it. Firing follows `rep_table.check_triggered`,

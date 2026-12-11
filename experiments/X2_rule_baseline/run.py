@@ -14,7 +14,9 @@ from __future__ import annotations
 import argparse
 import copy
 import csv
+import dataclasses
 import hashlib
+import importlib
 import json
 import sys
 import zipfile
@@ -32,7 +34,8 @@ from groundedcoach.counting.state_machine import RepCounter
 from groundedcoach.errors import GCError
 from groundedcoach.exercises import load_plugin
 from groundedcoach.schema import FramePose
-from groundedcoach.vision.view import classify_view, shoulder_torso_ratio
+from groundedcoach.vision.backends import available_backends
+from groundedcoach.vision.view import ViewThresholds, classify_view, shoulder_torso_ratio
 
 HERE = Path(__file__).resolve().parent
 # 資料集的動作 → 我們的動作外掛；None＝規則還沒做（肩推 D12b、划船 D12c），整列寫 TBD
@@ -204,8 +207,33 @@ def _diag(window: list[tuple[float, dict]], conf_min: float) -> dict[str, Any]:
     return {"shoulder_toggle": 2 in vis and 1 in vis, "shift_raw": raw}
 
 
+def view_thresholds_for(backend: str) -> ViewThresholds:
+    """快取的姿勢模型名（例 movenet_thunder）→ 那個後端的視角門檻。
+
+    pipeline 用 pose_model.view_thresholds（ROY-674），換後端門檻就不同；這裡照樣取，
+    只 import 後端模組讀類別屬性，不建模型。找不到 ⇒ GCError。
+    """
+    mod_name = backend.split("_", 1)[0]
+    if mod_name not in available_backends():
+        raise GCError(f"不知道姿勢模型 {backend} 的視角門檻（後端只有 {available_backends()}）")
+    mod = importlib.import_module(f"groundedcoach.vision.backends.{mod_name}")
+    found = {
+        th
+        for obj in vars(mod).values()
+        if isinstance(obj, type)
+        and isinstance(th := getattr(obj, "view_thresholds", None), ViewThresholds)
+    }
+    if len(found) != 1:
+        raise GCError(f"後端 {mod_name} 的視角門檻不是剛好一組：{found}")
+    return found.pop()
+
+
 def replay(
-    poses: list[FramePose], exercise: str, rules: ExerciseRules, exercises_dir: Path
+    poses: list[FramePose],
+    exercise: str,
+    rules: ExerciseRules,
+    exercises_dir: Path,
+    view_th: ViewThresholds,
 ) -> list[Rep]:
     conf_min = float(rules.counter["conf_min"])
     counter = RepCounter(rules, "hysteresis")
@@ -224,7 +252,7 @@ def replay(
     for ev in events:
         if not ev.counted:  # 退件的下（partial_range 等）不是動作錯誤，不進判定
             continue
-        view, _ = classify_view([ratios.get(t) for t, _ in ev.window])
+        view, _ = classify_view([ratios.get(t) for t, _ in ev.window], view_th)
         feats = rep_features(ev, rules, exercise, exercises_dir=exercises_dir)
         reps.append(Rep(view, feats, _diag(ev.window, conf_min)))
     return reps
@@ -440,7 +468,9 @@ def render(res: dict) -> str:
     lines = [
         BEGIN,
         "",
-        f"Pose backend `{res['pose_backend']}`, max_fps `{fps_tag(res['max_fps'])}`; "
+        f"Pose backend `{res['pose_backend']}`, max_fps `{fps_tag(res['max_fps'])}`, view "
+        f"thresholds of that backend: front if ratio ≥ {res['view_thresholds']['front_min']:g}, "
+        f"side if ≤ {res['view_thresholds']['side_max']:g}; "
         f"train {len(sp['train'])} subjects, test {len(sp['test'])} subjects "
         "(`split` column of X0 `manifest.csv`). Positive class = bad; a video is judged bad when "
         f"at least {BAD_SHARE:.0%} of its counted reps trigger a rule. A cell with fewer than "
@@ -664,6 +694,7 @@ def main(argv: list[str] | None = None) -> int:
         # PM 12/11（ROY-609）：內容逐位元相同、標籤矛盾的影片整組排除，不進計次也不進 X2
         duplicates = {rel for group in dup_groups for rel in group}
         backend = args.pose_backend or summary.get("pose_backend") or "movenet_thunder"
+        view_th = view_thresholds_for(backend)
         max_fps = summary.get("max_fps")
         exercises = [e.strip() for e in args.exercises.split(",") if e.strip()]
         unknown = [e for e in exercises if e not in PLUGIN]
@@ -685,6 +716,7 @@ def main(argv: list[str] | None = None) -> int:
     res: dict[str, Any] = {
         "pose_backend": backend,
         "max_fps": max_fps,
+        "view_thresholds": dataclasses.asdict(view_th),
         "bad_share": BAD_SHARE,
         "min_per_class": MIN_PER_CLASS,
         "split": {
@@ -713,7 +745,7 @@ def main(argv: list[str] | None = None) -> int:
             if poses is None:
                 sides[v.split].append(Replayed(v, "no_cache"))
                 continue
-            sides[v.split].append(Replayed(v, "ok", replay(poses, plugin, rules, ex_dir)))
+            sides[v.split].append(Replayed(v, "ok", replay(poses, plugin, rules, ex_dir, view_th)))
         train, test = make_batch(sides["train"]), make_batch(sides["test"])
         if not train.videos or not test.videos:
             reason = "no usable train or test video in this run"
