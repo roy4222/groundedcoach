@@ -1,13 +1,16 @@
 """ROY-613 啞鈴肩推：規則、題庫、目錄、計次與四條規則（合成關鍵點）、經 MCP 讀。
 
 合成關鍵點：在 3D 擺一個站著推啞鈴的人，再投影成正面或側面的 2D 畫面（大小同 Mendeley
-的直式影片 810×1440、15 fps）。只拿來驗程式；真影片的慢測試在 test_shoulder_press_real.py。
+的直式影片 810×1440、15 fps）。只拿來驗程式；真影片的慢測試在最後（要 GC_MENDELEY_DIR）。
 """
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import math
+import os
+from pathlib import Path
 from typing import Any
 
 import anyio
@@ -16,17 +19,19 @@ import pytest
 from fastmcp import Client
 from mcp.types import TextResourceContents
 
-from groundedcoach.config import EXERCISES_DIR, REPO_ROOT
+from groundedcoach.config import EXERCISES_DIR, REPO_ROOT, Settings
 from groundedcoach.counting.features import counter_feature, frame_features
 from groundedcoach.counting.rep_table import build_rep_row
 from groundedcoach.counting.rules import load_exercise
 from groundedcoach.counting.state_machine import RepCounter
 from groundedcoach.exercises import load_plugin
 from groundedcoach.mcp import build_main
+from groundedcoach.pipeline import analyze_video
 from groundedcoach.schema import KP, VALUE_STATUS, FramePose
 from groundedcoach.standards import load_standards, validate_all
 from groundedcoach.standards.validate import JOINTS as JOINT_NAMES
 from groundedcoach.standards.validate import VIEWS
+from groundedcoach.vision.settings import load_pose_settings
 from groundedcoach.vision.view import classify_view, shoulder_torso_ratio
 
 EX = "shoulder_press"
@@ -383,6 +388,17 @@ def test_uneven_arms_from_the_front():
     assert all(rep_feats(ev)["wrist_level_diff_max"] < 0.01 for ev in events)
 
 
+def test_uneven_arms_needs_the_person_facing_the_camera():
+    """側面拍、模型把遠側的手也猜得很有信心時，兩個手腕的高度差是假的：不是面對鏡頭就不算。"""
+    frames = press_set(view="side_right", lag=3.0)
+    for _, kp in frames:
+        kp[KP["left_elbow"], 2] = kp[KP["left_wrist"], 2] = 0.9
+    events, rows = analyze(frames)
+    assert [r.counted for r in rows] == [True] * 5
+    assert all("uneven_arms" not in r.flags for r in rows)
+    assert all(rep_feats(ev)["wrist_level_diff_max"] is None for ev in events)
+
+
 @pytest.mark.parametrize("view", ["side_right", "side_left"])
 def test_lean_back_from_the_side(view):
     """後仰隨推起變大，推到頂時 25 度。"""
@@ -445,6 +461,9 @@ def test_lean_and_drift_from_the_34_view():
     events, rows = analyze(press_set(view="34", drift=30.0))
     assert all("drift_forward" in r.flags for r in rows)
     assert all(rep_feats(ev)["drift_forward_deg"] > 15 for ev in events)
+    # 沒前飄時，斜側面兩手看到的偏角一正一負（約 7 與 -2 度），取兩手平均才接近 0
+    events, _ = analyze(press_set(view="34"))
+    assert all(0 < rep_feats(ev)["drift_forward_deg"] < 5 for ev in events)
 
 
 # ---- 經 MCP 讀 ------------------------------------------------------------------------
@@ -551,3 +570,52 @@ def test_form_judge_true_means_the_error_is_there(monkeypatch, tmp_path):
     blind = {"answers": {"press_visible": {"true": 0.1, "false": 0.9}}}
     got = _judge(monkeypatch, tmp_path / "blind", "side", blind)
     assert not got["lean_back"]["judgeable"] and not got["drift_forward"]["judgeable"]
+
+
+# ---- 真影片（慢；沒資料或沒模型就 skip） ------------------------------------------------
+# GC_MENDELEY_DIR 指到 Mendeley 資料集的 "Dataset Exercise Quality-wise" 那層（ROY-609 的資料，
+# 公開資料集、不進 repo）。數字見 docs/standards/shoulder_press.md 的「真影片驗收」。
+
+
+def _analyze_real(rel: str, tmp_path: Path):
+    root = os.environ.get("GC_MENDELEY_DIR")
+    if not root:
+        pytest.skip("設 GC_MENDELEY_DIR 指到 Mendeley 的 Dataset Exercise Quality-wise")
+    video = Path(root) / "shoulder" / rel
+    if not video.is_file():
+        pytest.skip(f"沒有 {rel}")
+    s = dataclasses.replace(Settings(), runs_dir=tmp_path / "runs")
+    ps = load_pose_settings(s)
+    if ps.backend != "movenet":
+        pytest.skip(f"真影片要 movenet 後端，現在是 {ps.backend}")
+    onnx = dataclasses.replace(s, pose_model=ps.movenet_variant).resolved_pose_onnx
+    if not onnx.is_file():
+        pytest.skip(f"pose onnx not found: {onnx}（設 GC_MODEL_DIR）")
+    return analyze_video(video, EX, settings=s).rows
+
+
+@pytest.mark.slow
+def test_real_good_front_subject_3_counts_like_a_person(tmp_path):
+    """正式驗收的好片（test 受試者 3）：人看縮圖 9 下，最後一下推上去時影片結束。"""
+    rows = _analyze_real("good/front/subject_003_shoulder_good_front.mp4", tmp_path)
+    counted = [r for r in rows if r.counted]
+    assert 8 <= len(counted) <= 9, [(r.t_start, r.reject_reason) for r in rows]
+    assert all(r.flags == [] for r in counted), [r.flags for r in counted]
+
+
+@pytest.mark.slow
+def test_real_bad_front_subject_3_flags_no_lockout(tmp_path):
+    """正式驗收的壞片：每下都只推到頭的高度。算數的那幾下要有 no_lockout，大部分的下也是。"""
+    rows = _analyze_real("bad/front/subject_003_shoulder_bad_front.mp4", tmp_path)
+    counted = [r for r in rows if r.counted]
+    assert counted and any("no_lockout" in r.flags for r in counted)
+    assert sum("no_lockout" in r.flags for r in rows) >= 0.75 * len(rows)
+
+
+@pytest.mark.slow
+def test_real_good_front_subject_1_does_not_count_the_pickup(tmp_path):
+    """補充（Mac 挑到的受試者 1）：0.1.0 只數到拿啞鈴那 1 下；人看 15 下。拿啞鈴在 4 秒前。"""
+    rows = _analyze_real("good/front/subject_001_shoulder_good_front.mp4", tmp_path)
+    counted = [r for r in rows if r.counted]
+    assert 13 <= len(counted) <= 15
+    assert counted[0].t_start > 4.0
