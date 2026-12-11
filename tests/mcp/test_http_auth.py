@@ -293,6 +293,50 @@ def test_api_hook_wins_over_a_catch_all_route(servers_dir, make_server, monkeypa
     assert other.json() == {"caught": "ping"}
 
 
+# ---- 真的 D1e：groundedcoach.api.app.create_app 照它的 HOOKS 載入 mcp.http ---------------
+# 不跑 job、不碰報告存檔層，所以不裝存檔層的替身（存檔層不在時 create_app 只印一行警告）。
+
+
+def _real_d1e_app(tmp_path):
+    from groundedcoach.api.app import create_app
+    from groundedcoach.api.settings import ApiSettings
+    from groundedcoach.config import EXERCISES_DIR
+
+    settings = ApiSettings(runs_dir=tmp_path / "runs", exercises_dir=EXERCISES_DIR, open=True)
+    return create_app(settings)
+
+
+def test_real_d1e_api_mounts_mcp_behind_the_token(
+    servers_dir, make_server, monkeypatch, d1g, tmp_path
+):
+    make_server(servers_dir, "alpha.py", "alpha")
+    token = d1g.new_token()
+    monkeypatch.setenv("GC_MCP_SERVERS_DIR", str(servers_dir))
+    monkeypatch.setenv("GC_MCP_TOKEN", token)
+    with _uvicorn(_real_d1e_app(tmp_path)) as base:
+        no_token = httpx.post(base + "/mcp", json=INITIALIZE, headers=HEADERS, timeout=10)
+        tools, data = anyio.run(_list_and_call, base + "/mcp", token)
+        health = httpx.get(base + "/api/health", timeout=30)
+    print(f"D1e /mcp no token -> {no_token.status_code}; with token -> {tools} {data}")
+    assert no_token.status_code == 401
+    assert tools == ["alpha_lookup"] and data["key"] == "squat"
+    assert health.status_code == 200
+    assert health.json()["namespaces"] == {"alpha": 1}
+
+
+def test_real_d1e_api_without_token_leaves_mcp_unmounted(
+    servers_dir, make_server, monkeypatch, capsys, tmp_path
+):
+    make_server(servers_dir, "alpha.py", "alpha")
+    monkeypatch.setenv("GC_MCP_SERVERS_DIR", str(servers_dir))
+    with _uvicorn(_real_d1e_app(tmp_path)) as base:
+        mcp = httpx.post(base + "/mcp", json=INITIALIZE, headers=HEADERS, timeout=10)
+        health = httpx.get(base + "/api/health", timeout=30)
+    assert mcp.status_code == 404
+    assert health.status_code == 200
+    assert "GC_MCP_TOKEN not set" in capsys.readouterr().err
+
+
 # ---- 驗收 7：不用 SSE ------------------------------------------------------------------
 
 
