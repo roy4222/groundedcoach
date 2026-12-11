@@ -1,0 +1,395 @@
+{
+  "session_id": "bicep_curl_front_alternating_amandaking_-20261211T042005-471b",
+  "source": {
+    "type": "upload",
+    "path_or_url": "bicep_curl/bicep_curl_front_alternating_amandaking_yt-owqeyGCYUlE.mp4",
+    "license": null
+  },
+  "exercise": "bicep_curl",
+  "model": {
+    "pose": "mediapipe_full",
+    "onnx": "mediapipe/pose_landmarker_full.task",
+    "threads": null
+  },
+  "rules_version": "0.1.0",
+  "counter_mode": "hysteresis",
+  "summary": {
+    "reps_counted": 11,
+    "reps_rejected": 2,
+    "duration_sec": 37.579,
+    "dominant_view": "front",
+    "mean_keypoint_conf": 0.923
+  },
+  "reps": [
+    {
+      "rep": 1,
+      "exercise": "bicep_curl",
+      "side": "left",
+      "t_start": 0.334,
+      "t_end": 2.294,
+      "counted": true,
+      "reject_reason": null,
+      "min_elbow": 42.424,
+      "max_elbow": 161.311,
+      "shoulder_rise": 0.08,
+      "trunk_swing_deg": 2.237,
+      "body_line_deg": null,
+      "min_knee": null,
+      "keypoint_conf": 0.906,
+      "view": "34",
+      "view_confidence": 0.48,
+      "visible_joints": [
+        "left_shoulder",
+        "left_elbow",
+        "left_wrist",
+        "left_hip"
+      ],
+      "flags": [
+        "trunk_swing",
+        "eccentric_fast"
+      ]
+    },
+    {
+      "rep": 2,
+      "exercise": "bicep_curl",
+      "side": "right",
+      "t_start": 2.794,
+      "t_end": 3.337,
+      "counted": false,
+      "reject_reason": "partial_range",
+      "min_elbow": 90.703,
+      "max_elbow": 139.794,
+      "shoulder_rise": 0.012,
+      "trunk_swing_deg": 1.409,
+      "body_line_deg": null,
+      "min_knee": null,
+      "keypoint_conf": 0.861,
+      "view": "34",
+      "view_confidence": 1.0,
+      "visible_joints": [
+        "right_shoulder",
+        "right_elbow",
+        "right_wrist",
+        "right_hip"
+      ],
+      "flags": [
+        "partial_range"
+      ]
+    },
+    {
+      "rep": 3,
+      "exercise": "bicep_curl",
+      "side": "left",
+      "t_start": 5.38,
+      "t_end": 7.549,
+      "counted": true,
+      "reject_reason": null,
+      "min_elbow": 34.572,
+      "max_elbow": 161.575,
+      "shoulder_rise": 0.085,
+      "trunk_swing_deg": 2.113,
+      "body_line_deg": null,
+      "min_knee": null,
+      "keypoint_conf": 0.909,
+      "view": "34",
+      "view_confidence": 0.52,
+      "visible_joints": [
+        "left_shoulder",
+        "left_elbow",
+        "left_wrist",
+        "left_hip"
+      ],
+      "flags": [
+        "trunk_swing",
+        "eccentric_fast"
+      ]
+    },
+    {
+      "rep": 4,
+      "exercise": "bicep_curl",
+      "side": "right",
+      "t_start": 8.133,
+      "t_end": 10.51,
+      "counted": true,
+      "reject_reason": null,
+      "min_elbow": 16.62,
+      "max_elbow": 155.652,
+      "shoulder_rise": 0.014,
+      "trunk_swing_deg": 4.462,
+      "body_line_deg": null,
+      "min_knee": null,
+      "keypoint_conf": 0.938,
+      "view": "front",
+      "view_confidence": 0.438,
+      "visible_joints": [
+        "right_shoulder",
+        "right_elbow",
+        "right_wrist",
+        "right_hip"
+      ],
+      "flags": [
+        "elbow_flare",
+        "eccentric_fast"
+      ]
+    },
+    {
+      "rep": 5,
+      "exercise": "bicep_curl",
+      "side": "left",
+      "t_start": 11.428,
+      "t_end": 13.013,
+      "counted": true,
+      "reject_reason": null,
+      "min_elbow": 2.621,
+      "max_elbow": 166.557,
+      "shoulder_rise": 0.0,
+      "trunk_swing_deg": 2.949,
+      "body_line_deg": null,
+      "min_knee": null,
+      "keypoint_conf": 0.958,
+      "view": "front",
+      "view_confidence": 1.0,
+      "visible_joints": [
+        "left_shoulder",
+        "left_elbow",
+        "left_wrist",
+        "left_hip"
+      ],
+      "flags": [
+        "eccentric_fast"
+      ]
+    },
+    {
+      "rep": 6,
+      "exercise": "bicep_curl",
+      "side": "right",
+      "t_start": 14.181,
+      "t_end": 16.183,
+      "counted": true,
+      "reject_reason": null,
+      "min_elbow": 10.968,
+      "max_elbow": 158.818,
+      "shoulder_rise": 0.145,
+      "trunk_swing_deg": 1.954,
+      "body_line_deg": null,
+      "min_knee": null,
+      "keypoint_conf": 0.981,
+      "view": "front",
+      "view_confidence": 1.0,
+      "visible_joints": [
+        "right_shoulder",
+        "right_elbow",
+        "right_wrist",
+        "right_hip"
+      ],
+      "flags": [
+        "eccentric_fast"
+      ]
+    },
+    {
+      "rep": 7,
+      "exercise": "bicep_curl",
+      "side": "left",
+      "t_start": 17.226,
+      "t_end": 18.685,
+      "counted": true,
+      "reject_reason": null,
+      "min_elbow": 5.267,
+      "max_elbow": 173.929,
+      "shoulder_rise": 0.049,
+      "trunk_swing_deg": 1.877,
+      "body_line_deg": null,
+      "min_knee": null,
+      "keypoint_conf": 0.992,
+      "view": "front",
+      "view_confidence": 1.0,
+      "visible_joints": [
+        "left_shoulder",
+        "left_elbow",
+        "left_wrist",
+        "left_hip"
+      ],
+      "flags": [
+        "eccentric_fast"
+      ]
+    },
+    {
+      "rep": 8,
+      "exercise": "bicep_curl",
+      "side": "left",
+      "t_start": 20.229,
+      "t_end": 22.231,
+      "counted": true,
+      "reject_reason": null,
+      "min_elbow": 41.317,
+      "max_elbow": 161.403,
+      "shoulder_rise": 0.085,
+      "trunk_swing_deg": 2.235,
+      "body_line_deg": null,
+      "min_knee": null,
+      "keypoint_conf": 0.908,
+      "view": "34",
+      "view_confidence": 0.442,
+      "visible_joints": [
+        "left_shoulder",
+        "left_elbow",
+        "left_wrist",
+        "left_hip"
+      ],
+      "flags": [
+        "trunk_swing",
+        "eccentric_fast"
+      ]
+    },
+    {
+      "rep": 9,
+      "exercise": "bicep_curl",
+      "side": "right",
+      "t_start": 22.689,
+      "t_end": 23.315,
+      "counted": false,
+      "reject_reason": "partial_range",
+      "min_elbow": 89.897,
+      "max_elbow": 146.8,
+      "shoulder_rise": 0.002,
+      "trunk_swing_deg": 1.132,
+      "body_line_deg": null,
+      "min_knee": null,
+      "keypoint_conf": 0.861,
+      "view": "34",
+      "view_confidence": 1.0,
+      "visible_joints": [
+        "right_shoulder",
+        "right_elbow",
+        "right_wrist",
+        "right_hip"
+      ],
+      "flags": [
+        "partial_range"
+      ]
+    },
+    {
+      "rep": 10,
+      "exercise": "bicep_curl",
+      "side": "left",
+      "t_start": 25.317,
+      "t_end": 27.486,
+      "counted": true,
+      "reject_reason": null,
+      "min_elbow": 33.558,
+      "max_elbow": 162.226,
+      "shoulder_rise": 0.101,
+      "trunk_swing_deg": 2.31,
+      "body_line_deg": null,
+      "min_knee": null,
+      "keypoint_conf": 0.908,
+      "view": "34",
+      "view_confidence": 0.529,
+      "visible_joints": [
+        "left_shoulder",
+        "left_elbow",
+        "left_wrist",
+        "left_hip"
+      ],
+      "flags": [
+        "trunk_swing",
+        "eccentric_fast"
+      ]
+    },
+    {
+      "rep": 11,
+      "exercise": "bicep_curl",
+      "side": "right",
+      "t_start": 28.111,
+      "t_end": 30.405,
+      "counted": true,
+      "reject_reason": null,
+      "min_elbow": 16.339,
+      "max_elbow": 153.792,
+      "shoulder_rise": 0.002,
+      "trunk_swing_deg": 3.878,
+      "body_line_deg": null,
+      "min_knee": null,
+      "keypoint_conf": 0.939,
+      "view": "front",
+      "view_confidence": 0.464,
+      "visible_joints": [
+        "right_shoulder",
+        "right_elbow",
+        "right_wrist",
+        "right_hip"
+      ],
+      "flags": [
+        "elbow_flare",
+        "eccentric_fast"
+      ]
+    },
+    {
+      "rep": 12,
+      "exercise": "bicep_curl",
+      "side": "left",
+      "t_start": 31.365,
+      "t_end": 32.991,
+      "counted": true,
+      "reject_reason": null,
+      "min_elbow": 1.277,
+      "max_elbow": 172.027,
+      "shoulder_rise": 0.002,
+      "trunk_swing_deg": 3.224,
+      "body_line_deg": null,
+      "min_knee": null,
+      "keypoint_conf": 0.955,
+      "view": "front",
+      "view_confidence": 1.0,
+      "visible_joints": [
+        "left_shoulder",
+        "left_elbow",
+        "left_wrist",
+        "left_hip"
+      ],
+      "flags": [
+        "eccentric_fast"
+      ]
+    },
+    {
+      "rep": 13,
+      "exercise": "bicep_curl",
+      "side": "right",
+      "t_start": 34.117,
+      "t_end": 36.119,
+      "counted": true,
+      "reject_reason": null,
+      "min_elbow": 11.816,
+      "max_elbow": 158.192,
+      "shoulder_rise": 0.148,
+      "trunk_swing_deg": 1.861,
+      "body_line_deg": null,
+      "min_knee": null,
+      "keypoint_conf": 0.98,
+      "view": "front",
+      "view_confidence": 1.0,
+      "visible_joints": [
+        "right_shoulder",
+        "right_elbow",
+        "right_wrist",
+        "right_hip"
+      ],
+      "flags": [
+        "eccentric_fast"
+      ]
+    }
+  ],
+  "unobservable": [
+    "wrist_flexion",
+    "grip_type",
+    "scapular_elevation_detail",
+    "load_kg"
+  ],
+  "perf": {
+    "e2e_fps": 67.72,
+    "pose_ms_p50": 12.334,
+    "pose_ms_p95": 18.892,
+    "pose_ms_total": 12041.474,
+    "count_ms_total": 208.324
+  }
+}
