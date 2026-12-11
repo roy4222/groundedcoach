@@ -187,3 +187,81 @@ test('讀不出長度的檔：只檢查大小並提示，仍可送出', async ({
   await expect(page).toHaveURL(/\/job\/mock-[0-9a-z]+$/)
   expect(posts).toHaveLength(1)
 })
+
+test('頁面內錄的 WebM（MediaRecorder，檔頭沒有長度）：讀得出長度，長度守門照樣有效', async ({ page }) => {
+  const posts = trackUploads(page)
+  // 上限調成 1 秒，用 2 秒的錄影就能驗長度守門
+  await page.route('**/api/limits', (route) =>
+    route.fulfill({ json: { max_bytes: 95_000_000, max_duration_sec: 1, accepted_types: ['video/webm'] } }),
+  )
+  await page.goto('/upload')
+  await expect(page.getByTestId('limits')).toContainText('1 seconds')
+
+  // 在頁面裡用 MediaRecorder 錄 2 秒畫布（D8a6 交棒的影片就是這種）；順便確認直接讀檔頭的長度是 Infinity
+  const rec = await page.evaluate(async () => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 160, height: 120 })
+    const ctx = canvas.getContext('2d')!
+    const recorder = new MediaRecorder(canvas.captureStream(15), { mimeType: 'video/webm' })
+    const chunks: Blob[] = []
+    recorder.ondataavailable = (e) => chunks.push(e.data)
+    const stopped = new Promise((r) => (recorder.onstop = r))
+    recorder.start(200)
+    const t0 = performance.now()
+    while (performance.now() - t0 < 2000) {
+      ctx.fillStyle = `hsl(${Math.round((performance.now() - t0) / 6) % 360} 80% 50%)`
+      ctx.fillRect(0, 0, 160, 120)
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    recorder.stop()
+    await stopped
+    const blob = new Blob(chunks, { type: 'video/webm' })
+    const video = document.createElement('video')
+    video.preload = 'metadata'
+    const url = URL.createObjectURL(blob)
+    video.src = url
+    await new Promise((r) => (video.onloadedmetadata = r))
+    const headerDuration = String(video.duration)
+    URL.revokeObjectURL(url)
+    const bytes = new Uint8Array(await blob.arrayBuffer())
+    let bin = ''
+    for (const b of bytes) bin += String.fromCharCode(b)
+    return { b64: btoa(bin), headerDuration }
+  })
+  expect(rec.headerDuration, '錄出來的 WebM 檔頭沒有長度（這條測試才有意義）').toBe('Infinity')
+
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'recorded.webm',
+    mimeType: 'video/webm',
+    buffer: Buffer.from(rec.b64, 'base64'),
+  })
+  await expect(page.getByTestId('picked')).toContainText(/recorded\.webm · \d+ KB · [12]\.\d s/)
+  await expect(page.getByTestId('duration-unknown')).toBeHidden()
+  await consent(page).check()
+  await submit(page)
+  await expect(problems(page)).toContainText(/Video too long: [12]\.\d s\. The limit is 1 s\./)
+  await page.waitForTimeout(800)
+  console.log(`[錄影] 檔頭長度 ${rec.headerDuration} → 畫面：${await page.getByTestId('picked').innerText()}；POST /api/jobs 次數：${posts.length}`)
+  expect(posts).toHaveLength(0)
+})
+
+test('上傳中離開這頁：中止上傳，不會被轉到分析中畫面', async ({ page }) => {
+  const aborted: string[] = []
+  page.on('requestfailed', (r) => {
+    if (r.method() === 'POST' && isUpload(new URL(r.url()))) aborted.push(r.failure()?.errorText ?? '')
+  })
+  // 伺服器晚 3 秒才回：上傳還沒結束就離開
+  await withMockQuery(page, isUpload, { delay: '3000' })
+  await page.goto('/')
+  await page.getByRole('link', { name: 'Upload', exact: true }).first().click()
+  await expect(page).toHaveURL(/\/upload$/)
+  await page.locator('input[type=file]').setInputFiles(assets.ok)
+  await consent(page).check()
+  await submit(page)
+  await expect(page.getByTestId('upload-progress')).toBeVisible()
+  await page.goBack()
+  await expect(page).toHaveURL(/\/$/)
+  await page.waitForTimeout(4000)
+  console.log(`[離開] 4 秒後網址：${new URL(page.url()).pathname}；被中止的 POST：${aborted.join('、') || '無'}`)
+  await expect(page).toHaveURL(/\/$/)
+  expect(aborted).toHaveLength(1)
+})

@@ -1,5 +1,5 @@
 import { CircleAlert, Upload } from 'lucide-react'
-import { useEffect, useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { PATHS, toPath } from '@/app/paths'
 import { useSetting } from '@/app/user'
@@ -26,8 +26,8 @@ import strings from './strings'
 /** 沒帶 `?exercise=` 時用的動作（目前只有彎舉走得完整條流程）。 */
 const DEFAULT_EXERCISE = 'bicep_curl'
 
-/** duration：undefined＝還在讀；null＝讀不出來。 */
-type Clip = { blob: Blob; name: string; duration: number | null | undefined; fromStore: boolean }
+/** duration：undefined＝還在讀；null＝讀不出來。exercise：沿用的影片記的動作（新選的檔是 null）。 */
+type Clip = { blob: Blob; name: string; duration: number | null | undefined; fromStore: boolean; exercise: string | null }
 
 export default function UploadPage() {
   const t = useStrings(strings)
@@ -37,12 +37,16 @@ export default function UploadPage() {
   const [params] = useSearchParams()
   const ids = { file: useId(), consent: useId() }
 
-  // 錄影頁（D8a6）交棒、或分析失敗回來重試：待上傳的影片已經在記憶體裡
-  const [clip, setClip] = useState<Clip | null>(() => {
-    const p = getPendingClip()
-    return p ? { blob: p.blob, name: p.name, duration: undefined, fromStore: true } : null
-  })
-  const exercise = params.get('exercise') ?? getPendingClip()?.exercise ?? DEFAULT_EXERCISE
+  // 錄影頁（D8a6）交棒、或分析失敗回來重試：還沒送出的影片已經在記憶體裡。
+  // 已經送出、還在分析的不沿用（免得同一支傳兩次），改給一個看進度的連結。
+  const [pending] = useState(getPendingClip)
+  const runningJobId = pending?.jobId ?? null
+  const [clip, setClip] = useState<Clip | null>(() =>
+    pending && pending.jobId === null
+      ? { blob: pending.blob, name: pending.name, duration: undefined, fromStore: true, exercise: pending.exercise }
+      : null,
+  )
+  const exercise = params.get('exercise') ?? clip?.exercise ?? DEFAULT_EXERCISE
 
   const [limitsState, setLimitsState] = useState<{ limits: Limits; fallback: boolean } | null>(null)
   const limits = limitsState?.limits ?? DEFAULT_LIMITS
@@ -50,6 +54,9 @@ export default function UploadPage() {
   const [attempted, setAttempted] = useState(false)
   const [progress, setProgress] = useState<number | null>(null)
   const [failure, setFailure] = useState<UploadFailure | null>(null)
+  // 離開這頁就中止上傳：不會在別的畫面突然被轉到分析中，也不會在背景建出工作
+  const uploadCtl = useRef<AbortController | null>(null)
+  useEffect(() => () => uploadCtl.current?.abort(), [])
 
   useEffect(() => {
     const ctl = new AbortController()
@@ -86,15 +93,20 @@ export default function UploadPage() {
 
     setProgress(0)
     setPendingClip(clip.blob, { name: clip.name, exercise })
+    const ctl = new AbortController()
+    uploadCtl.current = ctl
     try {
       const { job_id } = await uploadWithProgress(
         clip.blob,
         { exercise, user_id: userId, lang, consent_cloud: true },
         setProgress,
+        ctl.signal,
       )
+      if (ctl.signal.aborted) return
       setPendingClip(clip.blob, { name: clip.name, exercise, jobId: job_id })
       navigate(toPath(PATHS.job, { jobId: job_id }))
     } catch (error) {
+      if (ctl.signal.aborted) return
       setFailure(uploadFailure(error))
       setProgress(null)
     }
@@ -139,11 +151,19 @@ export default function UploadPage() {
           onChange={(e) => {
             const file = e.currentTarget.files?.[0]
             if (!file) return
-            setClip({ blob: file, name: file.name, duration: undefined, fromStore: false })
+            setClip({ blob: file, name: file.name, duration: undefined, fromStore: false, exercise: null })
             setFailure(null)
           }}
         />
         <p className="text-(length:--gc-text-sm) text-(--gc-muted)">{t.pickHint}</p>
+        {runningJobId && !clip && (
+          <p className="text-(length:--gc-text-sm)" data-testid="running-job">
+            {t.runningJob}{' '}
+            <Link to={toPath(PATHS.job, { jobId: runningJobId })} className="font-semibold text-(--gc-accent) underline">
+              {t.runningJobLink}
+            </Link>
+          </p>
+        )}
         {clip && (
           <div className="flex flex-col gap-(--gc-space-1) text-(length:--gc-text-sm)" data-testid="picked">
             {clip.fromStore && <p>{t.pendingClip}</p>}
@@ -242,9 +262,10 @@ export default function UploadPage() {
         </div>
       )}
 
+      {/* 讀長度時先停用（不然按了沒反應）；真正的守門在 submit 裡 */}
       <button
         type="submit"
-        disabled={uploading}
+        disabled={uploading || reading}
         className="min-h-(--gc-tap) rounded-(--gc-radius) bg-(--gc-accent) px-(--gc-space-4) font-semibold text-(--gc-accent-fg) disabled:opacity-60"
       >
         {t.submit}
@@ -261,9 +282,9 @@ type T = Record<keyof (typeof strings)['en'], string>
 function problemText(t: T, p: Problem): string {
   switch (p.kind) {
     case 'too_large':
-      return fill(t.problem_too_large, { mb: formatMB(p.bytes), max: formatMB(p.max) })
+      return fill(t.problem_too_large, { mb: formatMB(p.bytes, 'up'), max: formatMB(p.max) })
     case 'too_long':
-      return fill(t.problem_too_long, { sec: formatSec(p.sec), max: formatSec(p.max) })
+      return fill(t.problem_too_long, { sec: formatSec(p.sec, 'up'), max: formatSec(p.max) })
     case 'bad_type':
       return fill(t.problem_bad_type, { type: p.type, types: p.accepted.map(typeLabel).join(', ') })
     case 'no_consent':

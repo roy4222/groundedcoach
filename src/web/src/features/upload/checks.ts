@@ -50,10 +50,12 @@ export function checkClip(
   return problems
 }
 
-/** 位元組 → MB（十進位，跟合約的 max_bytes 一致）：95000000 → "95"，96123456 → "96.1"。 */
-export function formatMB(bytes: number): string {
-  const mb = bytes / 1_000_000
-  return Number.isInteger(mb) ? String(mb) : mb.toFixed(1)
+/**
+ * 位元組 → MB（十進位，跟合約的 max_bytes 一致）：95000000 → "95"，96123456 → "96.1"。
+ * round＝'up' 時無條件進位到一位小數（超過上限的值不會顯示成跟上限一樣：95020000 → "95.1"）。
+ */
+export function formatMB(bytes: number, round: Round = 'nearest'): string {
+  return oneDecimal(bytes / 1_000_000, round)
 }
 
 /** 選到的檔案大小：不到 1 MB 用 KB（40123 → "40 KB"），其他用 MB（5200000 → "5.2 MB"）。 */
@@ -61,13 +63,23 @@ export function formatSize(bytes: number): string {
   return bytes < 1_000_000 ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${formatMB(bytes)} MB`
 }
 
-/** 秒數：60 → "60"，65.04 → "65.0"。 */
-export function formatSec(sec: number): string {
-  return Number.isInteger(sec) ? String(sec) : sec.toFixed(1)
+/** 秒數：60 → "60"，65.04 → "65.0"；round＝'up' 時 60.03 → "60.1"。 */
+export function formatSec(sec: number, round: Round = 'nearest'): string {
+  return oneDecimal(sec, round)
+}
+
+type Round = 'nearest' | 'up'
+
+function oneDecimal(x: number, round: Round): string {
+  if (Number.isInteger(x)) return String(x)
+  // 減一點點再進位：擋掉 95.1 存成 95.10000000000001 這種浮點誤差
+  return (round === 'up' ? Math.ceil(x * 10 - 1e-9) / 10 : x).toFixed(1)
 }
 
 /**
- * 用 `<video>` 讀影片長度（秒）。讀不出來（解不了的編碼、壞檔、長度是 Infinity、逾時）回 null。
+ * 用 `<video>` 讀影片長度（秒）。讀不出來（解不了的編碼、壞檔、逾時）回 null。
+ * 瀏覽器錄的 WebM（MediaRecorder，D8a6 交棒的影片）檔頭沒寫長度，duration 先是 Infinity：
+ * 跳到很後面，瀏覽器掃到檔尾才會更新成真的長度。
  * 不加 `capture`、不播放；讀完就釋放 object URL。
  */
 export function readDuration(blob: Blob, timeoutMs = 5000): Promise<number | null> {
@@ -75,16 +87,27 @@ export function readDuration(blob: Blob, timeoutMs = 5000): Promise<number | nul
     const video = document.createElement('video')
     const url = URL.createObjectURL(blob)
     let timer: ReturnType<typeof setTimeout> | undefined
+    let settled = false
     const finish = (value: number | null) => {
+      if (settled) return
+      settled = true
       clearTimeout(timer)
+      video.onloadedmetadata = video.ondurationchange = video.onerror = null
       video.removeAttribute('src')
       video.load()
       URL.revokeObjectURL(url)
       resolve(value)
     }
+    const usable = (d: number) => Number.isFinite(d) && d > 0
     video.preload = 'metadata'
     video.muted = true
-    video.onloadedmetadata = () => finish(Number.isFinite(video.duration) && video.duration > 0 ? video.duration : null)
+    video.onloadedmetadata = () => {
+      if (video.duration !== Infinity) return finish(usable(video.duration) ? video.duration : null)
+      video.ondurationchange = () => {
+        if (usable(video.duration)) finish(video.duration)
+      }
+      video.currentTime = Number.MAX_SAFE_INTEGER
+    }
     video.onerror = () => finish(null)
     timer = setTimeout(() => finish(null), timeoutMs)
     video.src = url
@@ -104,10 +127,28 @@ export type UploadFailure =
   | { kind: 'contract'; detail: string }
   | { kind: 'other'; detail: string }
 
+/**
+ * 算「連不上」的錯誤代碼：client 的 `unreachable`、代理層的 502／503／504、Cloudflare 的 520–524
+ * （Pi 離線或太慢時回 HTML，不是我們的錯誤格式）。跟分析中畫面（features/job/status.ts）同一張表；
+ * 畫面之間不互相 import，由 checks.test.ts 比對兩張表一致。
+ */
+export const UNREACHABLE_CODES: ReadonlySet<string> = new Set([
+  'unreachable',
+  'http_502',
+  'http_503',
+  'http_504',
+  'http_520',
+  'http_521',
+  'http_522',
+  'http_523',
+  'http_524',
+])
+
 /** 後端（或代理層）回的錯 → 畫面要顯示的原因。代碼照 C1c 的 `contracts/src/errors.ts`。 */
 export function uploadFailure(error: unknown): UploadFailure {
   if (error instanceof ContractError) return { kind: 'contract', detail: error.message }
   if (!(error instanceof ApiError)) return { kind: 'other', detail: String(error) }
+  if (UNREACHABLE_CODES.has(error.code)) return { kind: 'unreachable' }
   switch (error.code) {
     case 'too_large':
     case 'http_413': // Cloudflare 代理層擋下時回的是 HTML，不是我們的錯誤格式
@@ -121,12 +162,7 @@ export function uploadFailure(error: unknown): UploadFailure {
     case 'not_a_video':
     case 'decode_failed':
     case 'unauthorized':
-    case 'unreachable':
       return { kind: error.code }
-    case 'http_502':
-    case 'http_503':
-    case 'http_504':
-      return { kind: 'unreachable' }
     default:
       return { kind: 'other', detail: `${error.code}: ${error.message}` }
   }
