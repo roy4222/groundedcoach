@@ -85,8 +85,14 @@ X2 校正後只在 `calibration.json` 把 `calibrated` 填成物件（至少有�
 PM 代 Boss 12/11 定：不用 YouTube 片（Mac mini、fenris 下載都被 YouTube 要求登入），改用 Mendeley 公開資料集的
 兩支深蹲片（一好一壞），在 fenris 校正，計次和人眼差 ≤ 1 下。下載資料集不登入帳號、不付費。
 
-- 資料集：Mendeley "Dataset Exercise Quality-wise"（七動作），CC BY 4.0，DOI `10.17632/kgbb3yn47p.3`（ROY-609）。
-  影片不進 repo；測試用 `GC_MENDELEY_DIR` 指到資料集根目錄（底下有 `squat/good/side/…`）。
+- 資料集：Mendeley Data "A Multi-View Raw Video Dataset of Seven Fitness Exercises with Good/Bad Form Labels"
+  （解壓後資料夾叫 `Dataset Exercise Quality-wise`），網址 https://data.mendeley.com/datasets/kgbb3yn47p/3 ，DOI `10.17632/kgbb3yn47p.3`。
+  - 作者：Duddela Sai Prashanth, Priya Kamath, Rakshith Bhandary, S Ashlesh Pai, Pratham PN, Advith P, Abhishek Mashetty。
+  - 授權：CC BY 4.0（Creative Commons Attribution 4.0 International），重用要標作者和資料集網址。
+  - 授權怎麼驗：2026-12-11 在 fenris 不登入，`curl https://data.mendeley.com/public-api/datasets/kgbb3yn47p?version=3`，
+    看 `data_licence.short_name`＝"CC BY 4.0"（`data_licence.url` 是 http://creativecommons.org/licenses/by/4.0）；作者是同一份回應的 `contributors`。
+    兩支片的四欄（網址、作者、授權、驗法）也列在 `docs/standards/SOURCES.md`。
+  - 影片不進 repo；測試用 `GC_MENDELEY_DIR` 指到資料集根目錄（底下有 `squat/good/side/…`）。
 - 它是**徒手**深蹲，不是高腳杯：能驗計次和深度。徒手蹲上身前傾本來就比抱啞鈴多，`trunk_lean` 的 45 度門檻不能拿它判對錯（等 X2）。
 - 挑法照 X0 的 `videos.csv`，沒看結果先挑：側面、`mean_kp_conf` ≥ 0.5、沒被排除（X0 RESULT.md 的重複內容 19 組）、編號最小。
   fenris 那份 `videos.csv` 沒有 `mean_kp_conf` 欄，用 Thunder 從 1 號往上重算，值和 Mac mini 一樣（0.519、0.537）。
@@ -115,7 +121,7 @@ PM 代 Boss 12/11 定：不用 YouTube 片（Mac mini、fenris 下載都被 YouT
 - 這批片有隱私馬賽克，蹲到底時頭上的馬賽克擋在膝蓋前，膝、踝信心掉到 0.3 以下。
 - 追蹤器只拿「信心夠的點」算下一幀的框：腿沒了，框就縮到上半身，腿被裁在框外，之後也找不回來。
   做得不好那支 1.5 秒起，框從畫面高的 0.19–0.91 縮到 0.41–0.64，腳踝在 0.78。
-  中間偶爾肩、髖過 0.3 就算「沒丟」，又把框再縮一次；要連續 15 幀丟失才回全幀，到 3.4 秒才回來。
+  中間偶爾軀幹四點（兩肩、兩髖）信心平均 ≥ 0.3、中心位移 ≤ 1 個軀幹長，就算「沒丟」，又把框再縮一次；要連續 15 幀丟失才回全幀，到 3.4 秒才回來。
 - 做得不好那支：1.4–3.3 秒整段沒有腿，1.8 秒那下沒資料；回來時人已在 3.8 秒那下的底部，計次停在 PAUSED（要先站直才恢復），這下也沒算。
 - 做得好那支：12.0、14.2、16.6 秒三下底部只有零星幾幀有腿，16.6 秒那下還拿到背景站著的人的直腿（膝角約 175 度），三下都記成 `partial_range`。
 - 兩台次數不同：ONNX Runtime 在 Mac 和 fenris 的數值有些微差，crop 框跟著走不同路。
@@ -132,6 +138,8 @@ PM 代 Boss 12/11 定：不用 YouTube 片（Mac mini、fenris 下載都被 YouT
 要讓產品路徑也 ≤ 1 下，要修 crop 追蹤器。它是共用的視覺層、每個動作都會受影響，不在這張票：PM 代 Boss 12/11 決定另開 **ROY-731** 修（同 project、同 parent）。
 慢測試 `test_counts_within_one_rep_end_to_end` 先標 `xfail(strict=True)`：追蹤器修好後會變 XPASS 而失敗，提醒拿掉。
 
+上表產品路徑的次數和下面的規則觸發，12/11 合進 ROY-684（逐幀核心）後在 `d4175d1` 重量過，數字不變。
+
 規則觸發（產品路徑，fenris）：做得不好那支 13 下計入，`depth_shallow` 4 下、`trunk_lean` 1 下；
 做得好那支 10 下計入，`trunk_lean` 10 下、`depth_shallow` 3 下、`hip_rise_first` 1 下（徒手蹲，見上面說明）。
 好動作被標 `depth_shallow`、`trunk_lean` 就照實記，不在這張票調門檻（等 X2）。
@@ -141,7 +149,7 @@ PM 代 Boss 12/11 定：不用 YouTube 片（Mac mini、fenris 下載都被 YouT
 ```bash
 export GC_MENDELEY_DIR="<資料集根目錄>"   # 底下有 squat/good/side/…
 export GC_MODEL_DIR="<放 115T/ 的那一層>"
-uv run pytest -q tests/exercises/test_goblet_squat_mendeley.py   # fenris：3 passed, 2 xfailed，約 70 秒
+uv run pytest -q tests/exercises/test_goblet_squat_mendeley.py   # fenris：3 passed, 2 xfailed，1–4 分鐘（看負載）
 uv run gc analyze "$GC_MENDELEY_DIR/squat/bad/side/subject_001_squat_bad_side.mp4" --exercise goblet_squat
 ```
 
