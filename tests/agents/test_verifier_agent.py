@@ -352,3 +352,71 @@ def test_bad_rewrite_timeout_falls_back_to_default(raw):
     env = {} if raw is None else {"GC_VERIFIER_REWRITE_TIMEOUT": raw}
     assert load_verifier_settings(env).rewrite_timeout_s == DEFAULT_REWRITE_TIMEOUT_S
     assert load_verifier_settings({"GC_VERIFIER_REWRITE_TIMEOUT": "7.5"}).rewrite_timeout_s == 7.5
+
+
+# ---- 合約 C1 步驟 2（ROY-618 #20）：查核後的報告照合約 ----
+
+CONTRACTS = Path(__file__).resolve().parents[2] / "contracts"
+
+
+def _contract_errors(report: dict) -> list[str]:
+    """JSON Schema（report.schema.json）＋合約 src/report.ts 裡 JSON Schema 驗不到的幾條跨欄位規則。"""
+    import json
+
+    import jsonschema
+
+    schema = json.loads((CONTRACTS / "schema" / "report.schema.json").read_text(encoding="utf-8"))
+    validator = jsonschema.validators.validator_for(schema)(schema)
+    errors = [f"{list(e.absolute_path)}: {e.message}" for e in validator.iter_errors(report)]
+    ids = {c["id"]: c for c in report["claims"]}
+    for c in report["claims"] + report["removed"]:
+        v = c["verifier"]
+        if v["status"] != "verified" and v["reason_code"] is None:
+            errors.append(f"{c['id']}: {v['status']} 沒有 reason_code")
+        if (v["status"] == "rewritten") != (v["original_text"] is not None):
+            errors.append(f"{c['id']}: original_text 只在 rewritten 時有值")
+    if set(ids) & {c["id"] for c in report["removed"]}:
+        errors.append("removed 和 claims 的 id 重複")
+    s = report["sections"]
+    refs = [("overview", s["overview"]["sentence_id"]), ("did_well", s["did_well"])]
+    refs += [("to_fix", x) for x in s["to_fix"]] + [("next_set", s["next_set"]["sentence_id"])]
+    for section, sid in refs:
+        if sid is not None and (sid not in ids or ids[sid]["section"] != section):
+            errors.append(f"sections.{section} 指到 {sid}，不在 claims 或段落不同")
+    if len(s["to_fix"]) > report["policy"]["max_to_fix"]:
+        errors.append("to_fix 超過 policy.max_to_fix")
+    return errors
+
+
+def test_verified_report_follows_contract():
+    import json
+
+    draft = json.loads(
+        (CONTRACTS / "fixtures" / "report" / "all_verified.json").read_text(encoding="utf-8")
+    )
+    session = json.loads(
+        (CONTRACTS / "fixtures" / "session" / "bicep_curl.json").read_text(encoding="utf-8")
+    )
+    claims = {c["id"]: c for c in draft["claims"]}
+    bad_count = claims["s1"]["text"].replace("6 counted", "8 counted")
+    claims["s1"]["text"] = bad_count  # (c) 次數寫錯
+    claims["s2"]["rule_id"] = "elbow_wobble"  # (a) 自編 rule_id
+    claims["s4"]["text"] = d6b3.BAD_PRAISE  # (b) 第 4–6 下有旗標卻說 perfect
+    assert _contract_errors(draft) == []  # 草稿本身照合約（verifier 欄是範例的值）
+    client = d6b3.FakeRewriteClient(replies={bad_count: claims["s1"]["text"].replace("8", "6")})
+    rw = Rewriter(Prompts(), client, session_id=draft["session_id"], lang="en", timeout_s=2.0)
+    out = asyncio.run(verify_report(draft, session, d6b3.rules(), rewriter=rw)).report
+    assert _contract_errors(out) == []
+    got = _by_id(out)
+    assert got["s1"]["verifier"]["status"] == "rewritten"
+    assert got["s2"]["verifier"]["status"] == "undecidable"
+    assert got["s4"]["verifier"]["status"] == "undecidable"
+    assert out["meta"]["verified_by"] == "verifier"
+    # 檢查本身會抓錯：rewritten 卻沒留原句、多一個合約沒有的鍵
+    import copy
+
+    broken = copy.deepcopy(out)
+    next(c for c in broken["claims"] if c["id"] == "s1")["verifier"]["original_text"] = None
+    broken["total_score"] = 80
+    errors = _contract_errors(broken)
+    assert any("total_score" in e for e in errors) and any("s1: original_text" in e for e in errors)
