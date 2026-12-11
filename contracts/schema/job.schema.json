@@ -427,6 +427,12 @@
             "boolean",
             "null"
           ]
+        },
+        "stub": {
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "required": [
@@ -442,7 +448,8 @@
         "error",
         "kind",
         "name",
-        "ok"
+        "ok",
+        "stub"
       ],
       "additionalProperties": false
     },
@@ -597,6 +604,12 @@
               "boolean",
               "null"
             ]
+          },
+          "stub": {
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         },
         "required": [
@@ -612,7 +625,8 @@
           "error",
           "kind",
           "name",
-          "ok"
+          "ok",
+          "stub"
         ],
         "additionalProperties": false
       }

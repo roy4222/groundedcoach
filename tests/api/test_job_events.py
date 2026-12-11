@@ -74,6 +74,9 @@ def test_events_in_order_and_after_returns_only_new(api_settings, tiny_mp4):
     assert bad.status_code == 400
     assert [e["seq"] for e in events] == list(range(1, len(events) + 1))
     assert contract_errors("event_list", events) == []
+    # ROY-727：stub 只有 mcp_call 有值（fixture runner 全是假站 → true），其他 phase 是 null
+    assert {e["stub"] for e in events if e["phase"] == "mcp_call"} == {True}
+    assert all(e["stub"] is None for e in events if e["phase"] != "mcp_call")
 
     first, final = events[0], events[-1]
     assert (first["step_id"], first["phase"], first["state"]) == ("upload", "end", "done")
@@ -500,6 +503,9 @@ def test_mcp_call_event_stub_goes_to_tool_calls(tmp_path):
         store.on_event("job_w", ev)
     calls = store.get("job_w")["stages"][0]["tool_calls"]
     assert [c["stub"] for c in calls] == [True, False]
+    # 落檔的事件也照合約帶布林：沒帶 stub 的 mcp_call 補 false（真站），不是 null（ROY-727）
+    logged = [e["stub"] for e in store.run_log.read("job_w") if e["phase"] == "mcp_call"]
+    assert logged == [True, False]
 
 
 @needs_zod

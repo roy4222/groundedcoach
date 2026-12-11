@@ -44,6 +44,8 @@ def test_every_event_has_all_keys_in_contract_order():
     start, progress, call, end = log.events
     assert start["ms"] is None and start["progress"] is None and start["error"] is None
     assert start["kind"] is None and start["name"] is None and start["ok"] is None
+    assert start["stub"] is None and end["stub"] is None  # stub 只有 mcp_call 有
+    assert call["stub"] is False  # 沒給＝回應沒標 stub＝false（合約預設）
     assert progress["progress"] == {"current": 2, "total": 6}
     assert isinstance(progress["progress"]["current"], int)
     assert (call["kind"], call["name"], call["ok"], call["ms"]) == (
@@ -91,6 +93,18 @@ def test_seq_is_shared_with_events_the_api_emits_itself():
         {"phase": "progress", "state": "running", "progress": {"current": 7, "total": 6}},
         {"phase": "progress", "state": "running", "progress": {"current": 0.5, "total": 1}},
         {"phase": "mcp_call", "state": "failed", "ms": 1, "kind": "tool", "name": "x", "ok": True},
+        # stub（ROY-727）：只有 mcp_call 有，而且是布林
+        {"phase": "end", "state": "done", "ms": 1, "stub": False},
+        {"phase": "start", "state": "running", "stub": True},
+        {
+            "phase": "mcp_call",
+            "state": "done",
+            "ms": 1,
+            "kind": "tool",
+            "name": "x",
+            "ok": True,
+            "stub": "yes",
+        },
     ],
 )
 def test_malformed_events_are_rejected(kwargs):
@@ -141,3 +155,25 @@ def test_end_event_carries_error_code():
         error={"code": "judge_unavailable", "message": "provider 503\nretry later"},
     )
     assert e["error"] == {"code": "judge_unavailable", "message": "provider 503 retry later"}
+
+
+def test_events_pass_the_exported_contract():
+    """D1d 發的事件拿匯出的合約（job.schema.json 的 ProgressEventList）驗，鍵和跨欄位規則都對得上。"""
+    from groundedcoach import contracts
+
+    log = EventLog("job-6")
+    log.emit(step_id="upload", step_name="Upload", phase="end", state="done", ms=5)
+    _sample(log)
+    log.emit(
+        step_id="judge",
+        step_name="Judge",
+        phase="mcp_call",
+        state="done",
+        ms=3,
+        kind="tool",
+        name="judge_ask",
+        ok=True,
+        stub=True,
+    )
+    assert log.events[-1]["stub"] is True
+    assert contracts.validate("ProgressEventList", log.events) == []
