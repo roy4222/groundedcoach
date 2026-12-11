@@ -1,0 +1,5 @@
+[
+  { "seq": 1, "job_id": "job_demo", "phase": "start" },
+  { "seq": 2, "job_id": "job_demo", "phase": "mcp_call" },
+  { "seq": 3, "job_id": "job_demo", "phase": "end" }
+]
