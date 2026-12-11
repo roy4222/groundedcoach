@@ -115,7 +115,7 @@ ERR="$RAW_DIR/$STAMP.stderr.txt"  # MediaPipe/LiteRT chatter; not committed
   "$PY" -m pip freeze --disable-pip-version-check 2>/dev/null \
     | grep -i -E '^(mediapipe|onnxruntime|opencv-python-headless|opencv-contrib-python|numpy)=='
   echo "cv2 provided by: $("$PY" -c 'import importlib.metadata as m; print(m.packages_distributions().get("cv2"))' 2>&1)"
-  echo "vcgencmd version: $(vcgencmd version 2>/dev/null | head -1 || echo TBD)"
+  echo "vcgencmd version: $(vcgencmd version 2>/dev/null | head -1 | sed 's/[[:space:]]*$//' || echo TBD)"
   echo "load before: $(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null)"
 } > "$ENVTXT"
 
