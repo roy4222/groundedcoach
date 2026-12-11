@@ -491,4 +491,6 @@ def test_default_servers_dir_with_real_standards_and_stubs(stations_dir, tmp_pat
     assert_contract(ctx.report)
     assert ctx.report["meta"]["llm_fallback"] is False
     assert {t.kind for t in rec.tool_calls} == {"tool", "resource", "prompt"}
-    assert any(c["section"] == "to_fix" and c["rule_id"] == "trunk_swing" for c in ctx.report["claims"])
+    assert any(
+        c["section"] == "to_fix" and c["rule_id"] == "trunk_swing" for c in ctx.report["claims"]
+    )
