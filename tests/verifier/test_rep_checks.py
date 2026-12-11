@@ -171,6 +171,7 @@ def test_rejected_reps_get_no_row(rules):
 def test_rule_flagged_but_model_says_no_is_undecidable_not_fix():
     row = _row(_build(), "r2:trunk_swing")
     assert (row["rule"]["flagged"], row["rule"]["value"]) == (True, 12.2)
+    assert row["rule"]["triggered_by"] == "primary"  # 照抄 D2d 的 rule_checks
     assert row["outcome"] == "undecidable"  # 不是 fix：只有規則一方說有，不能講
     assert row["cross_check"] == {
         "status": "disagree",
@@ -187,6 +188,10 @@ def test_the_1210_session_itself_without_rule_checks(rules):
     reps = build_rep_checks(session, rules, judges, questions=QUESTIONS)
     row = _row(reps, "r2:trunk_swing")
     assert (row["rule"]["flagged"], row["rule"]["value"]) == (True, 6.8)  # 照 flags 與那一下的欄位
+    # 6.8 度沒過主條件 10 度：旗標是「或」條件（肩膀位移）觸發的；第 1 下有值（0.12 > 0.10），
+    # 第 2 下沒記值，但只剩這個條件能觸發
+    assert _row(reps, "r1:trunk_swing")["rule"]["triggered_by"] == "or:shoulder_shift_norm"
+    assert row["rule"]["triggered_by"] == "or:shoulder_shift_norm"
     assert (row["cross_check"]["status"], row["outcome"]) == ("disagree", "undecidable")
     others = [_row(reps, f"r{r}:trunk_swing") for r in (1, 3, 4, 5, 6)]
     assert {(c["cross_check"]["status"], c["outcome"]) for c in others} == {
@@ -316,6 +321,34 @@ def test_model_timeout_falls_back_to_the_rule_not_to_undecidable():
     assert row["outcome"] == "fix"  # 模型掛掉時只靠規則，不全部變無法判斷
 
 
+def test_judge_service_shape_without_probabilities():
+    """main 上 judge_ask_rep（ROY-606）判不了時回 probabilities {}、choice null：合約要 null。"""
+    judges = _three_rep_judges()
+    judges[3] = [
+        {
+            "rep": 3,
+            "question_id": "q_upper_arm_swing",
+            "kind": "form",
+            "choice": None,
+            "probabilities": {},
+            "confidence": None,
+            "verdict": None,
+            "judgeable": False,
+            "reason": "low_visibility",
+            "used_frames": ["rep3_mid"],
+            "latency_ms": 12.0,
+            "model": "fake/judge",
+        }
+    ]
+    model = _row(_build(judges=judges), "r3:upper_arm_swing")["model"]
+    assert (model["probabilities"], model["probability"]) == (None, None)
+    assert (model["judgeable"], model["verdict"], model["model"]) == (
+        False,
+        "not_visible",
+        "fake/judge",
+    )
+
+
 def test_not_judgeable_model_row_is_not_visible():
     session = _three_reps()
     _rule_check(session, 1, "elbow_flare").update(
@@ -341,6 +374,7 @@ def test_rule_part_label_unit_source_and_keyframes(rules):
         "unit": "deg",
         "value_status": "proposed",
         "flagged": False,
+        "triggered_by": None,
         "null_reason": None,
     }
     assert row["label"] == "Trunk swing"
@@ -437,19 +471,46 @@ def test_provider_and_model_come_from_the_result_or_its_wrapper():
 # ---- 合約形狀 -----------------------------------------------------------------------------
 
 
-def test_report_with_these_reps_passes_the_report_schema(rules):
-    schema = _read(REPORT_SCHEMA)
-    report = _read(CONTRACTS / "fixtures" / "report" / "rule_model_disagree.json")
-    session = _read(SESSION_EXAMPLE)
-    judges = {
-        r: [_judge(r, "q_upper_arm_swing", 0.12), _judge(r, "q_trunk_swing", 0.08)]
-        for r in range(1, 7)
-    }
-    report["reps"] = build_rep_checks(session, rules, judges, questions=QUESTIONS)
-    jsonschema.validate(report, schema)
-    assert len(report["reps"]) == report["sections"]["overview"]["reps_counted"]
-    statuses = {r["status"] for r in report["reps"]}
-    assert {"ok", "undecidable", "fix"} <= statuses
+# rule_model_disagree.json 的 reps 是手排的（第 1 下身體晃動 11.6 度），不是由 session 範例算的
+# （第 1 下 4.1 度），它的句子配不上 session 範例，所以不拿來重算。
+SESSION_BASED = [p for p in REPORT_EXAMPLES if p.stem != "rule_model_disagree"]
+
+
+def _judges_from(report: dict) -> dict[int, list[dict]]:
+    """範例報告每一列的模型說法 → 40 站會存的 judge_result（以第幾下為鍵）。"""
+    out: dict[int, list[dict]] = {}
+    for rep in report["reps"]:
+        for c in rep["checks"]:
+            m = c["model"]
+            if m and m["probabilities"]:
+                p_true = m["probabilities"]["true"]
+                out.setdefault(rep["rep"], []).append(_judge(rep["rep"], m["question_id"], p_true))
+    return out
+
+
+@pytest.mark.parametrize("example", SESSION_BASED, ids=lambda p: p.stem)
+def test_session_example_reproduces_the_contract_report_reps(example, rules):
+    """session 範例＋範例報告裡的模型說法 → 重算出來的每下色塊、每列裁定都和範例一樣，
+    整份報告換上重算的 reps 仍過合約的 JSON Schema。"""
+    report = _read(example)
+    reps = build_rep_checks(
+        _read(SESSION_EXAMPLE), rules, _judges_from(report), questions=QUESTIONS
+    )
+    assert [(r["rep"], r["status"], r["n_issues"]) for r in reps] == [
+        (r["rep"], r["status"], r["n_issues"]) for r in report["reps"]
+    ]
+    got = [
+        (c["check_id"], c["cross_check"]["status"], c["outcome"]) for r in reps for c in r["checks"]
+    ]
+    want = [
+        (c["check_id"], c["cross_check"]["status"], c["outcome"])
+        for r in report["reps"]
+        for c in r["checks"]
+    ]
+    assert got == want
+    report["reps"] = reps
+    jsonschema.validate(report, _read(REPORT_SCHEMA))
+    assert len(reps) == report["sections"]["overview"]["reps_counted"]
 
 
 # ---- 62 站 -------------------------------------------------------------------------------

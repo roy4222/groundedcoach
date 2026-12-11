@@ -1,7 +1,8 @@
 """D6b5 逐下檢查清單（ROY-690）：報告的 reps[]，每一下 × 每條規則一列（合約 report.ts 的 CheckRow）。
 
-- rule：那一下的 rule_checks（D2d）照抄；沒有這條規則的 rule_checks 時（D2d 之前的 session），
-  值取那一下的欄位。有沒有旗標以裁定表讀到的為準，和 cross_check 同一個來源。
+- rule：那一下的 rule_checks（D2d）照抄（含 triggered_by）；沒有這條規則的 rule_checks 時
+  （D2d 之前的 session），值取那一下的欄位、triggered_by 用 _legacy_trigger 推。
+  有沒有旗標以裁定表讀到的為準，和 cross_check 同一個來源。
 - model：同一下、對到這條規則的題目的 judge_result（ROY-606）；模型沒有結果時是 null。
   probability 是「是」那個答案的模型回傳選項機率（noul 題就是 probabilities["true"]），
   不是校準過的機率，也不用 confidence 欄。
@@ -127,6 +128,38 @@ def _num(x: Any) -> float | None:
     return x if isinstance(x, int | float) and not isinstance(x, bool) else None
 
 
+_OPS = {
+    ">": lambda a, b: a > b,
+    "<": lambda a, b: a < b,
+    ">=": lambda a, b: a >= b,
+    "<=": lambda a, b: a <= b,
+}
+
+
+def _holds(value: Any, op: Any, threshold: Any) -> bool:
+    v, t = _num(value), _num(threshold)
+    return v is not None and t is not None and op in _OPS and _OPS[op](v, t)
+
+
+def _legacy_trigger(row: dict, fc: dict) -> str:
+    """沒有 rule_checks 時，推旗標是哪個條件觸發的（合約：primary 或 or:<feature>）。
+
+    主條件成立 → primary；否則第一個成立的「或」條件；再不然是第一個值不在表上的「或」條件
+    （12/10 的資料只記了第 1 下的值）。都不是就寫 primary：值和旗標對不上，交給合約檢查抓，不替它圓。
+    """
+    if _holds(row.get(fc["feature"]), fc["op"], fc["value"]):
+        return "primary"
+    alts = [
+        a for a in fc.get("or") or [] if isinstance(a, dict) and isinstance(a.get("feature"), str)
+    ]
+    hit = next(
+        (a for a in alts if _holds(row.get(a["feature"]), a.get("op"), a.get("value"))), None
+    )
+    unknown = next((a for a in alts if _num(row.get(a["feature"])) is None), None)
+    alt = hit or unknown
+    return f"or:{alt['feature']}" if alt else "primary"
+
+
 def _rule_part(row: dict, fc: dict, state: str, units: dict[str, str]) -> dict:
     """state 是裁定表讀到的規則狀態：flagged／not_flagged／not_applicable。"""
     rc = _rule_check(row, fc)
@@ -134,10 +167,11 @@ def _rule_part(row: dict, fc: dict, state: str, units: dict[str, str]) -> dict:
     if rc is not None:
         feature = rc.get("feature") or fc["feature"]
         op, threshold, value = rc.get("op") or fc["op"], rc.get("threshold"), _num(rc.get("value"))
-        null_reason = rc.get("reason")
+        triggered_by, null_reason = rc.get("triggered_by"), rc.get("reason")
     else:
         feature, op, threshold = fc["feature"], fc["op"], None
         value = _num(row.get(feature)) if flagged is not None else None
+        triggered_by = _legacy_trigger(row, fc) if flagged else None
         null_reason = "view_not_supported"
     return {
         "feature": feature,
@@ -147,6 +181,7 @@ def _rule_part(row: dict, fc: dict, state: str, units: dict[str, str]) -> dict:
         "unit": _unit(fc, feature, units),
         "value_status": fc.get("value_status"),
         "flagged": flagged,
+        "triggered_by": triggered_by if flagged else None,
         "null_reason": null_reason if flagged is None else None,
     }
 
@@ -226,7 +261,8 @@ def _model_part(
     r = next((x for x in results if x.get("rep") == rep and x.get("question_id") == qid), None)
     if r is None:
         return None
-    probs = r.get("probabilities") if isinstance(r.get("probabilities"), dict) else None
+    raw = r.get("probabilities")
+    probs = raw if isinstance(raw, dict) and raw else None  # 606 判不了時回 {}，合約要 null
     p_yes = _yes_probability(probs)
     judgeable = cc.model.state != "cannot_see" and r.get("judgeable") is not False
     if not judgeable:
