@@ -1,0 +1,9 @@
+[
+  {"type": "hello", "seq": 1, "t": 0.42, "live_id": "9f2c4e6a8b0d1f3e5a7c9e1b3d5f7a90", "exercise": "bicep_curl", "transport": "webrtc", "resumed": false, "set": 1, "count": 0, "schema_version": "1.0"},
+  {"type": "pong", "seq": 2, "t": 0.9, "t_client": 1765418400123},
+  {"type": "keypoints", "seq": 3, "t": 1.5, "kp": [[0.18, 0.5, 0.85], [0.165, 0.49, 0.85], [0.165, 0.515, 0.85], [0.175, 0.47, 0.85], [0.175, 0.535, 0.85], [0.3, 0.45, 0.85], [0.3, 0.56, 0.85], [0.43, 0.44, 0.22], [0.43, 0.57, 0.85], [0.55, 0.44, 0.18], [0.546, 0.601, 0.85], [0.55, 0.47, 0.85], [0.55, 0.54, 0.85], [0.72, 0.47, 0.85], [0.72, 0.54, 0.85], [0.9, 0.47, 0.85], [0.9, 0.54, 0.85]], "timing": {"t_recv": 1.38, "t_pose_done": 1.46, "t_emit": 1.5}},
+  {"type": "rep_counted", "seq": 4, "t": 3.8, "set": 1, "count": 1, "timing": {"t_recv": 3.68, "t_pose_done": 3.76, "t_emit": 3.8}},
+  {"type": "stats", "seq": 5, "t": 5.0, "received": 61, "dropped": 4, "fps": 14.8},
+  {"type": "form_score", "seq": 6, "t": 6.4, "set": 1, "score": 0.82},
+  {"type": "rep_counted", "seq": 7, "t": 9.0, "set": 1, "count": 3, "timing": {"t_recv": 8.88, "t_pose_done": 8.96, "t_emit": 9.0}}
+]
