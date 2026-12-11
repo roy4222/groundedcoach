@@ -6,13 +6,17 @@
 - `tool_data(result)`、`resource_data(contents)`：MCP 回應轉回 JSON 值；站與站之間只傳 dict／list。
 - `require_mcp(ctx)`：站拿 ctx.mcp，沒連上就丟 StationError（不默默跳過）。
 
-ctx.data 的鍵（D1f 定，之後的站照用）：
+ctx.data 的鍵（D1f 定，之後的站照用；新的鍵要加在這裡，tests/e2e 會擋沒列的鍵）：
   profile、policy        10_profile（profile_get、profile_get_policy）
   rules、questions       10_standards（gc://standards/rules|questions/{exercise}）
   session                30_vision（vision_analyze_set 回的整份 session）
-  judge_results          40_judge：{第幾下: judge_result[]}；那一下呼叫失敗是 None
+  judge_results          40_judge：{第幾下: judge_result[]}；那一下呼叫失敗是 None；
+                         每題帶 questions.json 的 maps_to_rule（格式見 agents/coach.py 的 DATA_JUDGE）
   rest_advice            45（D5a3）
-  draft                  50 Coach 草稿（D6a）
+  coach_draft            50 Coach 草稿（D6a；票面原寫 draft，照 Coach 實際用的名字）
+  verifier_outcomes、grounding   60 Verifier 的逐句結果與根據率（D6b3）
+  llm_client             60 Verifier 改寫用的語言模型 client（測試放假的；沒放＝建預設的）
+  retention              90 到期清理刪了什麼（D7a3）
 ctx.report 是最終報告：50／60 寫；都沒寫時 65_report_fallback 填合約範例並標 meta.source=fixture。
 """
 
@@ -38,7 +42,11 @@ DATA_KEYS: tuple[str, ...] = (
     "session",
     "judge_results",
     "rest_advice",
-    "draft",
+    "coach_draft",
+    "verifier_outcomes",
+    "grounding",
+    "llm_client",
+    "retention",
 )
 
 _main: FastMCP | None = None

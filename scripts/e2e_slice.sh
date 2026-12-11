@@ -9,11 +9,20 @@
 #
 # 環境變數（沒設用預設）：
 #   GC_ORCH_MODE=parallel｜sequential（預設 parallel）
-#   GC_MCP_STUB_DELAY_MS（預設 200）：假站回應前等的毫秒，用來比較 judge 一步平行與依序的時間
+#   GC_MCP_STUB_DELAY_MS（預設 200）：假站回應前等的毫秒，用來比較 judge 一步平行與依序的時間；
+#     judge 是真的 server、用假模型（GC_JUDGE_PROVIDER 沒設或 fake）而且沒設 GC_JUDGE_FAKE_SCRIPT 時，
+#     假模型也等同樣的毫秒（腳本自己寫一份 {"delay_s": …}）
 #   E2E_EXERCISE（預設 bicep_curl）、E2E_USER（預設 e2e_user）、E2E_TIMEOUT_S（預設 180）
 #   E2E_OUT：設了就把 job、事件、報告、session、API log 複製到這個資料夾（證據用）
 # 一律匯出 GC_API_OPEN=1、GC_API_RUNNER=orchestrator；GC_RUNS_DIR、GC_DATA_DIR 用這次的暫存資料夾。
 # 只 kill 自己啟動的 API（記下的 PID）。不需要任何金鑰。
+#
+# 報告存檔層 groundedcoach.store.sessions（ROY-675）還沒裝時，API 改用 tests/api/fake_report_store.py
+# （落檔到 GC_DATA_DIR，和 D1e 的測試同一份）；--require-real 會把它列成假的。
+#
+# 姿勢（vision_analyze_set）還是 D1c 假站時：假站回合約的 session 範例、不寫檔，但真的 Form Judge
+# 要讀 runs/sessions/<id>.json 與關鍵幀，所以腳本把範例 session 和佔位的關鍵幀放到真的 vision 會寫的
+# 位置（只在 vision 是假站時做；--require-real 照樣把 vision 列成假的）。D2a4 之後這步自動不做。
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -29,7 +38,12 @@ for arg in "$@"; do
 done
 
 export PATH="$HOME/.local/bin:$PATH"
-PY="$(uv run --frozen python -c 'import sys; print(sys.executable)')"
+if [[ -n "${GC_VERIFY_QUICK+x}" ]]; then
+  UV_RUN=(uv run --no-sync)  # 從 scripts/verify 叫：它已經 uv sync 過（--quick 時刻意不 sync）
+else
+  UV_RUN=(uv run --frozen)
+fi
+PY="$("${UV_RUN[@]}" python -c 'import sys; print(sys.executable)')"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/gc_e2e.XXXXXX")"
 API_PID=""
@@ -83,8 +97,59 @@ out.release()
 PY
 echo "e2e: synthetic video $(stat -c %s "$WORK/synth.mp4" 2>/dev/null || stat -f %z "$WORK/synth.mp4") bytes"
 
-# 2. 啟動 API（只記自己的 PID）
-"$PY" -m groundedcoach.api >"$WORK/api.log" 2>&1 &
+# 1b. vision 還是假站：把它回的範例 session 放到真的 vision 會寫的位置，給真的 judge 讀；
+#     judge 用假模型時，假模型也等假站同樣的毫秒（平行／依序的時間比較才有意義）
+"$PY" - "$WORK" <<'PY'
+import json
+import os
+import sys
+from pathlib import Path
+
+from groundedcoach import contracts
+from groundedcoach.mcp.main import build_main, list_components, run_sync
+from groundedcoach.mcp.stubs import stubbed_names
+
+work, runs = Path(sys.argv[1]), Path(os.environ["GC_RUNS_DIR"])
+stubs = set(stubbed_names(run_sync(lambda: list_components(build_main()))))
+if "vision_analyze_set" in stubs:
+    session = contracts.load_example("contracts/fixtures/session/bicep_curl.json")
+    jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 60 + b"\xff\xd9"  # 佔位的小 JPEG；假模型不解碼
+    for k in session["keyframes"]:
+        (runs / k["ref"]).parent.mkdir(parents=True, exist_ok=True)
+        (runs / k["ref"]).write_bytes(jpeg)
+    (runs / "sessions").mkdir(parents=True, exist_ok=True)
+    (runs / "sessions" / f"{session['session_id']}.json").write_text(json.dumps(session), "utf-8")
+    print(
+        f"e2e: vision is a stub: placed example session {session['session_id']} "
+        f"+ {len(session['keyframes'])} placeholder keyframes under GC_RUNS_DIR for the real judge"
+    )
+delay = int(os.environ.get("GC_MCP_STUB_DELAY_MS") or 0)
+fake_judge = (os.environ.get("GC_JUDGE_PROVIDER") or "fake") == "fake"
+if "judge_ask_rep" not in stubs and fake_judge and delay > 0 and not os.environ.get("GC_JUDGE_FAKE_SCRIPT"):
+    (work / "judge_fake.json").write_text(json.dumps({"delay_s": delay / 1000}), "utf-8")
+    print(f"e2e: judge is real with the fake model: fake model waits {delay} ms per call too")
+PY
+if [[ -f "$WORK/judge_fake.json" ]]; then
+  export GC_JUDGE_FAKE_SCRIPT="$WORK/judge_fake.json"
+  export E2E_JUDGE_FAKE_DELAY=1
+fi
+
+# 2. 啟動 API（只記自己的 PID）；沒有報告存檔層（ROY-675）時掛 tests/api 的落檔假模組
+API_CMD=("$PY" -m groundedcoach.api)
+export E2E_FAKE_REPORT_STORE=0
+if ! "$PY" -c '
+import importlib.util, sys
+try:
+    found = importlib.util.find_spec("groundedcoach.store.sessions") is not None
+except ModuleNotFoundError:
+    found = False
+sys.exit(0 if found else 1)
+'; then
+  E2E_FAKE_REPORT_STORE=1
+  API_CMD=("$PY" -c 'import runpy, tests.api.fake_report_store as f; f.install(); runpy.run_module("groundedcoach.api", run_name="__main__", alter_sys=True)')
+  echo "e2e: report store (ROY-675 groundedcoach.store.sessions) not installed: API uses tests/api/fake_report_store.py"
+fi
+"${API_CMD[@]}" >"$WORK/api.log" 2>&1 &
 API_PID=$!
 for _ in $(seq 1 120); do
   if ! kill -0 "$API_PID" 2>/dev/null; then echo "e2e: FAIL API exited during startup" >&2; exit 1; fi
@@ -131,7 +196,9 @@ SHOW_API_LOG=0
 if [[ -n "${E2E_OUT:-}" ]]; then
   mkdir -p "$E2E_OUT"
   cp "$WORK"/{job,events,report,session,created}.json "$WORK/api.log" "$E2E_OUT"/
-  cp "$GC_RUNS_DIR/mcp_audit.jsonl" "$E2E_OUT"/ 2>/dev/null || true
+  for f in mcp_audit.jsonl judge_calls.jsonl llm_calls.jsonl verification_log.csv; do
+    cp "$GC_RUNS_DIR/$f" "$E2E_OUT"/ 2>/dev/null || true
+  done
   echo "e2e: artifacts copied to $E2E_OUT"
 fi
 
@@ -170,6 +237,7 @@ def jsonl(path: Path) -> list[dict]:
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
 
 
+# 驗收列的步驟（依序；中間可以有別張票的站，例 coach、verify）
 EXPECTED = ["upload", "profile", "standards", "pose", "count", "judge", "report_fallback", "persist", "done"]
 MCP_NAMES = {  # 這些步驟一定要經 MCP 呼叫到的名字（count、report_fallback 不呼叫 MCP）
     "profile": {"profile_get", "profile_get_policy"},
@@ -197,12 +265,26 @@ for step in EXPECTED:
     names = sorted({c["name"] for c in calls})
     state = st["state"] if st else ("done" if step in end_ms else "?")
     print(f"{step:<16}{state:<9}{ms if ms is not None else '-':>7}  {', '.join(names) or '—'} ({len(calls)})")
+    if state == "skipped":
+        continue  # 例：Coach 已經寫了報告，65_report_fallback 跳過
     check(isinstance(ms, (int, float)), f"{step}: has ms")
     if step in MCP_NAMES:
         check(MCP_NAMES[step] <= set(names), f"{step}: called {sorted(MCP_NAMES[step])} via MCP")
         check(all(c["ok"] for c in calls), f"{step}: every MCP call ok")
 
-# tool 和 resource 兩種都真的有呼叫（job 的 tool_calls，及主 server 稽核列）
+# 其他票的站（50 Coach、60 Verifier）在時：報告是 Coach 寫、Verifier 查過的，65 報告保底跳過
+others = [s["id"] for s in job["stages"] if s["id"] not in EXPECTED]
+shown_others = ", ".join(f"{x}={stages[x]['state']}" for x in others) or "—"
+print(f"info  other stations this run: {shown_others}")
+meta = report.get("meta") or {}
+if "coach" in stages:
+    check(
+        meta.get("source") == "coach" and stages["report_fallback"]["state"] == "skipped",
+        f"report meta.source={meta.get('source')} verified_by={meta.get('verified_by')} "
+        f"(report_fallback {stages['report_fallback']['state']})",
+    )
+
+# tool、resource（prompt 是 Coach 取的）都真的有呼叫（job 的 tool_calls，及主 server 稽核列）
 kinds = {c["kind"] for s in job["stages"] for c in s["tool_calls"]}
 check({"tool", "resource"} <= kinds, f"job tool_calls kinds: {sorted(kinds)}")
 audit_file = runs / "mcp_audit.jsonl"
@@ -223,18 +305,25 @@ shown = ", ".join("{current}/{total}".format(**p) for p in progress)
 check(n_reps > 0 and currents == list(range(1, n_reps + 1)) and all(p["total"] == n_reps for p in progress),
       f"judge progress {shown}")
 
-# 平行／依序：假站延遲 × 下數
+# judge 每一題帶 maps_to_rule，Coach 對得到規則
+check(
+    not [e for e in report.get("errors") or [] if e.get("code") == "judge_unmapped"],
+    "report has no judge_unmapped error (judge results carry maps_to_rule)",
+)
+
+# 平行／依序：假站（或假模型）延遲 × 下數
 components = run_sync(lambda: list_components(build_main()))
 stubs = set(stubbed_names(components))
 judge_ms = stages["judge"]["ms"]
-if delay > 0 and "judge_ask_rep" in stubs:
+judge_delayed = "judge_ask_rep" in stubs or os.environ.get("E2E_JUDGE_FAKE_DELAY") == "1"
+if delay > 0 and judge_delayed:
     bound = n_reps * delay
     if mode == "parallel":
         check(judge_ms < bound, f"parallel: judge {judge_ms} ms < {n_reps} reps × {delay} ms = {bound} ms")
     else:
         check(judge_ms >= bound, f"sequential: judge {judge_ms} ms ≥ {n_reps} reps × {delay} ms = {bound} ms")
 else:
-    print(f"SKIP  timing check (stub delay {delay} ms, judge_ask_rep stub={'judge_ask_rep' in stubs})")
+    print(f"SKIP  timing check (stub delay {delay} ms, judge waits the delay={judge_delayed})")
 
 if fails:
     print(f"e2e: FAIL ({len(fails)} check(s))")
@@ -247,6 +336,8 @@ if require_real:
     fake_components = sorted({name for _, name in called if name in stubs})
     if fake_components:
         fake.append(f"stub components called this run: {', '.join(fake_components)}")
+    if os.environ.get("E2E_FAKE_REPORT_STORE") == "1":
+        fake.append("report store is tests/api/fake_report_store.py (ROY-675 not installed)")
     if (report.get("meta") or {}).get("source") == "fixture":
         fake.append("report meta.source is fixture (65_report_fallback filled the contract example)")
     if session_code != "200":
@@ -257,7 +348,7 @@ if require_real:
             fake.append(f"session.model.pose is {pose!r}")
     llm = jsonl(runs / "llm_calls.jsonl")
     if not llm:
-        fake.append("no LLM calls logged this run (Coach not wired)")
+        fake.append("no LLM calls logged this run (Coach and Verifier used built-in sentences)")
     elif any(str(r.get("model")).lower() == "fake" for r in llm):
         fake.append("LLM call log has FakeClient rows (model=fake)")
     if (report.get("meta") or {}).get("llm_fallback") is not False:

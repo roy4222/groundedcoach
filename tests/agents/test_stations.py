@@ -25,8 +25,22 @@ from groundedcoach.api.settings import load_api_settings
 
 STATIONS_DIR = Path(__file__).resolve().parents[2] / "src/groundedcoach/agents/stations"
 ALL_STATIONS = sorted(p.name for p in STATIONS_DIR.glob("[0-9][0-9]_*.py"))
+# 這張票（D1f）放的站；Coach（50）、Verifier（60）等別張票的站在 tests/e2e 跟整條路一起驗
+D1F_STATIONS = [
+    "10_profile.py",
+    "10_standards.py",
+    "30_vision.py",
+    "40_judge.py",
+    "65_report_fallback.py",
+    "70_persist.py",
+]
 SESSION = contracts.load_example("contracts/fixtures/session/bicep_curl.json")
 COUNTED = [r["rep"] for r in SESSION["reps"] if r["counted"]]
+# 題庫（gc://standards/questions/{exercise}）：q_elbow 對到規則、q_visible 是只有模型的題
+QUESTIONS = [
+    {"question_id": "q_visible", "maps_to_rule": None},
+    {"question_id": "q_elbow", "maps_to_rule": "elbow_drift"},
+]
 JOB = {
     "job_id": "job_test",
     "user_id": "demo_novice",
@@ -67,10 +81,12 @@ def make_server(fake: Fake) -> FastMCP:
     @s.resource("gc://standards/questions/{exercise}")
     def questions(exercise: str) -> str:
         fake.reads.append(f"questions:{exercise}")
-        return json.dumps({"exercise": exercise, "questions": [{"id": "q_elbow"}]})
+        return json.dumps({"exercise": exercise, "questions": QUESTIONS})
 
     @s.tool(annotations={"readOnlyHint": False})
-    def vision_analyze_set(user_id: str, exercise: str, video_ref: str) -> dict:
+    def vision_analyze_set(
+        user_id: str, exercise: str, video_ref: str, session_id: str | None = None
+    ) -> dict:
         return fake.session
 
     @s.tool(annotations={"readOnlyHint": True})
@@ -87,7 +103,11 @@ def make_server(fake: Fake) -> FastMCP:
             await asyncio.sleep(fake.judge_delay)
             if rep in fake.judge_fail:
                 raise ToolError("model down")
-            return [{"rep": rep, "question_id": "q_elbow", "keyframe_ids": keyframe_ids}]
+            return [
+                {"rep": rep, "question_id": "q_visible", "keyframe_ids": keyframe_ids},
+                {"rep": rep, "question_id": "q_elbow", "keyframe_ids": keyframe_ids},
+                {"rep": rep, "question_id": "q_new", "keyframe_ids": keyframe_ids},
+            ]
         finally:
             fake.inflight -= 1
 
@@ -159,19 +179,12 @@ def run(tmp_path, fake, monkeypatch):
 # ── 全部的站 ────────────────────────────────────────────────────────────────────────────
 
 
-def test_station_files_are_the_d1f_set():
-    assert ALL_STATIONS == [
-        "10_profile.py",
-        "10_standards.py",
-        "30_vision.py",
-        "40_judge.py",
-        "65_report_fallback.py",
-        "70_persist.py",
-    ]
+def test_d1f_stations_are_in_the_default_folder():
+    assert set(D1F_STATIONS) <= set(ALL_STATIONS)
 
 
-def test_all_stations_run_and_only_use_documented_data_keys(run):
-    r = run(*ALL_STATIONS)
+def test_d1f_stations_run_and_only_use_documented_data_keys(run):
+    r = run(*D1F_STATIONS)
     assert job_state(r.records) == "done", [(x.name, x.status, x.error) for x in r.records]
     assert [x.name for x in r.records] == [
         "profile",
@@ -189,7 +202,7 @@ def test_all_stations_run_and_only_use_documented_data_keys(run):
 
 
 def test_stations_only_call_names_on_the_naming_table(run):
-    r = run(*ALL_STATIONS)
+    r = run(*D1F_STATIONS)
     called = {(c.kind, c.name) for rec in r.records for c in rec.tool_calls}
     table = {e.mounted for e in contracts.load_naming_table() if not e.deferred}
     assert called, "stations made no MCP calls"
@@ -221,7 +234,7 @@ def test_standards_reads_rules_and_questions_resources(run, fake):
     r = run("10_standards.py")
     assert fake.reads == ["rules:bicep_curl", "questions:bicep_curl"]
     assert r.ctx.data["rules"]["rules"] == [{"id": "elbow_drift"}]
-    assert r.ctx.data["questions"]["questions"] == [{"id": "q_elbow"}]
+    assert r.ctx.data["questions"]["questions"] == QUESTIONS
     calls = [(c.kind, c.name) for c in r.record("standards").tool_calls]
     # 紀錄與事件裡是模板名，不帶動作 id 的值
     assert calls == [
@@ -241,15 +254,25 @@ def test_standards_rejects_exercise_that_cannot_go_in_a_uri(run, fake, exercise)
 # ── 30 骨架與計次 ───────────────────────────────────────────────────────────────────────
 
 
-def test_vision_sends_video_exercise_user_and_no_level(run):
+def test_vision_sends_video_exercise_user_session_id_and_no_level(run):
     r = run("30_vision.py")
     assert r.sent == [
         (
             "vision_analyze_set",
-            {"video_ref": JOB["video_ref"], "exercise": "bicep_curl", "user_id": "demo_novice"},
+            {
+                "video_ref": JOB["video_ref"],
+                "exercise": "bicep_curl",
+                "user_id": "demo_novice",
+                "session_id": JOB["session_id"],  # 這個工作的代號（ROY-650 合約的選填參數）
+            },
         )
     ]
     assert r.ctx.data["session"]["session_id"] == SESSION["session_id"]
+
+
+def test_vision_omits_session_id_when_the_job_has_none(run):
+    r = run("30_vision.py", ctx={"session_id": None})
+    assert "session_id" not in r.tools("vision_analyze_set")[0]
 
 
 def test_vision_shows_pose_and_count_with_ms_from_session_perf(run):
@@ -300,13 +323,17 @@ def test_judge_asks_each_counted_rep_with_its_keyframes(run):
         assert a["session_id"] == SESSION["session_id"]
         assert a["exercise"] == "bicep_curl"
     assert list(r.ctx.data["judge_results"]) == COUNTED
-    assert r.ctx.data["judge_results"][2] == [
-        {
-            "rep": 2,
-            "question_id": "q_elbow",
-            "keyframe_ids": ["rep2_bottom", "rep2_mid", "rep2_top"],
-        }
+    # 沒跑 10_standards（沒有題庫）：不補 maps_to_rule，原樣放
+    assert [j["question_id"] for j in r.ctx.data["judge_results"][2]] == [
+        "q_visible",
+        "q_elbow",
+        "q_new",
     ]
+    assert r.ctx.data["judge_results"][2][1] == {
+        "rep": 2,
+        "question_id": "q_elbow",
+        "keyframe_ids": ["rep2_bottom", "rep2_mid", "rep2_top"],
+    }
 
 
 @pytest.mark.parametrize("mode", ["sequential", "parallel"])
@@ -328,6 +355,25 @@ def test_judge_sequential_asks_one_rep_at_a_time(run, fake):
     fake.judge_delay = 0.01
     run("30_vision.py", "40_judge.py", mode="sequential")
     assert fake.max_inflight == 1
+
+
+def test_judge_copies_maps_to_rule_from_the_question_bank(run):
+    r = run("10_standards.py", "30_vision.py", "40_judge.py")
+    for rep in COUNTED:
+        by_q = {j["question_id"]: j for j in r.ctx.data["judge_results"][rep]}
+        assert by_q["q_elbow"]["maps_to_rule"] == "elbow_drift"
+        assert by_q["q_visible"]["maps_to_rule"] is None  # 只有模型的題：照抄 null
+        assert "maps_to_rule" not in by_q["q_new"]  # 題庫沒有的題不補（Coach 記 judge_unmapped）
+
+
+def test_judge_keeps_maps_to_rule_the_tool_already_returned():
+    from importlib import import_module
+
+    judge = import_module("groundedcoach.agents.stations.40_judge")
+    links = judge.rule_links({"questions": QUESTIONS})
+    out = judge.with_rule_links([{"question_id": "q_elbow", "maps_to_rule": "x"}], links)
+    assert out == [{"question_id": "q_elbow", "maps_to_rule": "x"}]
+    assert judge.with_rule_links(None, links) is None
 
 
 def test_judge_stops_at_max_reps(run, monkeypatch):
@@ -355,12 +401,18 @@ def test_judge_one_failed_rep_is_none_and_the_rest_go_on(run, fake):
     assert len(failed) == 1
 
 
-def test_judge_fails_when_every_rep_fails(run, fake):
+def test_judge_fails_when_every_rep_fails_but_the_job_goes_on(run, fake):
     fake.judge_fail = set(COUNTED)
-    r = run("30_vision.py", "40_judge.py")
+    r = run("30_vision.py", "40_judge.py", "65_report_fallback.py", "70_persist.py")
     assert r.record("judge").status == "failed"
     assert r.record("judge").error_code == "judge_failed"
-    assert job_state(r.records) == "failed"
+    assert r.record("judge").required is False
+    # 不是必要站：報告照樣產生、存檔，工作是 done（Coach 只用規則那一欄）
+    assert [(x.name, x.status) for x in r.records][2:] == [
+        ("report_fallback", "done"),
+        ("persist", "done"),
+    ]
+    assert job_state(r.records) == "done"
 
 
 def test_judge_with_no_counted_reps_asks_nothing(run, fake):

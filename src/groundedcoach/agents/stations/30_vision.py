@@ -1,6 +1,7 @@
-"""30 骨架與計次（D1f）：vision_analyze_set(video_ref, exercise, user_id) → ctx.data["session"]。
+"""30 骨架與計次（D1f）：vision_analyze_set(video_ref, exercise, user_id, session_id) → ctx.data["session"]。
 
 - 不傳程度：背景不改規則門檻（12/10 決定 13）。
+- session_id 傳這個工作的（API 給的 s_<工作代號>，ROY-650 合約加的選填參數），網頁和後面的站用同一個查得到。
 - 一次呼叫做完骨架與計次，所以用 ctx.substep 拆成「骨架」「計次」兩個顯示步驟，
   毫秒取 session.perf 的 pose_ms_total、count_ms_total；perf 沒有這個值就照實際經過的時間。
 - options.start_from_session 有值時整站跳過（即時模式做完一組直接產報告；40_judge 自己取 session）。
@@ -36,6 +37,8 @@ class VisionStation(Station):
         if not ctx.video_ref:
             raise StationError("missing_video", "job has no video_ref")
         args = {"video_ref": ctx.video_ref, "exercise": ctx.exercise, "user_id": ctx.user_id}
+        if ctx.session_id:
+            args["session_id"] = ctx.session_id
         with ctx.substep("pose", "Pose") as pose:
             session = tool_data(await mcp.call_tool("vision_analyze_set", args))
             if not isinstance(session, dict):
