@@ -50,6 +50,8 @@ def iter_frames(
     """產生 (frame_idx, t_sec, rgb)；bgr=True 改回原始 BGR。
 
     max_fps 用跳幀降採樣（不重新取樣）；frame_idx 與 t_sec 都照原始影片的幀號與 fps。
+    跳掉的幀只 grab（往前移），不 retrieve：省掉轉成 BGR 影像、複製與轉 RGB（ROY-684）。
+    壓縮串流本身仍要逐幀解（P／B 幀靠前一幀），這部分省不掉。
     """
     cap = _open(path)
     fps = float(cap.get(cv2.CAP_PROP_FPS)) or 30.0
@@ -58,13 +60,13 @@ def iter_frames(
     eps = 0.25 / fps
     idx = 0
     try:
-        while True:
-            ok, frame = cap.read()
-            if not ok:
-                break
+        while cap.grab():
             t = idx / fps
             if t + eps >= next_t:
                 next_t += step
+                ok, frame = cap.retrieve()
+                if not ok:
+                    break
                 yield idx, t, frame if bgr else cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
             idx += 1
     finally:
