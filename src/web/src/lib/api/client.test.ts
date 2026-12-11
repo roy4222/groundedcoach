@@ -105,15 +105,17 @@ describe('守門：回應照合約驗過才交給畫面', () => {
     await expect(api.get('/api/jobs/{job_id}', { params: { job_id: 'x' }, signal: ctl.signal })).rejects.toThrow()
     expect(fetchMock).not.toHaveBeenCalled()
 
+    // D8b1 加了 replay：紀錄載不到時上傳也是 reject（replay_rejected），不是同步丟錯
+    fetchMock.mockImplementation(() => Promise.resolve(new Response('', { status: 404 })))
     setSetting('mode', 'replay')
     const pending = uploadWithProgress(new Blob(['x']), { exercise: 'bicep_curl', user_id: 'demo_novice' }, () => {})
-    await expect(pending).rejects.toMatchObject({ code: 'no_source' })
+    await expect(pending).rejects.toMatchObject({ code: 'replay_rejected' })
   })
 })
 
 describe('資料來源：切 mode 就換 base 與標頭', () => {
   it('mock、live 都有；同一個呼叫打到不同的 base；live 帶守門標頭、mock 不帶', async () => {
-    expect(availableModes()).toEqual(['mock', 'live'])
+    expect(availableModes()).toEqual(['mock', 'live', 'replay'])
     fetchMock.mockImplementation(() => respond(fixture('queued.json')))
 
     await getJob('abc')
@@ -127,10 +129,13 @@ describe('資料來源：切 mode 就換 base 與標頭', () => {
     expect(liveInit.headers).toHaveProperty('Authorization', 'Bearer demo-code')
   })
 
-  it('沒有來源檔的模式（replay 由 D8b1 加）：丟 no_source，不打網路', async () => {
+  it('replay（D8b1）不打後端：只讀 /replay/ 底下的紀錄，載不到就丟 replay_rejected', async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(new Response('', { status: 404 })))
     setSetting('mode', 'replay')
-    await expect(getJob()).rejects.toMatchObject({ code: 'no_source' })
-    expect(fetchMock).not.toHaveBeenCalled()
+    await expect(getJob()).rejects.toMatchObject({ code: 'replay_rejected' })
+    const urls = (fetchMock.mock.calls as [string, RequestInit][]).map(([url]) => url)
+    expect(urls.length).toBeGreaterThan(0)
+    for (const url of urls) expect(url).toMatch(/^\/replay\//)
   })
 
   it('來源檔格式錯或模式重複：註冊時就丟錯', () => {

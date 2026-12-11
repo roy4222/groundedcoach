@@ -1,0 +1,109 @@
+{
+  "format": 1,
+  "source": "live-backend",
+  "recorded_at": "2026-12-11T03:41:17.173Z",
+  "backend_commit": "5c5dfe7",
+  "backend_version": "0.1.0",
+  "backend_runner": "orchestrator",
+  "exercise": "bicep_curl",
+  "job_id": "job_20261211034112_36ba4e83",
+  "session_id": "s_20261211034112_36ba4e83",
+  "note": "Walking skeleton for checking the replay flow only, not for the demo: D1f (ROY-633) + D7a1 (ROY-672) + D5a (ROY-675) merged locally; MCP stations are stubs (GC_MCP_STUB_DELAY_MS=1200); the backend does not write a session or series yet",
+  "redactions": [
+    "GET /api/health: hostname"
+  ],
+  "responses": [
+    {
+      "method": "GET",
+      "path": "/api/health",
+      "status": 200,
+      "t_ms": 78,
+      "file": "responses/000-get-health.json"
+    },
+    {
+      "method": "GET",
+      "path": "/api/limits",
+      "status": 404,
+      "t_ms": 82,
+      "file": "responses/001-get-limits.json"
+    },
+    {
+      "method": "GET",
+      "path": "/api/exercises",
+      "status": 404,
+      "t_ms": 85,
+      "file": "responses/002-get-exercises.json"
+    },
+    {
+      "method": "POST",
+      "path": "/api/jobs",
+      "status": 202,
+      "t_ms": 100,
+      "file": "responses/003-post-jobs.json"
+    },
+    {
+      "method": "GET",
+      "path": "/api/jobs/job_20261211034112_36ba4e83",
+      "status": 200,
+      "t_ms": 341,
+      "file": "responses/004-get-jobs_job_20261211034112_36ba4e83.json"
+    },
+    {
+      "method": "GET",
+      "path": "/api/jobs/job_20261211034112_36ba4e83",
+      "status": 200,
+      "t_ms": 1345,
+      "file": "responses/005-get-jobs_job_20261211034112_36ba4e83.json"
+    },
+    {
+      "method": "GET",
+      "path": "/api/jobs/job_20261211034112_36ba4e83",
+      "status": 200,
+      "t_ms": 2351,
+      "file": "responses/006-get-jobs_job_20261211034112_36ba4e83.json"
+    },
+    {
+      "method": "GET",
+      "path": "/api/jobs/job_20261211034112_36ba4e83",
+      "status": 200,
+      "t_ms": 3358,
+      "file": "responses/007-get-jobs_job_20261211034112_36ba4e83.json"
+    },
+    {
+      "method": "GET",
+      "path": "/api/jobs/job_20261211034112_36ba4e83",
+      "status": 200,
+      "t_ms": 4365,
+      "file": "responses/008-get-jobs_job_20261211034112_36ba4e83.json"
+    },
+    {
+      "method": "GET",
+      "path": "/api/jobs/job_20261211034112_36ba4e83/events?after=0",
+      "status": 200,
+      "t_ms": 4371,
+      "file": "responses/009-get-jobs_job_20261211034112_36ba4e83_events_after_0.json"
+    },
+    {
+      "method": "GET",
+      "path": "/api/sessions/s_20261211034112_36ba4e83",
+      "status": 404,
+      "t_ms": 4375,
+      "file": "responses/010-get-sessions_s_20261211034112_36ba4e83.json"
+    },
+    {
+      "method": "GET",
+      "path": "/api/sessions/s_20261211034112_36ba4e83/report",
+      "status": 200,
+      "t_ms": 4378,
+      "file": "responses/011-get-sessions_s_20261211034112_36ba4e83_report.json"
+    },
+    {
+      "method": "GET",
+      "path": "/api/sessions/s_20261211034112_36ba4e83/series",
+      "status": 404,
+      "t_ms": 4380,
+      "file": "responses/012-get-sessions_s_20261211034112_36ba4e83_series.json"
+    }
+  ],
+  "media": []
+}

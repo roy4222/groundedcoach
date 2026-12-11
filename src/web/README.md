@@ -67,6 +67,31 @@
 - `live`：有設 `E2E_LIVE_API_BASE` 才有，只跑 `*.live.spec.ts`；通行碼讀 `E2E_LIVE_ACCESS_CODE`。
 - dev server 不沿用現成的；5173 被占用就換埠：`E2E_PORT=5180 npm run e2e`。
 
+## 接真後端（D8b1）
+
+- 手機：設定頁「真後端」填後端網址與示範碼，按「測試連線」（打 `/api/health` 顯示主機名與 commit，再帶示範碼確認守門收不收），資料來源選「真後端」。網址與示範碼只存在那支手機的瀏覽器；repo 只寫佔位網址。
+- 真後端模式下每 3 秒問一次 `/api/health`，連不上（或入口回 5xx）10 秒內跳提示，可以一鍵「改用重播」。
+- e2e（`*.live.spec.ts`，live project）：後端的 CORS 要允許 dev server 的來源（`GC_CORS_ORIGINS=http://localhost:<E2E_PORT>`）。
+
+```bash
+GC_E2E_BACKEND_URL=http://localhost:<port> GC_E2E_ACCESS_CODE=<示範碼> npm --prefix src/web run e2e -- e2e/slice.live.spec.ts
+#   GC_E2E_VIDEO=<影片>（預設用程式產生的彩條；要曲線與骨架有資料就給真的動作影片）、GC_E2E_TIMEOUT_S（預設 300）
+#   GC_E2E_BACKEND_URL／GC_E2E_ACCESS_CODE 跟 CI 用的 E2E_LIVE_API_BASE／E2E_LIVE_ACCESS_CODE 同義
+```
+
+## 重播（D8b1）
+
+- 紀錄放 `public/replay/<run>/`：`manifest.json`（`source`、`recorded_at`、`backend_commit`、`exercise`、`responses[]` 的路徑／狀態碼／相對時間／檔名、`media[]`）＋`responses/` 每個回應原樣一個檔；`public/replay/index.json` 的 `default` 是預設播哪場。
+- 錄一場（打真後端一次；示範碼用環境變數，不寫在參數）：
+
+```bash
+GC_API_TOKEN=<示範碼> node src/web/scripts/record-replay.mjs --base <網址> --video <影片> [--note <說明>] [--keep-media]
+```
+
+- 存檔前掃每個回應：有示範碼、內網位址、tailnet 網域就整場不存；健康檢查的主機名改成 `redacted`（記在 `redactions`）。影片與關鍵幀預設不存（關鍵幀放占位圖）；入鏡的人同意才加 `--keep-media`，影片檔不進 repo。
+- 播：`/replay` 頁看這場的日期與 commit → 開始重播 → 分析中 → 分析畫面，進度照錄的時間出現；每一頁都有 REPLAY 標籤、日期、commit。`source` 不是 `live-backend` 的紀錄拒絕載入並寫原因。
+- e2e：`npm --prefix src/web run e2e -- e2e/replay.spec.ts`（不需要後端）。
+
 ## CI（`.github/workflows/web.yml`）
 
 | job | 做什麼 | 什麼時候真的跑 |
