@@ -80,7 +80,8 @@ def run(tmp_path_factory: pytest.TempPathFactory) -> Run:
 def test_counter_within_one_rep_when_legs_stay_in_view(run: Run, key: str):
     """計次門檻本身：關掉 crop（每幀全幀推論）時，兩支都和人眼差 ≤ 1 下（fenris 實測 12／13、15／15）。"""
     res, human = run(key, True)
-    assert abs(res.session["summary"]["reps_counted"] - human) <= 1
+    n = res.session["summary"]["reps_counted"]
+    assert abs(n - human) <= 1, f"{key}: 程式 {n}、人眼 {human}"
 
 
 @pytest.mark.slow
@@ -89,7 +90,8 @@ def test_counter_within_one_rep_when_legs_stay_in_view(run: Run, key: str):
 def test_counts_within_one_rep_end_to_end(run: Run, key: str):
     """產品路徑（預設後端＋crop 追蹤）：目標和人眼差 ≤ 1 下。fenris 現在 10／13、13／15。"""
     res, human = run(key, False)
-    assert abs(res.session["summary"]["reps_counted"] - human) <= 1
+    n = res.session["summary"]["reps_counted"]
+    assert abs(n - human) <= 1, f"{key}: 程式 {n}、人眼 {human}"
 
 
 @pytest.mark.slow
