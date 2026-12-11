@@ -1,9 +1,49 @@
-# X0：Mendeley 七動作資料集 → 可重跑的評估資料（ROY-609）
+# X0_mendeley：Mendeley 七動作資料集 → 可重跑的評估資料（ROY-609）
 
 > 狀態：清單、切分、四個動作的骨架快取、彎舉與深蹲的切每一下都已完成；**50 下抽查等人填 review.csv**。
-> 肩推、划船的計次等 ROY-613／614 的動作外掛（PM 12/11 同意）。標「待補」的段落還沒有數字，不是 0。
+> 肩推、划船的計次等 ROY-613／614 的動作外掛（PM 12/11 同意）。標「TBD」的段落還沒有數字，不是 0。
 
-## 資料集與授權
+## Question
+
+公開資料集（Mendeley 七動作、整支影片好／壞標籤）能不能變成一行指令就重跑的評估資料：清單、依受試者切分、
+骨架快取、切每一下，給 X2（規則 P／R／F1）、X1b（決策模型比較）用。門檻：切每一下的 50 下人眼抽查正確率 ≥90%。
+
+## Setup
+
+| Item | Value |
+|---|---|
+| machine | 桌機 WSL2，x86-64 12 核、23 GiB RAM，ORT 跑 CPU（票上原寫 Mac mini，主腦改派桌機） |
+| network | n/a（資料集先由 PM 用瀏覽器下載；執行時不連網） |
+| versions | Linux 6.6.87.2-microsoft-standard-WSL2、Python 3.13.12、onnxruntime 1.31.1、opencv 5.0.0、numpy 2.5.4；MoveNet Thunder float32 onnx（sha256 前 16 碼 `27b253e0606fc955`） |
+| date | 2026-12-11（UTC+8） |
+| commit | 骨架快取填滿：`11f0c61`～`a9bc093`（姿勢算法沒變，審查 r1 已核對）；最後一次全量 build：`2540e05`；分段起點檢查：`8cad846` 的 `rep_phase_check.py` |
+
+### 重跑方式
+
+取得資料（Mendeley 下載頁有 Cloudflare 人機驗證，要用瀏覽器下載）：
+
+```bash
+mkdir -p ~/gc-mendeley/raw ~/gc-mendeley/extracted   # 放 Dataset Exercise Quality-wise.zip 到 raw/
+echo "49ab2791bdbd2a830cad2f4956f6dadaa10b305c5ceece8918cc8adb6dd9b102  Dataset Exercise Quality-wise.zip" \
+  | (cd ~/gc-mendeley/raw && sha256sum -c -)
+unzip -q ~/gc-mendeley/raw/'Dataset Exercise Quality-wise.zip' -d ~/gc-mendeley/extracted
+```
+
+產生評估資料（第一次填快取時用 4 個程序、各 `GC_ORT_THREADS=3`、每次一個動作；之後規定最多 2 個程序）：
+
+```bash
+export GC_DATA_DIR=$HOME/groundedcoach-data GC_POSE_MODEL=thunder   # 模型檔在 $GC_DATA_DIR/models/models/115T/
+uv run python -m groundedcoach.evalkit.build \
+  --root "$HOME/gc-mendeley/extracted/Dataset Exercise Quality-wise" \
+  --exercises bicep_curl,squat,shoulder,back \
+  --out "$HOME/gc-mendeley/runs/x0" --cache-dir "$HOME/gc-mendeley/runs/pose_cache"
+```
+
+輸出：`manifest.csv`、`rejects.csv`、`videos.csv`、`reps.csv`、`summary.json`、`spotcheck/`、`pose_cache/<姿勢模型>/*.npz`。
+分段起點檢查：`uv run python experiments/X0_mendeley/rep_phase_check.py <資料集根目錄> ~/gc-mendeley/runs/x0 ~/gc-mendeley/runs/pose_cache`。
+
+
+### 資料集與授權
 
 - 名稱：A Multi-View Raw Video Dataset of Seven Fitness Exercises with Good/Bad Form Labels，版本 3（2026-08-10 發布）
 - DOI：[10.17632/kgbb3yn47p.3](https://doi.org/10.17632/kgbb3yn47p.3)；頁面：<https://data.mendeley.com/datasets/kgbb3yn47p/3>
@@ -18,7 +58,8 @@
   網站下載有 Cloudflare 人機驗證，由 PM 用瀏覽器下載；放在桌機 `~/gc-mendeley/raw/`，解壓到 `~/gc-mendeley/extracted/`。
 - 資料集本身已經對人臉（部分影片連身體與啞鈴）打馬賽克，見下方「處理失敗與註記」。
 
-## 動作對照（第一步確認）
+
+### 動作對照（第一步確認）
 
 | 資料夾 | 是什麼 | 依據 |
 |---|---|---|
@@ -29,7 +70,12 @@
 
 不處理（票上「不做什麼」）：`abs`、`push_up`、`tricep`。
 
-## 清單統計
+
+## Numbers
+
+原始檔（`experiments/X0_mendeley/raw/`，最後一次全量 build 的輸出，沒有影片與絕對路徑）：`manifest.csv`、`rejects.csv`、`videos.csv`、`reps.csv`、`summary.json`、`rep_phase_check.md`。
+
+### 清單統計
 
 資料夾結構：`<動作>/<good|bad>/<front|side|diagonal>/subject_<三碼>_<動作>_<好壞>_<視角>.mp4`。影片 810×1440 直式、15 fps，每支約 32 秒（470–510 幀）。
 
@@ -58,7 +104,8 @@
 
 同一組（受試者、動作、好壞、視角）沒有重複的檔。
 
-## 處理失敗與註記
+
+### 處理失敗與註記
 
 - 檔名筆誤 1 支：`bicep_curl/good/side/subject_003_bicep_good_side.mp4`（檔名寫 `bicep`）。
   三層資料夾都是 bicep_curl/good/side，依資料夾收下並註記（`summary.json` 的 `notes`）。
@@ -109,14 +156,16 @@
   | 18 | `squat/bad/side/subject_026_squat_bad_side.mp4`<br>`squat/good/side/subject_015_squat_good_side.mp4` |
   | 19 | `squat/good/side/subject_005_squat_good_side.mp4`<br>`squat/good/side/subject_006_squat_good_side.mp4` |
 
-## 依受試者切 train／test
+
+### 依受試者切 train／test
 
 `split_by_subject`：seed 609、test 30%，同一人的所有影片都在同一邊。名單（`summary.json` 的 `split`）：
 - train（17 人）：1, 2, 6, 7, 8, 9, 10, 11, 12, 15, 16, 18, 19, 21, 23, 24, 26
 - test（8 人）：3, 4, 5, 13, 14, 17, 20, 22
 - 注意上一段「不同人共用同一支片」：005／006、019／020 跨兩邊。
 
-## 彎舉切點：先跑 5 支（票上的已知風險）
+
+### 彎舉切點：先跑 5 支（票上的已知風險）
 
 期中的計次在 `side_policy=min` 時取兩側較小的肘角。資料集的彎舉是左右交替，所以先用 5 支
 （`bicep_curl/bad/diagonal/subject_001`–`005`，MoveNet Thunder，期中 hysteresis 計次重播快取）比較 `min`／只看左手／只看右手：
@@ -134,7 +183,8 @@
 - 真正的問題：斜角時遠側手臂追不準（subject_002、003 的右手），以及大範圍馬賽克（subject_001）。
 - 這 5 支只看了切點是否一致，沒有人工真值；切點是否正確以下方 50 下抽查為準。
 
-## 每支影片數到幾下
+
+### 每支影片數到幾下
 
 用 ROY-684 的 `FrameProcessor` 重播骨架快取（`evalkit/segment.py`，期中 hysteresis 計次、`side_policy=min`），
 只算沒失敗、沒排除的影片。重播和直接分析影片切出的每一下完全相同（`tests/evalkit/test_segment.py`）。
@@ -148,11 +198,12 @@
 | bicep_curl | 13 | 3 | 6 | 9 | 7 | 7 | 7 | 7 | 9 | 7 | 12 | 7 | 11 | 8 | 7 | 3 | 3 | 4 | 2 | 1 | 2 | 1 |
 | squat | 20 | 6 | 6 | 4 | 6 | 3 | 7 | 4 | 8 | 6 | 9 | 9 | 14 | 16 | 5 | 9 | 3 | 3 | 1 | 0 | 0 | 0 |
 
-- 彎舉：中位數 9、平均 8.42、0 下 13 支；深蹲：中位數 9、平均 8.23、0 下 20 支。
+- 彎舉：中位數 8.5、平均 8.42、0 下 13 支；深蹲：中位數 9、平均 8.23、0 下 20 支。
   彎舉一下＝一隻手彎一次（左右交替，見「彎舉切點」），所以下數約是每手次數的兩倍。
 - 0 下的影片多半是大範圍馬賽克、遠側手臂追不到，或壞動作的幅度不足（partial_range）；逐支原因要等抽查與 X2 再看。
 
-## 第二次執行（讀快取）的時間
+
+### 第二次執行（讀快取）的時間
 
 四個動作全量（594 支），快取先以 4 個程序各跑一個動作填滿（每個動作 2,537–2,782 s，0 失敗），再用「重跑方式」的指令連跑兩次：
 
@@ -166,7 +217,8 @@
 加上計次與抽查頁之後（`41fe48b` 之後的版本，桌機單程序）：第一次 20.84 s、第二次 19.50 s，兩次都是
 `x0: videos=594 cache_hits=594 cache_misses=0 failed=0`、rc=0；時間大多花在重播 275 支影片的計次（不跑姿勢模型）。桌機冒煙測試（2 支期中影片、MoveNet Thunder）：第一次 27.32 s、第二次 0.41 s。
 
-## 分段起點是不是偏晚（程式觀察，不是人工標註）
+
+### 分段起點是不是偏晚（程式觀察，不是人工標註）
 
 PM 12/11 看抽查縮圖：深蹲 21 下（id 30–50）幾乎每下的起點、中點兩張都已經蹲著，只有終點站著。
 用 `experiments/X0_mendeley/rep_phase_check.py` 從骨架快取驗證（只讀 review.csv 的 id 與時間，不讀不寫 verdict）：
@@ -241,27 +293,25 @@ PM 12/11 看抽查縮圖：深蹲 21 下（id 30–50）幾乎每下的起點、
 | 49 | `subject_018_squat_good_side.mp4` | 15 | 157 | 57 | 167 | 0.07 | 0.19 |
 | 50 | `subject_019_squat_good_side.mp4` | 8 | 152 | 75 | 164 | 0.07 | 0.1 |
 
-## 50 下抽查
+
+### 50 下抽查
 
 **已產生，等人判讀**：`~/gc-mendeley/runs/x0/spotcheck/`（桌機；`index.html`、150 張縮圖、`review.csv`，不進 repo）。
 做法（`evalkit/spotcheck.py`）：從全部 3,121 下均勻抽 50 下（seed 609，不篩是否計入），每下起點／中點／終點 3 張縮圖；
 人在 `review.csv` 的 verdict 欄填 ok／wrong，`score_review` 算正確率，目標 ≥90%。重跑 build 時，`review.csv` 只要有人填過就不覆寫。
-逐筆結果與正確率：**待補**。
+逐筆結果與正確率：**TBD**。
 
-## 重跑方式
 
-```bash
-export GC_DATA_DIR=$HOME/groundedcoach-data GC_POSE_MODEL=thunder   # 模型檔在 $GC_DATA_DIR/models/models/115T/
-uv run python -m groundedcoach.evalkit.build \
-  --root "$HOME/gc-mendeley/extracted/Dataset Exercise Quality-wise" \
-  --exercises bicep_curl,squat,shoulder,back \
-  --out "$HOME/gc-mendeley/runs/x0" --cache-dir "$HOME/gc-mendeley/runs/pose_cache"
-```
+## Conclusion
 
-輸出：`manifest.csv`、`rejects.csv`、`videos.csv`、`summary.json`、`pose_cache/<姿勢模型>/*.npz`。
+資料集已經可以一行指令重跑：594 支、0 失敗；第二次讀快取 19.50 s。排除內容重複的 39 支之後，可用 555 支。
+彎舉、深蹲每支計入下數的中位數是 8.5、9。程式驗證發現，深蹲分段起點系統性偏晚（起點時髖部已下降 13%～34%，正面最明顯）。
+切每一下的正確率要等 50 下人眼抽查：TBD。
 
-## 機器、日期、commit
+限制：
+- 肩推、划船還沒計次（等動作外掛）。
+- 2D 膝角在正面拍攝時會讓起點偏晚，程式量到的偏晚可能低估。
+- X0 的重播沒有掛每下把關（rep_gates）；D2d 的把關合併後，X0 的分段可能和產品不同。
+- 快取鍵沒有包含 onnx 檔本身；換 onnx 但後端名不變時，要手動換快取資料夾。
 
-- 機器：桌機 WSL2（Linux 6.6.87.2-microsoft-standard-WSL2，12 核、23 GiB），ORT CPU。票上原本寫 Mac mini，主腦改派桌機。
-- 日期：2026-12-11
-- commit：骨架快取填滿時程式在 `11f0c61`～`a9bc093`；計次、抽查與最後兩次執行在本 PR 的 head（`41fe48b` 之後，見 PR）
+下一步：Boss 填完 review.csv 後補正確率；X2 用 `raw/reps.csv`、`raw/videos.csv`（只用 `excluded` 空白、`count_status=counted` 的影片）。
