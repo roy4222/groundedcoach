@@ -1,21 +1,30 @@
 """C5 evidence：每筆 evidence 的值要和數據列對得上；form／count／tempo 句不能沒有 evidence。
 
-欄位要是期中 18 欄之一，或是那一下的數據列實際帶的純量欄位。
+欄位要是期中 18 欄之一，或是那一下的數據列實際帶的純量欄位。另外認兩種（ROY-683 D6b4）：
+- `metrics.<鍵>`：對那一下數據列的 metrics[鍵]（C1 合約的 RepRow.metrics）。
+- `judge.<題號>`：對決策模型那一下那一題的結果（ctx.judge_results）。值是字串 ⇒ 對 choice；
+  數字 ⇒ 對被選項目的機率。`judge.<題號>.<選項>` ⇒ 對那個選項的機率。機率容許 ±0.02。
 
 count 句的整數已在 C1 對過 summary（ctx.count_grounded），算有根據。
 """
 
 from __future__ import annotations
 
+from typing import TypeGuard
+
 from groundedcoach.schema import REP_ROW_FIELDS
 from groundedcoach.verifier.checks import CheckContext, CheckResult
+from groundedcoach.verifier.judge_results import find_result
 
 ID = "evidence"
 APPLIES_TO = None
 
 ANGLE_FIELDS = ("min_elbow", "max_elbow", "trunk_swing_deg", "body_line_deg", "min_knee")
 NEEDS_EVIDENCE = ("form", "count", "tempo")
+# 期中 18 欄。REP_ROW_FIELDS 之後加的欄（metrics 等）是 dict／list，不能整欄當證據
+MIDTERM_FIELDS = REP_ROW_FIELDS[:18]
 SCALAR_TYPES = (int, float, str, bool, type(None))
+PROB_TOL = 0.02  # 決策模型的機率只到小數兩位（C1 合約）
 
 
 def _close(said, real, field_name: str, tol_deg: float, tol_rel: float) -> bool:
@@ -39,15 +48,64 @@ def _is_scalar_extra_field(rows: dict, rep: object, fld: object) -> bool:
     return row is not None and fld in row and isinstance(row[fld], SCALAR_TYPES)
 
 
+def _is_num(x: object) -> TypeGuard[int | float]:
+    return isinstance(x, int | float) and not isinstance(x, bool)
+
+
+def _check_special(rows: dict, rep, fld: str, said, ctx: CheckContext) -> CheckResult | None:
+    """metrics.<鍵> 對數據列的 metrics；judge.<題號>[.<選項>] 對決策模型的結果。"""
+    if isinstance(rep, list | dict):
+        return "contradicted", f"unknown field {fld!r}"
+    if not isinstance(said, SCALAR_TYPES):  # 清單、物件不拿去比（float() 會丟 TypeError）
+        return (
+            "contradicted",
+            f"rep {rep} {fld}: value must be a number, string or null, got {type(said).__name__}",
+        )
+    kind, _, rest = fld.partition(".")
+    if kind == "metrics":
+        if rep not in rows:
+            return "contradicted", f"rep {rep} not in table"
+        metrics = rows[rep].get("metrics")
+        if not isinstance(metrics, dict) or rest not in metrics:
+            return "contradicted", f"unknown field {fld!r}"
+        real = metrics[rest]
+        if not (real is None or _is_num(real)):
+            return "contradicted", f"unknown field {fld!r}"
+        ok = _close(said, real, rest, ctx.tol_deg, ctx.tol_rel)
+    else:
+        qid, _, option = rest.partition(".")
+        res = find_result(ctx.judge_results, rep, qid)
+        if res is None:
+            return "contradicted", f"no judge result for rep {rep} question {qid!r}"
+        raw = res.get("probabilities")
+        probs: dict = raw if isinstance(raw, dict) else {}
+        if option and option not in probs:
+            return "contradicted", f"unknown field {fld!r}"
+        if isinstance(said, str) and not option:
+            real = res.get("choice")
+            ok = said == real
+        else:
+            real = probs.get(option or str(res.get("choice")))
+            ok = _is_num(said) and _is_num(real) and abs(said - real) <= PROB_TOL
+    if not ok:
+        return "contradicted", f"rep {rep} {fld}: claimed {said!r}, table {real!r}"
+    return None
+
+
 def _check_evidence(claim: dict, ctx: CheckContext) -> CheckResult | None:
     rows = {r["rep"]: r for r in ctx.session.get("reps", [])}
     for ev in claim.get("evidence") or []:
         if not isinstance(ev, dict) or not {"rep", "field", "value"} <= set(ev):
             return "contradicted", f"malformed evidence {ev!r}"
         rep, fld, said = ev["rep"], ev["field"], ev["value"]
+        if isinstance(fld, str) and fld.startswith(("metrics.", "judge.")):
+            r = _check_special(rows, rep, fld, said, ctx)
+            if r:
+                return r
+            continue
         # 期中 18 欄以外，數據列實際帶的純量欄位也認（例：實際觸發旗標的 shoulder_shift_norm）。
         # dict、list 這類值（metrics、rule_checks、時間序列）不認，免得不可信的 evidence 弄壞查核。
-        if fld not in REP_ROW_FIELDS and not _is_scalar_extra_field(rows, rep, fld):
+        if fld not in MIDTERM_FIELDS and not _is_scalar_extra_field(rows, rep, fld):
             return "contradicted", f"unknown field {fld!r}"
         if rep not in rows:
             return "contradicted", f"rep {rep} not in table"
