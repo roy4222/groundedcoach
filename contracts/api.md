@@ -10,12 +10,17 @@ Cloudflare 代理層單一請求上限 100 MB、回應逾時 125 秒（<https://
 2. 輪詢 `GET /api/jobs/{job_id}`（建議每 1 秒）看 `state` 與每一站；或用 `GET /api/jobs/{job_id}/events?after=<上次最後的 seq>` 只拿新事件。
 3. `state` 是 done 時用 `session_id` 拿 `GET /api/sessions/{session_id}`；failed 時看 `error.code`。
 
+工作結束時各站怎麼記（`src/job.ts` 的 `JobStatus` 會擋）：
+
+- **done**（必要站都沒失敗）：不能有 running 或 pending 的站。完成的記 done、跳過的記 skipped、失敗的非必要站記 failed 並帶 `error`；job 仍是 done，照樣有報告，前端在那一站標失敗。範例：`job/done_optional_failed.json`。
+- **failed**（有必要站失敗）：不能還有 running 的站。
+
 進度的建議站名（`stages[].id`、事件的 `step_id`）：`upload`、`ingest`、`pose`、`count`、`standards`、`judge`、`coach`、`verify`、`persist`；API 自己另外發 `done`（整個工作結束）。站名不寫死，前端照回應畫。
 
 ## 2. 上傳限制
 
 - `GET /api/limits` 回 `max_bytes`、`max_duration_sec`、`accepted_types`。前端上傳前先擋；後端照樣再擋。
-- `max_bytes` 一定小於 100,000,000（Cloudflare 上限，`src/limits.ts` 有檢查）。mock 回 95,000,000 位元組、60 秒。
+- `max_bytes` 最多 99,000,000：Cloudflare 上限 100,000,000 再留 1,000,000 給 multipart 表頭（`src/limits.ts` 有檢查）。mock 回 95,000,000 位元組、60 秒。
 - 超過 `max_bytes` 回 **413** `too_large`；超過秒數回 422 `video_too_long`。上傳時查得出來的回 HTTP 錯誤；分析途中才發現的（例：解碼失敗）放進 `JobStatus.error`，代碼相同。
 
 ## 3. 錯誤格式與代碼
@@ -45,6 +50,8 @@ Cloudflare 代理層單一請求上限 100 MB、回應逾時 125 秒（<https://
 
 - 除了 `GET /api/health`，每個 `/api/*` 都要帶 `Authorization: Bearer <示範碼>`；沒帶或不對回 401 `unauthorized`（D7a1 實作）。示範碼不進 repo、不印在 log。
 - 網站在 Cloudflare、真資料直接打 Pi 的入口，所以後端要回 CORS：允許網站的來源、`Authorization` 與 `Content-Type` 標頭、`GET POST PUT OPTIONS`。
+- 瀏覽器的 `OPTIONS` 預檢不會帶 `Authorization`：守門要放行 `OPTIONS`，不然網站打 Pi 全部卡在預檢的 401。
+- 回 `Access-Control-Expose-Headers: Retry-After`：這個標頭不在 CORS 預設讀得到的清單裡，沒有這行，跨來源時前端讀不到 429 要等幾秒（mock 有回）。
 - `user_id` 一律照 `^[a-z0-9_-]{3,64}$` 檢查（`src/user_profile.ts`），不合回 400 `bad_request`。
 - 影片端點要支援 `Range`（iPhone Safari 播影片要 206）。
 
@@ -66,5 +73,6 @@ npm --prefix contracts run mock:assets                              # 只產生�
 - `?scenario=<情境>` 選範例（情境清單見 `api:list`）：`broken`、`failed`、`unreachable`、`empty`、`one_exercise`、`no_video`、`disagree`，以及任何有 HTTP 狀態的錯誤代碼（例 `too_large`）。`?delay=<毫秒>` 模擬慢。
 - mock 的工作進度由 `job_id` 裡的起始時間推算（約 10 秒跑完），不存狀態；關鍵幀回 SVG 占位圖（真後端回 JPEG）。
 - mock 不擋沒給 `user_id` 的上傳（方便隨便一個檔就能試），但給了就要合格式。真後端照 `UPLOAD_FIELDS` 要求 `user_id`。
+- mock 不要求示範碼：沒帶 `Authorization` 也回資料，帶了就要是 `Bearer <碼>` 的格式（格式錯回 401）。真後端沒帶就回 401，所以前端從第一天就要帶；`?scenario=unauthorized` 可以試 401 的畫面。
 - `api:check` 的寫入（PUT 背景、上傳）用 `--write-user`（預設 `apicheck_user`），不要拿真人的；`--read-only` 只打 GET。
 - 只對 mock 跑綠，不代表後端符合合約；後端要自己對真入口跑一次 `api:check`，把輸出貼在 PR。

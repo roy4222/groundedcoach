@@ -1,0 +1,4 @@
+rep,exercise,side,t_start,t_end,counted,reject_reason,min_elbow,max_elbow,shoulder_rise,trunk_swing_deg,body_line_deg,min_knee,keypoint_conf,view,view_confidence,visible_joints,flags
+1,squat,left,4.767,6.067,True,,,,,22.497,140.67,51.397,0.822,34,0.022,left_shoulder;left_hip;left_knee;left_ankle,
+2,squat,left,7.067,8.367,True,,,,,20.621,148.491,38.4,0.823,34,0.028,left_shoulder;left_hip;left_knee;left_ankle,
+3,squat,left,9.533,10.8,True,,,,,21.675,149.661,37.346,0.825,front,0.039,left_shoulder;left_hip;left_knee;left_ankle,
