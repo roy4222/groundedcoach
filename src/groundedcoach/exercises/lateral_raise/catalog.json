@@ -1,0 +1,28 @@
+{
+  "id": "lateral_raise",
+  "name": {"en": "Dumbbell lateral raise", "zh": "啞鈴側平舉"},
+  "status": "available",
+  "camera": {
+    "views": ["front", "side"],
+    "must_include": ["head", "hips"],
+    "tips": {
+      "en": "Put the phone at chest height, two or three steps away. Your head and hips must be in frame, and in a front view both hands must stay in frame with your arms out to the sides. Front view checks raising too high, shrugging and changing the elbow bend; side view checks raising too high, shrugging and swinging your body.",
+      "zh": "手機放胸口高度、離兩三步；頭和髖都要入鏡，正面拍時手平舉到兩側也不能出鏡。正面拍看舉過肩、聳肩、手肘彎度有沒有變；側面拍看舉過肩、聳肩、身體有沒有晃來借力。"
+    }
+  },
+  "cues": [
+    {"en": "Hold the dumbbells alongside your thighs, palms facing your body, elbows straight or slightly bent", "zh": "啞鈴放在大腿兩側、掌心朝身體，手肘伸直或微彎"},
+    {"en": "Brace your core and keep your shoulders down and back", "zh": "收緊腹部，肩膀往下、往後收"},
+    {"en": "Slowly raise the dumbbells out to your sides, elbows leading", "zh": "慢慢把啞鈴往兩側舉起，手肘帶著走"},
+    {"en": "Stop when your arms are level with your shoulders", "zh": "舉到手臂和肩膀同高就停"},
+    {"en": "Lower slowly, keeping the same slight bend in your elbows", "zh": "慢慢放下，手肘維持一樣的微彎"}
+  ],
+  "common_errors": [
+    {"rule_id": "raise_too_high", "label": {"en": "Stop when your arms are level with your shoulders; don't raise them higher", "zh": "舉到和肩膀同高就好，不要舉過肩"}},
+    {"rule_id": "shrug", "label": {"en": "Keep your shoulders down; don't shrug", "zh": "肩膀往下沉，不要聳肩"}},
+    {"rule_id": "momentum", "label": {"en": "Don't swing your body for momentum; brace your core and lift slowly", "zh": "身體不要晃來借力，收緊腹部、慢慢舉起"}},
+    {"rule_id": "elbow_bend_changes", "label": {"en": "Keep the same slight bend in your elbows the whole time", "zh": "手肘保持一樣的微彎，不要邊舉邊彎"}}
+  ],
+  "rest_sec_by_level": {"beginner": 90, "intermediate": 75, "advanced": 60},
+  "motion_id": null
+}
