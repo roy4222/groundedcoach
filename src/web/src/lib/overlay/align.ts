@@ -105,20 +105,21 @@ export function alignToUser(ghost2d: Pose2d, userKeypoints: UserKeypoints, opts:
   const minScore = opts.minScore ?? DEFAULT_MIN_SCORE
   const missing = [...HIPS, ...SHOULDERS].filter((n) => !ghost2d[n])
   if (missing.length) return { ok: false, reason: 'ghost_missing', joints: missing }
+  const need = opts.allowOneSide ? 1 : 2
   const bad: { name: string; reason: 'out_of_frame' | 'low_confidence' }[] = []
   const pick = (names: readonly string[]) => {
     const good = names.filter((n) => usable(userKeypoints[n], minScore))
-    for (const n of names) {
-      const p = userKeypoints[n]
-      if (good.includes(n)) continue
-      bad.push({ name: n, reason: p && !p.inFrame ? 'out_of_frame' : 'low_confidence' })
-    }
+    // 只記「不夠用」的那一組（側面時髖夠了，就不把看不到的遠側髖當成原因）
+    if (good.length < need)
+      for (const n of names) {
+        const p = userKeypoints[n]
+        if (!good.includes(n)) bad.push({ name: n, reason: p && !p.inFrame ? 'out_of_frame' : 'low_confidence' })
+      }
     return good
   }
   const hips = pick(HIPS)
   const shoulders = pick(SHOULDERS)
-  const need = opts.allowOneSide ? 1 : 2
-  if (hips.length < need || shoulders.length < need) {
+  if (bad.length) {
     // 畫面外優先講（信心值看起來沒問題、其實點在畫面外的情況）
     const reason = bad.some((b) => b.reason === 'out_of_frame') ? 'out_of_frame' : 'low_confidence'
     return { ok: false, reason, joints: bad.filter((b) => b.reason === reason).map((b) => b.name) }

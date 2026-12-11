@@ -14,7 +14,8 @@ const MOVING: ReadonlySet<PhaseName> = new Set(['ascent', 'descent'])
 /**
  * 這一下在時間 t 的動作進度（0–1）：起點 0、終點 1，中間照每下的階段時間分段，所以每個人的節奏都對得上。
  * 會動的階段（ascent、descent）照順序平分進度（兩段時第一段 0→0.5、第二段 0.5→1），停住的階段（top、bottom）
- * 和階段之間的空檔進度不動。沒有可用的階段時，整下照時間線性走。t 在這一下之前是 0、之後是 1。
+ * 和階段之間的空檔進度不動。只偵測到一段會動的階段時，它在這一下的前半就當去程（0→0.5）、在後半就當回程（0.5→1）。
+ * 沒有可用的階段時，整下照時間線性走。t 在這一下之前是 0、之後是 1。
  * 前提：動作檔的折返姿勢在進度 0.5（bicep_curl：0＝底部、0.5＝頂點，1 回到 0）。
  */
 export function timeToPhase(t: number, rep: RepTiming): number {
@@ -25,21 +26,25 @@ export function timeToPhase(t: number, rep: RepTiming): number {
     .filter((p) => MOVING.has(p.name) && p.t_end > p.t_start)
     .sort((p, q) => p.t_start - q.t_start)
   if (!moving.length) return b > a ? (t - a) / (b - a) : 1
-  const step = 1 / moving.length
-  let progress = 0
-  for (const p of moving) {
+  const only = moving.length === 1 ? moving[0]! : null
+  const ranges: [number, number][] = only
+    ? [only.t_start - a <= b - only.t_end ? [0, 0.5] : [0.5, 1]]
+    : moving.map((_, i) => [i / moving.length, (i + 1) / moving.length])
+  let progress = ranges[0]![0]
+  for (const [i, p] of moving.entries()) {
+    const [p0, p1] = ranges[i]!
     if (t <= p.t_start) return progress
-    if (t < p.t_end) return progress + (step * (t - p.t_start)) / (p.t_end - p.t_start)
-    progress += step
+    if (t < p.t_end) return p0 + ((p1 - p0) * (t - p.t_start)) / (p.t_end - p.t_start)
+    progress = p1
   }
-  return Math.min(1, progress)
+  return progress
 }
 
 export type TrackPoint = { t_sec: number; x: number; y: number }
 
 /**
  * 一段軌跡（t0–t1）在時間 t 切成兩半：played＝已播放（含 t 那一點，內插）、rest＝還沒播（從 t 那一點接下去），
- * now＝t 那一點（t 不在這段裡時是 null）。點要照 t_sec 遞增（C1 合約保證）。
+ * now＝t 那一點（t 在這段之前或之後都是 null）。點要照 t_sec 遞增（C1 合約保證）。
  */
 export function splitTrack(
   points: readonly TrackPoint[],
@@ -52,7 +57,8 @@ export function splitTrack(
   const first = span[0]!
   const last = span[span.length - 1]!
   if (t < first.t_sec) return { played: [], rest: span, now: null }
-  if (t >= last.t_sec) return { played: span, rest: [], now: { ...last, t_sec: t } }
+  if (t > last.t_sec) return { played: span, rest: [], now: null }
+  if (t === last.t_sec) return { played: span, rest: [], now: last }
   const i = span.findIndex((p) => p.t_sec > t)
   const a = span[i - 1]!
   const b = span[i]!

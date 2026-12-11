@@ -16,7 +16,7 @@ export type LayerCaptionProps = { env: LayerEnv; frame: OverlayFrame | null; vie
 /**
  * 影片上的圖層外掛點：`layers/<圖層>.ts`（要畫 Caption 就用 .tsx）預設匯出 LayerDef 就自動出現（含開關），不用改這個檔。
  * draw 畫在疊在影片上的畫布；ctx 已經換算好裝置像素，座標用 CSS px。
- * Caption（選填）：圖層打開時顯示在影片下方的文字（出處、這一幀為什麼沒畫）。
+ * Caption（選填）：圖層打開時疊在影片上方的文字（出處、這一幀為什麼沒畫）。
  * 字串檔放 `layers/<圖層>.strings.ts`，不會被當成圖層。
  */
 export type LayerDef = {

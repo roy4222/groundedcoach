@@ -5,7 +5,7 @@ import { projectPose, type Pose2d } from '@/lib/overlay/project'
 import { timeToPhase } from '@/lib/overlay/time'
 import { type Motion, parseMotion } from '@/preview/motion-format'
 import { poseToJointPositions } from '@/preview/pose'
-import { MIN_SCORE, nearestFrame, repAt, type OverlayFrame, type Viewport } from '../frames'
+import { MIN_SCORE, repAt, type OverlayFrame, type Viewport } from '../frames'
 import type { LayerCaptionProps, LayerDef, LayerEnv } from './index'
 import strings from './ghost.strings'
 
@@ -43,8 +43,7 @@ export function ghostAt(env: LayerEnv, frame: OverlayFrame, vp: Viewport): Ghost
   if (view === 'unknown') return { ok: false, reason: 'view_unknown', joints: [] }
   const rep = series ? repAt(series.reps, env.t) : null
   const phase = rep ? timeToPhase(env.t, rep) : 0
-  const inFrame = series ? nearestFrame(series, env.t)?.in_frame : null
-  const user = userKeypoints(frame.kp, frame.keypoint_names, vp, inFrame)
+  const user = userKeypoints(frame.kp, frame.keypoint_names, vp, frame.in_frame)
   const ghost = projectPose(poseToJointPositions(motion, phase), cameraFor(view, user, MIN_SCORE))
   const r = alignToUser(ghost, user, { minScore: MIN_SCORE, allowOneSide: view === 'side' })
   return r.ok ? { ok: true, points: r.points, phase } : { ok: false, reason: r.reason, joints: r.joints }
@@ -55,11 +54,13 @@ export const GHOST_STYLE: SkeletonStyle = { color: '#fb923c', width: 6, alpha: 0
 
 const fill = (s: string, vars: Record<string, string>) => s.replace(/\{(\w+)\}/g, (_, k: string) => vars[k] ?? '')
 
-/** 圖層打開時影片下方的說明：示意不當判斷依據、動作檔出處；這一幀沒畫時說為什麼。 */
+/** 圖層打開時影片上方的說明：示意不當判斷依據、動作檔出處；這一幀沒畫時說為什麼。 */
 function GhostCaption({ env, frame, viewport }: LayerCaptionProps) {
   const t = useStrings(strings)
   const motion = motionFor(env.data.session.exercise)
-  const result = frame && viewport ? ghostAt(env, frame, viewport) : null
+  // 沒有逐幀資料時影片區另有提示；但這個動作根本沒有動作檔的話，這裡也要講
+  const result: GhostResult | null =
+    frame && viewport ? ghostAt(env, frame, viewport) : motion ? null : { ok: false, reason: 'no_motion', joints: [] }
   const reason = result && !result.ok ? result : null
   const joints = reason?.joints.map((j) => t[j as keyof typeof t] ?? j).join(t.and) ?? ''
   return (
@@ -78,7 +79,8 @@ function GhostCaption({ env, frame, viewport }: LayerCaptionProps) {
         )}
       </p>
       {reason && (
-        <p role="status" data-testid="ghost-reason" data-reason={reason.reason} className="font-semibold text-orange-200">
+        // 不用 role="status"：播放中每幀都可能變，報讀器會一直念
+        <p data-testid="ghost-reason" data-reason={reason.reason} className="font-semibold text-orange-200">
           {fill(t[`reason_${reason.reason}`], { joints })}
         </p>
       )}

@@ -155,6 +155,20 @@ describe('alignToUser：髖中點當錨點、軀幹長當比例', () => {
       expect(alignToUser(ghost, far, { allowOneSide: true })).toMatchObject({ ok: false, reason: 'out_of_frame' })
     })
 
+    it('側面：髖夠用（右髖看得到）、兩肩都看不清楚 → 原因講兩肩，不講用不到的左髖', () => {
+      const u = user((u) => {
+        u.left_hip!.inFrame = false
+        u.left_shoulder!.score = 0.1
+        u.right_shoulder!.score = 0.1
+      })
+      const ghost = projectPose(poseToJointPositions(curl, 0), 'side')
+      expect(alignToUser(ghost, u, { allowOneSide: true })).toEqual({
+        ok: false,
+        reason: 'low_confidence',
+        joints: ['left_shoulder', 'right_shoulder'],
+      })
+    })
+
     it('本人在畫面上太小（軀幹不到 8 px）→ 無法對齊（too_small）', () => {
       const tiny = userKeypoints(series.frames[0]!.kp, series.keypoint_names, { x: 0, y: 0, w: 15, h: 20 })
       expect(alignToUser(ghostFront(), tiny)).toMatchObject({ ok: false, reason: 'too_small' })
@@ -223,6 +237,15 @@ describe('timeToPhase：時間 → 動作進度', () => {
     }
   })
 
+  it('只偵測到一段會動的階段：在前半當去程（0→0.5，之後停在頂點），在後半當回程（0.5→1）', () => {
+    const onlyUp: RepTiming = { t_start: 0, t_end: 4, phases: [{ name: 'bottom', t_start: 0, t_end: 0.5 }, { name: 'ascent', t_start: 0.5, t_end: 1.5 }, { name: 'top', t_start: 1.5, t_end: 4 }] }
+    expect(timeToPhase(1, onlyUp)).toBeCloseTo(0.25, 9)
+    expect(timeToPhase(3, onlyUp)).toBe(0.5)
+    const onlyDown: RepTiming = { t_start: 0, t_end: 4, phases: [{ name: 'top', t_start: 0, t_end: 2.5 }, { name: 'descent', t_start: 2.5, t_end: 3.5 }] }
+    expect(timeToPhase(1, onlyDown)).toBe(0.5)
+    expect(timeToPhase(3, onlyDown)).toBeCloseTo(0.75, 9)
+  })
+
   it('沒有階段資料時整下照時間線性走', () => {
     expect(timeToPhase(2, { t_start: 1, t_end: 3, phases: [] })).toBeCloseTo(0.5, 9)
   })
@@ -244,6 +267,8 @@ describe('splitTrack：軌跡切成已播放／還沒播', () => {
     expect(splitTrack(pts, 1, 3, 0.5).rest.map((p) => p.t_sec)).toEqual([1, 2, 3])
     expect(splitTrack(pts, 0, 2, 5).played.map((p) => p.t_sec)).toEqual([0, 1, 2])
     expect(splitTrack(pts, 0, 2, 5).rest).toEqual([])
+    expect(splitTrack(pts, 0, 2, 5).now).toBeNull() // 這一下播完了（兩下之間）：沒有「現在位置」
+    expect(splitTrack(pts, 0, 2, 2).now).toEqual(pts[2])
   })
 })
 
