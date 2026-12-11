@@ -1,0 +1,41 @@
+{
+  "namespace": "judge",
+  "description": "Form Judge：某一下的關鍵幀 → 決策模型各選項機率（雲端 API；先接假模型）。",
+  "tools": [
+    {
+      "local_name": "ask_rep",
+      "mounted_name": "judge_ask_rep",
+      "description": "問某一下的固定選項題，回每題的選項機率、能不能判、用了哪幾幀。關鍵幀用參照傳入，回傳不內嵌影像。",
+      "params": [
+        { "name": "session_id", "type": "string", "required": true, "description": "分析結果的代號" },
+        { "name": "exercise", "type": "string", "required": true, "description": "動作 id，用來找題庫" },
+        { "name": "rep", "type": "integer", "required": true, "description": "第幾下（從 1 起）" },
+        { "name": "keyframe_ids", "type": "array", "items": "string", "required": true, "description": "session.keyframes[].id，例 rep3_bottom" },
+        { "name": "question_ids", "type": "array", "items": "string", "required": false, "description": "要問的題號；不給就問這個動作題庫的全部題目" }
+      ],
+      "returns": "judge_result[]",
+      "read_only": true,
+      "example": "contracts/fixtures/judge_result/",
+      "owner_ticket": "ROY-606",
+      "verified": false,
+      "deferred": false
+    },
+    {
+      "local_name": "classify_rep",
+      "mounted_name": "judge_classify_rep",
+      "description": "支線 B 選配：姿勢小分類器判某一下，回傳格式同 ask_rep。",
+      "params": [
+        { "name": "session_id", "type": "string", "required": true, "description": "分析結果的代號" },
+        { "name": "rep", "type": "integer", "required": true, "description": "第幾下（從 1 起）" }
+      ],
+      "returns": "judge_result[]",
+      "read_only": true,
+      "example": "contracts/fixtures/judge_result/",
+      "owner_ticket": "X14",
+      "verified": false,
+      "deferred": true
+    }
+  ],
+  "resources": [],
+  "prompts": []
+}
