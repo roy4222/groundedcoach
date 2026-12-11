@@ -40,6 +40,20 @@ test("perf：期中 3 欄在前，後面接 pose_ms_total、count_ms_total", () 
   assert.deepEqual(Object.keys(load("session/bicep_curl.json").perf).slice(3), ["pose_ms_total", "count_ms_total"]);
 });
 
+test("perf 的兩個新欄是選填：只有期中 3 欄、或填 null 都過；填字串就擋", () => {
+  const s = load("session/bicep_curl.json");
+  const only3 = structuredClone(s);
+  delete only3.perf.pose_ms_total;
+  delete only3.perf.count_ms_total;
+  assert.equal(parse(Session, only3).success, true, "期中只輸出 3 欄的 session 要過");
+  const nulls = structuredClone(s);
+  Object.assign(nulls.perf, { pose_ms_total: null, count_ms_total: null });
+  assert.equal(parse(Session, nulls).success, true);
+  const bad = structuredClone(s);
+  bad.perf.pose_ms_total = "7560 ms";
+  assert.equal(parse(Session, bad).success, false);
+});
+
 test("RepRow：期中 18 欄在最前面、順序不變，metrics、rule_checks 接在後面", () => {
   assert.deepEqual(Object.keys(RepRow.shape), [...MIDTERM_REP_ROW, "metrics", "rule_checks"]);
 });

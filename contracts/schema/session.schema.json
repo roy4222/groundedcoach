@@ -602,9 +602,7 @@
           "required": [
             "e2e_fps",
             "pose_ms_p50",
-            "pose_ms_p95",
-            "pose_ms_total",
-            "count_ms_total"
+            "pose_ms_p95"
           ],
           "additionalProperties": false
         },

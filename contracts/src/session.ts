@@ -145,9 +145,9 @@ export const Session = z
       e2e_fps: z.number().min(0).nullable(),
       pose_ms_p50: z.number().min(0).nullable(),
       pose_ms_p95: z.number().min(0).nullable(),
-      // 期末新增（D2a2）：骨架與計次兩站各花了幾毫秒
-      pose_ms_total: Ms.nullable(),
-      count_ms_total: Ms.nullable(),
+      // 期末新增（D2a2）：骨架與計次兩站各花了幾毫秒。選填：期中只輸出前 3 欄，可以不出現
+      pose_ms_total: Ms.nullable().optional(),
+      count_ms_total: Ms.nullable().optional(),
     }),
     // ---- 期末新增 ----
     schema_version: SchemaVersion,
