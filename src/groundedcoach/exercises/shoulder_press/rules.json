@@ -1,0 +1,75 @@
+{
+  "exercise": "shoulder_press",
+  "rules_version": "0.1.0",
+  "counter": {
+    "mode": "hysteresis",
+    "feature": "elbow_angle",
+    "side_policy": "best",
+    "enter_threshold": 145,
+    "exit_threshold": 120,
+    "single_threshold": null,
+    "direction": "up_then_down",
+    "min_frames_in_state": 3,
+    "min_rep_sec": 0.5,
+    "max_rep_sec": 8.0,
+    "conf_min": 0.3,
+    "max_invisible_ratio": 0.3,
+    "pause_sec": 1.5
+  },
+  "form_checks": [
+    {
+      "id": "no_lockout",
+      "feature": "max_elbow",
+      "op": "<",
+      "value": 160,
+      "message": {"zh": "推到頂時手臂要伸直", "en": "Press until your arms are straight overhead"},
+      "required_joints": ["shoulder", "elbow", "wrist"],
+      "required_view": ["front"],
+      "applicable_views": ["front"],
+      "source": "https://www.acefitness.org/resources/everyone/exercise-library/45/seated-overhead-press/",
+      "source_read_at": "2026-12-11",
+      "value_status": "proposed"
+    },
+    {
+      "id": "uneven_arms",
+      "feature": "wrist_level_diff",
+      "op": ">",
+      "value": 0.15,
+      "min_duration_sec": 0.2,
+      "message": {"zh": "兩手一起推，左右高度保持一致", "en": "Press both dumbbells up together, at the same height"},
+      "required_joints": ["shoulder", "wrist", "hip"],
+      "required_view": ["front"],
+      "applicable_views": ["front"],
+      "source": "https://www.acefitness.org/resources/everyone/exercise-library/45/seated-overhead-press/",
+      "source_read_at": "2026-12-11",
+      "value_status": "proposed"
+    },
+    {
+      "id": "lean_back",
+      "feature": "lean_back_max_deg",
+      "op": ">",
+      "value": 15,
+      "message": {"zh": "上身不要往後仰，收緊腹部、站直", "en": "Don't lean back; brace your abs and stand tall"},
+      "required_joints": ["nose", "shoulder", "hip"],
+      "required_view": ["side", "34"],
+      "applicable_views": ["side", "34"],
+      "source": "https://www.wwl.nhs.uk/media/.leaflets/65782839b9f209.72421315.pdf",
+      "source_read_at": "2026-12-11",
+      "value_status": "proposed"
+    },
+    {
+      "id": "drift_forward",
+      "feature": "drift_forward_deg",
+      "op": ">",
+      "value": 20,
+      "message": {"zh": "推到頂時啞鈴在肩膀正上方，不要往前飄", "en": "Finish with the dumbbells directly over your shoulders, not in front"},
+      "required_joints": ["nose", "shoulder", "wrist"],
+      "required_view": ["side", "34"],
+      "applicable_views": ["side", "34"],
+      "source": "https://www.acefitness.org/resources/everyone/exercise-library/71/standing-shoulder-press/",
+      "source_read_at": "2026-12-11",
+      "value_status": "proposed"
+    }
+  ],
+  "unobservable": ["wrist_flexion", "grip_type", "scapular_elevation_detail", "load_kg", "lower_back_rounding"]
+}
