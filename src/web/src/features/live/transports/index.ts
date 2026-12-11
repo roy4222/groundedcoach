@@ -1,6 +1,6 @@
 import type { Mode } from '@/lib/api/source'
 import type { Lang } from '@/lib/i18n'
-import { collectPlugins, hasId } from '../plugins'
+import { collectPlugins } from '../plugins'
 import type { FeedEvent } from '../protocol'
 
 /**
@@ -48,13 +48,17 @@ export type TransportDef = {
 }
 
 function isTransportDef(value: unknown): value is TransportDef {
-  if (!hasId(value)) return false
-  const def = value as Partial<TransportDef>
-  return typeof def.isSupported === 'function' && typeof def.create === 'function' && typeof def.priority === 'number'
+  const def = value as Partial<TransportDef> | null
+  return (
+    typeof def?.id === 'string' &&
+    typeof def.isSupported === 'function' &&
+    typeof def.create === 'function' &&
+    typeof def.priority === 'number'
+  )
 }
 
 export function collectTransports(modules: Record<string, unknown>): TransportDef[] {
-  return collectPlugins('transports', modules, isTransportDef)
+  return collectPlugins('transports', modules, (_file, def) => (isTransportDef(def) ? def : null))
 }
 
 export const transports = collectTransports(

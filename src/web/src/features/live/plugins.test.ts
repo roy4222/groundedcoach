@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it } from 'vitest'
-import { collectPlugins, hasId } from './plugins'
+import { collectPlugins, fileId } from './plugins'
 
 // 外掛點：多放一個假的 transport、cue、overlay 檔，重新載入 index 就自動多一個（不改任何表）。
 // vitest 跑在 Node；app 的 tsconfig 不含 Node 型別，所以用 getBuiltinModule 拿 fs（同 app/registry.test.ts）。
@@ -19,11 +19,11 @@ const dummies = {
   },
   cues: {
     file: new URL('./cues/zz_dummy.ts', import.meta.url),
-    source: "export default { id: 'zz_dummy', Component: () => null }\n",
+    source: 'export default function Dummy() { return null }\n',
   },
   overlays: {
     file: new URL('./overlays/zz_dummy.tsx', import.meta.url),
-    source: "export default { id: 'zz_dummy', order: 999, Component: () => null }\n",
+    source: 'export const order = 999\nexport default function Dummy() { return null }\n',
   },
 }
 
@@ -51,14 +51,17 @@ describe('即時外掛點自動載入', () => {
     expect(await load(kind)).toHaveLength(before.length)
   })
 
-  it('本票的外掛都在：假傳輸', async () => {
-    expect((await load('transports')).map((p) => p.id)).toContain('fixture')
+  it('本票的外掛都在', async () => {
+    expect((await load('transports')).map((p) => p.id)).toEqual(expect.arrayContaining(['fixture']))
+    expect((await load('cues')).map((p) => p.id)).toEqual(expect.arrayContaining(['rest_handoff', 'text']))
+    expect((await load('overlays')).map((p) => p.id)).toEqual(expect.arrayContaining(['hud']))
   })
 
   it('格式錯、id 重複：指出是哪個檔', () => {
-    expect(() => collectPlugins('cues', { './a.ts': { nope: 1 } }, hasId)).toThrow('cues/./a.ts')
-    expect(() => collectPlugins('cues', { './a.ts': { id: 'x' }, './b.ts': { id: 'x' } }, hasId)).toThrow(
-      'id x 重複（./a.ts、./b.ts）',
+    const byId = (file: string, mod: unknown) => ((mod as { ok?: boolean }).ok ? { id: fileId(file) } : null)
+    expect(() => collectPlugins('cues', { './a.ts': { ok: false } }, byId)).toThrow('cues/./a.ts')
+    expect(() => collectPlugins('cues', { './a.ts': { ok: true }, './a.tsx': { ok: true } }, byId)).toThrow(
+      'id a 重複（./a.ts、./a.tsx）',
     )
   })
 })
