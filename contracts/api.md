@@ -20,7 +20,7 @@ Cloudflare 代理層單一請求上限 100 MB、回應逾時 125 秒（<https://
 ## 2. 上傳限制
 
 - `GET /api/limits` 回 `max_bytes`、`max_duration_sec`、`accepted_types`。前端上傳前先擋；後端照樣再擋。
-- `max_bytes` 一定小於 100,000,000（Cloudflare 上限，`src/limits.ts` 有檢查）。mock 回 95,000,000 位元組、60 秒。
+- `max_bytes` 最多 99,000,000：Cloudflare 上限 100,000,000 再留 1,000,000 給 multipart 表頭（`src/limits.ts` 有檢查）。mock 回 95,000,000 位元組、60 秒。
 - 超過 `max_bytes` 回 **413** `too_large`；超過秒數回 422 `video_too_long`。上傳時查得出來的回 HTTP 錯誤；分析途中才發現的（例：解碼失敗）放進 `JobStatus.error`，代碼相同。
 
 ## 3. 錯誤格式與代碼
@@ -71,5 +71,6 @@ npm --prefix contracts run mock:assets                              # 只產生�
 - `?scenario=<情境>` 選範例（情境清單見 `api:list`）：`broken`、`failed`、`unreachable`、`empty`、`one_exercise`、`no_video`、`disagree`，以及任何有 HTTP 狀態的錯誤代碼（例 `too_large`）。`?delay=<毫秒>` 模擬慢。
 - mock 的工作進度由 `job_id` 裡的起始時間推算（約 10 秒跑完），不存狀態；關鍵幀回 SVG 占位圖（真後端回 JPEG）。
 - mock 不擋沒給 `user_id` 的上傳（方便隨便一個檔就能試），但給了就要合格式。真後端照 `UPLOAD_FIELDS` 要求 `user_id`。
+- mock 不要求示範碼：沒帶 `Authorization` 也回資料，帶了就要是 `Bearer <碼>` 的格式（格式錯回 401）。真後端沒帶就回 401，所以前端從第一天就要帶；`?scenario=unauthorized` 可以試 401 的畫面。
 - `api:check` 的寫入（PUT 背景、上傳）用 `--write-user`（預設 `apicheck_user`），不要拿真人的；`--read-only` 只打 GET。
 - 只對 mock 跑綠，不代表後端符合合約；後端要自己對真入口跑一次 `api:check`，把輸出貼在 PR。
