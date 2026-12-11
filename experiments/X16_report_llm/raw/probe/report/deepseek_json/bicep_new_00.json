@@ -1,0 +1,154 @@
+{
+ "task": "report",
+ "config": "deepseek_json",
+ "case": "bicep_new",
+ "i": 0,
+ "messages_sha256": "85a26df2213c1b761989475d963ad7f4d65306d51170f0bb44a54f104fb824e1",
+ "request": {
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "response_format": {
+   "type": "json_schema",
+   "json_schema": {
+    "name": "report",
+    "strict": true,
+    "schema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "overview",
+      "fix",
+      "good",
+      "next_set"
+     ],
+     "properties": {
+      "overview": {
+       "type": "string"
+      },
+      "fix": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "rule_id",
+         "reps",
+         "text"
+        ],
+        "properties": {
+         "rule_id": {
+          "type": "string"
+         },
+         "reps": {
+          "type": "array",
+          "items": {
+           "type": "integer"
+          }
+         },
+         "text": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "good": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "rule_id",
+        "text"
+       ],
+       "properties": {
+        "rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      },
+      "next_set": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "focus_rule_id",
+        "text"
+       ],
+       "properties": {
+        "focus_rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "reasoning": {
+   "enabled": false
+  },
+  "provider": {
+   "require_parameters": true,
+   "data_collection": "deny"
+  },
+  "max_tokens": 1500
+ },
+ "started_at": "2026-12-11T01:05:41+00:00",
+ "latency_s": 1.743,
+ "http_status": 200,
+ "response": {
+  "id": "gen-1796951141-kndRLYItvS27SFtFFNvz",
+  "object": "chat.completion",
+  "created": 1796951141,
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "provider": "Baidu",
+  "system_fingerprint": null,
+  "service_tier": null,
+  "choices": [
+   {
+    "index": 0,
+    "logprobs": null,
+    "finish_reason": "stop",
+    "native_finish_reason": "stop",
+    "message": {
+     "role": "assistant",
+     "content": "{\"fix\":[{\"reps\":[2],\"rule_id\":\"trunk_swing\",\"text\":\"Rep 2 registered a trunk swing of 12.0 deg, above the 10 deg limit; keep your torso still and move only at the elbow.\"},{\"reps\":[3],\"rule_id\":\">\",\"text\":\"Rep 3 was rejected for partial range: the elbow only reached 95.0 deg at the top instead of a fuller curl; bring the dumbbell higher before lowering.\"}],\"good\":{\"rule_id\":\"eccentric_fast\",\"text\":\"Lowering looked controlled across the set, with no rep flagged for a fast eccentric.\"},\"next_set\":{\"focus_rule_id\":\"trunk_swing\",\"text\":\"On the next set, brace your core and keep your trunk fixed so every rep stays under the 10 deg swing limit, and curl through a fuller range on each rep.\"},\"overview\":\"You completed 4 counted reps of bicep curls from the 34 view, with 1 rep rejected for partial range. Form was mostly stable, with one rep showing noticeable trunk swing.\"}",
+     "refusal": null,
+     "reasoning": null
+    }
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 1688,
+   "completion_tokens": 232,
+   "total_tokens": 1920,
+   "cost": 0.000209418,
+   "is_byok": false,
+   "prompt_tokens_details": {
+    "cached_tokens": 0,
+    "cache_write_tokens": 0,
+    "audio_tokens": 0,
+    "video_tokens": 0
+   },
+   "cost_details": {
+    "upstream_inference_cost": 0.000209418,
+    "upstream_inference_prompt_cost": 0.0001347024,
+    "upstream_inference_completions_cost": 7.47156e-05
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 0,
+    "image_tokens": 0,
+    "audio_tokens": 0
+   }
+  }
+ },
+ "error": null
+}
