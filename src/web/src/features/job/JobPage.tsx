@@ -26,8 +26,9 @@ function JobView({ jobId, onReconnect }: { jobId: string; onReconnect: () => voi
   const navigate = useNavigate()
   const sessionId = job?.state === 'done' ? job.session_id : null
 
+  // replace：從分析畫面按上一頁不會回到這裡又被轉走
   useEffect(() => {
-    if (sessionId) navigate(toPath(PATHS.report, { sessionId }))
+    if (sessionId) navigate(toPath(PATHS.report, { sessionId }), { replace: true })
   }, [sessionId, navigate])
 
   const problem = error ? describeJobError(error) : null
@@ -69,7 +70,7 @@ function JobView({ jobId, onReconnect }: { jobId: string; onReconnect: () => voi
         </div>
       )}
 
-      {job && <ProgressLog stages={job.stages} totalMs={job.total_ms} live={!problem} />}
+      {job && <ProgressLog stages={job.stages} totalMs={job.total_ms} paused={problem !== null} />}
     </section>
   )
 }

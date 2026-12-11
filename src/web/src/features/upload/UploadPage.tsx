@@ -146,7 +146,7 @@ export default function UploadPage() {
         <p className="text-(length:--gc-text-sm) text-(--gc-muted)">{t.pickHint}</p>
         {clip && (
           <div className="flex flex-col gap-(--gc-space-1) text-(length:--gc-text-sm)" data-testid="picked">
-            {clip.fromStore && <p>{t.pendingFromRecorder}</p>}
+            {clip.fromStore && <p>{t.pendingClip}</p>}
             <p className="font-medium break-all">
               {typeof clip.duration === 'number'
                 ? fill(t.pickedDuration, {

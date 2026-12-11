@@ -13,20 +13,21 @@ export type ProgressLogStrings = T
 /**
  * 進度 log：步驟清單完全照 job 回應的 `stages[]` 畫（不寫死步驟名、不用計時器假裝進度）。
  * 每列：狀態圖示＋步驟名＋狀態文字＋（有的話）第幾個／共幾個＋毫秒；點開看這一步的每次 MCP 呼叫。
+ * props：stages、totalMs（job 回應原樣傳進來）、expandable（預設 true）、paused（預設 false）。
  * D8b2 的耗時面板重用這個元件。
  */
 export function ProgressLog({
   stages,
   totalMs,
   expandable = true,
-  live = true,
+  paused = false,
 }: {
   stages: Stage[]
   totalMs: number | null
   /** 有 MCP 呼叫的步驟可以點開 */
   expandable?: boolean
-  /** false＝資料停在某一刻（例：連不上），進行中的圖示不轉 */
-  live?: boolean
+  /** true＝資料停在某一刻（例：連不上），進行中的圖示不轉 */
+  paused?: boolean
 }) {
   const t = useStrings(strings)
   const lang = useLang()
@@ -34,7 +35,7 @@ export function ProgressLog({
     <div className="flex flex-col gap-(--gc-space-3)">
       <ol aria-label={t.listLabel} data-testid="progress-log" className="flex flex-col divide-y divide-(--gc-border) rounded-(--gc-radius) border border-(--gc-border) bg-(--gc-surface)">
         {stages.map((stage) => (
-          <StageRow key={stage.id} stage={stage} t={t} lang={lang} expandable={expandable} live={live} />
+          <StageRow key={stage.id} stage={stage} t={t} lang={lang} expandable={expandable} paused={paused} />
         ))}
       </ol>
       <p className="flex justify-between px-(--gc-space-3) text-(length:--gc-text-sm) font-semibold" data-testid="total-ms">
@@ -45,7 +46,7 @@ export function ProgressLog({
   )
 }
 
-function StageRow({ stage, t, lang, expandable, live }: { stage: Stage; t: T; lang: Lang; expandable: boolean; live: boolean }) {
+function StageRow({ stage, t, lang, expandable, paused }: { stage: Stage; t: T; lang: Lang; expandable: boolean; paused: boolean }) {
   const [open, setOpen] = useState(false)
   const callsId = useId()
   const name = stageName(stage, lang)
@@ -55,7 +56,7 @@ function StageRow({ stage, t, lang, expandable, live }: { stage: Stage; t: T; la
   return (
     <li data-stage={stage.id} data-state={stage.state} className="flex flex-col gap-(--gc-space-2) p-(--gc-space-3)">
       <div className="flex items-center gap-(--gc-space-2)">
-        <StateIcon stage={stage} live={live} />
+        <StateIcon stage={stage} paused={paused} />
         <span className="min-w-0 flex-1 font-medium break-words" data-testid="stage-name">
           {name}
         </span>
@@ -128,13 +129,13 @@ const STATE_TEXT: Record<StateKey, string> = {
   skipped: 'text-(--gc-muted)',
 }
 
-function StateIcon({ stage, live }: { stage: Stage; live: boolean }) {
+function StateIcon({ stage, paused }: { stage: Stage; paused: boolean }) {
   const cls = 'size-5 shrink-0'
   switch (stateKey(stage)) {
     case 'done':
       return <CircleCheck aria-hidden data-done-marker className={`${cls} text-(--gc-status-ok)`} />
     case 'running':
-      return <LoaderCircle aria-hidden data-spinner={live} className={`${cls} text-(--gc-accent) ${live ? 'animate-spin' : ''}`} />
+      return <LoaderCircle aria-hidden data-spinner={!paused} className={`${cls} text-(--gc-accent) ${paused ? '' : 'animate-spin'}`} />
     case 'failed':
       return <CircleX aria-hidden className={`${cls} text-(--gc-status-fix)`} />
     case 'timeout':

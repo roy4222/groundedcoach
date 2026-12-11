@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { ensureAssets } from './assets/make.ts'
+import { ensureAssets, type Assets } from './assets/make.ts'
 
 // 分析中畫面（mock）：步驟清單照 job 回應畫。
 // - 「範例檔」測試：GET /api/jobs/{id} 直接回 contracts/fixtures/job/ 的範例檔，畫面上的列數、毫秒逐一跟同一份檔比對。
@@ -107,12 +107,16 @@ async function serveFixtures(page: Page, jobId: string) {
   return state
 }
 
+let assets: Assets
+test.beforeAll(async ({ browser }) => {
+  assets = await ensureAssets(browser)
+})
+
 /** 用 mock 建一個工作（跟上傳頁同一支 API），回 job_id。 */
 async function createMockJob(page: Page, scenario?: string): Promise<string> {
-  const { ok } = ensureAssets()
   const res = await page.request.post(`/api/jobs${scenario ? `?scenario=${scenario}` : ''}`, {
     multipart: {
-      video: { name: 'pattern-5s.webm', mimeType: 'video/webm', buffer: readFileSync(ok) },
+      video: { name: 'pattern-5s.webm', mimeType: 'video/webm', buffer: readFileSync(assets.ok) },
       exercise: 'bicep_curl',
       user_id: 'e2e_user',
     },
@@ -231,6 +235,34 @@ test('mock failed 情境：顯示哪一步失敗、原因、重試鈕；按重�
   await page.screenshot({ path: testInfo.outputPath('job-failed.png'), fullPage: true })
   await panel.getByRole('button', { name: 'Try again' }).click()
   await expect(page).toHaveURL(/\/upload$/)
+})
+
+test('失敗後重試：回上傳頁時同一支影片已經選好（clipStore），再送一次就成功', async ({ page }) => {
+  // 第一次上傳走 mock 的 failed 情境，之後正常
+  let failNext = true
+  await page.route(
+    (url) => url.pathname === '/api/jobs',
+    (route) => {
+      const url = new URL(route.request().url())
+      if (failNext) url.searchParams.set('scenario', 'failed')
+      failNext = false
+      return route.continue({ url: url.toString() })
+    },
+  )
+  await page.goto('/upload')
+  await page.locator('input[type=file]').setInputFiles(assets.ok)
+  await page.getByRole('checkbox').check()
+  await page.getByRole('button', { name: 'Upload and analyze' }).click()
+  await expect(page).toHaveURL(/\/job\/mock-[0-9a-z]+-failed$/)
+  await expect(page.getByTestId('job-failed')).toBeVisible({ timeout: 15_000 })
+
+  await page.getByRole('button', { name: 'Try again' }).click()
+  await expect(page).toHaveURL(/\/upload$/)
+  await expect(page.getByTestId('picked')).toContainText('Using the video already in this browser')
+  await expect(page.getByTestId('picked')).toContainText('pattern-5s.webm')
+  await page.getByRole('checkbox').check()
+  await page.getByRole('button', { name: 'Upload and analyze' }).click()
+  await expect(page).toHaveURL(/\/job\/mock-[0-9a-z]+$/)
 })
 
 test('mock unreachable 情境：10 秒內顯示連線錯誤，不會無限轉圈；重新連線後恢復', async ({ page }, testInfo) => {

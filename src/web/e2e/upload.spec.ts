@@ -7,8 +7,8 @@ import { BIG_BYTES, ensureAssets, type Assets } from './assets/make.ts'
 // 而且真的沒有發出 POST /api/jobs（不是只把按鈕變灰）。後端回 413、429 的處理也在這裡。
 
 let assets: Assets
-test.beforeAll(() => {
-  assets = ensureAssets()
+test.beforeAll(async ({ browser }) => {
+  assets = await ensureAssets(browser)
 })
 
 const isUpload = (url: URL) => url.pathname === '/api/jobs'
