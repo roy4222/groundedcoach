@@ -15,10 +15,11 @@
 
 工具：
 - wait(ms)：`asyncio.sleep`，不佔 CPU（不用 time.sleep：同步工具會被丟到 thread pool）。
-- cpu(ms)：固定運算量的純 Python 迴圈，量在啟動時校正成單獨跑約 ms 毫秒。
-  不用「忙到時間到為止」：fastmcp 4.0.3 把同步工具丟到 thread pool，幾條 thread 同時
-  「忙到 100 毫秒」各自只做到一部分工作，平行看起來就會假的變快。
-兩個工具都回 {"ms": 工具自己量到的毫秒}；cpu 另回 iters（做了幾圈）。
+- cpu(iters)：同步工具，跑 iters 圈純 Python 運算（整段拿著 GIL）。
+  圈數由呼叫端給，不在各程序啟動時校正：校正時剛好排到效能核或節能核，各程序的量就不同，
+  不同 target、不同次重跑就比不了。也不用「忙到時間到為止」：fastmcp 4.0.3 把同步工具丟到
+  thread pool，幾條 thread 同時「忙到 100 毫秒」各自只做到一部分工作，平行會假的變快。
+兩個工具都回 {"ms": 工具自己量到的毫秒}；cpu 另回 iters。
 """
 
 from __future__ import annotations
@@ -50,20 +51,6 @@ def spin(n: int) -> int:
     return x
 
 
-def calibrate(trials: int = 5, chunk: int = 200_000) -> float:
-    """每毫秒能跑幾圈（取最快的一次，避開剛啟動時的雜訊）。"""
-    best = 0.0
-    for _ in range(trials):
-        t0 = time.perf_counter()
-        spin(chunk)
-        elapsed_ms = (time.perf_counter() - t0) * 1000
-        best = max(best, chunk / elapsed_ms)
-    return best
-
-
-ITERS_PER_MS = calibrate()
-
-
 def make_server(auth: Any = None) -> FastMCP:
     srv = FastMCP(NAMESPACE, auth=auth)
 
@@ -79,15 +66,14 @@ def make_server(auth: Any = None) -> FastMCP:
     @srv.tool(
         annotations={"readOnlyHint": True},
         description=(
-            "Burn a fixed amount of CPU in pure Python, calibrated at start-up to take about ms "
-            "milliseconds when run alone. Sync tool: fastmcp runs it in a thread pool."
+            "Burn CPU: iters rounds of a pure-Python loop that holds the GIL. Sync tool: fastmcp "
+            "runs it in a thread pool. Returns the measured ms."
         ),
     )
-    def cpu(ms: float) -> dict:
-        n = int(ms * ITERS_PER_MS)
+    def cpu(iters: int) -> dict:
         t0 = time.perf_counter()
-        spin(n)
-        return {"ms": round((time.perf_counter() - t0) * 1000, 3), "iters": n}
+        spin(iters)
+        return {"ms": round((time.perf_counter() - t0) * 1000, 3), "iters": iters}
 
     return srv
 
@@ -140,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
     _stop_after(args.max_seconds)
     print(
         f"bench_server: pid={os.getpid()} listen={args.host}:{args.port} "
-        f"max_seconds={args.max_seconds:g} iters_per_ms={ITERS_PER_MS:.0f}",
+        f"max_seconds={args.max_seconds:g}",
         file=sys.stderr,
         flush=True,
     )

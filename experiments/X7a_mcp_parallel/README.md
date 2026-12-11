@@ -5,7 +5,7 @@
 | 檔案 | 做什麼 |
 |---|---|
 | `scripts/bench_mcp.py` | 量測腳本（表一、表二） |
-| `bench_server.py` | 量測用的小 MCP server：`wait`（`asyncio.sleep`）、`cpu`（固定運算量的純 Python 迴圈）。不掛進產品 |
+| `bench_server.py` | 量測用的小 MCP server：`wait`（`asyncio.sleep`）、`cpu`（固定圈數的純 Python 迴圈）。不掛進產品 |
 | `raw/<開始時間>_<哪一組>.json` | 每次量測的完整結果：環境、參數、每批的毫秒（含暖機那輪） |
 
 不做的事：上傳到報告的分段延遲（X7b）、即時路徑（X7c）、調整產品預設值（結論回報主腦）。
@@ -22,7 +22,10 @@
 | `direct` | client → HTTP → 別台的小 server |
 
 - 每一輪：每個 target × 每個工具 × 依序與平行各一批；依序、平行的先後每輪交換。第 0 輪是暖機，不算。
-- `cpu` 工具做固定的圈數（啟動時校正成單獨跑約 `--cpu-ms` 毫秒）。不用「忙到時間到為止」：fastmcp 4.0.3 把同步工具丟到 thread pool，那樣平行會假的變快。
+- `cpu` 是同步工具，每次跑固定的圈數（`--cpu-iters`，預設 1,200,000；Mac mini M4 的效能核單獨跑約 100 毫秒）。各 target、各次重跑都做一樣多的運算。
+  - 不在各程序啟動時校正：校正時剛好排到效能核或節能核，各程序的量就不同，結果就比不了。
+  - 不用「忙到時間到為止」：fastmcp 4.0.3 把同步工具丟到 thread pool，那樣平行會假的變快。
+  - 表上「Tool time per call」是工具自己量到的時間：這台有 4 個效能核、6 個節能核，負載高時會排到節能核，同樣的圈數會變慢。
 - `wait` 用 `asyncio.sleep`，不用 `time.sleep`。
 - 主 server 的稽核檔寫到暫存資料夾，量完連同子程序一起清掉（只停自己開的 PID）。
 
@@ -47,7 +50,7 @@ echo "exit=$?"
 | 1 | 有呼叫或工作失敗、本機 HTTP 主 server 起不來、或超過 `--max-seconds` |
 | 2 | 參數錯誤；或給了 `--remote` 卻沒設 token 的環境變數 |
 
-常用參數：`--targets`（逗號分隔）、`--calls`、`--wait-ms`、`--cpu-ms`、`--pipeline-jobs`（0＝不跑表二）、`--machine`、`--remote-machine`、`--network`、`--max-seconds`（預設 1800）。完整說明：`uv run python scripts/bench_mcp.py --help`。
+常用參數：`--targets`（逗號分隔）、`--calls`、`--wait-ms`、`--cpu-iters`、`--pipeline-jobs`（0＝不跑表二）、`--machine`、`--remote-machine`、`--network`、`--max-seconds`（預設 1800）。完整說明：`uv run python scripts/bench_mcp.py --help`。
 
 ## 跨機器兩組（proxy、direct）
 

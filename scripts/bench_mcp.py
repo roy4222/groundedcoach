@@ -59,6 +59,8 @@ TARGET_PATHS = {
     "direct": "client → HTTP → remote bench server",
 }
 CALL_TIMEOUT_S = 60.0
+# cpu 工具每次的圈數：Mac mini M4 的效能核單獨跑約 100 毫秒（12/11 量）。各 target、各次重跑用同一個數。
+DEFAULT_CPU_ITERS = 1_200_000
 READY_TIMEOUT_S = 30.0
 
 
@@ -74,7 +76,7 @@ class Options:
     token_env: str = "GC_BENCH_TOKEN"
     calls: int = 4
     wait_ms: float = 100.0
-    cpu_ms: float = 100.0
+    cpu_iters: int = DEFAULT_CPU_ITERS
     pipeline_jobs: int = 10
     pipeline_video: str | None = None
     pipeline_exercise: str = "bicep_curl"
@@ -323,10 +325,9 @@ async def _call(client: Any, tool: str, args: dict[str, Any]) -> dict[str, float
     return {"call_ms": round(call_ms, 3), "tool_ms": float(data.get("ms", float("nan")))}
 
 
-async def run_batch(target: Target, tool: str, mode: str, calls: int, work_ms: float) -> dict:
+async def run_batch(target: Target, tool: str, mode: str, calls: int, args: dict) -> dict:
     """一批：同一個工具呼叫 calls 次，依序或同時；回整批牆上時間與每個呼叫的毫秒。"""
     name = target.prefix + tool
-    args = {"ms": work_ms}
     t0 = time.perf_counter()
     if mode == "sequential":
         results = [await _call(target.client, name, args) for _ in range(calls)]
@@ -346,7 +347,7 @@ def mode_order(round_no: int) -> tuple[str, str]:
 
 
 async def bench_targets(targets: dict[str, Target], opts: Options) -> list[dict]:
-    work = {"wait": opts.wait_ms, "cpu": opts.cpu_ms}
+    work = {"wait": {"ms": opts.wait_ms}, "cpu": {"iters": opts.cpu_iters}}
     samples: list[dict] = []
     for r in range(opts.rounds + 1):  # 第 0 輪暖機
         for target in targets.values():
@@ -506,8 +507,8 @@ def summarize_table2(jobs: list[dict]) -> list[dict]:
 
 def format_table1(rows: list[dict], opts: Options) -> str:
     lines = [
-        f"Table 1: {opts.calls} calls per batch, wait={opts.wait_ms:g} ms, cpu={opts.cpu_ms:g} ms "
-        f"per call; batch wall time",
+        f"Table 1: {opts.calls} calls per batch; wait={opts.wait_ms:g} ms, "
+        f"cpu={opts.cpu_iters:,} iterations per call; batch wall time",
         "",
         "| Target | Tool | Mode | n | p50 (ms) | p95 (ms) | Tool time per call, p50 (ms) "
         "| Overhead per call, p50 (ms) | Speed-up (seq p50 / par p50) |",
@@ -585,7 +586,7 @@ async def bench(opts: Options) -> dict:
             "warmup_rounds": 1,
             "calls_per_batch": opts.calls,
             "wait_ms": opts.wait_ms,
-            "cpu_ms": opts.cpu_ms,
+            "cpu_iters": opts.cpu_iters,
             "targets": list(opts.targets),
             "target_paths": {t: TARGET_PATHS[t] for t in opts.targets},
             "pipeline_jobs": opts.pipeline_jobs,
@@ -623,7 +624,12 @@ def parse_args(argv: list[str] | None) -> tuple[Options, Path | None]:
     )
     ap.add_argument("--calls", type=int, default=4, help="每批幾個呼叫（預設 4）")
     ap.add_argument("--wait-ms", type=float, default=100.0, help="wait 工具每次等幾毫秒")
-    ap.add_argument("--cpu-ms", type=float, default=100.0, help="cpu 工具每次約幾毫秒")
+    ap.add_argument(
+        "--cpu-iters",
+        type=int,
+        default=DEFAULT_CPU_ITERS,
+        help=f"cpu 工具每次跑幾圈（預設 {DEFAULT_CPU_ITERS:,}，M4 效能核約 100 毫秒）",
+    )
     ap.add_argument(
         "--pipeline-jobs",
         type=int,
@@ -640,8 +646,8 @@ def parse_args(argv: list[str] | None) -> tuple[Options, Path | None]:
     a = ap.parse_args(argv)
     if a.rounds < 1 or a.calls < 2 or a.pipeline_jobs < 0:
         raise UsageError("--rounds 要 ≥ 1、--calls 要 ≥ 2、--pipeline-jobs 要 ≥ 0")
-    if a.wait_ms <= 0 or a.cpu_ms <= 0 or a.max_seconds <= 0:
-        raise UsageError("--wait-ms、--cpu-ms、--max-seconds 要大於 0")
+    if a.wait_ms <= 0 or a.cpu_iters <= 0 or a.max_seconds <= 0:
+        raise UsageError("--wait-ms、--cpu-iters、--max-seconds 要大於 0")
     opts = Options(
         rounds=a.rounds,
         targets=_parse_targets(a.targets),
@@ -649,7 +655,7 @@ def parse_args(argv: list[str] | None) -> tuple[Options, Path | None]:
         token_env=a.token_env,
         calls=a.calls,
         wait_ms=a.wait_ms,
-        cpu_ms=a.cpu_ms,
+        cpu_iters=a.cpu_iters,
         pipeline_jobs=a.pipeline_jobs,
         pipeline_video=a.pipeline_video,
         pipeline_exercise=a.pipeline_exercise,

@@ -37,7 +37,7 @@ def _load(name: str, path: Path):
 bench_mcp = _load("_x7a_bench_mcp", SCRIPT)
 bench_server = _load("_x7a_bench_server", SERVER)
 
-SMALL = ["--wait-ms", "5", "--cpu-ms", "5", "--calls", "2", "--pipeline-jobs", "0"]
+SMALL = ["--wait-ms", "5", "--cpu-iters", "20000", "--calls", "2", "--pipeline-jobs", "0"]
 
 
 @pytest.fixture(autouse=True)
@@ -70,17 +70,21 @@ def test_modes_alternate_each_round():
 
 
 def test_cpu_tool_does_fixed_work_not_fixed_time():
-    """同時呼叫時每次做的圈數一樣：不是「忙到時間到」，平行才不會假的變快。"""
+    """圈數由呼叫端給：同時呼叫時每次做的量一樣，平行才不會假的變快；工作量加倍、時間跟著變長。"""
 
-    async def go():
+    async def go(iters: int, n: int):
         async with Client(bench_server.server) as c:
-            results = await asyncio.gather(*(c.call_tool("cpu", {"ms": 5}) for _ in range(3)))
+            results = await asyncio.gather(
+                *(c.call_tool("cpu", {"iters": iters}) for _ in range(n))
+            )
             return [r.structured_content for r in results]
 
-    out = asyncio.run(go())
-    iters = {r["iters"] for r in out}
-    assert iters == {int(5 * bench_server.ITERS_PER_MS)}
+    out = asyncio.run(go(50_000, 3))
+    assert {r["iters"] for r in out} == {50_000}
     assert all(r["ms"] > 0 for r in out)
+    small = min(r["ms"] for r in asyncio.run(go(100_000, 3)))
+    big = min(r["ms"] for r in asyncio.run(go(400_000, 3)))
+    assert big > 2 * small
 
 
 def test_wait_tool_sleeps_without_blocking():
@@ -259,7 +263,7 @@ def test_pipeline_runs_both_modes_and_reports_station_ms(tmp_path):
         targets=("inproc",),
         calls=2,
         wait_ms=5,
-        cpu_ms=5,
+        cpu_iters=20_000,
         pipeline_jobs=2,
         stations_dir=stations,
         pipeline_servers_dir=servers,
@@ -281,7 +285,7 @@ def test_pipeline_without_stations_is_not_measured(tmp_path):
     empty = tmp_path / "none"
     empty.mkdir()
     opts = bench_mcp.Options(
-        rounds=1, targets=("inproc",), calls=2, wait_ms=5, cpu_ms=5, stations_dir=empty
+        rounds=1, targets=("inproc",), calls=2, wait_ms=5, cpu_iters=20_000, stations_dir=empty
     )
     result = asyncio.run(bench_mcp.bench(opts))
     assert "ROY-633" in result["table2"]["not_measured"]
