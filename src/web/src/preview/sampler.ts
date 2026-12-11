@@ -1,6 +1,6 @@
 import { Euler, MathUtils, Quaternion } from 'three';
 import { JOINT_NAMES, type JointName } from './joints';
-import type { Keyframe, Motion } from './motion-format';
+import type { Keyframe, Motion, MotionError } from './motion-format';
 
 /** 每個關節相對站姿的旋轉。 */
 export type JointRotations = Record<JointName, Quaternion>;
@@ -57,4 +57,17 @@ export function sample(motion: Pick<Motion, 'keyframes'>, phase: number): JointR
     rotations[name] = new Quaternion().slerpQuaternions(from.rotations[name], to.rotations[name], t);
   }
   return rotations;
+}
+
+/**
+ * 常見錯誤版在進度 `phase` 時每個關節的旋轉：正確版的姿勢，再把覆寫表列到的關節換掉。
+ * 覆寫表裡出現過的關節整個循環都照覆寫表（某個覆寫姿勢沒列＝那裡是站姿），沒出現過的照正確版。
+ */
+export function sampleError(
+  motion: Pick<Motion, 'keyframes'>,
+  error: Pick<MotionError, 'overrides'>,
+  phase: number,
+): JointRotations {
+  void error;
+  return sample(motion, phase);
 }

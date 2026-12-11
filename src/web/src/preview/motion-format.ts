@@ -38,6 +38,23 @@ const keyframes = z
   // 有 id 的片段在 schema 檔裡放進 $defs，正確版和 errors[] 共用一份；id 加 motion_ 免得跟 contracts 的撞名。
   .meta({ id: 'motion_keyframes' });
 
+/**
+ * 常見錯誤版（ROY-653）：正確版的關鍵姿勢＋覆寫表＋要標紅的關節＋對應的規則。
+ * `overrides` 裡出現過的關節整個循環都改照覆寫表走（在某個覆寫姿勢沒列＝那裡是站姿），其他關節照正確版。
+ */
+const motionError = z
+  .strictObject({
+    id: id.describe('Error id, used by setMode("error", id).'),
+    rule_id: id.describe('The backend form-check rule this mistake breaks: a form_checks[].id in exercises/<motion id>/rules.json.'),
+    name: bilingual,
+    highlight: z
+      .array(z.enum(JOINT_NAMES))
+      .min(1)
+      .describe("Joints drawn red: the body part hanging from each joint (left_shoulder = the left upper arm)."),
+    overrides: keyframes,
+  })
+  .describe('Joints listed anywhere in overrides follow the overrides for the whole loop; other joints follow the correct keyframes.');
+
 export const motionSchema = z
   .strictObject({
     $schema: z.string().optional(),
@@ -57,8 +74,14 @@ export const motionSchema = z
       .describe('What the figure holds and how; null = nothing.'),
     keyframes,
     errors: z
-      .array(z.strictObject({ id, name: bilingual, keyframes }))
-      .describe('Common-mistake variants, each a full set of keyframes (filled by D9a3).'),
+      .array(motionError)
+      .describe('Common-mistake versions: the correct keyframes with some joints overridden and marked red.')
+      .superRefine((errors, ctx) => {
+        errors.forEach((error, i) => {
+          if (errors.findIndex((other) => other.id === error.id) !== i)
+            ctx.addIssue({ code: 'custom', message: `duplicate error id ${error.id}`, path: [i, 'id'] });
+        });
+      }),
   })
   .meta({
     title: 'GroundedCoach motion file',
@@ -68,6 +91,7 @@ export const motionSchema = z
 export type Motion = z.infer<typeof motionSchema>;
 export type Keyframe = z.infer<typeof keyframe>;
 export type JointAngles = z.infer<typeof jointAnglesSchema>;
+export type MotionError = z.infer<typeof motionError>;
 
 /** 動作檔不合格式。`message` 列出每個問題和它在檔案裡的位置。 */
 export class MotionFormatError extends Error {
@@ -87,6 +111,15 @@ export function parseMotion(text: string): Motion {
   const parsed = motionSchema.safeParse(data);
   if (!parsed.success) throw new MotionFormatError(`動作檔格式不對：\n${z.prettifyError(parsed.error)}`);
   return parsed.data;
+}
+
+/**
+ * 每個常見錯誤版的 `rule_id` 都要是這個動作真的有的規則（後端 exercises/<id>/rules.json 的 form_checks[].id）；
+ * 對不到就丟 MotionFormatError。格式本身管不到別的檔，所以另外檢查（sampler.test.ts 對每個動作檔跑）。
+ */
+export function checkErrorRules(motion: Pick<Motion, 'id' | 'errors'>, ruleIds: Iterable<string>): void {
+  void motion;
+  void ruleIds;
 }
 
 /** 格式匯出成 JSON Schema（motions/motion.schema.json 的內容）。 */

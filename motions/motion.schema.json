@@ -88,23 +88,58 @@
         "properties": {
           "id": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9_]*$"
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "description": "Error id, used by setMode(\"error\", id)."
+          },
+          "rule_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "description": "The backend form-check rule this mistake breaks: a form_checks[].id in exercises/<motion id>/rules.json."
           },
           "name": {
             "$ref": "#/$defs/motion_bilingual"
           },
-          "keyframes": {
+          "highlight": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "pelvis",
+                "spine",
+                "chest",
+                "head",
+                "left_shoulder",
+                "left_elbow",
+                "left_wrist",
+                "right_shoulder",
+                "right_elbow",
+                "right_wrist",
+                "left_hip",
+                "left_knee",
+                "left_ankle",
+                "right_hip",
+                "right_knee",
+                "right_ankle"
+              ]
+            },
+            "description": "Joints drawn red: the body part hanging from each joint (left_shoulder = the left upper arm)."
+          },
+          "overrides": {
             "$ref": "#/$defs/motion_keyframes"
           }
         },
         "required": [
           "id",
+          "rule_id",
           "name",
-          "keyframes"
+          "highlight",
+          "overrides"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "Joints listed anywhere in overrides follow the overrides for the whole loop; other joints follow the correct keyframes."
       },
-      "description": "Common-mistake variants, each a full set of keyframes (filled by D9a3)."
+      "description": "Common-mistake versions: the correct keyframes with some joints overridden and marked red."
     }
   },
   "required": [
