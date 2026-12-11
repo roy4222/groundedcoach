@@ -6,9 +6,13 @@
 - 段號分配寫在 agents/stations/__init__.py。
 - 每站開始發 start、結束發 end（帶 state 與 ms）；被 skip_if 跳過的站只發一則 end（skipped）。
 - 站丟例外 → 該站 failed，後面的站照跑；required 的站 failed 或 timeout → 這一段跑完後，
-  後面的站全部標 skipped（error.code＝upstream_failed），job_state() 回 failed。
+  後面的站全部標 skipped、只發一則 end（error 照合約 C1 填 None；原因 upstream_failed 記在
+  StageRecord.error_code），job_state() 回 failed。
 - 站超過 GC_ORCH_STATION_TIMEOUT（或站自己的 timeout_s）→ 取消該站，status 是 timeout。
-  站不要吞掉 CancelledError：吞掉的話，逾時之後站還會繼續跑（最多等 CANCEL_GRACE_S 秒）。
+- 整個工作被取消（一次或好幾次，例：anyio 的 cancel scope）→ 跑到一半的站一定補 end
+  （failed＋cancelled）再往外丟；那一段的紀錄也接進 ctx.stages。
+- 站的 end 發出前，還開著的 substep 先補 end（failed＋取消原因），然後關上這站的閘門：
+  站不要吞掉 CancelledError，吞掉的話總管最多等 CANCEL_GRACE_S 秒，之後它發的事件一律丟掉。
 """
 
 from __future__ import annotations
@@ -30,6 +34,7 @@ from types import ModuleType
 from typing import Any
 
 from groundedcoach.agents.base import (
+    CancelCode,
     JobContext,
     StageRecord,
     StepScope,
@@ -148,8 +153,15 @@ def _new_record(ls: LoadedStation) -> StageRecord:
 
 
 def _finish(
-    ctx: JobContext, record: StageRecord, state: State, ms: int, error: dict[str, str] | None = None
+    ctx: JobContext,
+    record: StageRecord,
+    state: State,
+    ms: int,
+    error: dict[str, str] | None = None,
+    scope: StepScope | None = None,
 ) -> StageRecord:
+    if scope is not None:
+        scope.shut()  # 開著的 substep 先補 end，再關閘門
     record.status = state
     record.ms = ms
     if error is not None:
@@ -172,8 +184,21 @@ async def _scoped_run(ls: LoadedStation, ctx: JobContext, scope: StepScope) -> N
     await ls.station.run(ctx)
 
 
-async def _run_one(ctx: JobContext, ls: LoadedStation, timeout_s: float) -> StageRecord:
+async def _run_one(
+    ctx: JobContext, ls: LoadedStation, timeout_s: float, sink: list[StageRecord]
+) -> StageRecord:
+    """跑一站。紀錄一結束就放進 sink：工作被取消時，run_stations 也拿得到這一段的紀錄。"""
     record = _new_record(ls)
+    try:
+        return await _run_station(ctx, ls, record, timeout_s)
+    finally:
+        if record.status != "pending":
+            sink.append(record)
+
+
+async def _run_station(
+    ctx: JobContext, ls: LoadedStation, record: StageRecord, timeout_s: float
+) -> StageRecord:
     skip_if = getattr(ls.station, "skip_if", None)
     if skip_if is not None:
         try:
@@ -200,28 +225,54 @@ async def _run_one(ctx: JobContext, ls: LoadedStation, timeout_s: float) -> Stag
     try:
         done, _ = await asyncio.wait({task}, timeout=timeout_s)
     except asyncio.CancelledError:
-        task.cancel()
+        # 整個工作被取消：先停這一站、一定補 end（收尾時又被取消也一樣），才往外丟
+        ms = ms_since(t0)
+        try:
+            await _stop(task, scope, "cancelled")
+        finally:
+            _finish(ctx, record, "failed", ms, make_error("cancelled", "job cancelled"), scope)
         raise
 
     if not done:
-        task.cancel()
-        await asyncio.wait({task}, timeout=CANCEL_GRACE_S)
-        if not task.done():
-            logger.warning("站 %s 逾時後 %.0f 秒仍未停止", record.name, CANCEL_GRACE_S)
+        ms = ms_since(t0)  # 算到決定取消為止，不含寬限時間
         error = make_error("timeout", f"station exceeded {timeout_s:g}s timeout")
-        return _finish(ctx, record, "timeout", ms_since(t0), error)
+        try:
+            await _stop(task, scope, "timeout")
+        finally:
+            _finish(ctx, record, "timeout", ms, error, scope)
+        return record
 
     exc = task.exception() if not task.cancelled() else asyncio.CancelledError()
     if exc is None:
-        return _finish(ctx, record, "done", ms_since(t0))
+        return _finish(ctx, record, "done", ms_since(t0), scope=scope)
     if not isinstance(exc, Exception) and not isinstance(exc, asyncio.CancelledError):
+        _finish(ctx, record, "failed", ms_since(t0), station_error(exc, scope), scope)
         raise exc  # KeyboardInterrupt、SystemExit 之類不吞
-    return _finish(ctx, record, "failed", ms_since(t0), station_error(exc))
+    return _finish(ctx, record, "failed", ms_since(t0), station_error(exc, scope), scope)
+
+
+async def _stop(task: asyncio.Task, scope: StepScope, reason: CancelCode) -> None:
+    """取消站的 task，最多等 CANCEL_GRACE_S 秒讓它收尾（substep 的 end、被砍的 mcp_call 照 reason 記）。
+
+    等的時候又被取消（anyio 的 cancel scope 每個 await 都會重新取消）會直接丟出去；
+    呼叫端用 finally 保證 end 一定發。
+    """
+    scope.gate.cancel(reason)
+    task.cancel()
+    await asyncio.wait({task}, timeout=CANCEL_GRACE_S)
+    if not task.done():
+        logger.warning(
+            "站 %s 取消後 %.2f 秒仍未停止（吞掉了 CancelledError？）",
+            scope.record.name,
+            CANCEL_GRACE_S,
+        )
 
 
 def _skip_upstream(ctx: JobContext, ls: LoadedStation, cause: StageRecord) -> StageRecord:
-    error = make_error("upstream_failed", f"required station {cause.name} {cause.status}")
-    return _finish(ctx, _new_record(ls), "skipped", 0, error)
+    record = _finish(ctx, _new_record(ls), "skipped", 0)  # 合約 C1：skipped 的 error 填 None
+    record.error_code = "upstream_failed"  # 原因只留在紀錄（給 log 與 D1e）
+    record.error = f"required station {cause.name} {cause.status}"
+    return record
 
 
 async def run_stations(
@@ -239,26 +290,28 @@ async def run_stations(
     run_mode = parse_mode(mode) if mode is not None else load_mode()  # 有給 mode 就不讀環境變數
     default_timeout = load_station_timeout()
     stations = load_stations(stations_dir)
+    order = {ls.name: i for i, ls in enumerate(stations)}
     records: list[StageRecord] = []
     blocker: StageRecord | None = None
 
     with ctx.events.listen(on_event):
         for _stage, group_iter in groupby(stations, key=lambda s: s.stage):
             group = list(group_iter)
-            if blocker is not None:
-                done = [_skip_upstream(ctx, ls, blocker) for ls in group]
-            elif run_mode == "parallel":
-                done = list(
+            done: list[StageRecord] = []  # 照結束順序收；這一段結束（或被取消）時再照檔名排
+            try:
+                if blocker is not None:
+                    done.extend(_skip_upstream(ctx, ls, blocker) for ls in group)
+                elif run_mode == "parallel":
                     await asyncio.gather(
-                        *(_run_one(ctx, ls, ls.timeout_s or default_timeout) for ls in group)
+                        *(_run_one(ctx, ls, ls.timeout_s or default_timeout, done) for ls in group)
                     )
-                )
-            else:
-                done = []
-                for ls in group:
-                    done.append(await _run_one(ctx, ls, ls.timeout_s or default_timeout))
-            records.extend(done)
-            ctx.stages.extend(done)
+                else:
+                    for ls in group:
+                        await _run_one(ctx, ls, ls.timeout_s or default_timeout, done)
+            finally:
+                done.sort(key=lambda r: order[r.name])
+                records.extend(done)
+                ctx.stages.extend(done)
             if blocker is None:
                 blocker = next((r for r in done if r.required and r.status in FAILED_STATES), None)
     return records
