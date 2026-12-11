@@ -1,7 +1,8 @@
 """ROY-677（D1c）：groundedcoach.contracts 與 scripts/contract_check.py。
 
-合約（C1、C1c）還沒全部匯出，所以這裡用 tests/fixtures/contracts_mini（結構照 contracts/），
-複製到暫存資料夾、用 GC_CONTRACTS_DIR 指過去；要弄壞的測試只改暫存的那份。
+合約（C1、C1c）還沒全部匯出，也要測 repo 合約還沒有的寫法（跨檔 $ref、根是陣列的 schema、
+README 對照表的備註），所以這裡在暫存資料夾寫一份迷你合約（結構照 contracts/），
+用 GC_CONTRACTS_DIR 指過去；要弄壞的測試只改暫存的那份。
 """
 
 from __future__ import annotations
@@ -20,14 +21,484 @@ from groundedcoach.config import REPO_ROOT
 from groundedcoach.contracts import ExampleNotFound, SchemaNotFound
 from groundedcoach.errors import GCError
 
-MINI = Path(__file__).parent / "fixtures" / "contracts_mini"
 SCRIPT = REPO_ROOT / "scripts" / "contract_check.py"
+
+# 迷你合約：相對 contracts/ 的路徑 → 內容（.json 寫成 JSON，其他照字串寫）
+_MINI: dict[str, object] = {
+    "README.md": "# 測試用迷你合約（ROY-677）\n\n結構照 contracts/：`schema/` 匯出檔、`fixtures/<概念>/` 範例、`mcp/` 命名表。\n\n| `--schema` 名 | 匯出檔 | 檔裡的 schema |\n| -- | -- | -- |\n| session | `contracts/schema/session.schema.json` | Session |\n| job_status | `contracts/schema/job.schema.json` | JobStatus |\n| event | `contracts/schema/job.schema.json` | ProgressEvent |\n",
+    "fixtures/history/recent.json": [
+        {"session_id": "demo_session", "exercise": "bicep_curl"},
+        {"session_id": "demo_session_2", "exercise": "squat"},
+    ],
+    "fixtures/job/done.json": {"job_id": "job_demo", "state": "done", "error": None},
+    "fixtures/job/events.json": [
+        {"seq": 1, "job_id": "job_demo", "phase": "start"},
+        {"seq": 2, "job_id": "job_demo", "phase": "mcp_call"},
+        {"seq": 3, "job_id": "job_demo", "phase": "end"},
+    ],
+    "fixtures/job/failed.json": {
+        "job_id": "job_demo",
+        "state": "failed",
+        "error": {"code": "timeout", "message": "pose 站逾時"},
+    },
+    "fixtures/job/invalid/missing_state.json": {"job_id": "job_demo", "error": None},
+    "fixtures/judge_result/rep1.json": {
+        "rep": 1,
+        "question_id": "trunk_swing",
+        "probabilities": {"yes": 0.1, "no": 0.9},
+        "judgeable": True,
+    },
+    "fixtures/session/bicep_curl.json": {
+        "session_id": "demo_session",
+        "exercise": "bicep_curl",
+        "reps": [{"rep": 1, "min_elbow": 41.5}, {"rep": 2, "min_elbow": None}],
+        "keyframes": [
+            {"id": "rep1_bottom", "rep": 1, "role": "bottom"},
+            {"id": "rep1_top", "rep": 1, "role": "top"},
+        ],
+    },
+    "fixtures/user_profile/default.json": {
+        "user_id": "demo_user",
+        "level": "beginner",
+        "is_default": True,
+    },
+    "mcp/coach.json": {
+        "namespace": "coach",
+        "description": "測試用：只有 prompt。",
+        "tools": [],
+        "resources": [],
+        "prompts": [
+            {
+                "local_name": "report",
+                "mounted_name": "coach_report",
+                "description": "寫報告四段的提示詞。",
+                "params": [
+                    {
+                        "name": "session_id",
+                        "type": "string",
+                        "required": True,
+                        "description": "分析結果的代號",
+                    },
+                    {
+                        "name": "lang",
+                        "type": "string",
+                        "required": False,
+                        "description": "en 或 zh",
+                    },
+                ],
+                "owner_ticket": "ROY-654",
+                "verified": False,
+                "deferred": False,
+            }
+        ],
+    },
+    "mcp/invalid/judge.json": {
+        "$comment": "壞檔：load_naming_table 不收 invalid/ 底下的檔。",
+        "namespace": "judge",
+        "tools": [{"local_name": "ask_rep"}],
+    },
+    "mcp/judge.json": {
+        "namespace": "judge",
+        "description": "測試用：一個唯讀工具＋一個延後工具。",
+        "tools": [
+            {
+                "local_name": "ask_rep",
+                "mounted_name": "judge_ask_rep",
+                "description": "問某一下的固定選項題。",
+                "params": [
+                    {
+                        "name": "session_id",
+                        "type": "string",
+                        "required": True,
+                        "description": "分析結果的代號",
+                    },
+                    {"name": "rep", "type": "integer", "required": True, "description": "第幾下"},
+                    {
+                        "name": "keyframe_ids",
+                        "type": "array",
+                        "items": "string",
+                        "required": True,
+                        "description": "關鍵幀",
+                    },
+                    {
+                        "name": "question_ids",
+                        "type": "array",
+                        "items": "string",
+                        "required": False,
+                        "description": "題號",
+                    },
+                ],
+                "returns": "judge_result[]",
+                "read_only": True,
+                "example": "contracts/fixtures/judge_result/",
+                "owner_ticket": "ROY-606",
+                "verified": False,
+                "deferred": False,
+            },
+            {
+                "local_name": "classify_rep",
+                "mounted_name": "judge_classify_rep",
+                "description": "延後項目：不比對、不起假站。",
+                "params": [
+                    {
+                        "name": "session_id",
+                        "type": "string",
+                        "required": True,
+                        "description": "分析結果的代號",
+                    }
+                ],
+                "returns": "judge_result[]",
+                "read_only": True,
+                "example": "contracts/fixtures/judge_result/",
+                "owner_ticket": "X14",
+                "verified": False,
+                "deferred": True,
+            },
+        ],
+        "resources": [],
+        "prompts": [],
+    },
+    "mcp/profile.json": {
+        "namespace": "profile",
+        "description": "測試用：唯讀＋寫入工具、一個 resource 模板。",
+        "tools": [
+            {
+                "local_name": "get",
+                "mounted_name": "profile_get",
+                "description": "取使用者背景。",
+                "params": [
+                    {
+                        "name": "user_id",
+                        "type": "string",
+                        "required": True,
+                        "pattern": "^[a-z0-9_-]{3,64}$",
+                        "description": "使用者代號",
+                    }
+                ],
+                "returns": "user_profile",
+                "read_only": True,
+                "example": "contracts/fixtures/user_profile/",
+                "owner_ticket": "ROY-675",
+                "verified": False,
+                "deferred": False,
+            },
+            {
+                "local_name": "save",
+                "mounted_name": "profile_save",
+                "description": "存使用者背景。",
+                "params": [
+                    {
+                        "name": "user_id",
+                        "type": "string",
+                        "required": True,
+                        "pattern": "^[a-z0-9_-]{3,64}$",
+                        "description": "使用者代號",
+                    },
+                    {
+                        "name": "profile",
+                        "type": "object",
+                        "required": True,
+                        "description": "UserProfile 內容",
+                    },
+                ],
+                "returns": "user_profile",
+                "read_only": False,
+                "audit": "redact_args",
+                "example": "contracts/fixtures/user_profile/",
+                "owner_ticket": "ROY-675",
+                "verified": False,
+                "deferred": False,
+            },
+        ],
+        "resources": [
+            {
+                "local_uri": "user://{user_id}",
+                "mounted_uri": "user://profile/{user_id}",
+                "template": True,
+                "description": "使用者背景（唯讀）。",
+                "returns": "user_profile",
+                "example": "contracts/fixtures/user_profile/",
+                "owner_ticket": "ROY-675",
+                "verified": False,
+                "deferred": False,
+            }
+        ],
+        "prompts": [],
+    },
+    "mcp/session.json": {
+        "namespace": "session",
+        "description": "測試用：檔案範例、JSON 指標範例、範例檔還不存在的寫入工具。",
+        "tools": [
+            {
+                "local_name": "get_session",
+                "mounted_name": "session_get_session",
+                "description": "取整份 session。",
+                "params": [
+                    {
+                        "name": "session_id",
+                        "type": "string",
+                        "required": True,
+                        "description": "分析結果的代號",
+                    }
+                ],
+                "returns": "session",
+                "read_only": True,
+                "example": "contracts/fixtures/session/bicep_curl.json",
+                "owner_ticket": "ROY-675",
+                "verified": False,
+                "deferred": False,
+            },
+            {
+                "local_name": "get_rep_table",
+                "mounted_name": "session_get_rep_table",
+                "description": "每一下一列。",
+                "params": [
+                    {
+                        "name": "session_id",
+                        "type": "string",
+                        "required": True,
+                        "description": "分析結果的代號",
+                    }
+                ],
+                "returns": "rep_row[]",
+                "read_only": True,
+                "example": "contracts/fixtures/session/bicep_curl.json#/reps",
+                "owner_ticket": "ROY-675",
+                "verified": False,
+                "deferred": False,
+            },
+            {
+                "local_name": "save_report",
+                "mounted_name": "session_save_report",
+                "description": "存報告（schema 與範例檔都還沒有）。",
+                "params": [
+                    {
+                        "name": "user_id",
+                        "type": "string",
+                        "required": True,
+                        "pattern": "^[a-z0-9_-]{3,64}$",
+                        "description": "使用者代號",
+                    },
+                    {
+                        "name": "session_id",
+                        "type": "string",
+                        "required": True,
+                        "description": "分析結果的代號",
+                    },
+                    {
+                        "name": "report",
+                        "type": "object",
+                        "required": True,
+                        "description": "Report 內容",
+                    },
+                ],
+                "returns": "report",
+                "read_only": False,
+                "example": "contracts/fixtures/report/",
+                "owner_ticket": "ROY-675",
+                "verified": False,
+                "deferred": False,
+            },
+        ],
+        "resources": [],
+        "prompts": [],
+    },
+    "mcp/standards.json": {
+        "namespace": "standards",
+        "description": "測試用：一個 resource 模板、一個固定 URI 的 resource，都沒有 schema。",
+        "tools": [],
+        "resources": [
+            {
+                "local_uri": "gc://rules/{exercise}",
+                "mounted_uri": "gc://standards/rules/{exercise}",
+                "template": True,
+                "description": "一個動作的規則。",
+                "returns": None,
+                "example": None,
+                "owner_ticket": "ROY-605",
+                "verified": False,
+                "deferred": False,
+            },
+            {
+                "local_uri": "gc://index",
+                "mounted_uri": "gc://standards/index",
+                "template": False,
+                "description": "動作清單。",
+                "returns": None,
+                "example": None,
+                "owner_ticket": "ROY-605",
+                "verified": False,
+                "deferred": False,
+            },
+        ],
+        "prompts": [],
+    },
+    "mcp/verifier.json": {
+        "namespace": "verifier",
+        "description": "測試用：returns 與 example 都是 null 的工具。",
+        "tools": [
+            {
+                "local_name": "check_claim",
+                "mounted_name": "verifier_check_claim",
+                "description": "查核一句教練說法。",
+                "params": [
+                    {
+                        "name": "session_id",
+                        "type": "string",
+                        "required": True,
+                        "description": "分析結果的代號",
+                    },
+                    {
+                        "name": "claim_text",
+                        "type": "string",
+                        "required": True,
+                        "description": "要查核的那一句",
+                    },
+                ],
+                "returns": None,
+                "read_only": True,
+                "example": None,
+                "owner_ticket": "D6b4",
+                "verified": False,
+                "deferred": False,
+            }
+        ],
+        "resources": [],
+        "prompts": [],
+    },
+    "schema/common.schema.json": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$defs": {
+            "Error": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["code", "message"],
+                "properties": {"code": {"type": "string"}, "message": {"type": "string"}},
+            },
+            "LocalizedText": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["en"],
+                "properties": {"en": {"type": "string"}, "zh": {"type": "string"}},
+            },
+        },
+    },
+    "schema/history.schema.json": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "History",
+        "type": "array",
+        "items": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["session_id", "exercise"],
+            "properties": {"session_id": {"type": "string"}, "exercise": {"type": "string"}},
+        },
+    },
+    "schema/job.schema.json": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "$defs": {
+            "JobStatus": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["job_id", "state", "error"],
+                "properties": {
+                    "job_id": {"type": "string"},
+                    "state": {"enum": ["queued", "running", "done", "failed"]},
+                    "error": {
+                        "anyOf": [{"$ref": "common.schema.json#/$defs/Error"}, {"type": "null"}]
+                    },
+                },
+            },
+            "ProgressEvent": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["seq", "job_id", "phase"],
+                "properties": {
+                    "seq": {"type": "integer", "minimum": 1},
+                    "job_id": {"type": "string"},
+                    "phase": {"enum": ["start", "progress", "end", "mcp_call"]},
+                },
+            },
+        },
+    },
+    "schema/judge_result.schema.json": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "JudgeResult",
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["rep", "question_id", "probabilities", "judgeable"],
+        "properties": {
+            "rep": {"type": "integer"},
+            "question_id": {"type": "string"},
+            "probabilities": {"type": "object", "additionalProperties": {"type": "number"}},
+            "judgeable": {"type": "boolean"},
+        },
+    },
+    "schema/session.schema.json": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "Session",
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["session_id", "exercise", "reps", "keyframes"],
+        "properties": {
+            "session_id": {"type": "string"},
+            "exercise": {"type": "string"},
+            "reps": {"type": "array", "items": {"$ref": "#/$defs/RepRow"}},
+            "keyframes": {"type": "array", "items": {"$ref": "#/$defs/Keyframe"}},
+        },
+        "$defs": {
+            "RepRow": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["rep", "min_elbow"],
+                "properties": {
+                    "rep": {"type": "integer"},
+                    "min_elbow": {"type": ["number", "null"]},
+                },
+            },
+            "Keyframe": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["id", "rep", "role"],
+                "properties": {
+                    "id": {"type": "string"},
+                    "rep": {"type": "integer"},
+                    "role": {"enum": ["bottom", "mid", "top"]},
+                },
+            },
+        },
+    },
+    "schema/user_profile.schema.json": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "title": "UserProfile",
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["user_id", "level", "is_default"],
+        "properties": {
+            "user_id": {"type": "string", "pattern": "^[a-z0-9_-]{3,64}$"},
+            "level": {"enum": ["beginner", "intermediate", "advanced"]},
+            "is_default": {"type": "boolean"},
+        },
+    },
+}
+
+
+def write_mini_contracts(root: Path) -> Path:
+    for rel, content in _MINI.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        text = (
+            content
+            if isinstance(content, str)
+            else json.dumps(content, ensure_ascii=False, indent=2)
+        )
+        path.write_text(text, encoding="utf-8")
+    return root
 
 
 @pytest.fixture
 def cdir(tmp_path, monkeypatch) -> Path:
-    d = tmp_path / "contracts"
-    shutil.copytree(MINI, d)
+    d = write_mini_contracts(tmp_path / "contracts")
     monkeypatch.setenv("GC_CONTRACTS_DIR", str(d))
     return d
 
@@ -296,7 +767,7 @@ def test_cli_schema_green_and_red(cdir):
         (),
         ("--schema", "session"),
         ("--all-fixtures", "x.json"),
-        ("--schema", "nope", "tests/fixtures/contracts_mini/fixtures/job/done.json"),
+        ("--schema", "nope", "contracts/fixtures/session/bicep_curl.json"),  # 檔在、schema 名不在
         ("--schema", "session", "no-such-file.json"),
     ],
 )
@@ -361,6 +832,34 @@ def test_cli_all_stubs_broken_example_pointer_fails_that_row_only(cdir):
         in red.stdout
     )
     assert "stubs: 6 PASS, 1 FAIL, 4 SKIP" in red.stdout
+
+
+def test_cli_all_stubs_broken_example_is_not_hidden_by_fallback_or_skip(cdir):
+    """命名表的範例壞了：改用同名備援、或沒有 schema 可驗時，也要 FAIL，不能 PASS／SKIP。"""
+    profile = cdir / "mcp/profile.json"
+    doc = json.loads(profile.read_text(encoding="utf-8"))
+    doc["tools"][0]["example"] = "contracts/fixtures/user_profile/default.json#/nope"
+    _write(profile, doc)
+    fallback = cdir / "fixtures/profile_get/default.json"  # 和元件同名的備援，內容合格
+    fallback.parent.mkdir()
+    _write(fallback, {"user_id": "demo_user", "level": "beginner", "is_default": True})
+
+    session = cdir / "mcp/session.json"
+    doc = json.loads(session.read_text(encoding="utf-8"))
+    doc["tools"][2]["example"] = (
+        "contracts/fixtures/session/bicep_curl.json#/nope"  # report 沒 schema
+    )
+    _write(session, doc)
+
+    red = _run("--all-stubs", cdir=cdir)
+    print(red.stdout)
+    assert red.returncode == 1
+    assert (
+        "FAIL  tool     profile_get（user_profile ← contracts/fixtures/profile_get/）" in red.stdout
+    )
+    assert "FAIL  tool     session_save_report（範例檔壞了）" in red.stdout
+    assert red.stdout.count("範例檔讀不出來：") == 2
+    assert "stubs: 6 PASS, 2 FAIL, 3 SKIP" in red.stdout
 
 
 def test_cli_all_stubs_red_when_example_loses_a_required_field(cdir):
