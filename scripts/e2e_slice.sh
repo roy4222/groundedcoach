@@ -30,8 +30,8 @@
 #
 # vision 是真的（D2a4）時：沒設 GC_POSE_BACKEND 而且建不起預設的姿勢後端（沒有模型檔，例 CI）就用假姿勢
 # （GC_POSE_BACKEND=fake、GC_FAKE_REPS=6），真的 vision 照樣分析上傳的影片、寫 session 檔。
-# 關鍵幀（D2a3）還沒合併時，API 起動前掛 tests/e2e/placeholder_keyframes.py 的佔位關鍵幀給 judge。
-# --require-real 會把假姿勢（session.model.pose）和佔位關鍵幀都列成假的。
+# 關鍵幀是真的（D2a3）：vision 分析時每一下存 bottom／mid／top 三張 JPEG 給 judge。
+# --require-real 會把假姿勢（session.model.pose）列成假的。
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -134,7 +134,7 @@ if "vision_analyze_set" in stubs:
         f"+ {len(session['keyframes'])} placeholder keyframes under GC_RUNS_DIR for the real judge"
     )
 else:
-    # vision 是真的：建不起預設的姿勢後端（沒有模型檔）就用假姿勢；D2a3 還沒合併就掛佔位關鍵幀
+    # vision 是真的：建不起預設的姿勢後端（沒有模型檔）就用假姿勢
     if not os.environ.get("GC_POSE_BACKEND") and not os.environ.get("GC_POSE_MODEL"):
         from groundedcoach.config import load_settings
         from groundedcoach.pipeline import make_pose_model
@@ -144,11 +144,6 @@ else:
         except Exception as e:  # noqa: BLE001  沒有模型檔、缺原生庫……都改用假姿勢
             (work / "pose_fake").write_text(f"{type(e).__name__}: {e}"[:200], "utf-8")
             print(f"e2e: no pose model ({type(e).__name__}): vision uses GC_POSE_BACKEND=fake, GC_FAKE_REPS=6")
-    from tests.e2e import placeholder_keyframes
-
-    if placeholder_keyframes.needed():
-        (work / "placeholder_keyframes").write_text("1", "utf-8")
-        print("e2e: keyframes (D2a3) not merged: the API mounts placeholder keyframes for the judge")
 delay = int(os.environ.get("GC_MCP_STUB_DELAY_MS") or 0)
 fake_judge = (os.environ.get("GC_JUDGE_PROVIDER") or "fake") == "fake"
 if "judge_ask_rep" not in stubs and fake_judge and delay > 0 and not os.environ.get("GC_JUDGE_FAKE_SCRIPT"):
@@ -162,15 +157,9 @@ fi
 if [[ -f "$WORK/pose_fake" ]]; then
   export GC_POSE_BACKEND=fake GC_FAKE_REPS=6
 fi
-export E2E_PLACEHOLDER_KEYFRAMES=""
-[[ -f "$WORK/placeholder_keyframes" ]] && E2E_PLACEHOLDER_KEYFRAMES=1
 
-# 2. 啟動 API（只記自己的 PID）；D2a3 還沒合併時先掛佔位關鍵幀，再跑同一個 main
-if [[ -n "$E2E_PLACEHOLDER_KEYFRAMES" ]]; then
-  "$PY" -c 'import sys; from tests.e2e.placeholder_keyframes import install; install(); from groundedcoach.api.__main__ import main; sys.exit(main())' >"$WORK/api.log" 2>&1 &
-else
-  "$PY" -m groundedcoach.api >"$WORK/api.log" 2>&1 &
-fi
+# 2. 啟動 API（只記自己的 PID）
+"$PY" -m groundedcoach.api >"$WORK/api.log" 2>&1 &
 API_PID=$!
 for _ in $(seq 1 120); do
   if ! kill -0 "$API_PID" 2>/dev/null; then echo "e2e: FAIL API exited during startup" >&2; exit 1; fi
@@ -399,8 +388,6 @@ if require_real:
         fake.append(f"stub components called this run: {', '.join(fake_components)}")
     if (report.get("meta") or {}).get("source") == "fixture":
         fake.append("report meta.source is fixture (65_report_fallback filled the contract example)")
-    if os.environ.get("E2E_PLACEHOLDER_KEYFRAMES"):
-        fake.append("keyframes are placeholders from tests/e2e/placeholder_keyframes.py (D2a3 not merged)")
     if placed:
         fake.append("session file was placed by this script from the contract example (vision is a stub)")
     elif session_code != "200":
