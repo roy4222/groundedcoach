@@ -115,8 +115,11 @@ def test_measure_numbers():
 
 def test_squat_plugin_turns_it_off():
     """深蹲每一下肩膀本來就會大幅上下：外掛寫 SET_BOUNDARY = None ⇒ 不把關，set_bounds 是 null。"""
-    assert load_plugin("squat").set_boundary is None
-    assert load_plugin("bicep_curl").set_boundary == set_bounds.METHOD
+    # 深蹲、高腳杯深蹲：每下肩膀本來就大幅上下；划船：整組彎腰，Mendeley 真影片誤殺 4 下
+    for ex in ("squat", "goblet_squat", "bent_over_row"):
+        assert load_plugin(ex).set_boundary is None, ex
+    for ex in ("bicep_curl", "shoulder_press"):  # 肩推沿用預設，還沒有真影片驗過
+        assert load_plugin(ex).set_boundary == set_bounds.METHOD, ex
 
     class Ctx:
         exercise = "squat"
