@@ -1,0 +1,10 @@
+{
+  "exercise": "bent_over_row",
+  "rules_version": "0.2.0",
+  "rules": [
+    {"rule_id": "torso_upright", "proposed_value": 45, "calibrated": null},
+    {"rule_id": "trunk_swing", "proposed_value": 20, "calibrated": null},
+    {"rule_id": "short_pull", "proposed_value": 0, "calibrated": null},
+    {"rule_id": "shrug", "proposed_value": 0.25, "calibrated": null}
+  ]
+}

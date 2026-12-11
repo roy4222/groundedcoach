@@ -1,0 +1,5 @@
+rep,exercise,side,t_start,t_end,counted,reject_reason,min_elbow,max_elbow,shoulder_rise,trunk_swing_deg,body_line_deg,min_knee,keypoint_conf,view,view_confidence,visible_joints,flags
+1,bicep_curl,left,16.733,34.433,False,too_slow,32.343,151.815,0.215,3.953,,,0.945,front,0.317,left_shoulder;left_elbow;left_wrist;left_hip,too_slow
+2,bicep_curl,left,36.667,44.8,False,too_slow,33.28,152.635,0.106,3.287,,,0.977,front,0.285,left_shoulder;left_elbow;left_wrist;left_hip,too_slow
+3,bicep_curl,left,47.4,54.233,True,,30.442,154.137,0.12,3.953,,,0.975,front,0.404,left_shoulder;left_elbow;left_wrist;left_hip,
+4,bicep_curl,left,55.9,61.633,True,,32.976,153.836,0.07,2.506,,,0.973,front,0.296,left_shoulder;left_elbow;left_wrist;left_hip,
