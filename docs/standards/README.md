@@ -86,7 +86,7 @@ repo 裡每個動作資料夾都要過這個檢查（`tests/standards/test_loade
 ## 經 MCP 讀
 
 `src/groundedcoach/mcp/servers/standards.py` 只有 Resource、沒有工具。
-子 server 寫本地 URI，主 server 用 `namespace=standards` 掛上後變成右欄（命名表 C1g）：
+子 server 寫本地 URI，主 server 用 `namespace=standards` 掛上後變成右欄。正本是命名表 `contracts/mcp/standards.json`（C1g），`tests/standards/test_server.py` 會比對兩邊：
 
 | 內容 | 本地 URI | 掛載後 URI |
 |---|---|---|

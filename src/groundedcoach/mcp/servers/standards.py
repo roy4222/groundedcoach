@@ -1,7 +1,7 @@
 """Standards 子 server（D4）：每個動作的規則、題目、出處總表，只有 Resource、沒有工具。
 
 主 server 掃描 mcp/servers/ 時讀 NAMESPACE 與 server，`mount(server, namespace=NAMESPACE)`（D1a）。
-這裡寫本地 URI，掛載後 FastMCP 會在 scheme 後面插入 namespace（命名表 C1g）：
+這裡寫本地 URI，掛載後 FastMCP 會在 scheme 後面插入 namespace（正本：contracts/mcp/standards.json）：
 
     gc://rules/{exercise}      → gc://standards/rules/{exercise}
     gc://questions/{exercise}  → gc://standards/questions/{exercise}

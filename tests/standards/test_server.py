@@ -1,7 +1,7 @@
 """D4 經 MCP 讀規則、題目、出處總表。
 
-子 server 用 namespace=standards 真的 mount 到一個主 server 上，fastmcp.Client 讀掛載後的 URI
-（命名表 C1g：gc://standards/{rules,questions,sources}/{exercise}）。
+子 server 用 namespace=standards 真的 mount 到一個主 server 上，fastmcp.Client 讀掛載後的 URI。
+URI 一律從命名表正本 contracts/mcp/standards.json（C1g）取，不在這裡另寫一份。
 ROY-663（主 server 的 build_main）合併後，這裡改成經 build_main() 讀。
 """
 
@@ -17,16 +17,18 @@ import pytest
 from fastmcp import Client, FastMCP
 from mcp.types import TextResourceContents
 
-from groundedcoach.config import EXERCISES_DIR
+from groundedcoach.config import EXERCISES_DIR, REPO_ROOT
 from groundedcoach.mcp.servers import standards as standards_server
 
 FIX_DIR = Path(__file__).parent / "fixtures" / "exercises"
 REAL = ("bicep_curl", "squat")
-TEMPLATES = [
-    "gc://standards/questions/{exercise}",
-    "gc://standards/rules/{exercise}",
-    "gc://standards/sources/{exercise}",
-]
+CONTRACT = json.loads((REPO_ROOT / "contracts" / "mcp" / "standards.json").read_text("utf-8"))
+# 種類（rules／questions／sources）→ 掛載後的 URI 模板，例 gc://standards/rules/{exercise}
+MOUNTED = {r["mounted_uri"].split("/")[3]: r["mounted_uri"] for r in CONTRACT["resources"]}
+
+
+def _uri(kind: str, exercise: str) -> str:
+    return MOUNTED[kind].format(exercise=exercise)
 
 
 def _main(sub: FastMCP) -> FastMCP:
@@ -67,27 +69,45 @@ def real_dir(monkeypatch):
     return EXERCISES_DIR
 
 
-def test_namespace_and_mounted_templates():
-    assert standards_server.NAMESPACE == "standards"
-
+def _names(server: FastMCP) -> dict[str, list[str]]:
     async def go():
-        async with Client(_main(standards_server.server)) as c:
-            tpl = await c.list_resource_templates()
-            tools = await c.list_tools()
-            return sorted(t.uri_template for t in tpl), tools
+        async with Client(server) as c:
+            return {
+                "templates": sorted(t.uri_template for t in await c.list_resource_templates()),
+                "resources": sorted(str(r.uri) for r in await c.list_resources()),
+                "tools": sorted(t.name for t in await c.list_tools()),
+                "prompts": sorted(p.name for p in await c.list_prompts()),
+            }
 
-    templates, tools = anyio.run(go)
-    assert templates == TEMPLATES
-    assert tools == []  # 只有 Resource：沒有工具，也就沒有寫入的路
+    return anyio.run(go)
+
+
+def test_names_match_the_contract():
+    """命名表 C1g：namespace、掛載前後的 URI、沒有工具也沒有 prompt。"""
+    assert standards_server.NAMESPACE == CONTRACT["namespace"] == "standards"
+    assert sorted(MOUNTED) == ["questions", "rules", "sources"]
+    assert all(r["template"] for r in CONTRACT["resources"])
+    assert CONTRACT["tools"] == [] and CONTRACT["prompts"] == []
+
+    local = _names(standards_server.server)
+    assert local["templates"] == sorted(r["local_uri"] for r in CONTRACT["resources"])
+
+    mounted = _names(_main(standards_server.server))
+    assert mounted == {
+        "templates": sorted(r["mounted_uri"] for r in CONTRACT["resources"]),
+        "resources": [],
+        "tools": [],  # 只有 Resource：沒有工具，也就沒有寫入的路
+        "prompts": [],
+    }
 
 
 @pytest.mark.parametrize("exercise", REAL)
 def test_read_rules_questions_sources_for_curl_and_squat(real_dir, exercise):
     rules, questions, sources = _read(
         standards_server.server,
-        f"gc://standards/rules/{exercise}",
-        f"gc://standards/questions/{exercise}",
-        f"gc://standards/sources/{exercise}",
+        _uri("rules", exercise),
+        _uri("questions", exercise),
+        _uri("sources", exercise),
     )
     raw = json.loads((real_dir / exercise / "rules.json").read_text(encoding="utf-8"))
 
@@ -109,9 +129,7 @@ def test_read_rules_questions_sources_for_curl_and_squat(real_dir, exercise):
 
 
 def test_questions_through_mcp():
-    (questions,) = _read(
-        standards_server.make_server(FIX_DIR), "gc://standards/questions/fixture_curl"
-    )
+    (questions,) = _read(standards_server.make_server(FIX_DIR), _uri("questions", "fixture_curl"))
     assert [(q["question_id"], q["type"]) for q in questions["questions"]] == [
         ("arm_visible", "noul"),
         ("upper_arm_swing", "choice"),
@@ -123,7 +141,7 @@ def test_questions_through_mcp():
 
 def test_module_server_follows_gc_exercises_dir(monkeypatch):
     monkeypatch.setenv("GC_EXERCISES_DIR", str(FIX_DIR))
-    (rules,) = _read(standards_server.server, "gc://standards/rules/fixture_curl")
+    (rules,) = _read(standards_server.server, _uri("rules", "fixture_curl"))
     assert [r["rule_id"] for r in rules["rules"]] == ["upper_arm_swing", "trunk_swing"]
 
 
@@ -135,11 +153,11 @@ def test_rule_without_source_is_blocked_through_mcp(tmp_path, kind):
     del data["form_checks"][1]["source"]
     path.write_text(json.dumps(data), encoding="utf-8")
 
-    msg = _read_error(standards_server.make_server(tmp_path), f"gc://standards/{kind}/fixture_curl")
+    msg = _read_error(standards_server.make_server(tmp_path), _uri(kind, "fixture_curl"))
     assert "form_checks[1](trunk_swing): missing source" in msg
     assert str(tmp_path) not in msg
 
 
 def test_unknown_exercise_through_mcp(real_dir):
-    msg = _read_error(standards_server.server, "gc://standards/rules/no_such_exercise")
+    msg = _read_error(standards_server.server, _uri("rules", "no_such_exercise"))
     assert "unknown exercise: no_such_exercise" in msg
