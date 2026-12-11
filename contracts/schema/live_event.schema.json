@@ -1,0 +1,1136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "live_event.schema.json",
+  "$comment": "由 contracts/src 產生，不要手改；改 src 後跑 npm --prefix contracts run export",
+  "$ref": "#/$defs/LiveEvent",
+  "$defs": {
+    "LiveEvent": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "hello"
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "t": {
+              "type": "number",
+              "minimum": 0
+            },
+            "live_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "allOf": [
+                {
+                  "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                },
+                {
+                  "pattern": "^[A-Za-z0-9_-]{16,64}$"
+                }
+              ]
+            },
+            "exercise": {
+              "type": "string",
+              "maxLength": 2000,
+              "allOf": [
+                {
+                  "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                },
+                {
+                  "pattern": "^[a-z][a-z0-9_]*$"
+                }
+              ]
+            },
+            "transport": {
+              "type": "string",
+              "enum": [
+                "webrtc",
+                "ws"
+              ]
+            },
+            "resumed": {
+              "type": "boolean"
+            },
+            "set": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "schema_version": {
+              "type": "string",
+              "const": "1.0"
+            }
+          },
+          "required": [
+            "type",
+            "seq",
+            "t",
+            "live_id",
+            "exercise",
+            "transport",
+            "resumed",
+            "set",
+            "count",
+            "schema_version"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "rep_counted"
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "t": {
+              "type": "number",
+              "minimum": 0
+            },
+            "set": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "timing": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "t_recv": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "t_pose_done": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "t_emit": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "t_recv",
+                    "t_pose_done",
+                    "t_emit"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "seq",
+            "t",
+            "set",
+            "count",
+            "timing"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "cue"
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "t": {
+              "type": "number",
+              "minimum": 0
+            },
+            "set": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "reps": {
+              "minItems": 2,
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            },
+            "severity": {
+              "type": "string",
+              "enum": [
+                "major"
+              ]
+            },
+            "rule_id": {
+              "type": "string",
+              "maxLength": 2000,
+              "allOf": [
+                {
+                  "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                },
+                {
+                  "pattern": "^[a-z][a-z0-9_]*$"
+                }
+              ]
+            },
+            "feature": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+            },
+            "op": {
+              "type": "string",
+              "enum": [
+                ">",
+                "<",
+                ">=",
+                "<="
+              ]
+            },
+            "threshold": {
+              "type": "number"
+            },
+            "value": {
+              "type": "number"
+            },
+            "unit": {
+              "type": "string",
+              "enum": [
+                "deg",
+                "sec",
+                "deg_per_sec",
+                "pct",
+                "pct_of_first_rep",
+                "torso_len",
+                "count",
+                "ratio"
+              ]
+            },
+            "text": {
+              "type": "object",
+              "properties": {
+                "en": {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                },
+                "zh": {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                }
+              },
+              "required": [
+                "en",
+                "zh"
+              ],
+              "additionalProperties": false
+            },
+            "rep": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "n_in_set": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 3
+            },
+            "timing": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "t_recv": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "t_pose_done": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "t_emit": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "t_recv",
+                    "t_pose_done",
+                    "t_emit"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "seq",
+            "t",
+            "set",
+            "reps",
+            "severity",
+            "rule_id",
+            "feature",
+            "op",
+            "threshold",
+            "value",
+            "unit",
+            "text",
+            "rep",
+            "n_in_set",
+            "timing"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "keypoints"
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "t": {
+              "type": "number",
+              "minimum": 0
+            },
+            "kp": {
+              "minItems": 17,
+              "maxItems": 17,
+              "type": "array",
+              "items": {
+                "type": "array",
+                "prefixItems": [
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                ],
+                "items": false,
+                "minItems": 3,
+                "maxItems": 3
+              }
+            },
+            "timing": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "t_recv": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "t_pose_done": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "t_emit": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "t_recv",
+                    "t_pose_done",
+                    "t_emit"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "seq",
+            "t",
+            "kp",
+            "timing"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "set_end"
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "t": {
+              "type": "number",
+              "minimum": 0
+            },
+            "set": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "session_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+            },
+            "reason": {
+              "type": "string",
+              "enum": [
+                "idle",
+                "end_set",
+                "closed"
+              ]
+            },
+            "cues_suppressed": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "rule_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000,
+                    "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "set_limit",
+                      "below_min_hits",
+                      "not_major",
+                      "duplicate",
+                      "unknown_rule",
+                      "view_mismatch",
+                      "unobservable",
+                      "no_value",
+                      "stale"
+                    ]
+                  },
+                  "reps": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  }
+                },
+                "required": [
+                  "rule_id",
+                  "reason",
+                  "reps"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "type",
+            "seq",
+            "t",
+            "set",
+            "count",
+            "session_id",
+            "reason",
+            "cues_suppressed"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "report_ready"
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "t": {
+              "type": "number",
+              "minimum": 0
+            },
+            "set": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "session_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+            }
+          },
+          "required": [
+            "type",
+            "seq",
+            "t",
+            "set",
+            "session_id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "set_discarded"
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "t": {
+              "type": "number",
+              "minimum": 0
+            },
+            "set": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "reason": {
+              "type": "string",
+              "enum": [
+                "no_reps",
+                "too_few_reps"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "seq",
+            "t",
+            "set",
+            "count",
+            "reason"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "stalled"
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "t": {
+              "type": "number",
+              "minimum": 0
+            },
+            "idle_sec": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "type",
+            "seq",
+            "t",
+            "idle_sec"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "closed"
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "t": {
+              "type": "number",
+              "minimum": 0
+            },
+            "reason": {
+              "type": "string",
+              "enum": [
+                "stopped",
+                "superseded",
+                "idle",
+                "expired",
+                "shutdown",
+                "error"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "seq",
+            "t",
+            "reason"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "stats"
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "t": {
+              "type": "number",
+              "minimum": 0
+            },
+            "received": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "dropped": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "fps": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "type",
+            "seq",
+            "t",
+            "received",
+            "dropped",
+            "fps"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "pong"
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "t": {
+              "type": "number",
+              "minimum": 0
+            },
+            "t_client": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "type",
+            "seq",
+            "t",
+            "t_client"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "error"
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "t": {
+              "type": "number",
+              "minimum": 0
+            },
+            "code": {
+              "type": "string",
+              "enum": [
+                "bad_frame",
+                "bad_message",
+                "engine_error"
+              ]
+            },
+            "message": {
+              "type": "string",
+              "maxLength": 2000,
+              "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+            }
+          },
+          "required": [
+            "type",
+            "seq",
+            "t",
+            "code",
+            "message"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "LiveEventTimeline": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/LiveEvent"
+      }
+    },
+    "LiveControl": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "ping"
+            },
+            "t_client": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "type",
+            "t_client"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "end_set"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "LiveSessionCreate": {
+      "type": "object",
+      "properties": {
+        "exercise": {
+          "type": "string",
+          "maxLength": 2000,
+          "allOf": [
+            {
+              "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+            },
+            {
+              "pattern": "^[a-z][a-z0-9_]*$"
+            }
+          ]
+        },
+        "user_id": {
+          "type": "string",
+          "maxLength": 2000,
+          "allOf": [
+            {
+              "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+            },
+            {
+              "pattern": "^[a-z0-9_-]{3,64}$"
+            }
+          ]
+        }
+      },
+      "required": [
+        "exercise",
+        "user_id"
+      ],
+      "additionalProperties": false
+    },
+    "LiveSession": {
+      "type": "object",
+      "properties": {
+        "live_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "allOf": [
+            {
+              "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+            },
+            {
+              "pattern": "^[A-Za-z0-9_-]{16,64}$"
+            }
+          ]
+        },
+        "exercise": {
+          "type": "string",
+          "maxLength": 2000,
+          "allOf": [
+            {
+              "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+            },
+            {
+              "pattern": "^[a-z][a-z0-9_]*$"
+            }
+          ]
+        },
+        "user_id": {
+          "type": "string",
+          "maxLength": 2000,
+          "allOf": [
+            {
+              "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+            },
+            {
+              "pattern": "^[a-z0-9_-]{3,64}$"
+            }
+          ]
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "waiting",
+            "live",
+            "stalled",
+            "disconnected",
+            "closed"
+          ]
+        },
+        "closed_reason": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "stopped",
+                "superseded",
+                "idle",
+                "expired",
+                "shutdown",
+                "error"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "transport": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "webrtc",
+                "ws"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+        },
+        "set": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "stats": {
+          "type": "object",
+          "properties": {
+            "received": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "dropped": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "fps": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "received",
+            "dropped",
+            "fps"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "live_id",
+        "exercise",
+        "user_id",
+        "state",
+        "closed_reason",
+        "transport",
+        "created_at",
+        "expires_at",
+        "set",
+        "count",
+        "stats"
+      ],
+      "additionalProperties": false
+    },
+    "IceServers": {
+      "type": "object",
+      "properties": {
+        "iceServers": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "urls": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "allOf": [
+                    {
+                      "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                    },
+                    {
+                      "pattern": "^(stun|stuns|turn|turns):\\S+$"
+                    }
+                  ]
+                }
+              },
+              "username": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+              },
+              "credential": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+              }
+            },
+            "required": [
+              "urls"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "expires_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "iceServers",
+        "expires_at"
+      ],
+      "additionalProperties": false
+    },
+    "RtcOffer": {
+      "type": "object",
+      "properties": {
+        "live_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "allOf": [
+            {
+              "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+            },
+            {
+              "pattern": "^[A-Za-z0-9_-]{16,64}$"
+            }
+          ]
+        },
+        "type": {
+          "type": "string",
+          "const": "offer"
+        },
+        "sdp": {
+          "type": "string",
+          "maxLength": 20000,
+          "allOf": [
+            {
+              "pattern": "^v=0\\r?\\n"
+            },
+            {
+              "pattern": "^(?![\\s\\S]*base64,)"
+            },
+            {
+              "pattern": "(^|\\n)a=candidate:"
+            }
+          ]
+        },
+        "rotate": {
+          "anyOf": [
+            {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "const": 0
+                },
+                {
+                  "type": "number",
+                  "const": 90
+                },
+                {
+                  "type": "number",
+                  "const": 180
+                },
+                {
+                  "type": "number",
+                  "const": 270
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "live_id",
+        "type",
+        "sdp",
+        "rotate"
+      ],
+      "additionalProperties": false
+    },
+    "RtcAnswer": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "answer"
+        },
+        "sdp": {
+          "type": "string",
+          "maxLength": 20000,
+          "allOf": [
+            {
+              "pattern": "^v=0\\r?\\n"
+            },
+            {
+              "pattern": "^(?![\\s\\S]*base64,)"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "sdp"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
