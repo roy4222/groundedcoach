@@ -12,6 +12,8 @@
 --users N 取前 N 位（demo_novice、demo_injured、demo_advanced）。每週練幾天照背景的
 weekly_frequency（±1 天，至少 1 天）；錯誤率照程度（HABITS）：新手錯多、逐週變少。
 目前只產生彎舉（規則來自 exercises/bicep_curl/rules.json），側面拍，只要正面的規則記看不到。
+每一下也有 D13 的指標（鍵和說明照 D13 的註冊表，數字是編的，見 _add_metrics）；左右差只在正面算，
+所以是 null。
 
 輸出（資料夾要是空的或不存在）。這個資料夾同時當 GC_DATA_DIR 和 GC_RUNS_DIR 用：
   sessions/<session_id>.json                  分析輸出（合約 Session）
