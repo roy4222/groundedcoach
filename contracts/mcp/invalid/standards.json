@@ -1,0 +1,20 @@
+{
+  "$comment": "壞檔：resource 的 URI 沒有 ://（沒有 :// 的 URI，fastmcp 掛載時不會加 namespace）。其他欄位都合法。",
+  "namespace": "standards",
+  "description": "動作規則、題目、出處。",
+  "tools": [],
+  "resources": [
+    {
+      "local_uri": "rules/{exercise}",
+      "mounted_uri": "standards/rules/{exercise}",
+      "template": true,
+      "description": "一個動作的規則檔。",
+      "returns": "standards",
+      "example": "contracts/fixtures/standards/",
+      "owner_ticket": "ROY-605",
+      "verified": false,
+      "deferred": false
+    }
+  ],
+  "prompts": []
+}
