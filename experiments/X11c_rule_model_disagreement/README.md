@@ -4,7 +4,9 @@
 
 ## 1. 準備
 
-- X0（ROY-609）已經跑過：要它輸出的 `manifest.csv` 和 `summary.json`（排除內容重複的 39 支）。
+- X0 的清單已在 repo：`--mendeley-x0 experiments/X0_mendeley/raw`（`manifest.csv`、`summary.json`；
+  排掉內容重複的影片後，彎舉＋深蹲 275 支）。只用影片清單和 good／bad，不用 X0 切的每一下
+  （`reps.csv` 抽查 18%，修好前不用）；每一下照這次服務自己的計次。
 - Mendeley 影片解壓在資料磁碟上（`--mendeley-root` 指過去）；期中影片在 `GC_VIDEO_DIR`。
 - 服務照 D1i（`scripts/e2e_real.sh`）的方式開起來：真姿勢模型、真決策模型。開之前先設
   `GC_JUDGE_CACHE_DIR=experiments/X11c_rule_model_disagreement/raw/<run>/judge_cache`

@@ -72,6 +72,37 @@ def test_arbitration_matches_the_contract_reports():
     assert n == 96
 
 
+THREE = {"none": 0.5, "slight": 0.3, "large": 0.2}
+
+
+@pytest.mark.parametrize(
+    "kw, state, label",
+    [
+        # 三選一：選 none 但只有 0.5（< 1 − 0.3）⇒ 沒把握；只看 p(是)=0.2 會誤當成「沒有」
+        ({"choice": "none", "probabilities": THREE, "p_yes": 0.2}, "uncertain", "model_uncertain"),
+        # slight 算沒有（PM 12/11）：選 slight 0.8 ⇒ 沒有，和規則有旗標相反
+        ({"choice": "slight", "probabilities": {"none": 0.1, "slight": 0.8, "large": 0.1},
+          "p_yes": 0.1}, "no", "rule_model_disagree"),
+        ({"choice": "large", "probabilities": {"none": 0.1, "slight": 0.1, "large": 0.8},
+          "p_yes": 0.8}, "yes", "agree"),
+        ({"choice": "cannot_tell", "probabilities": {"cannot_tell": 0.9}}, "cannot_see",
+         "model_cannot_see"),
+    ],
+)  # fmt: skip
+def test_choice_questions_follow_c8(kw, state, label):
+    """模型這一邊直接用 C8（ROY-683）：看被選的選項和它的機率，不只看 p(是)。"""
+    r = row(flagged=True, **kw)
+    assert M.model_state(r, 0.7, 0.3) == state
+    assert M.arbitrate(r, 0.7, 0.3) == label
+
+
+def test_rule_not_measurable_is_never_said():
+    r = row(flagged=None, p_yes=0.9)
+    assert M.arbitrate(r, 0.7, 0.3) == "not_applicable"
+    assert M.cross(r, 0.7, 0.3)["status"] == "model_only"
+    assert M.outcome(r, 0.7, 0.3) == "undecidable" and not M.comparable(r)
+
+
 def test_rep_status_follows_the_pm_rule():
     fix = row(flagged=True, p_yes=0.9)
     ok = row(flagged=False, p_yes=0.1, rule_id="a")
@@ -184,6 +215,19 @@ def test_mendeley_samples_exclude_duplicates_and_failures(tmp_path):
     assert M.mendeley_samples(x0)[1]["no_summary_json"] == 1
     with pytest.raises(M.GCError, match="manifest"):
         M.mendeley_samples(tmp_path / "nope")
+    # 欄位照 X0（evalkit/build.py 的 MANIFEST_FIELDS）；少欄位就停
+    (x0 / "manifest.csv").write_text("subject,exercise,quality,rel\n1,squat,bad,a.mp4\n")
+    with pytest.raises(M.GCError, match="少欄位"):
+        M.mendeley_samples(x0)
+
+
+def test_real_x0_output_is_readable():
+    """ROY-609 已合併：repo 裡 X0 的 manifest.csv、summary.json 讀得進來，重複的影片排掉。"""
+    x0 = M.REPO_ROOT / "experiments" / "X0_mendeley" / "raw"
+    got, skipped = M.mendeley_samples(x0)
+    assert got and {s.exercise for s in got} <= {"bicep_curl", "squat"}
+    assert {s.label for s in got} <= {"good", "bad"} and "no_summary_json" not in skipped
+    assert skipped.get("duplicate_content", 0) > 0
 
 
 def test_clef_flash_without_provider_lock_is_excluded(tmp_path):

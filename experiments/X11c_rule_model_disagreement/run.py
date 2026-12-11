@@ -17,7 +17,8 @@ r"""X11c：規則和決策模型在同一下多常對不上；門檻 0.7／0.3 �
 - 一致率＝（規則有旗標且模型答有＋規則沒旗標且模型答沒有）／比得起來的列。不一致＝答案相反＋沒把握。
 - 影片級 P／R／F1（只有 Mendeley）：壞＝正類；一支影片只要有一下被規則標（或模型答有）就算「有問題」。
 - 不一致的原因依序歸第一個成立的：視角 → 關鍵幀沒拍到 → 關節出鏡 → 門檻邊緣 → 模型沒把握 → 其他。
-- 「無法判斷」照 D6b4 票面的裁定表重算：答案相反、沒把握、看不到 → 無法判斷；模型沒有結果 → 只靠規則。
+- 「無法判斷」直接用 C8 交叉查核（verifier/arbitration.py）：模型那邊看被選的選項和它的機率，再查裁定表；
+  答案相反、沒把握、看不到、規則量不到 → 無法判斷；模型沒有結果 → 只靠規則。
   每下的色塊照 PM 12/11（ROY-690）：有要改的就是要改；否則規則量得到的列有一列無法判斷就是無法判斷。
 - 不鎖供應商的 Clef-flash 結果不算（同一題會跳）：judge_calls.jsonl 裡 Clef-flash 由兩家以上供應商回答，
   或沒有呼叫紀錄可查，那幾列整批排除並在結果頁註明。
@@ -65,6 +66,9 @@ col = _load_collect()
 from groundedcoach.config import REPO_ROOT, load_settings  # noqa: E402
 from groundedcoach.counting.rules import load_exercise  # noqa: E402
 from groundedcoach.errors import GCError  # noqa: E402
+from groundedcoach.evalkit.build import MANIFEST_FIELDS  # noqa: E402
+from groundedcoach.verifier import arbitration as arb  # noqa: E402
+from groundedcoach.verifier.settings import DEFAULT_HIGH, DEFAULT_LOW, XCheckSettings  # noqa: E402
 
 RAW = HERE / "raw"
 RESULT = HERE / "RESULT.md"
@@ -72,7 +76,8 @@ BEGIN = "<!-- X11c:BEGIN run.py 產生，不要手改 -->"
 END = "<!-- X11c:END -->"
 BOSS_BEGIN = "<!-- X11c-BOSS:BEGIN run.py 有私有資料時才更新 -->"
 BOSS_END = "<!-- X11c-BOSS:END -->"
-THRESHOLDS = ((0.7, 0.3), (0.6, 0.4), (0.8, 0.2))  # 第一組是目前的提案值（D6b4，12/10 決定 3）
+# 第一組是 C8 現在的預設（GC_XCHECK_HIGH／LOW，D6b4 12/10 決定 3 的提案值）；後兩組是敏感度
+THRESHOLDS = ((DEFAULT_HIGH, DEFAULT_LOW), (0.6, 0.4), (0.8, 0.2))
 CURRENT = THRESHOLDS[0]
 EDGE_REL = 0.10  # 規則的值離門檻在 10% 以內 ⇒ 門檻邊緣
 CAUSES = (
@@ -119,7 +124,11 @@ def mendeley_samples(
     out: list[Any] = []
     skipped: Counter[str] = Counter()
     with manifest.open(newline="", encoding="utf-8") as fh:
-        for row in csv.DictReader(fh):
+        rd = csv.DictReader(fh)
+        missing = [k for k in MANIFEST_FIELDS if k not in (rd.fieldnames or [])]
+        if missing:  # 欄位照 X0 寫清單的那一份（evalkit/build.py）；對不上就停，不猜
+            raise GCError(f"{manifest} 少欄位 {missing}（X0 的 manifest 格式變了？）")
+        for row in rd:
             if row.get("exercise") not in wanted:
                 continue
             if split != "all" and row.get("split") != split:
@@ -184,6 +193,8 @@ class Row:
     missing_joints: tuple[str, ...]
     rule_reason: str | None
     excluded: str | None = None  # 不算的原因（例：Clef-flash 沒鎖供應商）
+    choice: Any = None  # 模型選的選項（報告 checks[].model.choice）
+    probabilities: dict | None = None  # 各選項的機率（報告 checks[].model.probabilities）
 
 
 def _joint_visible(joint: str, visible: Iterable[str]) -> bool:
@@ -240,49 +251,79 @@ def rows_for(rec: Any, rules: Any) -> list[Row]:
                         j for j in fc.get("required_joints") or () if not _joint_visible(j, visible)
                     ),
                     rule_reason=rc.get("reason"),
+                    choice=(m or {}).get("choice"),
+                    probabilities=(m or {}).get("probabilities"),
                 )
             )
     return out
 
 
-# ---- 裁定（照 D6b4 票面的表；那張合併後改用 verifier/arbitration.py）---------------------------
+# ---- 裁定：用 C8 交叉查核（verifier/arbitration.py，ROY-683）---------------------------------
+
+
+def _judge_row(r: Row) -> dict[str, Any]:
+    """報告這一列的模型答案 → C8 讀的 judge_result 形狀。只有 probability（是非題）時補成 true／false。"""
+    probs = r.probabilities if isinstance(r.probabilities, dict) else None
+    choice = r.choice
+    if probs is None and r.p_yes is not None:
+        probs = {"true": r.p_yes, "false": round(1.0 - r.p_yes, 6)}
+        if choice is None:
+            choice = "true" if r.p_yes >= 0.5 else "false"
+    return {
+        "rep": r.rep,
+        "question_id": r.question_id,
+        "choice": choice,
+        "probabilities": probs or {},
+        "judgeable": r.judgeable,
+    }
 
 
 def model_state(r: Row, high: float, low: float) -> str:
-    if not r.has_model:
+    """模型這一邊：yes／no／uncertain／cannot_see／no_result，直接用 C8 的 model_side（ROY-683）。
+
+    題目對到哪條規則照報告這一列（管線已經配好）；選項怎麼算有／沒有照裁定表的 choice_stance
+    （含這個動作各題的對照）；選「有」要被選項目的機率 ≥ high，選「沒有」要 ≥ 1 − low。
+    """
+    if not r.has_model or not r.question_id:
         return "no_result"
-    if not r.judgeable:
-        return "cannot_see"
-    if r.p_yes is None:
-        return "no_result"
-    if r.p_yes >= high:
-        return "yes"
-    if r.p_yes <= low:
-        return "no"
-    return "uncertain"
+    bank = arb.question_bank(
+        {"questions": [{"question_id": r.question_id, "maps_to_rule": r.rule_id}]}, r.exercise
+    )
+    side = arb.model_side(r.rep, r.rule_id, [_judge_row(r)], bank, XCheckSettings(high, low))
+    return side.state
+
+
+def rule_state(r: Row) -> str:
+    """規則這一邊：報告的 rule.flagged（管線照 C8 的 rule_side 算好）；null ＝量不到、視角不合。"""
+    if r.flagged is None:
+        return "not_applicable"
+    return "flagged" if r.flagged else "not_flagged"
+
+
+def cross(r: Row, high: float, low: float) -> dict[str, Any]:
+    """C8 裁定表（verifier/arbitration_table.json）的那一列：status、reason_code、can_say。"""
+    return arb.row_for(rule_state(r), model_state(r, high, low))
 
 
 def arbitrate(r: Row, high: float, low: float) -> str:
-    """回 not_applicable、rule_only、agree、rule_model_disagree、model_uncertain、model_cannot_see。"""
-    if r.flagged is None:
+    """裁定表那一列換成這份實驗的分類：not_applicable、rule_only、agree、rule_model_disagree、
+    model_uncertain、model_cannot_see。"""
+    row = cross(r, high, low)
+    if row["reason_code"] == "rule_cannot_see":
         return "not_applicable"
-    ms = model_state(r, high, low)
-    if ms == "no_result":
+    if row["status"] == "agree":
+        return "agree"
+    if row["status"] == "no_model_result":
         return "rule_only"
-    if ms == "cannot_see":
-        return "model_cannot_see"
-    if ms == "uncertain":
-        return "model_uncertain"
-    return "agree" if (ms == "yes") == r.flagged else "rule_model_disagree"
+    return str(row["reason_code"] or row["status"])
 
 
 UNDECIDABLE = ("rule_model_disagree", "model_uncertain", "model_cannot_see")
 
 
 def outcome(r: Row, high: float, low: float) -> str:
-    """D6b5 的 outcome：規則量不到或裁定不能說 → undecidable；能說時有旗標 → fix，沒有 → ok。"""
-    a = arbitrate(r, high, low)
-    if a == "not_applicable" or a in UNDECIDABLE:
+    """D6b5 的 outcome：裁定表說不能講（can_say false）→ undecidable；能講時有旗標 → fix，沒有 → ok。"""
+    if not cross(r, high, low)["can_say"]:
         return "undecidable"
     return "fix" if r.flagged else "ok"
 
@@ -298,7 +339,8 @@ def rep_status(rows: list[Row], high: float, low: float) -> str:
 
 
 def comparable(r: Row) -> bool:
-    return r.flagged is not None and r.has_model and r.judgeable and r.p_yes is not None
+    """規則量得到、模型也給了有／沒有／沒把握（門檻只在這三個之間移動，所以和門檻無關）。"""
+    return r.flagged is not None and model_state(r, *CURRENT) in ("yes", "no", "uncertain")
 
 
 def cause(r: Row, high: float, low: float) -> str:
@@ -319,7 +361,7 @@ def cause(r: Row, high: float, low: float) -> str:
         and abs(r.value - r.threshold) <= EDGE_REL * abs(r.threshold)
     ):
         return "threshold_edge"
-    if r.p_yes is not None and low < r.p_yes < high:
+    if model_state(r, high, low) == "uncertain":
         return "model_uncertain"
     return "other"
 
@@ -566,7 +608,7 @@ def table3(rows: list[Row]) -> list[dict[str, Any]]:
 
 
 def consistency(rows: list[Row]) -> dict[str, int]:
-    """用報告自己的門檻重算 outcome，和報告存的比：對不上表示這裡的裁定表和 D6b4 的不同。"""
+    """用報告自己的門檻重算 outcome，和報告存的比：對不上表示報告存的和 C8 重算的不同。"""
     n = bad = 0
     for r in rows:
         if r.stored_outcome is None:
