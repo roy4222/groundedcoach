@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 一行入口：lint ＋ pytest。
+# 一行入口：lint ＋ pytest ＋ scripts/verify.d/ 的檢查（一項一檔，見 scripts/verify.d/README.md）。
 #   scripts/verify          完整（uv sync、ruff、全部測試；真影片不存在的測試會 skip）
 #   scripts/verify --quick  不跑 uv sync、跳過 slow 測試
 # 結束碼：0 全綠；其他＝第一個失敗步驟的結束碼。pytest 沒收到任何測試（rc 5）也算綠。
@@ -28,5 +28,23 @@ else
 fi
 rc=$?
 if [ "$rc" = 5 ]; then echo "verify: 沒有測試被收集，視為綠"; rc=0; fi
-[ "$rc" = 0 ] && echo "verify: PASS" || echo "verify: FAIL (rc=$rc)"
-exit $rc
+[ "$rc" = 0 ] || { echo "verify: FAIL at pytest (rc=$rc)"; exit $rc; }
+
+# verify.d：各票的檢查一項一檔，依檔名順序跑，一個非 0 就停並指出是哪個檔。
+# 檔名 <nn>_<名>.sh；--quick 時帶 GC_VERIFY_QUICK=1（否則 0）。工作目錄是 repo 根。
+export GC_VERIFY_QUICK=$QUICK
+name_re='^[0-9][0-9]_[A-Za-z0-9_.-]+\.sh$'
+shopt -s nullglob
+for f in scripts/verify.d/*; do
+  name=${f##*/}
+  [ "$name" = README.md ] && continue
+  if ! [[ "$name" =~ $name_re ]]; then
+    echo "verify: FAIL at $f (檔名要是 <nn>_<名>.sh)"
+    exit 2
+  fi
+  step "verify.d/$name"
+  bash "$f" </dev/null
+  rc=$?
+  [ "$rc" = 0 ] || { echo "verify: FAIL at $f (rc=$rc)"; exit $rc; }
+done
+echo "verify: PASS"
