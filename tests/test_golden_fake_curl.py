@@ -29,6 +29,8 @@ def test_fake_curl_session_matches_golden(tmp_path: Path):
     r = subprocess.run(cmd, env=env, cwd=REPO_ROOT, capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stderr
     got = json.loads(r.stdout)
+    # ROY-662：登記的序列觀察者另寫逐幀序列檔，series_ref 路徑每次不同（含 session_id）
+    assert got.pop("series_ref") == f"sessions/{got['session_id']}.series.json"
     del got["session_id"], got["perf"]
     assert got == json.loads(GOLDEN.read_text(encoding="utf-8"))
     assert list(got) == list(json.loads(GOLDEN.read_text(encoding="utf-8")))  # key 順序也一樣

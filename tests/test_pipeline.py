@@ -71,7 +71,8 @@ def test_fake_pose_pipeline_counts_five(synthetic, fake_settings):
     res = analyze_video(synthetic, "bicep_curl", settings=fake_settings)
     s = json.loads(res.json_path.read_text())
     assert res.json_path == fake_settings.runs_dir / "sessions" / f"{s['session_id']}.json"
-    assert tuple(s) == SESSION_FIELDS
+    assert tuple(s) == (*SESSION_FIELDS, "series_ref")  # ROY-662：登記的序列觀察者
+    assert (fake_settings.runs_dir / s["series_ref"]).is_file()
     assert s["summary"]["reps_counted"] == 5
     assert s["summary"]["reps_rejected"] == 0
     assert s["counter_mode"] == "hysteresis"
