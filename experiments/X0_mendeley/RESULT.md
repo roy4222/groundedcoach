@@ -1,6 +1,6 @@
 # X0：Mendeley 七動作資料集 → 可重跑的評估資料（ROY-609）
 
-> 狀態：**進行中**。清單、依受試者切分、四個動作的骨架快取已完成；
+> 狀態：**進行中**。清單、依受試者切分、四個動作的骨架快取（594 支，MoveNet Thunder）已完成；
 > 計次與切每一下等 ROY-684（逐幀核心）合併後再接。標「待補」的段落還沒有數字，不是 0。
 
 ## 資料集與授權
@@ -65,12 +65,30 @@
   沒有資料夾佐證的同類筆誤照樣擋下（`tests/evalkit/test_manifest.py`）。
 - 大範圍馬賽克：例如 `bicep_curl/bad/diagonal/subject_001_bicep_curl_bad_diagonal.mp4`，
   大部分時間整個身體都被模糊，姿勢模型抓不到人。每支影片的關鍵點平均信心在 `videos.csv` 的 `mean_kp_conf`。
-  信心分布與清單：**待補**（四個動作的快取跑完後）。
-- 解碼或模型失敗的影片：**待補**。
+  四個動作 594 支：最小 0.218、p10 0.498、中位數 0.668、p90 0.751、最大 0.82；低於 0.3 的 4 支：
+  `subject_001_bicep_curl_bad_diagonal`（0.218）、`subject_001_back_good_side`（0.266）、
+  `subject_007_back_bad_side`（0.283）、`subject_008_bicep_curl_bad_side`（0.299）；低於 0.4 的 21 支。
+- 解碼或模型失敗的影片：0 支（`summary.json` 的 `failed` 是空的）。
+- **內容完全相同的影片：19 組、39 支**（快取依影片內容 sha256，`summary.json` 的 `duplicate_content`）。
+  檔案逐位元相同、標籤卻不同，評估時不能照標籤用：
+
+  | 類型 | 組 | 例子 |
+  |---|---:|---|
+  | 同一人同視角，好、壞各一份 | 10 | subject_016 shoulder side、subject_017 bicep_curl diagonal、subject_021／024 bicep_curl side、subject_003 squat diagonal、subject_023 多組 |
+  | 同一人、不同視角 | 2 | subject_023 back bad_diagonal＝bad_side＝good_diagonal；subject_023 shoulder bad_diagonal＝good_front |
+  | 不同人共用同一支片 | 5 | 005＝006 squat（good、bad side 各一組）、015＝026 bicep_curl side（good、bad 各一組）、019＝020 back bad diagonal |
+  | 不同人、而且好壞不同 | 1 | subject_026 squat bad side＝subject_015 squat good side |
+  | 不同動作 | 1 | subject_007 back bad diagonal＝subject_007 squat good diagonal |
+
+  不同人共用的片會讓 train／test 外洩：005、020 在 test，006、019 在 train。
+  怎麼處理（建議整組排除）已在票上問 PM，決定後寫回這裡。
 
 ## 依受試者切 train／test
 
-`split_by_subject`：seed 609、test 30%，同一人的所有影片都在同一邊。名單：**待補**（取自 `summary.json` 的 `split`）。
+`split_by_subject`：seed 609、test 30%，同一人的所有影片都在同一邊。名單（`summary.json` 的 `split`）：
+- train（17 人）：1, 2, 6, 7, 8, 9, 10, 11, 12, 15, 16, 18, 19, 21, 23, 24, 26
+- test（8 人）：3, 4, 5, 13, 14, 17, 20, 22
+- 注意上一段「不同人共用同一支片」：005／006、019／020 跨兩邊。
 
 ## 彎舉切點：先跑 5 支（票上的已知風險）
 
@@ -96,8 +114,14 @@
 
 ## 第二次執行（讀快取）的時間
 
-**待補**。同一個指令跑第二次，`summary.json` 的 `cache_hits` 應等於影片數、`cache_misses` 為 0。
-桌機冒煙測試（2 支期中影片、MoveNet Thunder）：第一次 27.32 s、第二次 0.41 s。
+四個動作全量（594 支），快取先以 4 個程序各跑一個動作填滿（每個動作 2,537–2,782 s，0 失敗），再用「重跑方式」的指令連跑兩次：
+
+| 次 | 輸出最後一行 | 牆鐘 | 結束碼 |
+|---|---|---:|---:|
+| 1 | `x0: videos=594 cache_hits=594 cache_misses=0 failed=0 elapsed=1.8s` | 2.17 s | 0 |
+| 2 | `x0: videos=594 cache_hits=594 cache_misses=0 failed=0 elapsed=1.6s` | 1.92 s | 0 |
+
+快取檔 574 個（594 支扣掉內容重複的 20 支）。桌機冒煙測試（2 支期中影片、MoveNet Thunder）：第一次 27.32 s、第二次 0.41 s。
 
 ## 50 下抽查
 
@@ -120,4 +144,4 @@ uv run python -m groundedcoach.evalkit.build \
 
 - 機器：桌機 WSL2（Linux 6.6.87.2-microsoft-standard-WSL2，12 核、23 GiB），ORT CPU。票上原本寫 Mac mini，主腦改派桌機。
 - 日期：2026-12-11
-- commit：**待補**（最後一次全量執行時的 HEAD）
+- commit：全量執行與兩次讀快取在 `a9bc093`（快取填滿時程式在 `11f0c61`～`a9bc093`，evalkit 的計算邏輯沒有變）
