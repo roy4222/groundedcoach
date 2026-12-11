@@ -31,6 +31,9 @@ REASON_CODES: dict[str, str] = {
     "evidence_contradicted": "evidence 的值和數據列對不上，或欄位、下數不存在",
     "evidence_unsupported": "需要 evidence 的句子沒有 evidence",
     "praise_contradicted": "有被退的下或有旗標，卻用了完美這類稱讚",
+    "reject_reason_as_rule": "把退件原因（如 low_confidence）當成規則代號",
+    "evidence_below_threshold": "證據的數字沒有過那條規則的門檻",
+    "evidence_crosses_threshold": "放在做得好的那一段，證據的數字卻過了門檻",
 }
 
 

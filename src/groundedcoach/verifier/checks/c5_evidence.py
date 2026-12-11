@@ -1,5 +1,7 @@
 """C5 evidence：每筆 evidence 的值要和數據列對得上；form／count／tempo 句不能沒有 evidence。
 
+欄位要是期中 18 欄之一，或是那一下的數據列實際帶的欄位。
+
 count 句的整數已在 C1 對過 summary（ctx.count_grounded），算有根據。
 """
 
@@ -33,7 +35,8 @@ def _check_evidence(claim: dict, ctx):
         if not isinstance(ev, dict) or not {"rep", "field", "value"} <= set(ev):
             return "contradicted", f"malformed evidence {ev!r}"
         rep, fld, said = ev["rep"], ev["field"], ev["value"]
-        if fld not in REP_ROW_FIELDS:
+        # 期中 18 欄以外，數據列實際帶的欄位也認（例：實際觸發旗標的 shoulder_shift_norm）
+        if fld not in REP_ROW_FIELDS and fld not in rows.get(rep, {}):
             return "contradicted", f"unknown field {fld!r}"
         if rep not in rows:
             return "contradicted", f"rep {rep} not in table"
