@@ -4,6 +4,8 @@
 `GC_LIVE_ENGINE` 填模組路徑，那個模組要有 `make_engine() -> LiveEngine`；每一場新建一個引擎，
 所以同一場斷線續接時引擎狀態（例：已經數到幾下）延續，換一場就從頭。
 `run` 正常結束＝這場結束（closed，原因 engine_done）；丟例外＝error 事件＋closed（engine_error）。
+這場被結束（superseded、idle、resume_timeout、deleted）時，引擎的工作被取消：`next_frame()`
+那裡丟 CancelledError，要收尾就用 try/finally（最多等 2 秒）。
 
 事件一則一個 dict，`type` 照 C1f（ROY-623）草案；欄位以 C1f 合併後的合約為準。
 """
@@ -47,7 +49,8 @@ def checked(ev: dict) -> dict:
 class LiveContext:
     """引擎看得到的全部東西；引擎不碰總機與傳輸。
 
-    `controls` 是手機送來的控制訊息（dict）佇列，滿了丟最舊的。
+    `controls` 是手機送來的控制訊息（dict，型別照 C1f）的 asyncio.Queue，滿了丟最舊的；總機不看內容。
+    `stats()` 回 {frames_received, fps, frames_dropped}，和 GET /api/live/sessions/{live_id} 同名。
     """
 
     def __init__(
@@ -59,6 +62,7 @@ class LiveContext:
         ring: FrameRing,
         controls: asyncio.Queue,
         emit: Callable[[dict], None],
+        stats: Callable[[], dict],
     ) -> None:
         self.exercise = exercise
         self.user_id = user_id
@@ -66,9 +70,10 @@ class LiveContext:
         self.controls = controls
         self._slot = slot
         self._emit = emit
+        self.stats = stats
 
     async def next_frame(self, timeout: float | None = None) -> Frame | None:
-        """等下一張新的幀（只拿最新的，中間的已被蓋掉）；timeout 秒內沒有回 None。"""
+        """等下一張比上次拿的新的幀（中間的已被蓋掉）。timeout 秒內沒有回 None；沒給就一直等。"""
         return await self._slot.take(timeout)
 
     def emit(self, ev: dict) -> None:
@@ -89,7 +94,7 @@ class NullEngine:
 
 
 def resolve_engine(module_path: str) -> Callable[[], LiveEngine]:
-    """GC_LIVE_ENGINE → 建引擎的函式。啟動時就檢查，壞掉直接 GCError。"""
+    """GC_LIVE_ENGINE → 建引擎的函式。建總機時就檢查，壞掉直接 GCError。"""
     if not module_path:
         return NullEngine
     try:
