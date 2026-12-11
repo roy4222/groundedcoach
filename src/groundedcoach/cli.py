@@ -25,6 +25,7 @@ from groundedcoach.llm.call_log import CallLogger
 from groundedcoach.llm.client import LLMResult, make_client
 from groundedcoach.llm.system1 import naive_coach
 from groundedcoach.pipeline import analyze_video, make_pose_model
+from groundedcoach.vision.calibration import load_backend_calibration
 from groundedcoach.vision.pose import SPINNING_KEY, make_session_options
 from groundedcoach.vision.video import probe
 
@@ -80,6 +81,7 @@ def cmd_analyze(args) -> int:
         print(ort_config_line(settings), flush=True)  # 印完繼續
     rules = _usage(load_exercise, args.exercise, settings.exercises_dir)  # 固定順序：先規則檔
     _usage(load_calibration, rules, settings.exercises_dir)  # 和它的校正紀錄（ROY-714）
+    _usage(load_backend_calibration)  # 姿勢後端的校正檔（conf_min；ROY-714）
     info = _usage(probe, Path(args.video))  # 再影片
     pose_model = _usage(make_pose_model, settings, info.fps)
     res = analyze_video(

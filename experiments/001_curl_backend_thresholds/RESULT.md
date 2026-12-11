@@ -68,8 +68,11 @@ No hostnames, user names or video files.
 
 **MediaPipe `conf_min` per model (PM 2026-12-11, moved here from ROY-687, comment 3cfb5448).**
 
-- Record: `src/groundedcoach/vision/backends/calibration.json`, one entry per model (`mediapipe` for full/lite, `mediapipe_heavy`).
+- Record: `src/groundedcoach/vision/backends/calibration.json`, one entry each for `mediapipe_full` and `mediapipe_heavy`. Models not listed use the backend's code default.
+  The PM confirmed this location on 2026-12-11 (ROY-714 comment 21645c53, reply 25798930).
   `conf_min` belongs to the pose model and is shared by every exercise. After ROY-684, the backend's value overrides `rules.json` `counter.conf_min`.
+  Before ROY-684 merges, `pipeline.py` still uses the `rules.json` value, so the record has no effect on analysis yet.
+  Check the effect end to end after the merge.
 - Ground truth: human rep counts. That is the fixed test clip (6 reps, confirmed by Boss 2026-12-11), plus the 9 CC BY clips if ROY-712 has human counts.
   `n` = the number of human-counted reps used. The fixed clip alone is 6 reps, so the value stays `proposed`.
 - Known numbers (ROY-670 / ROY-687, Mac mini):

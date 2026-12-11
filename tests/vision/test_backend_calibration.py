@@ -42,9 +42,9 @@ def test_repo_file_keeps_roy670_value_until_calibrated():
     data = load_backend_calibration()
     assert not validate_backend_calibration(_repo(), WHERE)
     entries = data["conf_min"]["by_backend"]
-    assert sorted(entries) == ["mediapipe", "mediapipe_heavy"]
+    assert sorted(entries) == ["mediapipe_full", "mediapipe_heavy"]  # PM：heavy、full 各一筆
     assert {k: (e["value"], e["value_status"]) for k, e in entries.items()} == {
-        "mediapipe": (0.3, "proposed"),
+        "mediapipe_full": (0.3, "proposed"),
         "mediapipe_heavy": (0.3, "proposed"),
     }
 
@@ -52,10 +52,10 @@ def test_repo_file_keeps_roy670_value_until_calibrated():
 @pytest.mark.parametrize(
     ("name", "want"),
     [
-        ("mediapipe_full", 0.3),  # 預設模型：家族那筆
-        ("mediapipe_heavy", 0.3),  # 自己那筆
-        ("mediapipe_lite", 0.3),
-        ("movenet_thunder", 0.45),  # 檔裡沒有 ⇒ 後端自己的預設
+        ("mediapipe_full", 0.3),  # 預設模型
+        ("mediapipe_heavy", 0.3),
+        ("mediapipe_lite", 0.45),  # 檔裡沒有 ⇒ 後端自己的預設
+        ("movenet_thunder", 0.45),
         ("fake_sine", 0.45),
     ],
 )
@@ -72,6 +72,10 @@ def test_heavy_can_differ_from_full(tmp_path):
     assert backend_conf_min("mediapipe_full", 0.5, path) == 0.3
 
 
+def _entry(**over) -> dict:
+    return {"value": 0.3, "value_status": "proposed", "evidence": None, **over}
+
+
 def _heavy(**over) -> dict:
     data = copy.deepcopy(_repo())
     data["conf_min"]["by_backend"]["mediapipe_heavy"].update(over)
@@ -84,13 +88,18 @@ def _heavy(**over) -> dict:
         ([], "top level must be an object"),
         ({"conf_mim": {}}, "unknown setting"),
         ({"conf_min": 0.3}, "conf_min must be an object"),
-        ({"conf_min": {"proposed_value": 0.3}}, "by_backend must be a non-empty object"),
-        ({"conf_min": {"proposed_value": 0, "by_backend": {}}}, "proposed_value must be"),
+        ({"conf_min": {}}, "by_backend must be a non-empty object"),
+        ({"conf_min": {"by_backend": []}}, "by_backend must be a non-empty object"),
+        ({"conf_min": {"by_backend": {"MediaPipe_heavy": _entry()}}}, "key must match"),
+        ({"conf_min": {"by_backend": {"mediapipe-heavy": _entry()}}}, "key must match"),
+        ({"conf_min": {"by_backend": {"mediapipe_heavy": 0.2}}}, "must be an object"),
         # PM 12/11：分母不到 20 不標 calibrated（固定測試片只有 6 下）
         (_heavy(value=0.2, value_status="calibrated", evidence="fixed clip", n=6), ">= 20"),
         (_heavy(value_status="calibrated", evidence="e"), ">= 20"),
         (_heavy(value_status="calibrated", n=24, evidence=None), "evidence is required"),
         (_heavy(value=0), "must be in (0, 1]"),
+        # 其他欄也錯時，範圍的錯一起報（不用改一次才看到下一個）
+        (_heavy(value=0, value_status="calibrated", evidence="e"), "must be in (0, 1]"),
         (_heavy(value=1.5), "must be in (0, 1]"),
         (_heavy(value="0.2"), "finite number"),
         (_heavy(value=math.inf), "finite number"),
@@ -129,7 +138,7 @@ def test_load_missing_and_broken_files(tmp_path):
 
 class _Dummy:
     def __init__(self, *a, **k):
-        pass
+        self.args = a
 
 
 @pytest.fixture
@@ -141,7 +150,9 @@ def movenet_without_model(monkeypatch):
 
 
 def test_movenet_backend_reads_its_conf_min(tmp_path, monkeypatch, movenet_without_model):
-    assert movenet.MoveNetBackend(movenet_without_model).conf_min == movenet.CONF_MIN  # 檔裡沒有
+    mn = movenet.MoveNetBackend(movenet_without_model)
+    assert mn.conf_min == movenet.CONF_MIN  # 檔裡沒有
+    assert mn.tracker.args[1].conf_min == movenet.CONF_MIN  # 人物追蹤用同一個值
     data = _repo()
     data["conf_min"]["by_backend"]["movenet_thunder"] = {
         "value": 0.25,
@@ -149,7 +160,29 @@ def test_movenet_backend_reads_its_conf_min(tmp_path, monkeypatch, movenet_witho
         "evidence": None,
     }
     monkeypatch.setattr(vcal, "BACKEND_CALIBRATION", _write(tmp_path, data))
-    assert movenet.MoveNetBackend(movenet_without_model).conf_min == 0.25
+    assert load_backend_calibration() == data  # 沒給路徑 ⇒ 跟著模組的 BACKEND_CALIBRATION
+    mn = movenet.MoveNetBackend(movenet_without_model)
+    assert (mn.conf_min, mn.tracker.args[1].conf_min) == (0.25, 0.25)
     monkeypatch.setattr(vcal, "BACKEND_CALIBRATION", _write(tmp_path, "{nope"))
-    with pytest.raises(GCError, match="invalid backend calibration file"):  # 壞檔：建後端就擋
+    monkeypatch.setattr(movenet, "MoveNetORT", _NoModel)
+    with pytest.raises(GCError, match="invalid backend calibration file"):  # 壞檔：載模型前就擋
         movenet.MoveNetBackend(movenet_without_model)
+
+
+class _NoModel:
+    def __init__(self, *a, **k):
+        raise AssertionError("model loaded before the calibration file was checked")
+
+
+def test_unreadable_file_is_a_one_line_gcerror(tmp_path, monkeypatch):
+    path = _write(tmp_path, _repo())
+
+    def denied(self, *a, **k):
+        raise PermissionError(13, "Permission denied", str(self))
+
+    monkeypatch.setattr(Path, "read_text", denied)
+    with pytest.raises(
+        GCError, match="cannot read backend calibration file .*Permission denied"
+    ) as e:
+        load_backend_calibration(path)
+    assert str(tmp_path) not in str(e.value)  # 訊息不帶主機路徑

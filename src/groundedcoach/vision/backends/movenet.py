@@ -44,12 +44,15 @@ class MoveNetBackend:
                 f"unknown GC_MOVENET_VARIANT: {variant} (known: {', '.join(MOVENET_VARIANTS)})"
             )
         base = settings.base
+        self.name = f"movenet_{variant}"
+        # 校正檔（vision/backends/calibration.json）有這個模型就用那個值，沒有就是期中的 0.3；
+        # 先讀（壞檔在載模型前就擋），人物追蹤也用同一個值
+        self.conf_min = backend_conf_min(self.name, CONF_MIN)
         onnx = dataclasses.replace(base, pose_model=variant).resolved_pose_onnx
         self.model = MoveNetORT(onnx, base)  # onnx 不存在 ⇒ GCError
-        self.tracker = PrimaryPersonTracker(self.model, TrackerConfig(), KeypointSmoother())
-        self.name = f"movenet_{variant}"
-        # 校正檔（vision/backends/calibration.json）有這個後端就用那個值，沒有就是期中的 0.3
-        self.conf_min = backend_conf_min(self.name, CONF_MIN)
+        self.tracker = PrimaryPersonTracker(
+            self.model, TrackerConfig(conf_min=self.conf_min), KeypointSmoother()
+        )
         self._meta = {
             "pose": self.name,
             "onnx": _onnx_label(onnx, base.resolved_model_dir),
