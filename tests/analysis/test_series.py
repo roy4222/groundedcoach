@@ -348,6 +348,31 @@ def test_up_then_down_exercise_peak_is_the_maximum():
     assert names["descent"]["t_end"] == pytest.approx(1.0 + 2.0 * 55 / 80, abs=1 / FPS)
 
 
+def test_shoulder_press_through_the_core_starts_with_ascent(tmp_path):
+    """真的肩推外掛（ROY-613，up_then_down、CONCENTRIC increasing）走分析核心：
+    肘角 90° 推到 170°（1.0 秒）再放回 90°（2.0 秒）⇒ 第一段 ascent，頂點在 170°。"""
+    lo, hi = 90.0, 170.0
+    n_up, n_down = round(1.0 * FPS), round(2.0 * FPS)
+    angles, starts = [lo] * round(FPS), []
+    for _ in range(2):
+        starts.append(len(angles) / FPS)
+        angles += [lo + (hi - lo) * k / n_up for k in range(n_up)]
+        angles += [hi - (hi - lo) * j / n_down for j in range(n_down)]
+        angles += [lo] * round(0.5 * FPS)
+    angles += [lo] * round(FPS)
+    res, data = run_series(tmp_path, angles, exercise="shoulder_press")
+    assert len(data["reps"]) == len(res.session["reps"]) == 2
+    for rep, s0 in zip(data["reps"], starts, strict=True):
+        assert [p["name"] for p in rep["phases"]] == list(PHASES_CONCENTRIC_FIRST)
+        assert abs(rep["t_peak"] - (s0 + 1.0)) <= 1 / FPS
+        assert rep["key_times"]["top"] == rep["t_peak"]
+        assert rep["key_times"]["bottom"] == rep["t_start"]
+    meta = data["angle_meta"]  # 外掛沒寫 ANGLES_META：計次角度左右＋軀幹傾角，說明是 null
+    assert [a["key"] for a in meta] == ["elbow_angle_left", "elbow_angle_right", "trunk_tilt"]
+    assert data["track"]["available"] is True
+    assert contracts.validate("series", data) == [] and refine_problems(data) == []
+
+
 def test_phases_with_missing_values_stay_inside_the_rep():
     times = [i / FPS for i in range(60)]
     vals = [None if 20 <= i < 30 else 70 + abs(30 - i) * 3.0 for i in range(60)]
