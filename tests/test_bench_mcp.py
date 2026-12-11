@@ -1,0 +1,280 @@
+"""X7a 量測腳本（scripts/bench_mcp.py）與小 server（experiments/X7a_mcp_parallel/bench_server.py）。
+
+只用本機：跨機器那兩組（proxy、direct）用本機另一個程序的小 server 當「別台」，驗的是程式路徑，
+不是跨機器的數字。工作量都很小（幾毫秒），只驗結構與方向，不驗絕對時間。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import importlib.util
+import json
+import os
+import secrets
+import socket
+import subprocess
+import sys
+import textwrap
+import time
+from pathlib import Path
+
+import pytest
+from fastmcp import Client
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = ROOT / "scripts" / "bench_mcp.py"
+SERVER = ROOT / "experiments" / "X7a_mcp_parallel" / "bench_server.py"
+
+
+def _load(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+bench_mcp = _load("_x7a_bench_mcp", SCRIPT)
+bench_server = _load("_x7a_bench_server", SERVER)
+
+SMALL = ["--wait-ms", "5", "--cpu-ms", "5", "--calls", "2", "--pipeline-jobs", "0"]
+
+
+@pytest.fixture(autouse=True)
+def _isolated(tmp_path, monkeypatch):
+    monkeypatch.setenv("GC_RUNS_DIR", str(tmp_path / "runs"))
+    monkeypatch.delenv("GC_BENCH_REMOTE", raising=False)
+    monkeypatch.delenv("GC_BENCH_TOKEN", raising=False)
+    monkeypatch.delenv("GC_JUDGE_PROVIDER", raising=False)
+
+
+# ---- 統計與交錯 -----------------------------------------------------------------------
+
+
+def test_percentile_matches_linear_interpolation():
+    xs = [float(x) for x in range(1, 21)]  # 1..20
+    assert bench_mcp.percentile(xs, 50) == pytest.approx(10.5)
+    assert bench_mcp.percentile(xs, 95) == pytest.approx(19.05)
+    assert bench_mcp.percentile([7.0], 95) == 7.0
+    d = bench_mcp.describe([3.0, 1.0, 2.0])
+    assert (d["n"], d["p50_ms"], d["min_ms"], d["max_ms"]) == (3, 2.0, 1.0, 3.0)
+
+
+def test_modes_alternate_each_round():
+    assert bench_mcp.mode_order(0) == ("sequential", "parallel")
+    assert bench_mcp.mode_order(1) == ("parallel", "sequential")
+    assert bench_mcp.mode_order(2) == ("sequential", "parallel")
+
+
+# ---- 小 server ------------------------------------------------------------------------
+
+
+def test_cpu_tool_does_fixed_work_not_fixed_time():
+    """同時呼叫時每次做的圈數一樣：不是「忙到時間到」，平行才不會假的變快。"""
+
+    async def go():
+        async with Client(bench_server.server) as c:
+            results = await asyncio.gather(*(c.call_tool("cpu", {"ms": 5}) for _ in range(3)))
+            return [r.structured_content for r in results]
+
+    out = asyncio.run(go())
+    iters = {r["iters"] for r in out}
+    assert iters == {int(5 * bench_server.ITERS_PER_MS)}
+    assert all(r["ms"] > 0 for r in out)
+
+
+def test_wait_tool_sleeps_without_blocking():
+    async def go():
+        async with Client(bench_server.server) as c:
+            t0 = time.perf_counter()
+            await asyncio.gather(*(c.call_tool("wait", {"ms": 50}) for _ in range(4)))
+            return (time.perf_counter() - t0) * 1000
+
+    assert asyncio.run(go()) < 4 * 50  # 4 個 50 毫秒同時等，不會等滿 200
+
+
+@pytest.mark.parametrize(
+    ("argv", "env_token", "message"),
+    [
+        (["--host", "0.0.0.0"], "x" * 32, "只聽本機"),
+        ([], "", "GC_BENCH_TOKEN"),
+        ([], "short", "GC_BENCH_TOKEN"),
+    ],
+)
+def test_standalone_server_refuses(argv, env_token, message, monkeypatch, capsys):
+    monkeypatch.setenv("GC_BENCH_TOKEN", env_token)
+    assert bench_server.main(argv) == 2
+    assert message in capsys.readouterr().err
+
+
+# ---- 表一：本機兩組 ---------------------------------------------------------------------
+
+
+def test_cli_measures_local_targets_and_marks_remote_not_measured(tmp_path, capsys):
+    out = tmp_path / "x7a.json"
+    rc = bench_mcp.main(["--rounds", "2", *SMALL, "--out", str(out)])
+    assert rc == 0
+    result = json.loads(out.read_text())
+    rows = result["table1"]
+    measured = [r for r in rows if "not_measured" not in r]
+    assert {(r["target"], r["tool"], r["mode"]) for r in measured} == {
+        (t, tool, mode)
+        for t in ("inproc", "http")
+        for tool in ("wait", "cpu")
+        for mode in ("sequential", "parallel")
+    }
+    assert all(r["n"] == 2 for r in measured)  # 暖機那一輪不算
+    skipped = {r["target"]: r["not_measured"] for r in rows if "not_measured" in r}
+    assert set(skipped) == {"proxy", "direct"} and "--remote" in skipped["proxy"]
+
+    samples = result["raw"]["table1_samples"]
+    assert {s["round"] for s in samples if s["warmup"]} == {0}
+    # 每一輪依序與平行都有，先後交錯
+    firsts = {}
+    for s in samples:
+        firsts.setdefault((s["round"], s["target"], s["tool"]), s["mode"])
+    assert firsts[(0, "inproc", "wait")] == "sequential"
+    assert firsts[(1, "inproc", "wait")] == "parallel"
+    assert all(len(s["call_ms"]) == 2 for s in samples)
+
+    env = result["env"]
+    assert env["fastmcp"] and env["mcp"] and env["commit"] and env["remote_given"] is False
+    assert result["table2"] == {"not_measured": "--pipeline-jobs 0"}
+
+    printed = capsys.readouterr().out
+    assert "| inproc | wait | parallel | 2 |" in printed
+    assert "| proxy | — | — | 0 | not measured |" in printed
+
+
+def test_bad_targets_is_usage_error(capsys):
+    assert bench_mcp.main(["--targets", "inproc,nope"]) == 2
+    assert "--targets" in capsys.readouterr().err
+
+
+def test_remote_without_token_is_usage_error(capsys):
+    rc = bench_mcp.main(["--targets", "direct", "--remote", "http://127.0.0.1:9/mcp", *SMALL])
+    assert rc == 2
+    assert "GC_BENCH_TOKEN" in capsys.readouterr().err
+
+
+# ---- 表一：proxy 與 direct（本機另一個程序當別台） -----------------------------------------
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture
+def remote_server(tmp_path):
+    """本機另一個程序跑小 server（要 token）；只停自己開的 PID。"""
+    port = _free_port()
+    token = secrets.token_urlsafe(24)
+    log = tmp_path / "bench_server.log"
+    with log.open("wb") as fh:
+        proc = subprocess.Popen(
+            [sys.executable, str(SERVER), "--port", str(port), "--max-seconds", "120"],
+            env={**os.environ, "GC_BENCH_TOKEN": token},
+            stdin=subprocess.DEVNULL,
+            stdout=fh,
+            stderr=subprocess.STDOUT,
+        )
+    url = f"http://127.0.0.1:{port}/mcp"
+    try:
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            assert proc.poll() is None, log.read_text()
+            with socket.socket() as s:
+                if s.connect_ex(("127.0.0.1", port)) == 0:
+                    break
+            time.sleep(0.1)
+        yield url, token
+    finally:
+        proc.terminate()
+        proc.wait(timeout=10)
+
+
+def test_remote_server_rejects_missing_token(remote_server):
+    url, _ = remote_server
+
+    async def go():
+        async with Client(url) as c:
+            await c.list_tools()
+
+    with pytest.raises(Exception):  # noqa: B017 — 401 在 fastmcp 包成哪種例外不重要
+        asyncio.run(go())
+
+
+def test_proxy_and_direct_targets(remote_server, tmp_path, monkeypatch):
+    url, token = remote_server
+    monkeypatch.setenv("GC_BENCH_TOKEN", token)
+    out = tmp_path / "x7a.json"
+    argv = ["--rounds", "1", "--targets", "proxy,direct", "--remote", url, *SMALL]
+    assert bench_mcp.main([*argv, "--out", str(out)]) == 0
+    text = out.read_text()
+    result = json.loads(text)
+    measured = {(r["target"], r["tool"], r["mode"]) for r in result["table1"]}
+    assert ("proxy", "wait", "parallel") in measured
+    assert ("direct", "cpu", "sequential") in measured
+    assert result["env"]["remote_given"] is True
+    assert token not in text and url not in text  # token 與網址都不進 JSON
+
+
+# ---- 表二：流程（假站） -----------------------------------------------------------------
+
+STATION = """\
+from groundedcoach.agents import Station
+
+
+class _S(Station):
+    name = "{name}"
+    display_name = "{name}"
+
+    async def run(self, ctx):
+        await ctx.mcp.call_tool("bench_wait", {{"ms": 60}}, timeout=10)
+
+
+station = _S()
+"""
+
+
+def test_pipeline_runs_both_modes_and_reports_station_ms(tmp_path):
+    stations = tmp_path / "stations"
+    stations.mkdir()
+    for name in ("alpha", "beta"):  # 同一段號：parallel 時一起跑
+        (stations / f"10_{name}.py").write_text(textwrap.dedent(STATION.format(name=name)))
+    servers = tmp_path / "servers"
+    servers.mkdir()
+    (servers / "bench.py").write_text(SERVER.read_text())
+    opts = bench_mcp.Options(
+        rounds=1,
+        targets=("inproc",),
+        calls=2,
+        wait_ms=5,
+        cpu_ms=5,
+        pipeline_jobs=2,
+        stations_dir=stations,
+        pipeline_servers_dir=servers,
+    )
+    result = asyncio.run(bench_mcp.bench(opts))
+    t2 = result["table2"]
+    assert t2["judge"].startswith("FAKE")
+    rows = {r["mode"]: r for r in t2["rows"]}
+    assert rows["sequential"]["jobs_ok"] == rows["sequential"]["jobs"] == 2
+    assert rows["parallel"]["jobs_ok"] == rows["parallel"]["jobs"] == 2
+    assert set(rows["parallel"]["stations"]) == {"alpha", "beta"}
+    assert rows["parallel"]["wall"]["p50_ms"] < rows["sequential"]["wall"]["p50_ms"]
+    jobs = result["raw"]["table2_jobs"]
+    assert len(jobs) == 2 * 3 and sum(j["warmup"] for j in jobs) == 2
+    assert "| parallel | 2/2 |" in bench_mcp.format_table2(t2)
+
+
+def test_pipeline_without_stations_is_not_measured(tmp_path):
+    empty = tmp_path / "none"
+    empty.mkdir()
+    opts = bench_mcp.Options(
+        rounds=1, targets=("inproc",), calls=2, wait_ms=5, cpu_ms=5, stations_dir=empty
+    )
+    result = asyncio.run(bench_mcp.bench(opts))
+    assert "ROY-633" in result["table2"]["not_measured"]
