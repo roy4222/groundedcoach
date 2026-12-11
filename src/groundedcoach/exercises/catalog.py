@@ -5,9 +5,11 @@
 
     load(exercise_id, exercises_dir=None) -> dict | None
         沒有 catalog.json 回 None。檔案壞了丟 GCError，訊息只帶 `<id>/catalog.json`，不帶主機路徑。
-    entries(exercises_dir=None) -> list[dict]
+    entries(exercises_dir=None, contracts_dir=None) -> list[dict]
         D2c 的 list_exercises()（有 rules.json 的資料夾）每個一筆；沒有 catalog.json 的
         標成 coming_soon，名稱用動作 id，其他鍵照合約填 null 或空陣列。
+        每一筆都用合約 C1c 的 catalog schema 驗；不合約丟 GCError，訊息指出是哪個動作、
+        哪個欄位（前端整包用 Zod 驗，一筆不合約首頁就整個沒有動作，所以後端先擋下來）。
 
 `exercises_dir` 沒給時用 `GC_EXERCISES_DIR`（預設是這個資料夾），和 D2c 一樣。
 """
@@ -19,11 +21,13 @@ import re
 from pathlib import Path
 from typing import Any
 
+from groundedcoach import contracts
 from groundedcoach.config import load_settings
 from groundedcoach.errors import GCError
 from groundedcoach.exercises import list_exercises
 
 CATALOG_FILE = "catalog.json"
+SCHEMA = "catalog"  # 合約 C1c：{"exercises": [一筆, ...]}
 _ID_RE = re.compile(r"[A-Za-z0-9_-]+")  # 單一資料夾名，同 D2c 的 load_plugin
 
 
@@ -65,6 +69,26 @@ def coming_soon(exercise_id: str) -> dict[str, Any]:
     }
 
 
-def entries(exercises_dir: Path | None = None) -> list[dict[str, Any]]:
+def check(entry: dict[str, Any], label: str, contracts_dir: Path | None = None) -> None:
+    """一筆目錄不合約 ⇒ GCError（`<label>: <JSON 路徑>: <原因>`）。合約匯出檔找不到時是
+    contracts.SchemaNotFound（訊息帶主機路徑，呼叫端不要原樣回給 client）。"""
+    problems = contracts.validate(SCHEMA, {"exercises": [entry]}, contracts_dir=contracts_dir)
+    if problems:
+        where = problems[0].replace("$.exercises[0]", "$", 1)
+        raise GCError(f"{label}: does not match the catalog contract: {where}")
+
+
+def entries(
+    exercises_dir: Path | None = None, contracts_dir: Path | None = None
+) -> list[dict[str, Any]]:
     folder = _dir(exercises_dir)
-    return [load(i, folder) or coming_soon(i) for i in list_exercises(folder)]
+    out = []
+    for exercise_id in list_exercises(folder):
+        entry = load(exercise_id, folder)
+        if entry is None:
+            entry, label = coming_soon(exercise_id), f"exercise folder {exercise_id!r}"
+        else:
+            label = f"{exercise_id}/{CATALOG_FILE}"
+        check(entry, label, contracts_dir)
+        out.append(entry)
+    return out

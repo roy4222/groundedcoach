@@ -156,6 +156,28 @@ def test_broken_catalog_fails_loudly_without_host_path(live, ex_dir):
     assert str(ex_dir) not in err["message"]
 
 
+def test_catalog_not_matching_the_contract_is_500_naming_the_field(live, ex_dir):
+    """catalog.json 缺鍵：回 500 指出哪個檔、哪個欄位，不回一筆前端 Zod 會整包拒收的資料。"""
+    _add_exercise(ex_dir, "half_catalog", {"status": "available"})
+    r = httpx.get(live.url + "/api/exercises", timeout=10)
+    assert r.status_code == 500, r.text
+    message = r.json()["error"]["message"]
+    assert message.startswith("half_catalog/catalog.json: does not match the catalog contract: $")
+    assert "is a required property" in message
+    assert str(ex_dir) not in message
+
+
+def test_folder_name_that_is_not_a_contract_id_is_500(live, ex_dir):
+    """資料夾名不合合約的 id（小寫、數字、底線）：沒有 catalog.json 也一樣擋下。"""
+    _add_exercise(ex_dir, "Squat-v2")
+    r = httpx.get(live.url + "/api/exercises", timeout=10)
+    assert r.status_code == 500, r.text
+    message = r.json()["error"]["message"]
+    assert message.startswith(
+        "exercise folder 'Squat-v2': does not match the catalog contract: $.id"
+    )
+
+
 # ---- standards：經主 MCP ----------------------------------------------------------------
 
 
@@ -233,6 +255,33 @@ def test_api_and_main_mcp_must_read_the_same_folder(ex_dir, tmp_path, monkeypatc
     assert "differs from GC_EXERCISES_DIR" in r.json()["error"]["message"]
 
 
+def _standards_with_servers_dir(ex_dir: Path, tmp_path: Path, monkeypatch, servers: Path):
+    monkeypatch.setenv("GC_EXERCISES_DIR", str(ex_dir))
+    monkeypatch.setenv("GC_RUNS_DIR", str(tmp_path / "runs"))
+    monkeypatch.setenv("GC_MCP_SERVERS_DIR", str(servers))
+    monkeypatch.delenv("GC_MCP_STUBS", raising=False)  # 預設 on：缺的元件由 D1c 假站頂著
+    with LiveServer(create_app(_settings(tmp_path / "runs", ex_dir))) as srv:
+        return httpx.get(srv.url + "/api/exercises/bicep_curl/standards", timeout=30)
+
+
+def test_main_mcp_that_cannot_start_is_500_without_host_path(ex_dir, tmp_path, monkeypatch):
+    missing = tmp_path / "no_such_servers"
+    r = _standards_with_servers_dir(ex_dir, tmp_path, monkeypatch, missing)
+    assert r.status_code == 500, r.text
+    message = r.json()["error"]["message"]
+    assert message == "standards unavailable: main MCP failed to start (see server log)"
+    assert str(tmp_path) not in r.text
+
+
+def test_standards_served_only_by_the_stub_is_500(ex_dir, tmp_path, monkeypatch):
+    """沒掛真的 standards 子 server 時，D1c 假站會回合約範例的規則；端點不能把它當真的回 200。"""
+    servers = tmp_path / "servers"
+    servers.mkdir()
+    r = _standards_with_servers_dir(ex_dir, tmp_path, monkeypatch, servers)
+    assert r.status_code == 500, r.text
+    assert "standards sub-server is not mounted" in r.json()["error"]["message"]
+
+
 # ---- 已知會被擋 ------------------------------------------------------------------------
 
 
@@ -287,13 +336,30 @@ def test_unknown_exercise_is_404(live, mcp_reads):
     ],
 )
 def test_path_traversal_is_404_and_reads_nothing(live, ex_dir, mcp_reads, file_reads, raw_id):
-    """驗收 4：id 含 ../ → 404，而且沒有經 MCP 讀規則、沒有開任何 json 檔。"""
-    url = httpx.URL(live.url).copy_with(raw_path=f"/api/exercises/{raw_id}/standards".encode())
-    with httpx.Client() as client:
-        r = client.send(httpx.Request("GET", url))
-    _assert_not_found(r)
+    """驗收 4：id 含 ../ → 404，而且沒有經 MCP 讀規則、沒有開任何 json 檔。
+
+    含 %2F 的在路由就對不到（Starlette 用解碼後的路徑比對）；單一段的由下一條測端點自己的擋法。
+    """
+    _assert_not_found(_get_raw(live.url, raw_id))
     assert mcp_reads == []
     assert [p for p in file_reads if p.endswith(".json") or "passwd" in p] == []
+
+
+@pytest.mark.parametrize(
+    "raw_id", ["%2e%2e", "%2e", "bicep_curl%2e%2e", "%2e%2e%5C", ".bicep_curl"]
+)
+def test_single_segment_ids_not_in_the_list_are_404_from_the_endpoint(live, mcp_reads, raw_id):
+    """路由對得到、但不在動作清單裡的 id：由端點回 404（不是路由的 404），沒有經 MCP。"""
+    r = _get_raw(live.url, raw_id)
+    _assert_not_found(r)
+    assert r.json()["error"]["message"] == "exercise not found"
+    assert mcp_reads == []
+
+
+def _get_raw(base_url: str, raw_id: str) -> httpx.Response:
+    url = httpx.URL(base_url).copy_with(raw_path=f"/api/exercises/{raw_id}/standards".encode())
+    with httpx.Client() as client:
+        return client.send(httpx.Request("GET", url))
 
 
 # ---- 真的程序：python -m groundedcoach.api ------------------------------------------------
