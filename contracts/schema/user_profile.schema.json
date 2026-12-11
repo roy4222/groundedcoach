@@ -70,7 +70,7 @@
           "anyOf": [
             {
               "type": "number",
-              "exclusiveMinimum": 0,
+              "minimum": 50,
               "maximum": 250
             },
             {
@@ -224,7 +224,7 @@
           "anyOf": [
             {
               "type": "number",
-              "exclusiveMinimum": 0,
+              "minimum": 50,
               "maximum": 250
             },
             {
