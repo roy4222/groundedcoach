@@ -41,8 +41,8 @@ MCP_CALL_KEYS = ("kind", "name", "ok")
 TIMEOUT_MESSAGE = "station timed out"
 INTERRUPTED = {"code": "interrupted", "message": "server restarted while the job was running"}
 NO_REPORT = {"code": "no_report", "message": "pipeline finished without a report"}
-# done 時還沒收到 end 的站（end 事件被拒寫之類）：記 failed，合約不准 done 時有 running／pending
-STAGE_NO_END = {"code": "internal", "message": "stage did not report its end"}
+# 收尾時還沒收到 end 的站（end 事件被拒寫之類）：記 failed，合約不准 done 時有 running／pending
+STAGE_NO_END = {"code": "internal", "message": "step ended without an end event"}
 
 
 def now_iso() -> str:
@@ -366,9 +366,13 @@ class JobStore:
                 state, error = "failed", dict(NO_REPORT)
             # Q3(d)：job 結束時不能還有 running／pending 的站（done、failed 都一樣）。
             # 先收站再寫 trace，報告的 trace.stages 才和步驟清單一致。
-            _close_open_stages(
-                status["stages"], error if state == "failed" else dict(STAGE_NO_END), end_ts
-            )
+            stage_error = (error if state == "failed" else None) or dict(STAGE_NO_END)
+            for st in _close_open_stages(status["stages"], stage_error, end_ts):
+                # 替收掉的站補一則 end：事件流照樣每站 start、end 各一則，照事件畫的前端不會一直轉
+                ev = make_event(job_id, st["id"], st["name"]["en"], "end", "failed",
+                                ms=st["ms"], error=st["error"])  # fmt: skip
+                ev["ts"] = end_ts
+                self.on_event(job_id, ev)
             if state == "done":
                 sid = req["session_id"]
                 trace = {
@@ -432,13 +436,17 @@ class JobStore:
         return fixed
 
 
-def _close_open_stages(stages: list[dict], error: dict | None, end_ts: str) -> None:
+def _close_open_stages(stages: list[dict], error: dict, end_ts: str) -> list[dict]:
+    """還在 pending／running 的站改成 failed（合約：failed 的站要有 started_at、ms、error）；回收掉的站。"""
+    closed = []
     for st in stages:
         if st["state"] in ("pending", "running"):
-            st["state"] = "failed"  # 合約：failed 的站要有 started_at、ms、error
+            st["state"] = "failed"
             st["started_at"] = st["started_at"] or end_ts
             st["ms"] = ms_between(st["started_at"], end_ts)
-            st["error"] = error
+            st["error"] = dict(error)
+            closed.append(st)
+    return closed
 
 
 def _write_json(path: Path, obj: Any) -> None:
