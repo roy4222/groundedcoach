@@ -62,10 +62,14 @@ def test_body_sway_curl_gets_one_to_three_timely_cues():
     assert 1 <= len(cues) <= 3
     assert [c["rule_id"] for c in cues] == ["trunk_swing"]
     cue = cues[0]
-    assert cue["rep"] == 4 and cue["evidence"]["reps"] == [3, 4]  # 連續第二下才報
-    ev = cue["evidence"]
-    assert ev["feature"] == "trunk_swing_deg" and ev["op"] == ">" and ev["threshold"] == 10
-    assert ev["value"] > 10
+    assert cue["rep"] == 4 and cue["reps"] == [3, 4]  # 連續第二下才報
+    assert (cue["feature"], cue["op"], cue["threshold"], cue["unit"]) == (
+        "trunk_swing_deg",
+        ">",
+        10,
+        "deg",
+    )
+    assert cue["value"] > 10
     t_end = reps[cue["rep"]]["t_end"]
     assert 0 <= cue["t_emit"] - t_end <= s.max_lag_sec
     sup = {(x["rule_id"], x["reason"]) for x in eng.suppressed()}

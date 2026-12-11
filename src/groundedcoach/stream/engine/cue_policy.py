@@ -1,6 +1,7 @@
 """D14b 即時提示：只報重大錯誤；同一條連續 N 下才報，一組最多 M 則；每則帶規則編號與數值。
 
-插槽（D14a，ROY-627）：每一下結束時 `on_rep(row) -> list[dict]`，回傳的每一則是一個 `cue` 事件；
+插槽（D14a，ROY-627；PM 12/11 定案）：每一下結束時 `on_rep(row, now=偵測時間) -> list[dict]`，
+回傳的每一則是 `cue` 事件的內容（欄位名照 C1f；`seq`、`t`、`set`、`timing` 由引擎補）；
 一組結束時 `on_set_end()` 回 `{"cues_suppressed": [...]}`，併進 `set_end` 事件（事後報告可以補講）。
 每組建一個 `make_cue_policy(exercise, rules_doc=<gc://standards/rules/{exercise} 的內容>)`；
 模組層級的 `on_rep`／`on_set_end` 給只呼叫 `cue_policy.on_rep(row)` 的引擎用（即時一次只有一場）。
@@ -12,7 +13,8 @@
 - 視角、可見度沿用每下資料的判定（row 的 view、rule_checks 的 unobservable；沒有 rule_checks
   時看 visible_joints），這裡不重算。
 - 連續：上一下（算進次數的）也通過前四關觸發同一條；中間斷一下就從 1 算（Boss 12/10）。
-- 沒有量到的數值不說（no_value）；偵測太晚、now − t_end 超過 max_lag_sec 也不說（stale）。
+- 沒有量到的數值、或數值沒越過門檻、或不知道單位，不說（no_value）；偵測太晚、
+  now − t_end 超過 max_lag_sec 也不說（stale）。
   這兩種不佔名額，連續中的下一下再試。
 - 提示文字是規則檔的中英訊息原文，不經 LLM。
 """
@@ -33,6 +35,9 @@ from groundedcoach.errors import GCError
 from groundedcoach.standards.loader import load_standards
 
 DEFAULTS_PATH = Path(__file__).with_name("cue_defaults.json")
+# C1f（contracts/src/live.ts）寫死的：reps 至少 2 個（CUE_MIN_STREAK）、一組最多 3 則（MAX_CUES_PER_SET）
+CONTRACT_MIN_STREAK = 2
+CONTRACT_MAX_CUES = 3
 _ENV = {
     "max_cues_per_set": "GC_LIVE_MAX_CUES_PER_SET",
     "min_hits": "GC_LIVE_CUE_MIN_HITS",
@@ -47,10 +52,16 @@ class CueSettings:
     max_lag_sec: float = 1.5  # 一下結束後幾秒內還來得及說
 
     def __post_init__(self) -> None:
-        for name in ("max_cues_per_set", "min_hits"):
+        bounds = {
+            "max_cues_per_set": (1, CONTRACT_MAX_CUES),
+            "min_hits": (CONTRACT_MIN_STREAK, None),
+        }
+        for name, (lo, hi) in bounds.items():
             v = getattr(self, name)
-            if isinstance(v, bool) or not isinstance(v, int) or v < 1:
-                raise GCError(f"{_ENV[name]} must be an integer >= 1, got {v!r}")
+            ok = isinstance(v, int) and not isinstance(v, bool) and lo <= v <= (hi or v)
+            if not ok:
+                span = f"{lo}..{hi}" if hi else f">= {lo}"
+                raise GCError(f"{_ENV[name]} must be an integer {span} (C1f contract), got {v!r}")
         if not (math.isfinite(self.max_lag_sec) and self.max_lag_sec > 0):
             raise GCError(f"{_ENV['max_lag_sec']} must be > 0 seconds, got {self.max_lag_sec!r}")
 
@@ -74,13 +85,17 @@ def load_cue_settings(env: Mapping[str, str] | None = None) -> CueSettings:
     )
 
 
+def _defaults() -> dict:
+    return json.loads(DEFAULTS_PATH.read_text(encoding="utf-8"))
+
+
 def major_rules(exercise: str, rules_doc: dict) -> tuple[str, ...]:
     """重大規則的編號，照標準裡的順序（同一下有多條到門檻時，排前面的先報）。"""
     rules = rules_doc["rules"]
     sev = {r["rule_id"]: r.get("severity", r.get("extra", {}).get("severity")) for r in rules}
     if any(v is not None for v in sev.values()):
         return tuple(rid for rid, v in sev.items() if v == "major")
-    listed = json.loads(DEFAULTS_PATH.read_text(encoding="utf-8"))["major"].get(exercise, [])
+    listed = _defaults()["major"].get(exercise, [])
     return tuple(rid for rid in sev if rid in listed)
 
 
@@ -103,13 +118,22 @@ def _value(row: dict, feature: str):
 class CuePolicy:
     """一組的提示狀態；`on_set_end()` 之後從頭算。"""
 
-    def __init__(self, exercise: str, rules_doc: dict, *, settings: CueSettings | None = None):
+    def __init__(
+        self,
+        exercise: str,
+        rules_doc: dict,
+        *,
+        settings: CueSettings | None = None,
+        units: Mapping[str, str] | None = None,
+    ):
+        """units：特徵名 → C1f 的 Unit；沒給用 cue_defaults.json 的 units 表。"""
         if rules_doc.get("exercise", exercise) != exercise:
             raise GCError(f"rules_doc is for {rules_doc['exercise']!r}, not {exercise!r}")
         self.exercise = exercise
         self.settings = settings or load_cue_settings()
         self.rules = {r["rule_id"]: r for r in rules_doc["rules"]}
         self.major = major_rules(exercise, rules_doc)
+        self.units = dict(_defaults()["units"] if units is None else units)
         self._reset()
 
     def _reset(self) -> None:
@@ -140,7 +164,10 @@ class CuePolicy:
         return None
 
     def _evidence(self, rule: dict, row: dict, check: dict | None) -> dict | None:
-        """觸發的那個條件：特徵、量到的值、比較、門檻。找不到數值回 None。"""
+        """觸發的那個條件（C1f 的 feature、op、threshold、value、unit）。
+
+        缺數值、數值沒越過門檻（C1f 要求規則真的觸發）、或不知道單位，回 None。
+        """
         alts = [(a["feature"], a["op"], a["value"]) for a in rule.get("extra", {}).get("or", [])]
         cond = None
         if check is not None and check["status"] == "flagged":
@@ -156,10 +183,13 @@ class CuePolicy:
                 if _num(v) and OPS[o](v, t):
                     cond = (f, o, t, v)
                     break
-        if cond is None or not _num(cond[3]):
+        if cond is None or not _num(cond[3]) or not OPS[cond[1]](cond[3], cond[2]):
             return None
         f, o, t, v = cond
-        return {"feature": f, "value": v, "op": o, "threshold": t, "source": rule["source"]["url"]}
+        unit = self.units.get(f)
+        if unit is None:
+            return None
+        return {"feature": f, "op": o, "threshold": t, "value": v, "unit": unit}
 
     def on_rep(self, row: Any, *, now: float | None = None) -> list[dict]:
         """一下結束：回這一下要送的 cue 事件（多半是空的）。
@@ -202,19 +232,21 @@ class CuePolicy:
                 reason = "stale"
             else:
                 self._cued.add(rid)
-                cues.append(self._cue(rule, rep, {**ev, "reps": list(streak[rid])}))
+                cues.append(self._cue(rule, rep, list(streak[rid]), ev))
                 continue
             self._suppress(rid, reason, rep)
         return cues
 
-    def _cue(self, rule: dict, rep: int, evidence: dict) -> dict:
+    def _cue(self, rule: dict, rep: int, reps: list[int], ev: dict) -> dict:
+        """C1f 的 cue 欄位（引擎補 seq、t、set、timing），加上 PM 12/11 同意的 rep、n_in_set。"""
         msg = rule["message"]
         return {
             "type": "cue",
+            "reps": reps,
             "severity": "major",
             "rule_id": rule["rule_id"],
+            **ev,
             "text": {"en": msg["en"], "zh": msg["zh"]},
-            "evidence": evidence,
             "rep": rep,
             "n_in_set": len(self._cued),
         }

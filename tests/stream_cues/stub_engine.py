@@ -1,7 +1,7 @@
 """D14a 即時引擎的替身：ROY-627 合併前，照它票面的插槽約定跑 D14b 的提示策略。
 
-約定（ROY-627 工程細節）：每一下結束時呼叫 `on_rep(row) -> list[dict]`，回傳的每一則原樣當 `cue`
-事件送出；一組結束時 `set_end` 事件併上 `on_set_end()` 的內容（`cues_suppressed`）。
+約定（ROY-627 工程細節＋PM 12/11 定案）：每一下結束時呼叫 `on_rep(row, now=偵測時間)`，回傳的每一則
+當 `cue` 事件送出；每組結束時 `set_end` 事件併上 `on_set_end()` 的內容（`cues_suppressed`），提示狀態歸零。
 `run_frames` 走真的計次狀態機與每下資料（`RepCounter`、`build_rep_row`），不是寫死的事件清單。
 D14a 合併後，整合測試改接真引擎，這個替身刪掉。
 """

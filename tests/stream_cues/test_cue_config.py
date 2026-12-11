@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from groundedcoach.config import EXERCISES_DIR
+from groundedcoach.config import EXERCISES_DIR, REPO_ROOT
 from groundedcoach.errors import GCError
 from groundedcoach.standards.loader import list_exercises, load_standards
 from groundedcoach.stream.engine import cue_policy
@@ -37,8 +37,9 @@ def test_settings_from_env():
     "name,raw",
     [
         ("GC_LIVE_MAX_CUES_PER_SET", "0"),
+        ("GC_LIVE_MAX_CUES_PER_SET", "4"),  # C1f：一組最多 3 則
         ("GC_LIVE_MAX_CUES_PER_SET", "2.5"),
-        ("GC_LIVE_CUE_MIN_HITS", "0"),
+        ("GC_LIVE_CUE_MIN_HITS", "1"),  # C1f：reps 至少 2 個
         ("GC_LIVE_CUE_MIN_HITS", "two"),
         ("GC_LIVE_CUE_MAX_LAG_SEC", "-1"),
         ("GC_LIVE_CUE_MAX_LAG_SEC", "inf"),
@@ -84,6 +85,20 @@ def test_cue_defaults_only_cites_existing_rule_ids():
         assert set(ids) <= rule_ids, (exercise, set(ids) - rule_ids)
 
 
+def test_cue_defaults_units_cover_major_rule_features():
+    """重大規則用到的特徵（含 or 條件）都要有單位，而且是 C1 合約的 Unit；不然提示送不出去。"""
+    schema = json.loads((REPO_ROOT / "contracts/schema/session.schema.json").read_text("utf-8"))
+    meta = schema["$defs"]["Session"]["properties"]["metrics_meta"]["items"]
+    contract_units = set(meta["properties"]["unit"]["enum"])
+    data = json.loads(DEFAULTS_PATH.read_text(encoding="utf-8"))
+    assert set(data["units"].values()) <= contract_units
+    for exercise, ids in data["major"].items():
+        for r in load_standards(exercise, EXERCISES_DIR).rules:
+            if r.rule_id in ids:
+                feats = [r.feature, *(a["feature"] for a in r.extra.get("or", []))]
+                assert all(f in data["units"] for f in feats), (exercise, r.rule_id, feats)
+
+
 def test_policy_reads_env_when_settings_not_given(monkeypatch):
     monkeypatch.setenv("GC_LIVE_MAX_CUES_PER_SET", "1")
     assert CuePolicy("toy", toy_rules_doc()).settings.max_cues_per_set == 1
@@ -101,7 +116,7 @@ def test_module_level_slot_for_d14a(monkeypatch):
     out = [cue_policy.on_rep(r) for r in rows]
     assert [len(o) for o in out] == [0, 1, 0]
     assert out[1][0]["rule_id"] == "trunk_swing"
-    assert out[1][0]["evidence"]["threshold"] == 10
+    assert (out[1][0]["threshold"], out[1][0]["value"], out[1][0]["unit"]) == (10, 14.2, "deg")
     assert cue_policy.on_set_end() == {
         "cues_suppressed": [{"rule_id": "trunk_swing", "reason": "duplicate", "reps": [3]}]
     }

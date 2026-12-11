@@ -1,6 +1,11 @@
 {
-  "_doc": "D14b（ROY-621）：標準（gc://standards/rules/{exercise}）還沒有 severity 欄時，每個動作哪幾條規則算重大。只放規則編號；門檻、訊息、出處都在規則檔。沒列的動作＝沒有重大規則，即時不提示。",
+  "_doc": "D14b（ROY-621）：標準（gc://standards/rules/{exercise}）還沒有 severity 欄與單位時的預設。major：每個動作哪幾條規則算重大，只放規則編號（門檻、訊息、出處都在規則檔）；沒列的動作＝沒有重大規則，即時不提示。units：重大規則用到的特徵（含 or 條件）的單位，值照 C1 合約的 Unit；cue 事件要帶。PM 12/11 定：第二個動作要上即時時再開合約變更，搬進標準。",
   "major": {
     "bicep_curl": ["upper_arm_swing", "trunk_swing"]
+  },
+  "units": {
+    "upper_arm_range_deg": "deg",
+    "trunk_swing_deg": "deg",
+    "shoulder_shift_norm": "torso_len"
   }
 }

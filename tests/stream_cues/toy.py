@@ -47,6 +47,8 @@ def toy_rules_doc() -> dict:
 
 
 FEATURE = {r["rule_id"]: r["feature"] for r in toy_rules_doc()["rules"]}
+# 特徵 → C1 合約的 Unit（真動作的表在 cue_defaults.json）
+TOY_UNITS = {f: "deg" for f in FEATURE.values()} | {"feat_b_alt": "torso_len"}
 
 
 def row(rep: int, *hits: str, view: str = "side", checks=None, rep_sec: float = 2.0, **extra):

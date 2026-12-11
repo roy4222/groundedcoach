@@ -12,11 +12,11 @@ from groundedcoach.errors import GCError
 from groundedcoach.standards.loader import load_standards
 from groundedcoach.stream.engine.cue_policy import CuePolicy, CueSettings
 from tests.stream_cues.stub_engine import StubEngine
-from tests.stream_cues.toy import check, row, toy_rules_doc
+from tests.stream_cues.toy import TOY_UNITS, check, row, toy_rules_doc
 
 
 def run(rows, settings: CueSettings | None = None, **kw) -> StubEngine:
-    policy = CuePolicy("toy", toy_rules_doc(), settings=settings or CueSettings())
+    policy = CuePolicy("toy", toy_rules_doc(), units=TOY_UNITS, settings=settings or CueSettings())
     return StubEngine(policy).run_rows(rows, **kw)
 
 
@@ -144,15 +144,18 @@ def test_cue_event_fields():
     assert cue["rule_id"] == "rule_a" and cue["rep"] == 2 and cue["n_in_set"] == 1
     assert cue["text"] == doc["rules"][0]["message"]  # 規則檔原文，不經 LLM
     assert set(cue["text"]) == {"en", "zh"} and all(cue["text"].values())
-    ev = cue["evidence"]
-    assert ev == {
-        "feature": "feat_a",
-        "value": 12.0,
-        "op": ">",
-        "threshold": 10,
-        "reps": [1, 2],
-        "source": "https://example.org/toy-standard",
-    }
+    # 驗收的 evidence＝C1f 的 feature、op、threshold、value、unit（PM 12/11：欄位名照 C1f）
+    assert (cue["feature"], cue["op"], cue["threshold"], cue["value"]) == ("feat_a", ">", 10, 12.0)
+    assert cue["unit"] == "deg" and cue["reps"] == [1, 2]
+
+
+def test_cue_keys_match_c1f():
+    """C1f 的 cue 是嚴格物件（contracts/src/live.ts 的 Cue）：引擎補 seq、t、set、timing；
+    本票另加 PM 12/11 同意的 rep、n_in_set。多一個鍵合約就驗不過。"""
+    (cue,) = run([row(1, "rule_a"), row(2, "rule_a")]).cues()
+    c1f = {"type", "reps", "severity", "rule_id", "feature", "op", "threshold", "value", "unit",
+           "text"}  # fmt: skip
+    assert set(cue) - {"t_emit"} == c1f | {"rep", "n_in_set"}
 
 
 def test_evidence_uses_rule_checks_value_and_or_condition():
@@ -160,15 +163,15 @@ def test_evidence_uses_rule_checks_value_and_or_condition():
     chk = [check("rule_b", "flagged", value=4.0, triggered_by="or:feat_b_alt")]
     rows = [row(i, "rule_b", checks=chk, feat_b=4.0, feat_b_alt=0.31) for i in (1, 2)]
     (cue,) = run(rows).cues()
-    ev = cue["evidence"]
-    assert (ev["feature"], ev["op"], ev["threshold"], ev["value"]) == ("feat_b_alt", ">", 0.2, 0.31)
+    got = (cue["feature"], cue["op"], cue["threshold"], cue["value"], cue["unit"])
+    assert got == ("feat_b_alt", ">", 0.2, 0.31, "torso_len")
 
 
 def test_rule_checks_flagged_without_midterm_flag_is_a_hit():
     chk = [check("rule_c", "flagged", value=15.5)]
     eng = run([row(1, checks=chk), row(2, checks=chk)])
     assert cued(eng) == [("rule_c", 2)]
-    assert eng.cues()[0]["evidence"]["value"] == 15.5
+    assert eng.cues()[0]["value"] == 15.5
 
 
 def test_no_value_not_cued_and_does_not_use_a_slot():
@@ -190,13 +193,13 @@ def test_priority_when_two_rules_reach_min_hits_together():
 def test_min_hits_setting_three_consecutive():
     eng = run([row(i, "rule_a") for i in range(1, 4)], settings=CueSettings(min_hits=3))
     assert cued(eng) == [("rule_a", 3)]
-    assert eng.cues()[0]["evidence"]["reps"] == [1, 2, 3]
+    assert eng.cues()[0]["reps"] == [1, 2, 3]
 
 
 def test_stale_cue_dropped_and_retried_next_rep():
     """偵測得太晚（超過 max_lag_sec）就不送；不佔名額，下一下準時就送。"""
     s = CueSettings(max_lag_sec=1.0)
-    policy = CuePolicy("toy", toy_rules_doc(), settings=s)
+    policy = CuePolicy("toy", toy_rules_doc(), units=TOY_UNITS, settings=s)
     eng = StubEngine(policy)
     r1, r2, r3 = (row(i, "rule_a") for i in (1, 2, 3))
     eng.rep_done(r1, now=r1["t_end"] + 0.1)
@@ -219,7 +222,7 @@ def test_rejected_rep_ignored():
 
 
 def test_set_end_lists_every_suppression_and_next_set_starts_fresh():
-    policy = CuePolicy("toy", toy_rules_doc(), settings=CueSettings())
+    policy = CuePolicy("toy", toy_rules_doc(), units=TOY_UNITS, settings=CueSettings())
     eng = StubEngine(policy)
     rows = [row(1, "rule_a", "rule_minor"), row(2, "rule_a", "no_such_rule"), row(3, "rule_a")]
     eng.run_rows(rows)
@@ -235,7 +238,7 @@ def test_set_end_lists_every_suppression_and_next_set_starts_fresh():
 
 
 def test_row_of_other_exercise_rejected():
-    policy = CuePolicy("toy", toy_rules_doc(), settings=CueSettings())
+    policy = CuePolicy("toy", toy_rules_doc(), units=TOY_UNITS, settings=CueSettings())
     with pytest.raises(GCError, match="exercise"):
         policy.on_rep({**row(1, "rule_a"), "exercise": "squat"})
 
@@ -256,3 +259,19 @@ def test_midterm_row_without_upper_arm_value_is_no_value():
     assert eng.suppressed() == [
         {"rule_id": "upper_arm_swing", "reason": "no_value", "reps": [2, 3]}
     ]
+
+
+def test_value_not_past_threshold_is_no_value():
+    """C1f 要求 value 照 op 越過 threshold；rule_checks 說觸發但值沒越過，就不說。"""
+    chk = [check("rule_a", "flagged", value=9.5)]
+    eng = run([row(i, checks=chk) for i in (1, 2)])
+    assert eng.cues() == []
+    assert eng.suppressed() == [{"rule_id": "rule_a", "reason": "no_value", "reps": [2]}]
+
+
+def test_unknown_unit_is_no_value():
+    units = {k: v for k, v in TOY_UNITS.items() if k != "feat_a"}
+    policy = CuePolicy("toy", toy_rules_doc(), settings=CueSettings(), units=units)
+    eng = StubEngine(policy).run_rows([row(1, "rule_a"), row(2, "rule_a")])
+    assert eng.cues() == []
+    assert eng.suppressed("no_value") == [{"rule_id": "rule_a", "reason": "no_value", "reps": [2]}]
