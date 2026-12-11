@@ -84,7 +84,7 @@ X2 校正後只在 `calibration.json` 把 `calibrated` 填成物件（至少有�
 ## 測試影片（驗法 (2)）
 
 PM 代 Boss 12/11 定：不用 YouTube 片（Mac mini、fenris 下載都被 YouTube 要求登入），改用 Mendeley 公開資料集的
-兩支深蹲片（一好一壞），在 fenris 校正，計次和人眼差 ≤ 1 下。下載資料集不登入帳號、不付費。
+兩支深蹲片（一好一壞），在 fenris 校正，計次和參考次數差 ≤ 1 下（參考次數是 AI 判斷，見下）。下載資料集不登入帳號、不付費。
 
 - 資料集：Mendeley Data "A Multi-View Raw Video Dataset of Seven Fitness Exercises with Good/Bad Form Labels"
   （解壓後資料夾叫 `Dataset Exercise Quality-wise`），網址 https://data.mendeley.com/datasets/kgbb3yn47p/3 ，DOI `10.17632/kgbb3yn47p.3`。
@@ -98,12 +98,12 @@ PM 代 Boss 12/11 定：不用 YouTube 片（Mac mini、fenris 下載都被 YouT
 - 挑法照 X0 的 `videos.csv`，沒看結果先挑：側面、`mean_kp_conf` ≥ 0.5、沒被排除（X0 RESULT.md 的重複內容 19 組）、編號最小。
   fenris 那份 `videos.csv` 沒有 `mean_kp_conf` 欄，用 Thunder 從 1 號往上重算，值和 Mac mini 一樣（0.519、0.537）。
 
-| 用途 | 資料集內路徑 | 畫面 | 人眼次數 | 蹲到底約在（秒） |
+| 用途 | 資料集內路徑 | 畫面 | 參考次數（AI 判斷） | 蹲到底約在（秒） |
 |---|---|---|---|---|
 | 做得好 | `squat/good/side/subject_002_squat_good_side.mp4` | 810×1440 直式、15 fps、31.1 秒 | 13（片尾 30 秒那下沒做完，不算） | 1.2、3.5、5.6、7.8、9.8、12.0、14.2、16.6、18.6、21.0、23.0、25.4、27.8 |
 | 做得不好 | `squat/bad/side/subject_001_squat_bad_side.mp4` | 810×1440 直式、15 fps、32.3 秒 | 15（片頭從蹲姿站起的半下不算） | 1.8、3.8、5.8、7.8、9.8、11.8、13.8、16.4、18.6、20.6、22.6、24.6、26.8、29.0、31.0 |
 
-人眼數法：每 0.4 秒抽一格排成縮圖表，數「站 → 蹲到底 → 站」。和 Mac mini 12/11 的人眼數（13、15）一樣。
+參考次數的數法：每 0.4 秒抽一格排成縮圖表，由 Claude 數「站 → 蹲到底 → 站」（AI 判斷，不是人工標註）。和 Mac mini 12/11 另一次 Claude 看縮圖數的（13、15）一樣。
 
 ## 計次校正（fenris，2026-12-11）
 
@@ -113,15 +113,17 @@ PM 代 Boss 12/11 定：不用 YouTube 片（Mac mini、fenris 下載都被 YouT
 `experiments/X4c_pi_pose/RESULT.md` 的表一致）。fenris 原本沒有，從 PINTO model zoo `115_MoveNet/download_thunder_v4.sh`
 的公開壓縮檔取出，放 repo 外（`GC_MODEL_DIR`）。`GC_ORT_THREADS=2`，一次跑一支。
 
-| 跑法 | 做得好（人眼 13） | 做得不好（人眼 15） |
+| 跑法 | 做得好（參考 13，AI 判斷） | 做得不好（參考 15，AI 判斷） |
 |---|---|---|
-| 產品路徑：`gc analyze`（crop 追蹤） | 10 | 13 |
+| MoveNet＋crop 追蹤（ROY-731 改前；當時的產品路徑 `gc analyze`） | 10 | 13 |
 | 同上，Mac mini 12/11 驗收（計次程式同一版） | 11 | 12 |
 | 關掉 crop（每幀全幀推論），計次設定不變 | 12 | 15 |
+| MoveNet＋crop 追蹤，ROY-731 改後（框涵蓋最近 3 秒的可信點），fenris `1c0a866` | 14 | 15 |
+| 同上，Mac mini 12/11（`5d07e93`；同一台改前 11、12） | 14 | 15 |
 
 > 12/11 合進 ROY-670 後，預設姿勢後端改成 MediaPipe full，MoveNet Thunder 變成備援。這一節的「產品路徑」量的都是 **MoveNet＋crop 追蹤**（當時的預設，現在的備援），慢測試也固定用 MoveNet。MediaPipe 在這兩支片的次數還沒量：fenris 沒有 MediaPipe 模型檔。
 
-**偏少的原因是共用的 crop 追蹤器（`vision/tracker.py`），不是計次門檻。**
+**偏少的原因是共用的 crop 追蹤器（`vision/tracker.py`），不是計次門檻。** ROY-731 已修（見本節最後）。
 
 - 這批片有隱私馬賽克，蹲到底時頭上的馬賽克擋在膝蓋前，膝、踝信心掉到 0.3 以下。
 - 追蹤器只拿「信心夠的點」算下一幀的框：腿沒了，框就縮到上半身，腿被裁在框外，之後也找不回來。
@@ -140,22 +142,37 @@ PM 代 Boss 12/11 定：不用 YouTube 片（Mac mini、fenris 下載都被 YouT
 - 關掉 crop 後留著的差：做得好那支 5.6 秒那下底部膝角只到 115 度（記 `partial_range`）；做得不好那支片頭半下被算進去，
   18.6、20.6 秒兩下黏成一下，總數剛好 15。
 
-要讓產品路徑也 ≤ 1 下，要修 crop 追蹤器。它是共用的視覺層、每個動作都會受影響，不在這張票：PM 代 Boss 12/11 決定另開 **ROY-731** 修（同 project、同 parent）。
-慢測試 `test_counts_within_one_rep_end_to_end` 先標 `xfail(strict=True)`：追蹤器修好後會變 XPASS 而失敗，提醒拿掉。
+要讓 crop 追蹤也 ≤ 1 下，要修 crop 追蹤器。它是共用的視覺層、每個動作都會受影響，PM 代 Boss 12/11 決定另開 **ROY-731** 修。
 
-上表產品路徑的次數和下面的規則觸發，12/11 合進 ROY-684（逐幀核心）後在 `d4175d1` 重量過，數字不變。
+ROY-731 的修法：框改照「最近 `hold_sec`＝3 秒內可信的點」的範圍算，不是只看當幀。腿被擋時框不縮；一下動作的
+站直和蹲到底都在框裡，模型在框邊把腳放錯位置時，真的腳仍在框裡、下一幀找得回來。兩支片腳踝被裁在框外的幀數
+（fenris）：做得好 88 → 0、做得不好 31 → 0。擋錯點的兩條規則（`vision/tracker.py` 開頭有完整說明）：
 
-規則觸發（產品路徑，fenris）：做得不好那支 13 下計入，`depth_shallow` 4 下、`trunk_lean` 1 下；
+- 每個點在這 3 秒的位置照名次上下各去掉 `trim_pct`＝5 %（至少 3 個樣本時上下至少各去 1 個）：一兩幀抓錯的點撐不大框，剛鎖定、樣本還少時也一樣。
+- 這 3 秒內可信不到 `min_samples`＝3 幀的點（例如側面時遠側的耳朵偶爾過門檻），不拿它的舊位置，只在這幀可信時用這幀（同改前）。
+做得好那支多的 1 下不是框的問題：12.0 秒那下底部膝角被馬賽克帶偏 0.4 秒、切成兩下（全幀推論也有同一段跳動）。
+做得不好那支和全幀一樣：片頭半下被算進去、18.6／20.6 秒黏成一下，總數剛好 15。
+`hold_sec` 換 1.5、6 秒時兩支都和參考次數差 ≤ 1 下（不是只對這兩支片調出來的值）：fenris `1c0a866` 都是 13／15；Mac mini `5d07e93` 1.5 秒 13／16、6 秒 12／15。
+慢測試 `test_counts_within_one_rep_end_to_end` 已拿掉 xfail。
+
+ROY-731 改前的次數和下面改前的規則觸發，12/11 合進 ROY-684（逐幀核心）後在 `d4175d1` 重量過，數字不變。
+
+規則觸發（MoveNet＋crop 追蹤，fenris）：做得不好那支 13 下計入，`depth_shallow` 4 下、`trunk_lean` 1 下；
 做得好那支 10 下計入，`trunk_lean` 10 下、`depth_shallow` 3 下、`hip_rise_first` 1 下（徒手蹲，見上面說明）。
 好動作被標 `depth_shallow`、`trunk_lean` 就照實記，不在這張票調門檻（等 X2）。
+ROY-731 改後（fenris `1c0a866`）：做得不好那支 15 下計入，`depth_shallow` 6、`trunk_lean` 1（全幀 6、3）；做得好那支 14 下計入，
+`depth_shallow` 7、`trunk_lean` 11、`hip_rise_first` 1（全幀 4、11、1）。
+Mac mini（`5d07e93`）：做得不好那支 15 下計入，`depth_shallow` 6、`trunk_lean` 2（全幀 7、5）；做得好那支 14 下計入，
+`depth_shallow` 7、`trunk_lean` 12（全幀 4、11）。`depth_shallow` 的門檻 15 度剛好在每下最低
+大腿角的中間，同一下在框差一點點的兩次跑法間差到 5–10 度，所以這個數會跳（fenris `hold_sec` 1.5、6 秒：6、5 下）；門檻等 X2 校正。
 
 ### 跑法
 
 ```bash
 export GC_MENDELEY_DIR="<資料集根目錄>"   # 底下有 squat/good/side/…
 export GC_MODEL_DIR="<放 115T/ 的那一層>"
-uv run pytest -q tests/exercises/test_goblet_squat_mendeley.py   # fenris：3 passed, 2 xfailed，1–4 分鐘（看負載）
-uv run gc analyze "$GC_MENDELEY_DIR/squat/bad/side/subject_001_squat_bad_side.mp4" --exercise goblet_squat
+uv run pytest -q tests/exercises/test_goblet_squat_mendeley.py   # fenris：5 passed，1–4 分鐘（看負載）
+GC_POSE_BACKEND=movenet uv run gc analyze "$GC_MENDELEY_DIR/squat/bad/side/subject_001_squat_bad_side.mp4" --exercise goblet_squat
 ```
 
 `gc analyze` 印 `reps_counted`，旁邊的 csv 是每下的數據表。csv 是期中固定的 18 欄，沒有 `min_thigh_angle`、`max_trunk_tilt`；
