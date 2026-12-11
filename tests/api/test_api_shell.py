@@ -5,12 +5,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import hashlib
 import http.client
+import importlib.metadata
 import json
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -33,6 +36,7 @@ from tests.api.conftest import (
     poll_job,
     post_job,
 )
+from tests.mcp.conftest import write_server
 
 # ---- 1、2：上傳回 202，輪詢到 done，回應過合約 ----
 
@@ -63,7 +67,9 @@ def test_upload_returns_202_then_done_and_report_passes_contract(
         # 報告正本經 ROY-675 的存檔函式存在 data/users/<user_id>/reports，不寫 runs/reports
         assert fake_report_store.calls == [("demo", final["session_id"])]
         saved = report_store / "users" / "demo" / "reports" / f"{final['session_id']}.json"
-        assert json.loads(saved.read_text(encoding="utf-8")) == rep.json()
+        stored = json.loads(saved.read_text(encoding="utf-8"))
+        for key in ("session_id", "user_id", "trace"):  # 只比 D1e 負責的鍵
+            assert stored[key] == rep.json()[key], key
         assert not (api_settings.runs_dir / "reports").exists()
         assert contract_errors("report", rep.json()) == []
         assert rep.json()["session_id"] == final["session_id"]
@@ -157,10 +163,11 @@ def test_refuses_to_start_without_open_flag_or_security(tmp_path):
         p.stop()
     lines = [ln for ln in p.log().splitlines() if ln.strip()]
     assert rc != 0
-    assert lines == [
+    assert "Traceback" not in p.log()
+    assert lines[-1] == (  # 原因只有一行（別的模組 import 時印的東西不算在內）
         "groundedcoach.api: refusing to start: groundedcoach.api.security not found "
         "and GC_API_OPEN is not 1"
-    ]
+    )
 
 
 def test_security_hook_installed_when_present(api_settings, monkeypatch):
@@ -295,43 +302,41 @@ def test_health(api_settings):
         capture_output=True,
         text=True,
     ).stdout.strip()
-    assert h["version"] == "0.1.0"
+    assert h["version"] == importlib.metadata.version("groundedcoach")
     assert h["commit"] == git
-    assert h["hostname"]
+    assert h["hostname"] == socket.gethostname()
     assert h["runner"] == "fixture"
-    # main 已有主 MCP server（D1a）與 standards 子 server（#24）：每個掛載的 namespace 一個工具數
-    assert "standards" in h["namespaces"]
+    # 不寫死模組清單：跟 D1a 當下掛了什麼比
+    assert h["namespaces"] == _d1a_tool_counts()
     assert all(isinstance(n, int) and n >= 0 for n in h["namespaces"].values())
 
 
+def _d1a_tool_counts() -> dict[str, int]:
+    from groundedcoach.mcp.main import build_main, list_components
+
+    comps = asyncio.run(list_components(build_main()))
+    return {ns: info["tools"] for ns, info in comps["namespaces"].items()}
+
+
 def test_health_counts_tools_per_namespace(api_settings, tmp_path, monkeypatch):
-    """照 D1a 的介面：servers/<ns>.py 的 NAMESPACE＋list_components(main) 的 tools。"""
-    servers_dir = tmp_path / "servers"
-    servers_dir.mkdir()
-    (servers_dir / "vision.py").write_text('NAMESPACE = "vision"\n', encoding="utf-8")
-    (servers_dir / "session_store.py").write_text('NAMESPACE = "session_store"\n', encoding="utf-8")
-    mcp_pkg = types.ModuleType("groundedcoach.mcp")
-    mcp_pkg.__path__ = []
-    servers_pkg = types.ModuleType("groundedcoach.mcp.servers")
-    servers_pkg.__path__ = [str(servers_dir)]
-    main_mod = types.ModuleType("groundedcoach.mcp.main")
-    main_mod.build_main = lambda: "main"
-
-    async def list_components(main):
-        assert main == "main"
-        tools = ["vision_pose", "vision_track", "session_store_get", "session_store_put"]
-        return {"tools": [*tools, {"name": "session_store_list"}], "resources": []}
-
-    main_mod.list_components = list_components
-    for name, mod in [
-        ("groundedcoach.mcp", mcp_pkg),
-        ("groundedcoach.mcp.servers", servers_pkg),
-        ("groundedcoach.mcp.main", main_mod),
-    ]:
-        monkeypatch.setitem(sys.modules, name, mod)
-    with LiveServer(create_app(api_settings, hook_names=(app_mod.SECURITY_HOOK,))) as srv:
+    """暫存 servers 資料夾放兩個子 server（D1a 的格式），health 數得出各自的工具數。"""
+    servers = tmp_path / "servers"
+    write_server(servers, "alpha.py", "alpha", extra=EXTRA_TOOL)
+    write_server(servers, "beta.py", "beta")
+    monkeypatch.setenv("GC_MCP_SERVERS_DIR", str(servers))
+    with LiveServer(create_app(api_settings)) as srv:
         h = httpx.get(srv.url + "/api/health").json()
-    assert h["namespaces"] == {"session_store": 3, "vision": 2}
+    # 只比這個測試自己放的兩個 namespace；別的安裝點（例 D1c 假站）多掛的不算錯
+    assert {ns: h["namespaces"].get(ns) for ns in ("alpha", "beta")} == {"alpha": 2, "beta": 1}
+    assert h["namespaces"] == _d1a_tool_counts()
+
+
+EXTRA_TOOL = """
+
+@server.tool(annotations={"readOnlyHint": True})
+def second(key: str) -> str:
+    return key
+"""
 
 
 # ---- orchestrator runner 的設定（D1d 的 GC_ORCH_*）在啟動時就驗 ----
@@ -344,9 +349,10 @@ def test_orchestrator_bad_mode_refuses_start(tmp_path):
         rc = p.proc.wait(timeout=30)
     finally:
         p.stop()
-    lines = [ln for ln in p.log().splitlines() if ln.strip() and "WARNING" not in ln]
+    lines = [ln for ln in p.log().splitlines() if ln.strip()]
     assert rc != 0
-    assert lines == ["groundedcoach.api: GC_ORCH_MODE 只能是 sequential｜parallel，收到 'bogus'"]
+    assert "Traceback" not in p.log()
+    assert lines[-1] == "groundedcoach.api: GC_ORCH_MODE 只能是 sequential｜parallel，收到 'bogus'"
 
 
 # ---- 報告存檔層（ROY-675）壞掉或還沒裝：job 標 failed，原因寫清楚 ----
