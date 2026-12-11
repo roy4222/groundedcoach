@@ -218,7 +218,7 @@ function mountToggle(coach: VoiceCoach, root?: HTMLElement): () => void {
   if (typeof document === 'undefined') return () => {}
   const box = document.createElement('div')
   box.dataset.gcCue = 'voice'
-  box.className = 'fixed bottom-(--gc-space-3) left-(--gc-space-3) z-50 flex max-w-[70vw] flex-col gap-(--gc-space-1)'
+  box.className = 'fixed bottom-[calc(var(--gc-nav-height)+var(--gc-space-3))] left-(--gc-space-3) z-50 flex max-w-[70vw] flex-col gap-(--gc-space-1)'
   const button = document.createElement('button')
   button.type = 'button'
   button.className =
