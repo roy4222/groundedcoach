@@ -1,0 +1,155 @@
+{
+ "task": "report",
+ "config": "deepseek_json",
+ "case": "bicep_single",
+ "i": 10,
+ "messages_sha256": "d264b439b5cc37fc740cc7ea6aeb008803a30ce2eb92d1f1525d3cee8e20fbe8",
+ "request": {
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "response_format": {
+   "type": "json_schema",
+   "json_schema": {
+    "name": "report",
+    "strict": true,
+    "schema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "overview",
+      "fix",
+      "good",
+      "next_set"
+     ],
+     "properties": {
+      "overview": {
+       "type": "string"
+      },
+      "fix": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "rule_id",
+         "reps",
+         "text"
+        ],
+        "properties": {
+         "rule_id": {
+          "type": "string"
+         },
+         "reps": {
+          "type": "array",
+          "items": {
+           "type": "integer"
+          }
+         },
+         "text": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "good": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "rule_id",
+        "text"
+       ],
+       "properties": {
+        "rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      },
+      "next_set": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "focus_rule_id",
+        "text"
+       ],
+       "properties": {
+        "focus_rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "reasoning": {
+   "enabled": false
+  },
+  "provider": {
+   "require_parameters": true,
+   "data_collection": "deny"
+  },
+  "max_tokens": 1500,
+  "temperature": 0.2
+ },
+ "started_at": "2026-12-11T01:09:51+00:00",
+ "latency_s": 1.128,
+ "http_status": 200,
+ "response": {
+  "id": "gen-1796951391-f0ooWpJvs3wGTMXCc6VA",
+  "object": "chat.completion",
+  "created": 1796951391,
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "provider": "Wafer",
+  "system_fingerprint": null,
+  "service_tier": null,
+  "choices": [
+   {
+    "index": 0,
+    "logprobs": null,
+    "finish_reason": "stop",
+    "native_finish_reason": "stop",
+    "message": {
+     "role": "assistant",
+     "content": "{\"overview\": \"You completed 7 reps in this bicep curl set, with 1 rep rejected for partial range. Most reps looked controlled, though one rep showed noticeable trunk swing.\", \"fix\": [{\"rule_id\": \"trunk_swing\", \"reps\": [2], \"text\": \"On rep 2 your trunk swung 12 degrees; keep your body still and move only at the elbow.\"}], \"good\": {\"rule_id\": null, \"text\": \"Your elbow range was strong, reaching from 52 to 168 degrees on rep 1 with steady shoulder position.\"}, \"next_set\": {\"focus_rule_id\": \"trunk_swing\", \"text\": \"Brace your core and keep your torso quiet so the curl comes only from the elbow.\"}}",
+     "refusal": null,
+     "reasoning": null
+    }
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 1602,
+   "completion_tokens": 168,
+   "total_tokens": 1770,
+   "cost": 0.000189732,
+   "is_byok": false,
+   "prompt_tokens_details": {
+    "cached_tokens": 0,
+    "cache_write_tokens": 0,
+    "audio_tokens": 0,
+    "video_tokens": 0
+   },
+   "cost_details": {
+    "upstream_inference_cost": 0.000189732,
+    "upstream_inference_prompt_cost": 0.000105732,
+    "upstream_inference_completions_cost": 8.4e-05
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 0,
+    "image_tokens": 0,
+    "audio_tokens": 0
+   }
+  }
+ },
+ "error": null
+}

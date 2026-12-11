@@ -15,9 +15,16 @@ import {
   LocalizedText,
   Op,
   Slug,
+  Str,
   ValueStatus,
   View,
 } from "./common.ts";
+
+type ExtraJson = string | number | boolean | null | ExtraJson[] | { [k: string]: ExtraJson };
+/** extra 的值：任意 JSON，但每個字串都過 Str 的守門（不能放影像、base64、超過 2000 字），數字要有限。 */
+const ExtraValue: z.ZodType<ExtraJson> = z.lazy(() =>
+  z.union([Str, z.number(), z.boolean(), z.null(), z.array(ExtraValue), z.record(Id, ExtraValue)]),
+);
 
 /** 出處：網址＋讀取日期。rules.json 裡是 source（網址字串）＋source_read_at，經 MCP 輸出合成這個物件。 */
 export const Source = z.strictObject({ url: HttpUrl, read_at: IsoDate });
@@ -41,7 +48,7 @@ export const Rule = z.strictObject({
   required_joints: z.array(Joint).min(1),
   message: LocalizedText,
   /** rules.json 裡其他欄位原樣放這裡，例 trunk_swing 的 `or`、hip_rise_first 的 `min_duration_sec`。 */
-  extra: z.record(Id, z.json()),
+  extra: z.record(Id, ExtraValue),
 });
 
 export const Standards = z
