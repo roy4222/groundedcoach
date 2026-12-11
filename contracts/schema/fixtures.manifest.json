@@ -274,6 +274,14 @@
       "json_schema_blocks": true
     },
     {
+      "fixture": "fixtures/policy/invalid/max_to_fix_over_report.json",
+      "schema_file": "schema/policy.schema.json",
+      "def": "Policy",
+      "valid": false,
+      "expect": "$.max_to_fix: Too big",
+      "json_schema_blocks": true
+    },
+    {
       "fixture": "fixtures/questions/bicep_curl.json",
       "schema_file": "schema/questions.schema.json",
       "def": "Questions",
