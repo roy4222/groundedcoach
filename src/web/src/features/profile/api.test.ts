@@ -86,8 +86,11 @@ describe('守門：不合合約就不送 PUT', () => {
     const err = await saveProfile(USER, draft).catch((e: unknown) => e)
     expect(err).toBeInstanceOf(ProfileInvalid)
     const issues = (err as ProfileInvalid).issues
-    expect(issues.map((i) => fieldOf(i, draft))).toContain('weight_kg')
-    expect(issues.map((i) => reason(i, strings.en))).toContain('Must be more than 0.')
+    // 門檻取自合約 C1c：身高 ≥50、體重 >0（PM 12/11）
+    expect(Object.fromEntries(issues.map((i) => [fieldOf(i, draft), reason(i, strings.en)]))).toEqual({
+      height_cm: 'Must be at least 50.',
+      weight_kg: 'Must be more than 0.',
+    })
     expect(fetchMock).not.toHaveBeenCalled()
   })
 

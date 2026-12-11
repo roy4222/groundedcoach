@@ -48,7 +48,10 @@ for (const viewport of SIZES) {
       await weight.fill('-5')
       await dialog.getByRole('button', { name: 'Save' }).click()
       await expect(dialog.getByRole('status')).toHaveText('Not saved. Fix the fields marked below.')
+      // 門檻全取自合約 C1c（身高 ≥50、體重 >0；PM 12/11），前端不另訂
+      await expect(dialog.locator('[data-error-for="height_cm"]')).toHaveText('Must be at least 50.')
       await expect(dialog.locator('[data-error-for="weight_kg"]')).toHaveText('Must be more than 0.')
+      await expect(height).toHaveAttribute('aria-invalid', 'true')
       await expect(weight).toHaveAttribute('aria-invalid', 'true')
       // 不經按鈕：在欄位裡按 Enter 送出表單，一樣擋
       await weight.press('Enter')

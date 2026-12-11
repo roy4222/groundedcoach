@@ -30,15 +30,16 @@ for (const viewport of SIZES) {
     await expect(page).toHaveURL(/\/exercise\/bicep_curl$/)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Dumbbell biceps curl')
 
-    // 內容都來自目錄範例檔（contracts/fixtures/catalog/exercises.json）
-    await expect(page.getByTestId('cues').getByRole('listitem')).toHaveText([
-      'Keep your elbows at your sides',
-      'Keep your body still; move only at the elbow',
-      'Lower the weight slowly',
-    ])
+    // 內容都來自目錄（mock 回 contracts/fixtures/catalog/exercises.json）：期望值也從同一個端點讀，範例改字不用改測試
+    type Text = { en: string; zh: string }
+    const catalog = (await (await page.request.get('/api/exercises')).json()) as {
+      exercises: { id: string; cues: Text[]; common_errors: { label: Text }[]; camera: { tips: Text } }[]
+    }
+    const curl = catalog.exercises.find((e) => e.id === 'bicep_curl')!
+    await expect(page.getByTestId('cues').getByRole('listitem')).toHaveText(curl.cues.map((c) => c.en))
     const mistakes = page.getByTestId('common-errors').getByRole('listitem')
-    await expect(mistakes).toHaveCount(4)
-    await expect(mistakes.first()).toContainText('Upper arm moves too much; keep elbows at your sides')
+    await expect(mistakes).toHaveCount(curl.common_errors.length)
+    for (const [i, e] of curl.common_errors.entries()) await expect(mistakes.nth(i)).toContainText(e.label.en)
     // 標準（GET /api/exercises/{id}/standards）：每個錯誤從哪些角度判斷、出處連結
     await expect(mistakes.first()).toContainText('Checked from: the side or a 45° angle')
     await expect(mistakes.last()).toContainText('Checked from: the side, a 45° angle, or the front')
@@ -49,9 +50,7 @@ for (const viewport of SIZES) {
     await expect(page.getByText('Only you in the frame.', { exact: false })).toBeVisible()
     await expect(page.getByTestId('camera-views')).toHaveText('Film from: the side or a 45° angle')
     await expect(page.getByTestId('camera-parts')).toHaveText('Keep in frame: head, hips, and feet')
-    await expect(page.getByTestId('camera-tips')).toHaveText(
-      'Put the phone at waist height, two or three steps away, and turn your side to it. Head to feet must be in frame.',
-    )
+    await expect(page.getByTestId('camera-tips')).toHaveText(curl.camera.tips.en)
     // 使用者自己選動作；下一步帶著動作去上傳或錄影
     await expect(page.getByRole('link', { name: 'Upload a video' })).toHaveAttribute('href', '/upload?exercise=bicep_curl')
     await expect(page.getByRole('link', { name: 'Record now' })).toHaveAttribute('href', '/capture?exercise=bicep_curl')
