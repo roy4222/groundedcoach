@@ -50,6 +50,8 @@ Cloudflare 代理層單一請求上限 100 MB、回應逾時 125 秒（<https://
 
 - 除了 `GET /api/health`，每個 `/api/*` 都要帶 `Authorization: Bearer <示範碼>`；沒帶或不對回 401 `unauthorized`（D7a1 實作）。示範碼不進 repo、不印在 log。
 - 網站在 Cloudflare、真資料直接打 Pi 的入口，所以後端要回 CORS：允許網站的來源、`Authorization` 與 `Content-Type` 標頭、`GET POST PUT OPTIONS`。
+- 瀏覽器的 `OPTIONS` 預檢不會帶 `Authorization`：守門要放行 `OPTIONS`，不然網站打 Pi 全部卡在預檢的 401。
+- 回 `Access-Control-Expose-Headers: Retry-After`：這個標頭不在 CORS 預設讀得到的清單裡，沒有這行，跨來源時前端讀不到 429 要等幾秒（mock 有回）。
 - `user_id` 一律照 `^[a-z0-9_-]{3,64}$` 檢查（`src/user_profile.ts`），不合回 400 `bad_request`。
 - 影片端點要支援 `Range`（iPhone Safari 播影片要 206）。
 

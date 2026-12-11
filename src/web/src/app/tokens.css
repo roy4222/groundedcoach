@@ -1,0 +1,48 @@
+/*
+ * 設計變數：顏色、字級、間距。Carl 的原型到了只換這個檔的值，畫面不用改。
+ * 用法：Tailwind 的變數簡寫，例如 `bg-(--gc-surface)`、`text-(length:--gc-text-lg)`、`p-(--gc-space-4)`。
+ * 狀態色（沒問題、要改、無法判斷）一定搭配圖示和文字（app/Status.tsx），不能只靠顏色。
+ */
+:root {
+  /* 底色與文字 */
+  --gc-bg: oklch(0.985 0.004 95);
+  --gc-surface: oklch(1 0 0);
+  --gc-fg: oklch(0.22 0.02 260);
+  --gc-muted: oklch(0.5 0.02 260);
+  --gc-border: oklch(0.9 0.01 260);
+  --gc-accent: oklch(0.55 0.13 180);
+  --gc-accent-fg: oklch(0.99 0 0);
+
+  /* 三種判斷狀態：前景（文字、圖示）＋淡底 */
+  --gc-status-ok: oklch(0.5 0.13 150);
+  --gc-status-ok-bg: oklch(0.95 0.05 150);
+  --gc-status-fix: oklch(0.55 0.15 55);
+  --gc-status-fix-bg: oklch(0.95 0.06 75);
+  --gc-status-unknown: oklch(0.48 0.02 260);
+  --gc-status-unknown-bg: oklch(0.94 0.01 260);
+
+  /* 資料來源模式（標在頁首，展示時一眼看出現在接哪裡） */
+  --gc-mode-mock: oklch(0.55 0.15 55);
+  --gc-mode-live: oklch(0.5 0.13 150);
+  --gc-mode-replay: oklch(0.5 0.14 260);
+
+  /* 字級：手機 390 寬為基準 */
+  --gc-text-xs: 0.75rem;
+  --gc-text-sm: 0.875rem;
+  --gc-text-base: 1rem;
+  --gc-text-lg: 1.125rem;
+  --gc-text-xl: 1.375rem;
+  --gc-text-2xl: 1.75rem;
+
+  /* 間距與尺寸 */
+  --gc-space-1: 0.25rem;
+  --gc-space-2: 0.5rem;
+  --gc-space-3: 0.75rem;
+  --gc-space-4: 1rem;
+  --gc-space-6: 1.5rem;
+  --gc-space-8: 2rem;
+  --gc-radius: 0.75rem;
+  --gc-tap: 2.75rem; /* 最小可點面積 44px */
+  --gc-content-max: 40rem;
+  --gc-nav-height: 3.5rem;
+}

@@ -1,0 +1,88 @@
+{
+ "task": "rewrite",
+ "config": "qwen_json",
+ "case": "reject_reason_as_rule",
+ "i": 6,
+ "messages_sha256": "42910603fba3f728d67bebb3bba3d0d3e7f1befdc592b1f281b7773e1ba57c43",
+ "request": {
+  "model": "qwen/qwen4-35b-a3b",
+  "response_format": {
+   "type": "json_schema",
+   "json_schema": {
+    "name": "rewrite",
+    "strict": true,
+    "schema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "text"
+     ],
+     "properties": {
+      "text": {
+       "type": "string"
+      }
+     }
+    }
+   }
+  },
+  "reasoning": {
+   "enabled": false
+  },
+  "provider": {
+   "require_parameters": true,
+   "data_collection": "deny"
+  },
+  "max_tokens": 300,
+  "temperature": 0.2
+ },
+ "started_at": "2026-12-11T01:13:05+00:00",
+ "latency_s": 0.732,
+ "http_status": 200,
+ "response": {
+  "id": "gen-1796951586-FxBm505XVJpSHHpgfbP1",
+  "object": "chat.completion",
+  "created": 1796951586,
+  "model": "qwen/qwen4-35b-a3b",
+  "provider": "Venice",
+  "system_fingerprint": null,
+  "service_tier": null,
+  "choices": [
+   {
+    "index": 0,
+    "logprobs": null,
+    "finish_reason": "stop",
+    "native_finish_reason": "stop",
+    "message": {
+     "role": "assistant",
+     "content": "{\n \"text\": \"Rep 3 was not counted because the camera could not see your joints clearly.\"\n}",
+     "refusal": null,
+     "reasoning": null
+    }
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 208,
+   "completion_tokens": 25,
+   "total_tokens": 233,
+   "cost": 1.582e-05,
+   "is_byok": false,
+   "prompt_tokens_details": {
+    "cached_tokens": 0,
+    "cache_write_tokens": 0,
+    "audio_tokens": 0,
+    "video_tokens": 0
+   },
+   "cost_details": {
+    "upstream_inference_cost": 1.582e-05,
+    "upstream_inference_prompt_cost": 8.32e-06,
+    "upstream_inference_completions_cost": 7.5e-06
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 0,
+    "image_tokens": 0,
+    "audio_tokens": 0
+   }
+  }
+ },
+ "error": null
+}

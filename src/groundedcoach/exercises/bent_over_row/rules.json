@@ -1,0 +1,74 @@
+{
+  "exercise": "bent_over_row",
+  "rules_version": "0.2.0",
+  "counter": {
+    "mode": "hysteresis",
+    "feature": "elbow_angle",
+    "side_policy": "min",
+    "enter_threshold": 120,
+    "exit_threshold": 140,
+    "single_threshold": null,
+    "direction": "down_then_up",
+    "min_frames_in_state": 2,
+    "min_rep_sec": 0.5,
+    "max_rep_sec": 8.0,
+    "conf_min": 0.3,
+    "max_invisible_ratio": 0.3,
+    "pause_sec": 1.5
+  },
+  "form_checks": [
+    {
+      "id": "torso_upright",
+      "feature": "trunk_tilt_median",
+      "op": "<",
+      "value": 45,
+      "message": {"zh": "上身太直，從髖往前彎，讓上身接近與地面平行", "en": "Your torso is too upright; hinge forward at the hips until your torso is nearly parallel to the floor"},
+      "required_joints": ["shoulder", "hip"],
+      "required_view": ["side", "34"],
+      "applicable_views": ["side", "34"],
+      "source": "https://nfpt.com/proper-form-for-a-one-arm-dumbbell-row/",
+      "source_read_at": "2026-12-11",
+      "value_status": "proposed"
+    },
+    {
+      "id": "trunk_swing",
+      "feature": "trunk_swing_deg",
+      "op": ">",
+      "value": 20,
+      "message": {"zh": "身體不要擺動借力，上身固定、只動手臂", "en": "Don't swing your body to lift the weight; keep your torso still and move only your arm"},
+      "required_joints": ["shoulder", "hip"],
+      "required_view": ["side", "34"],
+      "applicable_views": ["side", "34"],
+      "source": "https://nfpt.com/proper-form-for-a-one-arm-dumbbell-row/",
+      "source_read_at": "2026-12-11",
+      "value_status": "proposed"
+    },
+    {
+      "id": "short_pull",
+      "feature": "max_elbow_lift",
+      "op": "<",
+      "value": 0,
+      "message": {"zh": "拉得不夠高，手肘拉到比背高，啞鈴靠到肋骨旁", "en": "Pull higher: bring your elbow above your back until the dumbbell reaches the side of your ribs"},
+      "required_joints": ["shoulder", "elbow", "hip"],
+      "required_view": ["side", "34"],
+      "applicable_views": ["side", "34"],
+      "source": "https://nfpt.com/proper-form-for-a-one-arm-dumbbell-row/",
+      "source_read_at": "2026-12-11",
+      "value_status": "proposed"
+    },
+    {
+      "id": "shrug",
+      "feature": "shrug_norm",
+      "op": ">",
+      "value": 0.25,
+      "message": {"zh": "不要聳肩，肩膀往下、遠離耳朵", "en": "Don't shrug; keep your shoulders down and away from your ears"},
+      "required_joints": ["ear", "shoulder", "hip"],
+      "required_view": ["side", "34"],
+      "applicable_views": ["side", "34"],
+      "source": "https://www.acefitness.org/resources/everyone/exercise-library/126/single-arm-row/",
+      "source_read_at": "2026-12-11",
+      "value_status": "proposed"
+    }
+  ],
+  "unobservable": ["spine_flexion", "lower_back_rounding", "torso_rotation", "wrist_flexion", "grip_type", "scapular_elevation_detail", "load_kg"]
+}
