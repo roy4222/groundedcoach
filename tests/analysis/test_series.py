@@ -481,8 +481,12 @@ def test_shoulder_press_through_the_core_starts_with_ascent(tmp_path):
         assert rep["key_times"]["top"] == rep["t_peak"]
         assert rep["key_times"]["bottom"] == rep["t_start"]
     # arm_raise 是角度，名字推不出來（feature_unit 會當成軀幹長倍數）：外掛的 ANGLES_META 寫 deg
-    units = {a["key"]: a["unit"] for a in data["angle_meta"]}
-    assert units == {"arm_raise_left": "deg", "arm_raise_right": "deg", "trunk_tilt": "deg"}
+    meta = [(a["key"], a["unit"], a["marker"]) for a in data["angle_meta"]]  # 前端照這個順序列
+    assert meta == [
+        ("arm_raise_left", "deg", "①"),
+        ("arm_raise_right", "deg", "①"),
+        ("trunk_tilt", "deg", "②"),
+    ]
     assert data["track"]["available"] is True
     assert contracts.validate("series", data) == [] and refine_problems(data) == []
 
