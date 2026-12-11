@@ -274,7 +274,7 @@ def test_ping_gets_pong_end_set_reaches_the_engine_and_bad_controls_get_bad_mess
             {"type": "ping", "t_client": True},
         ):
             h.control(bad)
-        h.send({"type": "error", "code": "bad_frame", "message": "binary message is not a JPEG"})
+        h.emit({"type": "error", "code": "bad_frame", "message": "binary message is not a JPEG"})
         h.control({"type": "end_set"})
         evs = await collect(h, stop="set_end", timeout=1)
         public = s.public()
@@ -312,7 +312,7 @@ def test_stats_heartbeat_comes_from_the_hub(monkeypatch):
     assert stats[-1]["received"] >= 5 and stats[-1]["dropped"] <= stats[-1]["received"]
 
 
-def test_new_attach_ends_the_old_handle():
+def test_new_attach_sends_superseded_to_the_old_handle_and_ends_it():
     async def go():
         hub = LiveHub(settings(), transports={"ws": FakeTransport()}, engine_factory=CountEngine)
         s = await hub.create("bicep_curl", "demo")
@@ -324,9 +324,10 @@ def test_new_attach_ends_the_old_handle():
         return old, h1.push(frame()), new
 
     old, pushed_old, new = asyncio.run(go())
-    assert types(old) == ["hello"]  # 舊的只結束事件流，這場沒關
+    assert types(old) == ["hello", "closed"]  # 舊的收到 superseded 後結束事件流
+    assert old[1][1]["reason"] == "superseded" and old[1][1]["seq"] == 2
     assert pushed_old is False
-    assert types(new) == ["hello"] and new[0][1]["resumed"] is True and new[0][1]["seq"] == 2
+    assert types(new) == ["hello"] and new[0][1]["resumed"] is True and new[0][1]["seq"] == 3
 
 
 def test_engine_error_unknown_event_or_engine_return_closes_with_error():
@@ -566,7 +567,7 @@ def test_events_and_session_states_match_the_C1f_schema(monkeypatch):
         await push_paced(h1, 3)
         h1.control({"type": "ping", "t_client": 17.5})
         h1.control({"type": "nope"})
-        h1.send({"type": "error", "code": "bad_frame", "message": "not a JPEG"})
+        h1.emit({"type": "error", "code": "bad_frame", "message": "not a JPEG"})
         h1.control({"type": "end_set"})
         await asyncio.sleep(0.4)  # stats、stalled
         states.append(s.public())
@@ -609,7 +610,7 @@ def test_session_stamp_shares_one_counter_with_the_event_stream():
         await asyncio.sleep(0.2)
         h = await hub.attach(s.live_id, "ws")  # hello 是 1 號
         direct = s.stamp({"type": "error", "code": "bad_frame", "message": "x", "seq": 99})
-        h.send({"type": "error", "code": "bad_message", "message": "y"})
+        h.emit({"type": "error", "code": "bad_message", "message": "y"})
         evs = [ev for _, ev in await collect(h, timeout=0.1)]
         await hub.aclose()
         return s.t0, direct, evs

@@ -7,7 +7,7 @@
     handle.push(frame)                               # 收流迴圈只做這件事：不等待、不運算
     async for ev in handle.events(): send(ev)        # 原樣轉送；第一則 hello，closed 或被換掉就結束
     handle.control(msg)                              # 手機的 LiveControl（解好的 dict），原樣交進來
-    handle.send(event("error", code="bad_frame", message=...))  # 傳輸自己的事件也交給總機
+    handle.emit(event("error", code="bad_frame", message=...))  # 傳輸自己的事件也交給總機
     await handle.detach()                            # 斷線；GC_LIVE_RESUME_SEC 內可再 attach
 
 事件格式照 C1f（ROY-623）：
@@ -20,7 +20,8 @@
 
 場次規則：
 - 一次一場：create 先把現在那一場關掉（closed，superseded），並呼叫它的傳輸的 close。
-- 同一場再 attach（續接或換傳輸）：舊 handle 的事件流結束；新的拿到 hello（resumed=true）。引擎不重建。
+- 同一場再 attach（續接或換傳輸）：舊 handle 先收到 closed（superseded）再結束事件流，這場沒關
+  （session.state 不是 closed）；新的拿到 hello（resumed=true）。引擎不重建。
 - 接著卻 GC_LIVE_STALL_SEC 秒沒幀 → stalled；GC_LIVE_IDLE_CLOSE_SEC 秒沒幀 → closed（idle）。
   從沒接上的場次過了同樣秒數 → closed（expired），所以 live_id 有時效。
 - 斷線（disconnected）超過 GC_LIVE_RESUME_SEC 沒接回 → closed（idle）。
@@ -104,7 +105,7 @@ class LiveHandle:
         else:
             s.emit(event("error", code="bad_message", message="control must be ping or end_set"))
 
-    def send(self, ev: dict) -> None:
+    def emit(self, ev: dict) -> None:
         """傳輸自己發的事件（例：error 的 bad_frame、bad_message）。總機蓋 seq、t，從 events() 出去。"""
         if not self.ended:
             self.session.emit(checked(ev))
@@ -202,7 +203,7 @@ class LiveSession:
     def stamp(self, ev: dict) -> dict:
         """蓋章：seq＝這一場的下一號，t＝從 t0（建立場次）起算的秒數；回新的 dict，原本的不動。
 
-        總機發出的每則事件（含 events() 吐出來的、handle.send 交進來的）都已經蓋過，傳輸不要再蓋。
+        總機發出的每則事件（含 events() 吐出來的、handle.emit 交進來的）都已經蓋過，傳輸不要再蓋。
         只有傳輸非得繞過事件流直接送的訊息才自己呼叫它（會用掉一個號碼）。
         """
         self.seq += 1
@@ -297,7 +298,9 @@ class LiveHub:
         if s.state == "closed":
             raise LiveError("live_closed", f"live session is closed ({s.close_reason})")
         if s.handle is not None:
-            s.handle._end()  # 新連線先關舊的
+            # 新連線先關舊的：舊手機收到 closed（superseded）就不要重連（C1f 沒規定，ROY-640 要的）
+            s.handle._deliver(s.stamp(event("closed", reason="superseded")))
+            s.handle._end()
         s.handle, s.transport, s.state = LiveHandle(s), transport_name, "live"
         s.quiet_since = s.last_stats = time.monotonic()
         s.emit(
