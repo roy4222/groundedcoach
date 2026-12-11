@@ -94,10 +94,12 @@ def test_fake_pose_pipeline_counts_five(synthetic, fake_settings):
     with res.csv_path.open() as fh:
         rows = list(csv.reader(fh))
     assert res.csv_path.name == f"{s['session_id']}.csv"
-    n = len(REP_ROW_FIELDS)
-    assert tuple(rows[0][:n]) == REP_ROW_FIELDS and len(rows) == 1 + 5
-    # D2d：REP_ROW_FIELDS 後面接頂層證據值（規則條件用到的特徵）
-    assert rows[0][n:] == ["upper_arm_range_deg", "shoulder_shift_norm", "eccentric_sec"]
+    header = rows[0]
+    assert tuple(header[:18]) == REP_ROW_FIELDS[:18] and len(rows) == 1 + 5
+    i = header.index("rule_checks")
+    assert all(c.startswith("metrics.") for c in header[18:i])  # D13：metrics 展開成 metrics.<名>
+    # D2d：rule_checks 後面接頂層證據值（規則條件用到的特徵）
+    assert header[i + 1 :] == ["upper_arm_range_deg", "shoulder_shift_norm", "eccentric_sec"]
     assert res.poses_csv is None
     assert [r.rep for r in res.rows] == [1, 2, 3, 4, 5]
 

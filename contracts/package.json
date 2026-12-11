@@ -15,7 +15,11 @@
     "export": "node scripts/export.ts",
     "validate": "node scripts/validate.ts",
     "test": "node --test 'tests/*.test.ts'",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "mock": "node mock/server.ts",
+    "mock:assets": "node mock/make_assets.ts",
+    "api:check": "node scripts/api_check.ts",
+    "api:list": "node scripts/api_list.ts"
   },
   "dependencies": {
     "zod": "4.6.7"

@@ -168,9 +168,10 @@ def test_rows_to_csv(tmp_path, five_rows):
     rows_to_csv(five_rows, p)
     lines = p.read_text(encoding="utf-8").splitlines()
     header = lines[0].split(",")
-    n = len(REP_ROW_FIELDS)
-    assert header[:n] == list(REP_ROW_FIELDS)
-    assert header[n:] == ["upper_arm_range_deg", "shoulder_shift_norm", "eccentric_sec"]
+    assert header[:18] == list(REP_ROW_FIELDS[:18])  # 期中 18 欄
+    i = header.index("rule_checks")
+    assert all(c.startswith("metrics.") for c in header[18:i])  # D13：metrics 展開成 metrics.<名>
+    assert header[i + 1 :] == ["upper_arm_range_deg", "shoulder_shift_norm", "eccentric_sec"]
     assert len(lines) == 6
     df = pd.read_csv(p)
     assert list(df.columns) == header
