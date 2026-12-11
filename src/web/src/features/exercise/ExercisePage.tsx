@@ -59,8 +59,8 @@ function Available({ ex, t }: { ex: Exercise; t: T }) {
       <section aria-labelledby="ex-cues" className={box}>
         <h2 id="ex-cues" className={h2}>{t.cues}</h2>
         <ol data-testid="cues" className="flex list-decimal flex-col gap-(--gc-space-2) pl-(--gc-space-6)">
-          {ex.cues.map((c) => (
-            <li key={c.en}>{c[lang]}</li>
+          {ex.cues.map((c, i) => (
+            <li key={i}>{c[lang]}</li>
           ))}
         </ol>
       </section>

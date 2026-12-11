@@ -68,7 +68,7 @@ export default function HomePage() {
           <h2 id="home-soon" className={h2}>{t.comingSoon}</h2>
           <ul data-testid="exercises-coming-soon" className="grid grid-cols-1 gap-(--gc-space-2) sm:grid-cols-2">
             {soon.map((e) => (
-              <li key={e.id} data-exercise={e.id} aria-disabled className={`${card} border-dashed text-(--gc-muted)`}>
+              <li key={e.id} data-exercise={e.id} className={`${card} border-dashed text-(--gc-muted)`}>
                 <span className="flex-1">{e.name[lang]}</span>
                 <span className="inline-flex items-center gap-(--gc-space-1) text-(length:--gc-text-xs)">
                   <Clock aria-hidden className="size-3.5" />

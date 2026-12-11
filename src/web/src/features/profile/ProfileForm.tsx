@@ -35,6 +35,7 @@ export function ProfileForm(props: { userId: string; profile: Profile; onSaved?:
 
   async function submit(e: FormEvent) {
     e.preventDefault()
+    if (status.kind === 'saving') return // 存檔中按 Enter 不重送
     const draft = toDraft(form, lang)
     setStatus({ kind: 'saving' })
     try {
@@ -55,7 +56,7 @@ export function ProfileForm(props: { userId: string; profile: Profile; onSaved?:
   const err = (field: string) => {
     const list = errors[field]
     const id = `profile-${field.replace(':', '-')}-error`
-    const a11y = list ? { 'aria-invalid': true, 'aria-describedby': id } : {}
+    const a11y = list ? { 'aria-invalid': true, 'aria-describedby': id } : { 'aria-describedby': undefined }
     const node = list && (
       <p id={id} data-error-for={field} className="text-(length:--gc-text-sm) text-(--gc-status-fix)">
         {list.map((i) => reason(i, t)).join(' ')}
@@ -103,7 +104,7 @@ export function ProfileForm(props: { userId: string; profile: Profile; onSaved?:
         {nick.node}
       </label>
 
-      <fieldset className="flex flex-col gap-(--gc-space-2)" {...level.a11y}>
+      <fieldset className="flex flex-col gap-(--gc-space-2)" aria-describedby={level.a11y['aria-describedby']}>
         <legend className="mb-(--gc-space-1) font-medium">{t.level}</legend>
         <div className="flex flex-wrap gap-(--gc-space-2)">
           {LEVELS.map((v) => (
@@ -118,7 +119,7 @@ export function ProfileForm(props: { userId: string; profile: Profile; onSaved?:
 
       {numberField('weekly_frequency', 'numeric')}
 
-      <fieldset className="flex flex-col gap-(--gc-space-2)" {...sex.a11y}>
+      <fieldset className="flex flex-col gap-(--gc-space-2)" aria-describedby={sex.a11y['aria-describedby']}>
         <legend className="mb-(--gc-space-1) font-medium">
           {t.sex} <span className="text-(--gc-muted)">({t.optional})</span>
         </legend>
@@ -138,7 +139,7 @@ export function ProfileForm(props: { userId: string; profile: Profile; onSaved?:
         {numberField('weight_kg', 'decimal')}
       </div>
 
-      <fieldset className="flex flex-col gap-(--gc-space-2)" {...injuries.a11y}>
+      <fieldset className="flex flex-col gap-(--gc-space-2)" aria-describedby={injuries.a11y['aria-describedby']}>
         <legend className="mb-(--gc-space-1) font-medium">
           {t.injuries} <span className="text-(--gc-muted)">({t.optional})</span>
         </legend>
