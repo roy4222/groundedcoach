@@ -25,7 +25,7 @@ def parse_limit(raw: str | None) -> int | None:
     except ValueError:
         limit = 0
     if not 1 <= limit <= MAX_LIST_LIMIT:
-        raise GCError(f"limit 要是 1–{MAX_LIST_LIMIT} 的整數，拿到 {raw!r}")
+        raise GCError(f"limit must be an integer from 1 to {MAX_LIST_LIMIT}, got {raw!r}")
     return limit
 
 

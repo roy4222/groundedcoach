@@ -22,14 +22,16 @@
 
 from __future__ import annotations
 
+import json
 import types
-from datetime import date
+from datetime import date, datetime
 
 import anyio
 import pytest
 from fastmcp import Client
 
 from groundedcoach import contracts
+from groundedcoach.config import REPO_ROOT
 from groundedcoach.errors import GCError
 from groundedcoach.mcp import build_main, list_components
 from groundedcoach.store.json_store import JsonStore
@@ -37,6 +39,54 @@ from groundedcoach.store.sessions import SessionStore
 from groundedcoach.store.settings import StoreSettings
 from groundedcoach.store.weekly import DEFAULT_WEEKS, MAX_WEEKS, session_weekly_stats
 from tests.store._contract import all_files
+
+# ---- 合約的跨欄位規則：Zod 的 superRefine 匯不進 JSON Schema，contracts.validate 驗不到 ----------
+# 照 contracts/src/weekly_stats.ts、history.ts 抄一份；test_mockgen 另外在有 node 時跑真的 Zod。
+
+
+def weekly_rule_problems(body: dict) -> list[str]:
+    """週一開始、sets ≥ sessions、沒練的週全 0、週不重複且舊到新；top_errors 多到少。"""
+    out = []
+    starts = [w["week_start"] for w in body["weeks"]]
+    if starts != sorted(set(starts)):
+        out.append(f"weeks 要舊到新、不重複：{starts}")
+    for w in body["weeks"]:
+        if date.fromisoformat(w["week_start"]).weekday() != 0:
+            out.append(f"{w['week_start']} 不是週一")
+        if w["sets"] < w["sessions"]:
+            out.append(f"{w['week_start']}: sets 少於 sessions")
+        if w["sessions"] == 0 and (w["sets"] or w["reps"]):
+            out.append(f"{w['week_start']}: 沒練的週 sets、reps 要是 0")
+        counts = [e["count"] for e in w["top_errors"]]
+        if counts != sorted(counts, reverse=True):
+            out.append(f"{w['week_start']}: top_errors 要多到少")
+    return out
+
+
+def history_rule_problems(body: dict) -> list[str]:
+    """session_id 不重複、同一天同動作的組號不重複、新到舊。"""
+    out = []
+    rows = body["sessions"]
+    if len({r["session_id"] for r in rows}) != len(rows):
+        out.append("session_id 重複")
+    if len({(r["workout_date"], r["exercise"], r["set_index"]) for r in rows}) != len(rows):
+        out.append("同一天同動作的組號重複")
+    stamps = [datetime.fromisoformat(r["created_at"]) for r in rows]
+    if stamps != sorted(stamps, reverse=True):
+        out.append("sessions 要新到舊")
+    return out
+
+
+def test_rule_checkers_catch_the_contract_bad_examples():
+    """先餵合約的壞範例，確認上面的檢查真的會擋（不是永遠回空）。"""
+    bad = REPO_ROOT / "contracts" / "fixtures" / "weekly_stats" / "invalid" / "same_week_twice.json"
+    assert weekly_rule_problems(json.loads(bad.read_text(encoding="utf-8")))
+    good = REPO_ROOT / "contracts" / "fixtures" / "history" / "demo_novice.json"
+    history = json.loads(good.read_text(encoding="utf-8"))
+    assert history_rule_problems(history) == []
+    history["sessions"].reverse()
+    assert history_rule_problems(history) == ["sessions 要新到舊"]
+
 
 USER = "weekly_user"
 TODAY = date(2026, 12, 11)
@@ -167,6 +217,7 @@ def test_six_sets_match_hand_computed_values(store):
     got = session_weekly_stats(USER, 4, today=TODAY, settings=store.settings)
     assert got == {"user_id": USER, "weeks": EXPECTED}
     assert contracts.validate("weekly_stats", got) == []
+    assert weekly_rule_problems(got) == []
 
 
 def test_window_follows_today_and_weeks(store):
@@ -223,6 +274,20 @@ def test_bad_weeks_are_rejected(store, weeks):
 def test_bad_user_id_is_rejected(store, user_id):
     with pytest.raises(GCError, match="user_id"):
         session_weekly_stats(user_id, 4, today=TODAY, settings=store.settings)
+
+
+def test_non_finite_metrics_are_ignored(store):
+    """session 檔可能有 NaN（期中 write_session 允許）：不算進平均，回應仍是合法 JSON。"""
+    path = store.settings.sessions_dir / "set-d.json"
+    session = json.loads(path.read_text(encoding="utf-8"))
+    session["reps"][3]["metrics"] = {
+        "tempo_eccentric_sec": float("nan"),
+        "lr_diff_deg": float("inf"),
+    }
+    path.write_text(json.dumps(session), encoding="utf-8")  # json 預設 allow_nan=True
+    got = session_weekly_stats(USER, 4, today=TODAY, settings=store.settings)
+    assert got["weeks"] == EXPECTED
+    json.dumps(got, allow_nan=False)
 
 
 def test_missing_report_or_session_only_drops_errors_or_metrics(store):

@@ -20,6 +20,7 @@
 
 from __future__ import annotations
 
+import math
 from collections import Counter
 from datetime import date, timedelta
 from typing import Annotated, Any
@@ -43,7 +44,7 @@ def check_weeks(weeks: Any) -> int:
     if weeks is None:
         return DEFAULT_WEEKS
     if isinstance(weeks, bool) or not isinstance(weeks, int) or not 1 <= weeks <= MAX_WEEKS:
-        raise GCError(f"weeks 要是 1–{MAX_WEEKS} 的整數，拿到 {weeks!r}")
+        raise GCError(f"weeks must be an integer from 1 to {MAX_WEEKS}, got {weeks!r}")
     return weeks
 
 
@@ -87,7 +88,8 @@ def _metric_values(session: dict) -> dict[str, list[float]]:
         metrics = rep.get("metrics") if isinstance(rep.get("metrics"), dict) else {}
         for k in METRIC_KEYS:
             v = metrics.get(k)
-            if isinstance(v, int | float) and not isinstance(v, bool):
+            # NaN、Infinity 不算（JSON 回應放不下，平均也沒意義）
+            if isinstance(v, int | float) and not isinstance(v, bool) and math.isfinite(v):
                 values[k].append(float(v))
     return values
 

@@ -24,7 +24,7 @@ def parse_weeks(raw: str | None) -> int:
     try:
         return check_weeks(int(raw))
     except ValueError:
-        raise GCError(f"weeks 要是 1–{MAX_WEEKS} 的整數，拿到 {raw!r}") from None
+        raise GCError(f"weeks must be an integer from 1 to {MAX_WEEKS}, got {raw!r}") from None
 
 
 async def weekly(request: Request):

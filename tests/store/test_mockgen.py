@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 from datetime import date
@@ -20,6 +21,7 @@ from groundedcoach.store.sessions import SessionStore
 from groundedcoach.store.settings import StoreSettings
 from groundedcoach.store.weekly import session_weekly_stats
 from tests.store._contract import all_files
+from tests.store.test_weekly import history_rule_problems, weekly_rule_problems
 
 END = date(2026, 12, 13)  # 固定最後一天：測試不隨今天變
 ARGS = ["--users", "3", "--weeks", "4", "--end", END.isoformat()]
@@ -100,9 +102,11 @@ def test_history_and_weekly_from_mock_data_pass_the_contract(generated):
     for user_id in DEMO_USER_IDS:
         history = {"user_id": user_id, **store.list_sessions(user_id, 200)}
         assert contracts.validate("history", history) == []
+        assert history_rule_problems(history) == []
         assert history["sessions"] and all(s["report_available"] for s in history["sessions"])
         weekly = session_weekly_stats(user_id, 4, today=END, settings=_settings(generated))
         assert contracts.validate("weekly_stats", weekly) == []
+        assert weekly_rule_problems(weekly) == []
         assert [w["week_start"] for w in weekly["weeks"]] == [
             "2026-11-16",
             "2026-11-23",
@@ -110,6 +114,48 @@ def test_history_and_weekly_from_mock_data_pass_the_contract(generated):
             "2026-12-07",
         ]
         assert all(w["sets"] >= w["sessions"] >= 1 for w in weekly["weeks"])  # 每週至少練 1 天
+
+
+def _zod_ready() -> bool:
+    """跑得動合約的 Zod：node 22.18 以上（直接跑 .ts）且裝過 npm --prefix contracts ci。"""
+    node = shutil.which("node")
+    if not node or not (REPO_ROOT / "contracts" / "node_modules" / "zod").is_dir():
+        return False
+    out = subprocess.run([node, "--version"], capture_output=True, text=True).stdout
+    major, minor = (int(x) for x in out.strip().lstrip("v").split(".")[:2])
+    return (major, minor) >= (22, 18)
+
+
+@pytest.mark.skipif(not _zod_ready(), reason="沒有 node 22.18+ 或沒跑 npm --prefix contracts ci")
+def test_zod_cross_field_rules_on_a_sample(generated, tmp_path):
+    """JSON Schema 驗不到的跨欄位規則（例：summary 下數和 reps 對得上、check_id 在清單裡）用 Zod 驗：
+    每位使用者最新一組的 session 與報告，加上紀錄與每週彙總。"""
+    settings = _settings(generated)
+    store = SessionStore(settings)
+    files = []
+    for u in DEMO_USER_IDS:
+        sid = store.list_sessions(u, 1)["sessions"][0]["session_id"]
+        files += [
+            ("session", generated / "sessions" / f"{sid}.json"),
+            ("report", generated / "users" / u / "reports" / f"{sid}.json"),
+        ]
+        bodies = {
+            "history": {"user_id": u, **store.list_sessions(u, 200)},
+            "weekly_stats": session_weekly_stats(u, 4, today=END, settings=settings),
+        }
+        for name, body in bodies.items():
+            path = tmp_path / f"{u}_{name}.json"
+            path.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
+            files.append((name, path))
+    for name, path in files:
+        r = subprocess.run(
+            ["node", "scripts/validate.ts", name, str(path)],
+            cwd=REPO_ROOT / "contracts",
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert r.returncode == 0, r.stdout + r.stderr
 
 
 def _errors_per_rep(week: dict) -> float:

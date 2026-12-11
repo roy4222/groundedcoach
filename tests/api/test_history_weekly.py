@@ -16,6 +16,7 @@ from groundedcoach.store import mockgen
 from groundedcoach.store.settings import StoreSettings
 from groundedcoach.store.weekly import session_weekly_stats
 from tests.api.conftest import ApiProcess
+from tests.store.test_weekly import history_rule_problems, weekly_rule_problems
 
 
 @pytest.fixture(scope="module")
@@ -43,6 +44,7 @@ def test_sessions_returns_history_newest_first(api):
     assert r.status_code == 200, r.text
     body = r.json()
     assert contracts.validate("history", body) == []
+    assert history_rule_problems(body) == []
     assert body["user_id"] == "demo_novice" and body["sessions"]
     assert all(s["session_id"].startswith("mock-demo_novice-") for s in body["sessions"])
     stamps = [s["created_at"] for s in body["sessions"]]
@@ -57,6 +59,7 @@ def test_weekly_returns_four_weeks_matching_the_store(api):
     assert r.status_code == 200, r.text
     body = r.json()
     assert contracts.validate("weekly_stats", body) == []
+    assert weekly_rule_problems(body) == []
     assert len(body["weeks"]) == 4 and all(w["sets"] > 0 for w in body["weeks"])
     settings = StoreSettings(data_dir=api.data, runs_dir=api.data)
     assert body == session_weekly_stats("demo_novice", 4, settings=settings)
