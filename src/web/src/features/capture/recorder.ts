@@ -34,7 +34,7 @@ export type RecordingOptions = {
   tailMs?: number
   /** 這次錄影用的格式（recorder.mimeType 是空字串時用它） */
   mimeType: string
-  /** 一組結束：使用者按停或到上限，只會呼叫一次；取消不算 */
+  /** 一組結束：使用者按停或到上限，只會呼叫一次；取消、瀏覽器自己停都不算 */
   onSetEnd: () => void
   /** 錄好的影片 */
   onDone: (take: Take) => void
@@ -56,11 +56,16 @@ export function startRecording(recorder: RecorderLike, opts: RecordingOptions): 
   let stopping = false
   let cancelled = false
   let tailTimer: unknown
+  let autoStop: unknown
 
   recorder.ondataavailable = (event) => {
     if (event.data.size > 0) chunks.push(event.data)
   }
   recorder.onstop = () => {
+    // 瀏覽器自己停（相機被別的 App 搶走、軌道結束）：交出已錄的部分，但不算一組結束，之後也不再自動停
+    stopping = true
+    clock.clearTimeout(autoStop)
+    clock.clearTimeout(tailTimer)
     if (cancelled) return
     const mimeType = recorder.mimeType || opts.mimeType
     opts.onDone({ blob: new Blob(chunks, { type: mimeType }), mimeType, durationMs: clock.now() - startedAt })
@@ -79,7 +84,7 @@ export function startRecording(recorder: RecorderLike, opts: RecordingOptions): 
     opts.onSetEnd()
     tailTimer = clock.setTimeout(finish, tailMs)
   }
-  const autoStop = clock.setTimeout(stop, Math.max(0, opts.maxMs - tailMs))
+  autoStop = clock.setTimeout(stop, Math.max(0, opts.maxMs - tailMs))
 
   return {
     startedAt,

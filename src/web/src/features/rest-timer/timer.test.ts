@@ -45,6 +45,24 @@ describe('收到 set_end 就開始倒數', () => {
     off()
   })
 
+  it('查秒數時被關掉、或有更新的一次開始：晚到的查詢作廢', async () => {
+    const timer = createRestTimer()
+    const slow = (sec: number) => () => new Promise<number>((r) => setTimeout(() => r(sec), 1000))
+    const off = startOnSetEnd(timer, slow(60))
+    emit('set_end', { exercise: 'bicep_curl', reps: 0 })
+    timer.dismiss()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(timer.get().phase).toBe('idle')
+
+    emit('set_end', { exercise: 'bicep_curl', reps: 0 })
+    const manual = timer.startLater()
+    await vi.advanceTimersByTimeAsync(500)
+    manual(45)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(timer.get()).toMatchObject({ phase: 'running', totalSec: 45 })
+    off()
+  })
+
   it('取消訂閱後不再自動開始', async () => {
     const timer = createRestTimer()
     startOnSetEnd(timer, async () => 60)()

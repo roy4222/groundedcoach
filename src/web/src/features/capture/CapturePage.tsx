@@ -36,7 +36,7 @@ type Phase =
   | { name: 'recording'; startedAt: number }
   | { name: 'saving' }
   | { name: 'preview'; take: Take; url: string }
-  | { name: 'failed' }
+  | { name: 'failed'; unsupported: boolean }
 
 const BUTTON =
   'inline-flex min-h-(--gc-tap) items-center justify-center rounded-(--gc-radius) px-(--gc-space-4) text-(length:--gc-text-base) font-semibold disabled:opacity-50'
@@ -55,6 +55,8 @@ export default function CapturePage() {
   const exercise = params.get('exercise')
   const uploadHref = `${PATHS.upload}${exercise ? `?exercise=${encodeURIComponent(exercise)}` : ''}`
   const supported = canRecordInPage()
+  /** 有動作、瀏覽器能錄，才開相機 */
+  const active = supported && exercise !== null
 
   const camera = useCamera(RECORD_CONSTRAINTS)
   const { start: startCamera } = camera
@@ -63,11 +65,12 @@ export default function CapturePage() {
   const [now, setNow] = useState(() => Date.now())
   const recording = useRef<Recording | null>(null)
   const live = useRef<HTMLVideoElement>(null)
-  useWakeLock(supported)
+  // 架好手機、倒數、錄影時螢幕不熄；預覽與出錯時放開
+  useWakeLock(active && camera.status !== 'error' && phase.name !== 'preview' && phase.name !== 'failed')
 
   // 開相機、讀長度上限
   useEffect(() => {
-    if (!supported) return
+    if (!active) return
     void startCamera()
     const ctl = new AbortController()
     api
@@ -77,7 +80,7 @@ export default function CapturePage() {
         if (!ctl.signal.aborted) setMaxSec(FALLBACK_MAX_SEC)
       })
     return () => ctl.abort()
-  }, [supported, startCamera])
+  }, [active, startCamera])
 
   useEffect(() => {
     if (live.current) live.current.srcObject = camera.stream
@@ -111,7 +114,8 @@ export default function CapturePage() {
   function beginRecording() {
     const stream = camera.stream
     const mimeType = pickMimeType((type) => MediaRecorder.isTypeSupported(type))
-    if (!stream || !mimeType) return setPhase({ name: 'failed' })
+    if (!mimeType) return setPhase({ name: 'failed', unsupported: true })
+    if (!stream) return setPhase({ name: 'failed', unsupported: false })
     try {
       const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: VIDEO_BITS_PER_SECOND })
       recording.current = startRecording(recorder, {
@@ -130,14 +134,21 @@ export default function CapturePage() {
       setNow(Date.now())
       setPhase({ name: 'recording', startedAt: recording.current.startedAt })
     } catch {
-      setPhase({ name: 'failed' })
+      setPhase({ name: 'failed', unsupported: false })
     }
   }
 
   function submit(take: Take) {
-    const file = new File([take.blob], `set-${Date.now()}.${extensionFor(take.mimeType)}`, { type: take.mimeType })
+    // 檔案的類型只留主類型（video/webm;codecs=vp9 → video/webm），才對得上 /api/limits 的 accepted_types
+    const type = take.mimeType.split(';')[0]!.trim()
+    const file = new File([take.blob], `set-${Date.now()}.${extensionFor(type)}`, { type })
     clipStore?.setPendingClip?.(file)
     void navigate(uploadHref)
+  }
+
+  function retryCamera() {
+    setPhase({ name: 'camera' })
+    if (camera.status !== 'ready') void startCamera()
   }
 
   const uploadLink = (
@@ -169,11 +180,7 @@ export default function CapturePage() {
         </Link>
       </p>
     )
-  else if (!supported) body = problem(t.err_unsupported)
-  else if (camera.status === 'error') {
-    const kind: CameraErrorKind = camera.error ?? 'unknown'
-    body = problem(t[`err_${kind}`], kind === 'unsupported' ? undefined : () => void startCamera())
-  } else if (phase.name === 'failed') body = problem(t.err_record, () => setPhase({ name: 'camera' }))
+  else if (!supported || (phase.name === 'failed' && phase.unsupported)) body = problem(t.err_unsupported)
   else if (phase.name === 'preview')
     body = (
       <section className="flex flex-col gap-(--gc-space-3)" aria-label={t.previewTitle}>
@@ -196,6 +203,10 @@ export default function CapturePage() {
         </div>
       </section>
     )
+  else if (camera.status === 'error') {
+    const kind: CameraErrorKind = camera.error ?? 'unknown'
+    body = problem(t[`err_${kind}`], kind === 'unsupported' ? undefined : retryCamera)
+  } else if (phase.name === 'failed') body = problem(t.err_record, retryCamera)
   else
     body = (
       <section className="flex flex-col gap-(--gc-space-3)">

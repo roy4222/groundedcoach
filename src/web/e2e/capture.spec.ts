@@ -159,6 +159,31 @@ test('相機權限被拒：顯示說明與「改用選片上傳」', async ({ pa
   expect(errors).toEqual([])
 })
 
+test('沒帶動作：不開相機，請使用者先選動作', async ({ page }) => {
+  const { errors } = await prepare(page)
+  await page.goto('/capture')
+  await expect(page.getByText('Pick an exercise first.')).toBeVisible()
+  await page.waitForTimeout(500)
+  expect(await gumCalls(page)).toEqual([])
+  expect(errors).toEqual([])
+})
+
+test('相機被系統收回（切 App、被別的 App 搶走）：顯示原因，按再試一次重開', async ({ page }) => {
+  const { errors } = await prepare(page)
+  await openCamera(page)
+  await page.getByTestId('camera-live').evaluate((v) => {
+    const w = globalThis as unknown as Record<string, any>
+    for (const track of (v as unknown as { srcObject: any }).srcObject.getVideoTracks())
+      track.dispatchEvent(new w.Event('ended'))
+  })
+  const alert = page.getByRole('alert')
+  await expect(alert).toContainText('Another app is using the camera')
+  await alert.getByRole('button', { name: 'Try again' }).click()
+  await expect(page.getByRole('button', { name: 'Record' })).toBeEnabled()
+  expect((await gumCalls(page)).length).toBeGreaterThanOrEqual(2)
+  expect(errors).toEqual([])
+})
+
 test('Wake Lock 被拒不報錯：照樣錄完', async ({ page }) => {
   const { errors } = await prepare(page, { denyWakeLock: true })
   await openCamera(page)

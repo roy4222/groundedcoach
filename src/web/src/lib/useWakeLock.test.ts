@@ -66,13 +66,13 @@ describe('holdWakeLock', () => {
     })
     const release = holdWakeLock(env)
     await flush()
-    doc.dispatchEvent(new Event('pointerdown'))
+    doc.dispatchEvent(new Event('click'))
     await flush()
     expect(wakeLock.request).toHaveBeenCalledTimes(1)
 
     doc.setVisible(false)
     sentinels[0]!.dispatchEvent(new Event('release')) // 瀏覽器自己放掉
-    doc.dispatchEvent(new Event('pointerdown'))
+    doc.dispatchEvent(new Event('click'))
     await flush()
     expect(wakeLock.request).toHaveBeenCalledTimes(1) // 背景中不拿
 

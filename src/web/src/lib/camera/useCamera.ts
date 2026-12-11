@@ -57,6 +57,14 @@ export function useCamera(constraints: MediaStreamConstraints): Camera {
       }
       streamRef.current = stream
       setState({ status: 'ready', stream, error: null })
+      // 相機被系統收回（iOS 切 App、別的 App 搶走）：轉成錯誤，畫面給「再試一次」，不留一個黑畫面
+      for (const track of stream.getVideoTracks())
+        track.addEventListener('ended', () => {
+          if (request !== requestRef.current || streamRef.current !== stream) return
+          stopTracks(stream)
+          streamRef.current = null
+          setState({ status: 'error', stream: null, error: 'busy' })
+        })
     } catch (error) {
       if (request !== requestRef.current) return
       setState({ status: 'error', stream: null, error: cameraErrorKind(error) })

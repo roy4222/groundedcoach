@@ -38,6 +38,11 @@ export type RestTimer = {
   subscribe: (listener: () => void) => () => void
   /** 從 startedAt（預設現在）開始倒數 sec 秒 */
   start: (sec: number, startedAt?: number) => void
+  /**
+   * 秒數還要查時用：先記下開始時間，回傳「查到秒數就開始」的函式。
+   * 在那之前若有人關掉倒數或開始了別的倒數，這次就作廢（晚到的查詢不會把關掉的倒數叫回來）。
+   */
+  startLater: (startedAt?: number) => (sec: number) => void
   /** 加減秒數；減到 0 就算休息結束；結束後按加會再倒數那麼多秒 */
   adjust: (deltaSec: number) => void
   dismiss: () => void
@@ -52,6 +57,8 @@ export function createRestTimer(opts: { clock?: Clock; onDone?: () => void } = {
   const listeners = new Set<() => void>()
   let state: RestState = { phase: 'idle' }
   let timer: unknown
+  /** 每次開始、關掉、排隊開始都加一；排隊的那次只在沒被插隊時生效 */
+  let generation = 0
 
   const set = (next: RestState) => {
     state = next
@@ -65,6 +72,12 @@ export function createRestTimer(opts: { clock?: Clock; onDone?: () => void } = {
     opts.onDone?.()
   }
   const clampSec = (sec: number) => Math.min(MAX_REST_SEC, Math.max(0, Math.round(sec)))
+  const start = (sec: number, startedAt = clock.now()) => {
+    generation += 1
+    const totalSec = clampSec(sec)
+    set({ phase: 'running', endsAt: startedAt + totalSec * 1000, totalSec })
+    sync()
+  }
 
   return {
     get: () => state,
@@ -72,10 +85,12 @@ export function createRestTimer(opts: { clock?: Clock; onDone?: () => void } = {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    start: (sec, startedAt = clock.now()) => {
-      const totalSec = clampSec(sec)
-      set({ phase: 'running', endsAt: startedAt + totalSec * 1000, totalSec })
-      sync()
+    start,
+    startLater: (startedAt = clock.now()) => {
+      const mine = ++generation
+      return (sec) => {
+        if (mine === generation) start(sec, startedAt)
+      }
     },
     adjust: (deltaSec) => {
       if (state.phase === 'done' && deltaSec > 0) {
@@ -88,7 +103,10 @@ export function createRestTimer(opts: { clock?: Clock; onDone?: () => void } = {
       set({ phase: 'running', endsAt: now + leftMs, totalSec: clampSec(state.totalSec + deltaSec) })
       sync()
     },
-    dismiss: () => set({ phase: 'idle' }),
+    dismiss: () => {
+      generation += 1
+      set({ phase: 'idle' })
+    },
     remaining: () => (state.phase === 'running' ? Math.max(0, Math.ceil((state.endsAt - clock.now()) / 1000)) : 0),
     sync,
   }
@@ -106,19 +124,11 @@ export function restSecondsFor(catalog: CatalogData, exerciseId: string, level: 
  * 聽「一組結束」：一收到就記下時間，查到建議秒數後從那個時間點開始倒數（查詢的時間也算在休息裡）。
  * 回傳取消訂閱的函式。
  */
-export function startOnSetEnd(
-  timer: RestTimer,
-  secondsFor: (exercise: string) => Promise<number>,
-  now: () => number = () => Date.now(),
-): () => void {
-  let latest = 0
+export function startOnSetEnd(timer: RestTimer, secondsFor: (exercise: string) => Promise<number>): () => void {
   return on('set_end', ({ exercise }) => {
-    const startedAt = now()
-    const request = ++latest
+    const go = timer.startLater()
     void secondsFor(exercise)
       .catch(() => FALLBACK_REST_SEC)
-      .then((sec) => {
-        if (request === latest) timer.start(sec, startedAt)
-      })
+      .then(go)
   })
 }

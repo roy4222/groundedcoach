@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 
 /**
  * 讓螢幕不熄（Screen Wake Lock）：錄影與休息倒數時手上拿著啞鈴，不能讓手機自己鎖屏。
- * 不支援或被拒（省電模式、沒有使用者手勢）都不報錯：回前景或下次點畫面時重拿。
+ * 不支援或被拒（省電模式、沒有使用者手勢）都不報錯：回前景或下次點畫面（click）時重拿。
  * 切到背景時瀏覽器會自己放掉，回前景再拿。各手機的實況看 X17。
  */
 type Sentinel = {
@@ -58,13 +58,13 @@ export function holdWakeLock(env: WakeLockEnv = browserEnv()): () => void {
   const onTap = () => void acquire()
 
   doc?.addEventListener('visibilitychange', onVisibility)
-  doc?.addEventListener('pointerdown', onTap)
+  doc?.addEventListener('click', onTap)
   void acquire()
 
   return () => {
     active = false
     doc?.removeEventListener('visibilitychange', onVisibility)
-    doc?.removeEventListener('pointerdown', onTap)
+    doc?.removeEventListener('click', onTap)
     if (sentinel) quietRelease(sentinel)
     sentinel = null
   }

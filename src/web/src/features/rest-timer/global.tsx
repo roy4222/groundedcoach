@@ -35,13 +35,13 @@ async function loadRestSeconds(exercise: string | null): Promise<number> {
   return sec ?? FALLBACK_REST_SEC
 }
 
-// 提示音：iOS 要使用者點過畫面才出聲，所以第一次點畫面時先建好；iOS 不支援震動。
+// 提示音：iOS 要使用者點過畫面才出聲，所以每次點畫面時確認聲音是開的（切到背景回來可能又被暫停）；iOS 不支援震動。
+const UNLOCK_EVENTS = ['click', 'touchend'] as const
 let audio: AudioContext | null = null
 function unlockAudio() {
-  if (audio || typeof AudioContext === 'undefined') return
   try {
-    audio = new AudioContext()
-    void audio.resume().catch(() => {})
+    if (!audio && typeof AudioContext !== 'undefined') audio = new AudioContext()
+    if (audio && audio.state !== 'running') void audio.resume().catch(() => {})
   } catch {
     audio = null
   }
@@ -67,8 +67,26 @@ function chime() {
 }
 
 const timer = createRestTimer({ onDone: chime })
-/** 最近一組的動作（分析中、報告頁網址上沒有動作時，「開始休息」用它）。 */
+
+/** 最近的動作（分析中、報告頁網址上沒有動作時，「開始休息」用它）；記在分頁裡，重新整理後還在。 */
+const LAST_EXERCISE_KEY = 'gc.rest.lastExercise'
 let lastExercise: string | null = null
+function rememberExercise(id: string) {
+  lastExercise = id
+  try {
+    sessionStorage.setItem(LAST_EXERCISE_KEY, id)
+  } catch {
+    // 瀏覽器不給存：只記在記憶體
+  }
+}
+function recallExercise(): string | null {
+  if (lastExercise) return lastExercise
+  try {
+    return sessionStorage.getItem(LAST_EXERCISE_KEY)
+  } catch {
+    return null
+  }
+}
 
 function mmss(sec: number): string {
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
@@ -84,20 +102,27 @@ export default function RestTimer() {
   const state = useSyncExternalStore(timer.subscribe, timer.get)
   const [, setTick] = useState(0)
   const location = useLocation()
+  const queryExercise = new URLSearchParams(location.search).get('exercise')
   const running = state.phase === 'running'
   useWakeLock(running)
 
+  useEffect(() => {
+    if (queryExercise) rememberExercise(queryExercise)
+  }, [queryExercise])
   useEffect(
     () =>
       startOnSetEnd(timer, (exercise) => {
-        lastExercise = exercise
+        rememberExercise(exercise)
         return loadRestSeconds(exercise)
       }),
     [],
   )
+  // 手機的觸控要到 click／touchend 才算使用者手勢（pointerdown 不算），聲音在這時解鎖
   useEffect(() => {
-    document.addEventListener('pointerdown', unlockAudio)
-    return () => document.removeEventListener('pointerdown', unlockAudio)
+    for (const type of UNLOCK_EVENTS) document.addEventListener(type, unlockAudio)
+    return () => {
+      for (const type of UNLOCK_EVENTS) document.removeEventListener(type, unlockAudio)
+    }
   }, [])
   // 倒數中：每 250 毫秒重畫；回前景時馬上照時間差重算
   useEffect(() => {
@@ -129,9 +154,8 @@ export default function RestTimer() {
   if (state.phase === 'idle') {
     if (!MANUAL_START_PATHS.some((p) => matchPath(p, location.pathname))) return null
     const startManually = () => {
-      const exercise = new URLSearchParams(location.search).get('exercise') ?? lastExercise
-      const startedAt = Date.now()
-      void loadRestSeconds(exercise).then((sec) => timer.start(sec, startedAt))
+      const go = timer.startLater()
+      void loadRestSeconds(queryExercise ?? recallExercise()).then(go)
     }
     return (
       <button

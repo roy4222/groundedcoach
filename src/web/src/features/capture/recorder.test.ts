@@ -83,6 +83,19 @@ describe('startRecording', () => {
     expect(rec.stop).toHaveBeenCalledOnce()
   })
 
+  it('瀏覽器自己停（相機被搶走）：交出已錄的部分，不發一組結束，之後也不會自動停', () => {
+    const { recording, onSetEnd, takes } = record(2000)
+    rec.emitChunk('a')
+    vi.advanceTimersByTime(500)
+    rec.stop() // 不是我們叫停的
+    expect(takes).toHaveLength(1)
+    vi.advanceTimersByTime(10_000)
+    recording.stop()
+    expect(onSetEnd).not.toHaveBeenCalled()
+    expect(rec.stop).toHaveBeenCalledOnce()
+    expect(takes).toHaveLength(1)
+  })
+
   it('瀏覽器沒回報格式時用呼叫端給的', () => {
     rec.mimeType = ''
     const { recording, takes } = record(5000)
