@@ -1,7 +1,9 @@
 """scripts/bench_e2e.py（X7b，ROY-646）：上傳到報告的分段毫秒、最慢一段、假站判斷。
 
-API 用 httpx.MockTransport 模擬（形狀照合約 C1 的 JobStatus／ProgressEvent／Report／Session），
-不連網、不需要真影片或模型。
+API 用 httpx.MockTransport 模擬，回的是合約正本的範例檔（contracts/fixtures：job、events、
+report、session），用 groundedcoach.contracts.validate 驗過；合約改了這裡會紅。
+站名對段的測試另用手寫的工作狀態（真的站名：profile、vision、rest…，也驗過合約）。
+API 本身（D1e，ROY-682）還沒合併，所以仍是模擬；不連網、不需要真影片或模型。
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ import httpx
 import numpy as np
 import pytest
 
+from groundedcoach import contracts
 from groundedcoach.config import REPO_ROOT
 
 SCRIPT = REPO_ROOT / "scripts" / "bench_e2e.py"
@@ -48,7 +51,7 @@ def _call(name: str, *, stub: bool = False) -> dict:
     return {"kind": "tool", "name": name, "ms": 10, "ok": True, "stub": stub}
 
 
-STAGES = [
+STATION_STAGES = [
     _stage("upload", 300),
     _stage("profile", 20),
     _stage("standards", 30, calls=[_call("standards_get_rules")]),
@@ -62,21 +65,14 @@ STAGES = [
     _stage("persist", 60),
     _stage("retention", 10),
 ]
-DONE = {
+STATION_DONE = {
     "job_id": "job_1",
     "state": "done",
     "created_at": "2026-12-11T01:00:00.000Z",
     "total_ms": 25000,
     "session_id": "s_1",
     "error": None,
-    "stages": STAGES,
-}
-RUNNING = {**DONE, "state": "running", "total_ms": None, "session_id": None, "stages": STAGES[:3]}
-FAILED = {
-    **DONE,
-    "state": "failed",
-    "session_id": None,
-    "error": {"code": "timeout", "message": "pose step exceeded 120 s"},
+    "stages": STATION_STAGES,
 }
 
 
@@ -98,7 +94,7 @@ def _event(seq: int, step_id: str, phase: str, ts: str, ms: int | None = None) -
     }
 
 
-EVENTS = [
+STATION_EVENTS = [
     _event(1, "upload", "end", "2026-12-11T01:00:00.300Z", 300),
     _event(2, "profile", "start", "2026-12-11T01:00:00.450Z"),
     _event(3, "standards", "start", "2026-12-11T01:00:00.460Z"),
@@ -108,28 +104,24 @@ EVENTS = [
 ]
 
 
-def _judge_row(model: str = "google/gemini-decision-1", provider: str = "openrouter") -> dict:
-    return {"check_id": "r1:elbow", "model": {"provider": provider, "model": model}}
+def _fixture(rel: str):
+    return json.loads((REPO_ROOT / "contracts" / "fixtures" / rel).read_text(encoding="utf-8"))
 
 
-REPORT = {
-    "summary": "6 reps.",
-    "claims": [{"id": "c1", "basis": {"kind": "count", "rule": None, "model": None}}],
-    "removed": [],
-    "meta": {
-        "source": "coach",
-        "verified_by": "verifier",
-        "prompt_ref": "coach_report_v2",
-        "llm_fallback": False,
-        "model": "qwen/qwen4-35b-a3b",
-    },
-    "reps": [{"rep": 1, "checks": [_judge_row(), {"check_id": "r1:tempo", "model": None}]}],
-}
-SESSION = {
-    "session_id": "s_1",
-    "source": {"type": "upload", "path_or_url": None, "license": None},
-    "model": {"pose": "mediapipe_full", "onnx": None, "threads": 4},
-}
+# 合約正本的範例：一份真的跑完的工作（session 改成上傳來的、MediaPipe，仍合約合法）
+DONE = _fixture("job/done.json")
+RUNNING = _fixture("job/running_judge.json")
+FAILED = _fixture("job/failed.json")
+EVENTS = _fixture("job/events.json")
+REPORT = _fixture("report/all_verified.json")
+SESSION = _fixture("session/bicep_curl.json")
+SESSION["source"]["type"] = "upload"
+SESSION["model"]["pose"] = "mediapipe_full"
+JUDGE = "typesafe/jev-1 (openrouter)"  # 範例報告檢查列的決策模型
+
+
+def _first_model_row(report: dict) -> dict:
+    return next(c for rep in report["reps"] for c in rep["checks"] if c.get("model"))
 
 
 class FakeClock:
@@ -151,13 +143,16 @@ class FakeApi:
         clock: FakeClock | None = None,
         *,
         final: dict = DONE,
+        events: list = EVENTS,
         report: dict = REPORT,
         session: dict = SESSION,
         runner: str = "orchestrator",
         polls_running: int = 1,
     ) -> None:
         self.clock = clock or FakeClock()
-        self.final, self.report, self.session = final, report, session
+        self.final, self.events, self.report, self.session = final, events, report, session
+        self.job_id = final["job_id"]
+        self.session_id = final["session_id"] or report["session_id"]
         self.runner = runner
         self.polls_running = polls_running
         self.polls = 0
@@ -171,20 +166,23 @@ class FakeApi:
             self.uploads.append(request.read())
             self.clock.t += 0.8  # 上傳 800 ms
             self.polls = 0
-            return httpx.Response(202, json={"job_id": "job_1"})
+            return httpx.Response(202, json={"job_id": self.job_id})
         if path == "/api/health":
             info = {"status": "ok", "commit": "abc1234", "version": "0.1.0"}
             return httpx.Response(200, json={**info, "hostname": HOSTNAME, "runner": self.runner})
-        if path == "/api/jobs/job_1":
+        if path == f"/api/jobs/{self.job_id}":
             self.polls += 1
-            status = RUNNING if self.polls <= self.polls_running else self.final
-            return httpx.Response(200, json=status)
-        if path == "/api/jobs/job_1/events":
-            return httpx.Response(200, json=EVENTS)
-        if path == "/api/sessions/s_1/report":
+            if self.polls <= self.polls_running:
+                return httpx.Response(200, json=RUNNING)
+            if self.polls == self.polls_running + 1:
+                self.clock.t += (self.final["total_ms"] or 0) / 1000  # 工作本身跑的時間
+            return httpx.Response(200, json=self.final)
+        if path == f"/api/jobs/{self.job_id}/events":
+            return httpx.Response(200, json=self.events)
+        if path == f"/api/sessions/{self.session_id}/report":
             self.clock.t += 0.05
             return httpx.Response(200, json=self.report)
-        if path == "/api/sessions/s_1":
+        if path == f"/api/sessions/{self.session_id}":
             return httpx.Response(200, json=self.session)
         return httpx.Response(404, json={"error": {"code": "not_found", "message": "nope"}})
 
@@ -213,11 +211,42 @@ def _bench(api: FakeApi, video: Path, *extra: str, out: Path | None = None) -> i
         return bench_e2e.bench(_args(video, *argv), client, clock=api.clock, sleep=api.clock.sleep)
 
 
+# ---- 測試資料本身合約合法 ----
+
+
+@pytest.mark.parametrize(
+    ("schema", "obj"),
+    [
+        ("job_status", DONE),
+        ("job_status", RUNNING),
+        ("job_status", FAILED),
+        ("event[]", EVENTS),
+        ("report", REPORT),
+        ("session", SESSION),
+        ("job_status", STATION_DONE),
+        ("event[]", STATION_EVENTS),
+    ],
+)
+def test_test_data_is_contract_valid(schema: str, obj) -> None:
+    assert contracts.validate(schema, obj, contracts_dir=REPO_ROOT / "contracts") == []
+
+
 # ---- 分段 ----
 
 
+def test_split_segments_on_contract_example() -> None:
+    seg, other = bench_e2e.split_segments(DONE, EVENTS, upload_ms=800, total_ms=25000)
+    assert (seg["queue"], seg["ingest"], seg["context"]) == (0, 310, 140)
+    assert seg["pose_count"] == 8420 + 95  # pose＋count
+    assert (seg["judge"], seg["report"], seg["verify"]) == (9650, 4100, 380)
+    assert seg["persist"] == 60 + 10  # persist 站＋最後一站 end 到 done
+    assert seg["other"] is None and other == []  # system1 是 skipped，不算
+
+
 def test_split_segments_maps_stations_queue_and_other() -> None:
-    seg, other = bench_e2e.split_segments(DONE, EVENTS, upload_ms=800, total_ms=25700)
+    seg, other = bench_e2e.split_segments(
+        STATION_DONE, STATION_EVENTS, upload_ms=800, total_ms=25700
+    )
     assert seg["upload"] == 800
     assert seg["queue"] == 150  # upload end 到第一站 start
     assert seg["ingest"] is None  # 還沒有檢查與轉檔那一站（D7a2）→ TBD
@@ -234,14 +263,14 @@ def test_split_segments_maps_stations_queue_and_other() -> None:
 
 def test_queue_needs_upload_event_then_a_start() -> None:
     assert bench_e2e.queue_ms([]) is None
-    assert bench_e2e.queue_ms(EVENTS[:1]) is None
-    assert bench_e2e.queue_ms(list(reversed(EVENTS))) == 150  # 照 seq 排，不照收到順序
+    assert bench_e2e.queue_ms(STATION_EVENTS[:1]) is None
+    assert bench_e2e.queue_ms(list(reversed(STATION_EVENTS))) == 150  # 照 seq 排
 
 
 def test_finish_tail_needs_done_event() -> None:
-    assert bench_e2e.finish_ms(EVENTS) == 120
-    assert bench_e2e.finish_ms(EVENTS[:-1]) is None  # 還沒結束
-    assert bench_e2e.finish_ms(EVENTS[-1:]) is None  # 前面沒有任何 end
+    assert bench_e2e.finish_ms(STATION_EVENTS) == 120
+    assert bench_e2e.finish_ms(STATION_EVENTS[:-1]) is None  # 還沒結束
+    assert bench_e2e.finish_ms(STATION_EVENTS[-1:]) is None  # 前面沒有任何 end
 
 
 def test_percentile_is_linear() -> None:
@@ -272,18 +301,18 @@ def test_slowest_ignores_other_gap_total_and_fake_runs() -> None:
 
 
 def test_models_used_reads_report_and_session() -> None:
-    m = bench_e2e.models_used(REPORT, SESSION)
-    assert m == {
+    # 合約還沒有 meta.model（ROY-727 會加）：報告模型是 unknown
+    assert bench_e2e.models_used(REPORT, SESSION) == {
         "pose": "mediapipe_full",
-        "judge": "google/gemini-decision-1 (openrouter)",
-        "report": "qwen/qwen4-35b-a3b",
-    }
-    no_writer = copy.deepcopy(REPORT)
-    del no_writer["meta"]["model"]
-    assert bench_e2e.models_used(no_writer, None) == {
-        "pose": "unknown",
-        "judge": "google/gemini-decision-1 (openrouter)",
+        "judge": JUDGE,
         "report": "unknown",
+    }
+    with_writer = copy.deepcopy(REPORT)
+    with_writer["meta"]["model"] = "qwen/qwen4-35b-a3b"  # ROY-727 之後的樣子
+    assert bench_e2e.models_used(with_writer, None) == {
+        "pose": "unknown",
+        "judge": JUDGE,
+        "report": "qwen/qwen4-35b-a3b",
     }
 
 
@@ -302,14 +331,15 @@ def test_real_run_has_no_fake_reasons() -> None:
 
 def test_fake_reasons_cover_each_fake_station() -> None:
     status = copy.deepcopy(DONE)
-    status["stages"][4]["tool_calls"][0]["stub"] = True
+    judge = next(st for st in status["stages"] if st["id"] == "judge")
+    judge["tool_calls"][0]["stub"] = True
     report = copy.deepcopy(REPORT)
     report["meta"].update(source="fixture", llm_fallback=True, verified_by=None)
-    report["reps"][0]["checks"][0] = _judge_row("fake/judge-v0", "fake")
+    _first_model_row(report)["model"].update(provider="fake", model="fake/judge-v0")
     session = {"source": {"type": "fixture"}, "model": {"pose": "fake"}}
     assert bench_e2e.fake_reasons(status, report, session, {"runner": "fixture"}) == [
         "runner:fixture",
-        "stub:judge/judge_ask_rep",
+        "stub:judge/judge_ask",
         "report:fixture",
         "report:llm_fallback",
         "verify:not_run",
@@ -344,10 +374,10 @@ def test_bench_prints_table_and_slowest(video: Path, tmp_path: Path, capsys) -> 
     assert _bench(api, video, "--runs", "2", "--poll", "1", out=out) == 0
 
     stdout = capsys.readouterr().out
-    assert "| Decision model | 2 | 12000 | 12000 | **slowest** |" in stdout
-    assert "| Check & transcode | 0 | TBD | TBD | TBD: no data |" in stdout
-    assert stdout.rstrip().endswith("slowest: judge (Decision model) p50 12000 ms")
-    assert "other = stations not mapped to a segment: rep_checks, rest, retention" in stdout
+    assert "| Decision model | 2 | 9650 | 9650 | **slowest** |" in stdout
+    assert "| Check & transcode | 2 | 310 | 310 |  |" in stdout
+    assert "| Other stations | 0 | TBD | TBD | TBD: no data |" in stdout
+    assert stdout.rstrip().endswith("slowest: judge (Decision model) p50 9650 ms")
 
     doc = json.loads(out.read_text())
     assert doc["target"] == "public-hostname" and doc["poll_s"] == 1
@@ -355,10 +385,14 @@ def test_bench_prints_table_and_slowest(video: Path, tmp_path: Path, capsys) -> 
     assert doc["video"]["label"] == "fixed_clip"
     run = doc["runs"][0]
     assert run["ok"] and run["fake"] == [] and run["polls"] == 2
-    assert run["upload_ms"] == 800 and run["server_upload_ms"] == 300 and run["finish_ms"] == 120
-    assert run["total_ms"] == 800 + 1000 + 50  # 上傳＋一次輪詢間隔＋拿報告
+    assert run["upload_ms"] == 800 and run["server_upload_ms"] == 820 and run["finish_ms"] == 10
+    # 上傳＋一次輪詢間隔＋工作本身（範例的 total_ms）＋拿報告
+    assert run["total_ms"] == 800 + 1000 + 23975 + 50
+    assert run["segments"]["gap"] == run["total_ms"] - (
+        800 + 0 + 310 + 140 + 8515 + 9650 + 4100 + 380 + 70
+    )
     assert run["job_status"] == DONE and run["events"] == EVENTS  # 工作狀態原文
-    assert run["models"]["pose"] == "mediapipe_full"
+    assert run["models"] == {"pose": "mediapipe_full", "judge": JUDGE, "report": "unknown"}
     assert doc["summary"]["slowest"] == "judge"
 
     # 送出去的：示範碼在 header、檔名換成代稱
@@ -456,14 +490,14 @@ def test_usage_errors_exit_2(argv: list[str], video: Path) -> None:
 
 
 def test_skipped_only_segment_is_tbd_not_zero() -> None:
-    status = {**DONE, "stages": [_stage("ingest", None, state="skipped"), _stage("judge", 5)]}
+    stages = [_stage("ingest", None, state="skipped"), _stage("judge", 5)]
+    status = {**STATION_DONE, "stages": stages}
     seg, other = bench_e2e.split_segments(status, [], upload_ms=1, total_ms=None)
     assert seg["ingest"] is None and seg["judge"] == 5 and other == []
 
 
 def test_judge_model_given_as_plain_string_is_seen() -> None:
-    report = copy.deepcopy(REPORT)
-    report["reps"][0]["checks"][0]["model"] = "fake/judge-v0"
+    report = {"reps": [{"checks": [{"model": "fake/judge-v0"}]}], "meta": REPORT["meta"]}
     assert bench_e2e.models_used(report, SESSION)["judge"] == "fake/judge-v0"
     assert "judge:fake/judge-v0" in bench_e2e.fake_reasons(DONE, report, SESSION, None)
 

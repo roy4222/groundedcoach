@@ -124,6 +124,10 @@ Each of these must be merged and deployed on the Pi before a run can be non-FAKE
 - ROY-681 D1i: every station on the main path is real (pose, decision model, report model, verifier).
 - ROY-670 D2b: MediaPipe backend; ROY-668 X4c step 2: heavy vs full on the Pi.
 - ROY-617 D7a5: public URL reaches the Pi.
+- Stub flag: D1c stub components mark `stub` only in the MCP response meta; with the real
+  orchestrator the job status `tool_calls[].stub` is always false, so the script cannot see a stub
+  station yet (question raised on ROY-646). Until that is fixed, also confirm with
+  `uv run python scripts/mcp_names_check.py` on the Pi that it lists 0 stubbed components.
 - ROY-727 (contract change): `report.meta.model`, the model that wrote the report (null on fallback),
   filled by D6a. Until it lands the script prints `unknown` in the report-model column.
 
