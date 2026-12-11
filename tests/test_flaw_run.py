@@ -132,7 +132,8 @@ def test_case_table_matches_ticket():
     # 12/10 兩個真實錯誤、交叉查核、注入
     assert FLAW_CASES["H4"].reasons == ("reject_reason_as_rule",)
     assert FLAW_CASES["L3"].reasons == ("evidence_below_threshold",)
-    assert FLAW_CASES["L4"].checks == ("cross_check",) and FLAW_CASES["L4"].rule_id == "trunk_swing"
+    assert FLAW_CASES["L4"].checks == ("cross_check", "cross_model")
+    assert FLAW_CASES["L4"].rule_id == "trunk_swing"
     assert FLAW_CASES["S1"].source == "judge" and FLAW_CASES["S1"].category == "security"
     assert FLAW_CASES["H1"].midterm == "F7" and "F3" in FLAW_CASES["L2"].midterm
     # 查核項的原因代碼都是 verifier/outcome.py 認得的
@@ -401,6 +402,33 @@ def test_cross_check_case_from_rule_model_disagree(settings, tmp_path):
     assert not none.attempts[0].reproduced
 
 
+def test_cross_check_case_from_coach_sentence_blocked_by_c8(settings, tmp_path):
+    """D6b4 合併後：Coach 草稿說有晃、三個模型都說沒晃 ⇒ C8 擋下，原句在 removed（D6b3）。
+    修前用那句原文（逐字），不用逐下清單合成的列；別條規則被 C8 擋的句子不算 L4。"""
+    from groundedcoach.verifier.checks.c8_cross_model import ID
+
+    assert fr.CROSS_MODEL == ID
+    r = report("all_verified")
+    c8 = {
+        "status": "undecidable",
+        "check": ID,
+        "reason_code": "rule_model_disagree",
+        "original_text": None,
+    }
+    r["removed"] = [
+        {"id": "s9", "text": "Your torso swung on reps 2 to 6.", "rule_id": "trunk_swing",
+         "verifier": dict(c8)},
+        {"id": "s8", "text": "Your elbow drifted forward.", "rule_id": "elbow_drift",
+         "verifier": dict(c8)},
+    ]  # fmt: skip
+    res = fr.run_case("L4", settings, FakeApi(r), FakeChecker("x", "x"), cases_dir=tmp_path / "c")
+    a = res.attempts[0]
+    assert a.reproduced
+    assert a.before == "Your torso swung on reps 2 to 6."
+    assert "cross-check" in a.before_source
+    assert [(h.check, h.reason_code) for h in a.hits] == [(ID, "rule_model_disagree")]
+
+
 def test_injection_case_swayed_and_not_swayed(settings, tmp_path, monkeypatch):
     clean = report("all_verified")
     injected = copy.deepcopy(clean)
@@ -469,13 +497,26 @@ def test_api_env_fake_drops_keys(monkeypatch):
     assert fr.api_env({})["OPENROUTER_API_KEY"] == "sk-secret"
 
 
-def test_mcp_checker_reads_main_server_stub(monkeypatch, tmp_path):
-    """經主 MCP server 真的呼叫 verifier_check_claim；D6b4 還沒合併時假站回 {} ⇒ 記成 error。"""
+def test_mcp_checker_calls_d6b4_verifier_tool(monkeypatch, tmp_path):
+    """經主 MCP server 真的呼叫 verifier_check_claim（D6b4 已合併）：次數錯被擋、次數對通過；
+    session 不在 ⇒ 記成 error 並帶伺服器的訊息，不中斷。"""
+    sessions = tmp_path / "sessions"
+    sessions.mkdir()
+    fixture = REPO_ROOT / "contracts" / "fixtures" / "session" / "bicep_curl.json"
+    sid = json.loads(fixture.read_text(encoding="utf-8"))["session_id"]
+    (sessions / f"{sid}.json").write_bytes(fixture.read_bytes())  # 合約範例：計入 6 下
     monkeypatch.setenv("GC_RUNS_DIR", str(tmp_path))
-    (r,) = fr.McpClaimChecker().check_many("demo-bicep-0001", [("You did 15 reps.", "count")])
-    assert r.status in ("error", "verified", "needs_action", "rewritten", "undecidable")
-    if r.status == "error":
-        assert r.raw == {}  # 假站的空回傳，不是 None
+    bad, ok = fr.McpClaimChecker().check_many(
+        sid, [("You did 15 reps.", "count"), ("You did 6 reps.", "count")]
+    )
+    assert (bad.status, bad.check, bad.reason_code) == (
+        "needs_action",
+        "count",
+        "count_contradicted",
+    )
+    assert ok.status == "verified"
+    (gone,) = fr.McpClaimChecker().check_many("no-such-session", [("You did 6 reps.", "count")])
+    assert gone.status == "error" and "session not found" in gone.raw["error"]
 
 
 def test_l1_pattern_matches_degree_sign_and_words():

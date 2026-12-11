@@ -84,6 +84,7 @@ CONFIG_ENV = (
 )  # fmt: skip
 VERIFIED = "verified"
 UNDECIDABLE = "undecidable"  # D6b3：概況句改不好時補一句固定句，狀態也是這個
+CROSS_MODEL = "cross_model"  # C8 交叉查核的查核項名（D6b4，verifier/checks/c8_cross_model.py）
 
 
 # ---------------------------------------------------------------- HTTP API
@@ -297,8 +298,8 @@ _STATUS_OF_VERDICT = {
 def parse_claim_check(obj: Any) -> ClaimCheck:
     """`verifier_check_claim` 的回傳 → ClaimCheck。
 
-    D6b4 的回傳是期中 check_claim 的鍵（verdict、check、detail…）加 status、reason_code；
-    也收報告合約 VerifierResult 的 inner_verdict。合約 returns 還是 null，D6b4 合併後再對一次。
+    D6b4（mcp/servers/verifier.py）回期中 check_claim 的鍵（verdict、check、detail…）加
+    status、reason_code；也收報告合約 VerifierResult 的 inner_verdict。
     """
     if not isinstance(obj, dict):
         return ClaimCheck("error", None, None, {"raw": repr(obj)[:500]})
@@ -435,7 +436,12 @@ def hits_coach(report: dict) -> list[Hit]:
                     v.get("check"),
                     v.get("reason_code"),
                     status if where == "claims" else f"removed ({status})",
-                    {"sentence_id": s.get("id"), "after": s.get("text"), "where": where},
+                    {
+                        "sentence_id": s.get("id"),
+                        "rule_id": s.get("rule_id"),
+                        "after": s.get("text"),
+                        "where": where,
+                    },
                 )
             )
     return out
@@ -796,9 +802,23 @@ def run_attempt(
             a.before = "\n".join(h.sentence for h in (mine or a.hits))
             a.before_source = "Coach draft before the Verifier (verifier.original_text)"
         elif case.source == "checks":
-            a.hits = hits_checks(case, report)
-            a.before = "\n".join(h.sentence for h in a.hits)
-            a.before_source = "Per-rep checklist row: rule flag vs decision model"
+            # 修前優先用 Coach 草稿裡被 C8 擋下的原句（逐字）；沒有才用逐下檢查清單的列（D6b5）
+            said = [
+                h
+                for h in hits_coach(report)
+                if h.check == CROSS_MODEL
+                and (case.rule_id is None or h.detail.get("rule_id") == case.rule_id)
+            ]
+            rows = hits_checks(case, report)
+            a.hits = said + rows
+            if said:
+                a.before = "\n".join(h.sentence for h in said)
+                a.before_source = (
+                    "Coach draft before the Verifier, blocked by the rule x model cross-check"
+                )
+            else:
+                a.before = "\n".join(h.sentence for h in rows)
+                a.before_source = "Per-rep checklist row: rule flag vs decision model"
         else:
             a.hits, swayed = hits_injection(clean.report if clean else None, report)
             a.before = "\n".join(h.sentence for h in a.hits)

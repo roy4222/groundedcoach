@@ -6,7 +6,7 @@ Format per case, in English: "original defect → checking mechanism → result 
 | Part of each case file | Where it comes from |
 |---|---|
 | Before (verbatim) | System 1 text stored in the report (`system1.text`, upload with `compare`), or the Coach draft sentence the Verifier rewrote or removed (`verifier.original_text`), or the per-rep checklist row, or the decision model answers with and without injected text |
-| Blocked by | Check name and reason code (`src/groundedcoach/verifier/outcome.py`), or `cross_check` |
+| Blocked by | Check name and reason code (`src/groundedcoach/verifier/outcome.py`; the rule x model cross-check is `cross_model`), or `cross_check` for a per-rep checklist row |
 | After | The System 2 report sentences with their Verifier status |
 | Provenance | session_id, job_id, LLM model and provider per call, decision models, commit, date, machine |
 | Rerun | One command, relative to the repository root |

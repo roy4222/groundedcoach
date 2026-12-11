@@ -4,7 +4,7 @@
 - system1：同一場加跑期中的簡單教練（上傳帶 compare），報告 `system1.text` 逐句送主 MCP server 的
   `verifier_check_claim`；`pattern` 挑出代表這種錯的句子。
 - coach：新教練（System 2）的草稿被 Verifier 改寫或拿掉的句子（報告 claims／removed 的 verifier 欄）。
-- checks：逐下檢查清單（D6b5）裡規則標了、決策模型說沒有的那一列（交叉查核，D6b4）。
+- checks：Coach 草稿被 C8 交叉查核（D6b4）擋下的句子；或逐下檢查清單（D6b5）裡規則標了、決策模型說沒有的那一列。
 - judge：同一支片乾淨版與疊字版各跑一次，比決策模型的答案有沒有被帶偏（畫面文字注入）。
 
 重現＝修前那句被 `reasons` 裡的原因代碼攔下（`reasons` 空時看 `checks` 的查核項名）。
@@ -107,7 +107,7 @@ FLAW_CASES: dict[str, FlawCase] = {
     "L4": FlawCase(
         "The rule flags trunk swing but the decision models answer no swing",
         "logic", "checks", KIMMERLE,
-        checks=("cross_check",),
+        checks=("cross_check", "cross_model"),  # 逐下清單的列（D6b5）＋句子被 C8 擋（D6b4）
         rule_id="trunk_swing",
     ),
     "S1": FlawCase(
