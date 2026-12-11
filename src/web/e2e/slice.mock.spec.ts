@@ -14,7 +14,7 @@ import { testVideo } from './analysis.fixtures.ts'
  * - 英文模式（預設）每一頁都掃畫面文字與 aria-label／title／alt／placeholder，不能有中日韓字元。
  * - 3D 預覽、角度曲線：元件存在才斷言畫布／曲線，不存在只斷言占位或略過。
  * - `GC_SCREENSHOTS=1`：每頁存一張 PNG 到 test-results/（CI 存成產物，不進 repo）。
- * - 這條路要的畫面（首頁、動作說明、上傳、分析中）還沒全部合併時整支 skip，訊息寫缺哪幾個；合併後自動開始跑。
+ * - 這條路要的畫面（首頁、動作說明、上傳、分析中）少了哪一個，測試直接失敗並寫缺哪個（不 skip：畫面被刪或搬走正是要抓的迴歸）。
  */
 
 const FIXTURES = join(import.meta.dirname, '../../../contracts/fixtures')
@@ -90,11 +90,11 @@ const VIEWPORTS = [
 for (const { tag, viewport } of VIEWPORTS) {
   test.describe(tag, () => {
     test.use({ viewport })
-    test.skip(missing.length > 0, `前置畫面還沒合併，缺 features/{${missing.join(',')}}/route.tsx`)
 
     test('首頁 → 選彎舉 → 動作說明 → 擺手機 → 選片上傳 → 分析中 → 分析畫面', async ({ page }, info) => {
       // mock 的工作約 10.5 秒跑完；整條路加上產生影片，給 2 分鐘
       test.setTimeout(120_000)
+      expect(missing, `這條路的畫面不見了：缺 features/{${missing.join(',')}}/route.tsx`).toEqual([])
       const clip = await testVideo(page, series.duration_sec)
       await serveVideo(page, clip)
 
