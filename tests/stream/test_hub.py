@@ -600,3 +600,21 @@ def test_events_and_session_states_match_the_C1f_schema(monkeypatch):
     assert [s["state"] for s in states] == ["waiting", "stalled", "disconnected", "closed"]
     for st in states:
         check("LiveSession", st)
+
+
+def test_session_stamp_shares_one_counter_with_the_event_stream():
+    async def go():
+        hub = LiveHub(settings(), transports={"ws": FakeTransport()})
+        s = await hub.create("bicep_curl", "demo")
+        await asyncio.sleep(0.2)
+        h = await hub.attach(s.live_id, "ws")  # hello 是 1 號
+        direct = s.stamp({"type": "error", "code": "bad_frame", "message": "x", "seq": 99})
+        h.send({"type": "error", "code": "bad_message", "message": "y"})
+        evs = [ev for _, ev in await collect(h, timeout=0.1)]
+        await hub.aclose()
+        return s.t0, direct, evs
+
+    t0, direct, evs = asyncio.run(go())
+    assert direct["seq"] == 2 and 0.2 <= direct["t"] < 0.5  # t 從建立場次起算，不是從接上
+    assert [(e["type"], e["seq"]) for e in evs] == [("hello", 1), ("error", 3)]
+    assert evs[0]["t"] >= 0.2

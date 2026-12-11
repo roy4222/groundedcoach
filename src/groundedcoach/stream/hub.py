@@ -11,8 +11,8 @@
     await handle.detach()                            # 斷線；GC_LIVE_RESUME_SEC 內可再 attach
 
 事件格式照 C1f（ROY-623）：
-- 每則事件的 `seq`、`t` 都由總機蓋，傳輸只轉送。seq 這一場從 1 起每則加 1，換傳輸、續接都接著編；
-  斷線期間的事件不補送（會跳號）。t 是從建立場次起算的秒數。
+- 每則事件的 `seq`、`t` 都由總機蓋（`LiveSession.stamp`，t 從 `LiveSession.t0` 起算），傳輸只轉送。
+  seq 這一場從 1 起每則加 1，換傳輸、續接都接著編；斷線期間的事件不補送（會跳號）。
 - hello 帶 live_id、exercise、transport、resumed、set、count、schema_version。set、count 由總機
   看引擎發的 rep_counted、set_end、set_discarded 記著，續接時帶目前的值。
 - 手機的 ping 由總機回 pong；end_set 交給引擎；其他控制訊息回 error（bad_message）。
@@ -144,8 +144,8 @@ class LiveSession:
         self.frames_received = 0
         self.set = 1  # 正在收第幾組（看引擎的事件記）
         self.count = 0  # 這一組幾下
-        self.seq = 0
-        self.t0 = time.monotonic()
+        self.seq = 0  # 最後蓋到第幾號
+        self.t0 = time.monotonic()  # 建立場次的時間；事件的 t 從這裡起算
         self.created_at = datetime.now().astimezone()
         self.quiet_since = self.t0  # 最後一幀、attach 或 detach 的時間
         self.closed_mono: float | None = None
@@ -199,14 +199,23 @@ class LiveSession:
             end = self.quiet_since + st.idle_close_sec
         return self.created_at + timedelta(seconds=max(end - self.t0, 0.001))
 
-    def emit(self, ev: dict) -> None:
-        """蓋 seq、t 後交給接著的傳輸。沒接著就丟掉，號碼照用（C1f：斷線期間的事件不補送）。"""
-        if self.state == "closed":
-            return
+    def stamp(self, ev: dict) -> dict:
+        """蓋章：seq＝這一場的下一號，t＝從 t0（建立場次）起算的秒數；回新的 dict，原本的不動。
+
+        總機發出的每則事件（含 events() 吐出來的、handle.send 交進來的）都已經蓋過，傳輸不要再蓋。
+        只有傳輸非得繞過事件流直接送的訊息才自己呼叫它（會用掉一個號碼）。
+        """
         self.seq += 1
         body = {k: v for k, v in ev.items() if k not in ("type", "seq", "t")}
         stamped = {"type": ev["type"], "seq": self.seq, "t": round(time.monotonic() - self.t0, 3)}
         stamped.update(body)
+        return stamped
+
+    def emit(self, ev: dict) -> None:
+        """蓋章後交給接著的傳輸。沒接著就丟掉，號碼照用（C1f：斷線期間的事件不補送）。"""
+        if self.state == "closed":
+            return
+        stamped = self.stamp(ev)
         if stamped["type"] == "rep_counted":
             self.set, self.count = stamped["set"], stamped["count"]
         elif stamped["type"] in ("set_end", "set_discarded"):
