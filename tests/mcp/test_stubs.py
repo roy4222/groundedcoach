@@ -196,7 +196,7 @@ def test_stubs_off_leaves_gaps(cdir, servers, monkeypatch):
         "templates": set(),
         "prompts": set(),
     }
-    assert comp["tools"][0]["meta"]["stub"] is False
+    assert "stub" not in comp["tools"][0]["meta"]  # 關掉時完全不動主 server：不補也不標
     diff = names_diff(comp, load_naming_table())
     assert not diff.ok
     assert "judge_ask_rep" in diff.missing["tools"]
