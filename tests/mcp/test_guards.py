@@ -61,3 +61,32 @@ def test_guard_works_when_built_inside_an_event_loop(servers_dir, make_server):
 
     with pytest.raises(GCError, match="alpha_save"):
         anyio.run(go)
+
+
+def test_shadowed_unmarked_stub_tool_still_blocks(servers_dir, make_server, monkeypatch):
+    """D1c 的假站排在守門前面裝；被同名真元件蓋住的假工具沒標，一樣擋，名字只列一次。"""
+    import sys
+    import types
+
+    from fastmcp import FastMCP
+
+    from groundedcoach.mcp import main as main_mod
+
+    make_server(servers_dir, "alpha.py", "alpha")
+
+    def install(main, state):
+        stub = FastMCP("stub")
+
+        @stub.tool()
+        def lookup(key: str) -> str:
+            return "STUB"
+
+        main_mod.mount(main, stub, namespace="alpha", source="stubs:alpha")
+
+    mod = types.ModuleType("groundedcoach.mcp.stubs")
+    mod.install = install
+    monkeypatch.setitem(sys.modules, "groundedcoach.mcp.stubs", mod)
+    with pytest.raises(GCError) as e:
+        build_main(servers_dir=servers_dir)
+    print("GCError:", e.value)
+    assert str(e.value).count("alpha_lookup") == 1 and "stubs:alpha" in str(e.value)

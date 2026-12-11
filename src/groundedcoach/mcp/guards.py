@@ -2,42 +2,24 @@
 
 不看名字開頭（期中 mcp_server/audit.py 的做法）：掛載後 `profile_save` 這種名字會被默默放行。
 安裝順序排在最後（main.INSTALLERS），別台的子 server、假站上的工具也一起檢查。
+檢查的是沒去重的全部工具：被同名真元件蓋住的假站工具沒標，一樣擋（比 client 看到的更嚴）。
 """
 
 from __future__ import annotations
 
-import asyncio
-from collections.abc import Awaitable, Callable
-from concurrent.futures import ThreadPoolExecutor
-from typing import TypeVar
-
 from fastmcp import FastMCP
 
 from groundedcoach.errors import GCError
-from groundedcoach.mcp.main import MainState, _namespace_of_name
-
-T = TypeVar("T")
-
-
-def run_sync(fn: Callable[[], Awaitable[T]]) -> T:
-    """在同步的 build_main 裡跑 async；呼叫端已在事件迴圈裡時改到另一條執行緒跑。"""
-
-    async def _call() -> T:
-        return await fn()
-
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return asyncio.run(_call())
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        return pool.submit(asyncio.run, _call()).result()
+from groundedcoach.mcp.main import MainState, _namespace_of_name, run_sync
 
 
 def install(main: FastMCP, state: MainState) -> None:
     tools = run_sync(lambda: main.list_tools(run_middleware=False))
-    unmarked = [
-        t.name for t in tools if t.annotations is None or t.annotations.read_only_hint is None
-    ]
+    unmarked = list(
+        dict.fromkeys(
+            t.name for t in tools if t.annotations is None or t.annotations.read_only_hint is None
+        )
+    )
     if not unmarked:
         return
     sources: dict[str, list[str]] = {}
