@@ -1,0 +1,5 @@
+# D1i 預設的 3 支期中 CC BY 彎舉片（docs/standards/SOURCES.md），相對 GC_VIDEO_DIR；一行一支，# 之後是註解。
+# 提案值：兩種 3/4 側面＋一支正面，等 Boss 確認（ROY-681 ❓給 PM）。
+bicep_curl/bicep_curl_34side_dumbbell_kimmerle_yt-P8MNX2ocp2U.mp4
+bicep_curl/bicep_curl_34side_hammer_kimmerle_yt-tAQBdzlCMyU.mp4
+bicep_curl/bicep_curl_front_alternating_amandaking_yt-owqeyGCYUlE.mp4
