@@ -481,6 +481,69 @@ def test_number_check_edges(text, ok):
     assert (check_text(trunk, text, d) is None) is ok
 
 
+def _draft(lang: str = "en", rules: dict | None = None, rest_advice: dict | None = None):
+    return build_candidates(
+        contract_session(),
+        rules or load(RULES),
+        judge_results(),
+        policy("beginner"),
+        rest() if rest_advice is None else rest_advice,
+        lang=lang,
+    )
+
+
+@pytest.mark.parametrize(
+    ("lang", "section", "text", "reason"),
+    [
+        # 審查第 1 輪建議 1：數字寫成文字也要擋（程式給的休息秒數是 90）
+        ("en", "next_set", "Next set: keep your body still. Rest sixty seconds first.",
+         "rest_sec_mismatch:sixty"),
+        ("zh", "next_set", "下一組：身體保持穩定。先休息六十秒。", "rest_sec_mismatch:六十"),
+        ("en", "to_fix", "Keep your torso between one hundred seventy and one hundred eighty degrees.",
+         "number_not_in_facts:one hundred seventy"),
+        ("zh", "to_fix", "第四、五下軀幹晃了一百七十度。", "number_not_in_facts:一百七十"),
+        # 寫成文字但數字對的照樣過；分鐘換算成秒
+        ("en", "next_set", "Next set: keep your body still. Rest ninety seconds first.", None),
+        ("en", "next_set", "Next set: keep your body still. Rest 1.5 minutes first.", None),
+        ("zh", "next_set", "下一組：身體保持穩定。先休息九十秒。", None),
+        ("zh", "next_set", "下一組：身體保持穩定。先休息一分半。", None),
+        ("en", "to_fix", "Your torso swung about fourteen degrees on reps four and five.", None),
+        # 審查第 1 輪建議 3：只容許四捨五入到整數（事實是 14.2、機率 0.86）
+        ("en", "to_fix", "Your torso swung 14.24 degrees.", "number_not_in_facts:14.24"),
+        ("en", "to_fix", "The model was 0.9 sure.", "number_not_in_facts:0.9"),
+        ("en", "to_fix", "The model was 86% sure; your torso swung 14.2 degrees.", None),
+    ],
+)  # fmt: skip
+def test_number_words_and_rounding(lang, section, text, reason):
+    d = _draft(lang)
+    s = d.next_set_sentence if section == "next_set" else d.to_fix[0]
+    assert s.rule_id == "trunk_swing" or section == "next_set"
+    assert check_text(s, text, d) == reason
+
+
+def test_rest_seconds_must_equal_rest_sec_even_if_the_cue_has_that_number():
+    """審查第 1 輪建議 4：規則訊息帶的數字（例 10）不能拿來當休息秒數。"""
+    rules = load(RULES)
+    for fc in rules["form_checks"]:
+        if fc["id"] == "trunk_swing":
+            fc["message"] = {"en": "Keep your torso within 10 degrees", "zh": "軀幹保持在 10 度內"}
+    d = _draft(rules=rules)
+    ns = d.next_set_sentence
+    ok = "Next set: keep your torso within 10 degrees. Rest 90 seconds first."
+    assert check_text(ns, ok, d) is None
+    bad = "Next set: keep your torso within 10 degrees. Rest 10 seconds first."
+    assert check_text(ns, bad, d) == "rest_sec_mismatch:10"
+
+
+def test_rest_seconds_without_rest_advice_are_rejected():
+    d = _draft(rest_advice={})
+    assert d.next_set["rest_sec"] is None
+    ns = d.next_set_sentence
+    assert check_text(ns, "Next set: keep your body still. Rest 60 seconds.", d) == (
+        "rest_sec_mismatch:60"
+    )
+
+
 def test_default_servers_dir_with_real_standards_and_stubs(stations_dir, tmp_path, monkeypatch):
     """套件自己的子 server 資料夾（真的 standards、coach；其他由 D1c 假站回合約範例）跑一次 50 站。
 

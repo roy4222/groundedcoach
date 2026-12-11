@@ -19,6 +19,7 @@ from groundedcoach.agents.claims import (
     CoachDraft,
     build_candidates,
     main,
+    numbers_in,
 )
 from groundedcoach.counting.rep_table import OPS
 from groundedcoach.judge.models import JudgeResult
@@ -629,15 +630,58 @@ def test_every_built_in_text_passes_the_sentence_checks(rules, judge, pol, lang)
     """內建訊息原樣照抄一定要過 Coach 的檢查（規則訊息自己帶數字也一樣）。"""
     from groundedcoach.agents.coach import check_text
 
-    with_number = copy.deepcopy(rules)
-    for fc in with_number["form_checks"]:
-        if fc["id"] == "trunk_swing":
-            fc["message"] = {
-                "en": "Keep your torso within 10 degrees",
-                "zh": "軀幹晃動保持在 10 度內",
-            }
-    for r in (rules, with_number):
+    def with_message(en: str, zh: str) -> dict:
+        out = copy.deepcopy(rules)
+        for fc in out["form_checks"]:
+            if fc["id"] == "trunk_swing":
+                fc["message"] = {"en": en, "zh": zh}
+        return out
+
+    with_number = with_message("Keep your torso within 10 degrees", "軀幹晃動保持在 10 度內")
+    with_words = with_message("Keep your torso within ten degrees", "軀幹晃動保持在十度內")
+    for r in (rules, with_number, with_words):
         for session in (contract_session(), flags_only_session()):
             d = build(session, r, judge, policy(pol), rest(), lang=lang)
             for s in [*d.sentences(), *d.omitted_sentences]:
                 assert check_text(s, s.default_text, d) is None, (s.id, s.default_text)
+
+
+# ---- 句子裡的數字（審查第 1 輪建議 1：數字寫成文字也要抓到）---------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ("Rest 90 seconds first.", [("90", 90, "sec")]),
+        ("Keep your body still on reps 4-6.", [("4", 4, None), ("6", 6, None)]),
+        ("Your torso tilted -5 degrees.", [("-5", -5, None)]),
+        ("2D front view is imprecise", [("2", 2, None)]),
+        ("Rest 90s, then go.", [("90", 90, "sec")]),
+        ("Rest sixty seconds first.", [("sixty", 60, "sec")]),
+        ("Rest 1.5 minutes.", [("1.5", 1.5, "min")]),
+        ("Take a five-second pause.", [("five", 5, "sec")]),
+        ("twenty-five reps", [("twenty-five", 25, None)]),
+        ("ninety nine", [("ninety nine", 99, None)]),
+        (
+            "between one hundred seventy and one hundred eighty degrees",
+            [("one hundred seventy", 170, None), ("one hundred eighty", 180, None)],
+        ),
+        ("one hundred and seventy degrees", [("one hundred and seventy", 170, None)]),
+        ("reps four and five", [("four", 4, None), ("five", 5, None)]),
+        ("one thousand two hundred", [("one thousand two hundred", 1200, None)]),
+        ("Zero swings.", [("Zero", 0, None)]),
+        ("the second rep, someone, often", []),
+        ("先休息六十秒。", [("六十", 60, "sec")]),
+        ("第四、五下軀幹晃了一百七十度", [("四", 4, None), ("一百七十", 170, None)]),
+        ("休息一分半", [("一", 1.5, "min")]),
+        ("休息兩分鐘", [("兩", 2, "min")]),
+        ("下放零點八秒", [("零點八", 0.8, "sec")]),
+        ("拿起二十公斤", [("二十", 20, None)]),
+        ("一百零五", [("一百零五", 105, None)]),
+        ("下一組：一下一下慢慢放，兩手一起推", []),
+        ("先休息 90 秒。", [("90", 90, "sec")]),
+    ],
+)
+def test_numbers_in_reads_digits_and_number_words(text, want):
+    got = [(h.text, h.value, h.unit) for h in numbers_in(text)]
+    assert got == [(t, float(v), u) for t, v, u in want]

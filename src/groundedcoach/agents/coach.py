@@ -13,7 +13,8 @@
 每句都要過檢查，沒過就退回內建訊息並在 errors 記 text_rejected：
 - id 不在候選裡（或重複）→ 整句丟掉，放進報告的 removed[]
 - rule_id 或下（reps）和程式給的不同
-- 句子裡的數字不在那一句的事實裡（容許四捨五入到整數）；下一組建議只能出現程式給的休息秒數
+- 句子裡的數字不在那一句的事實裡（容許四捨五入到整數；寫成文字的 sixty、六十也算數字）；
+  下一組建議裡緊接秒、分鐘的數字一定要等於程式給的休息秒數
 - 出現規則代號、特徵名、旗標、退件原因（清單由規則檔與退件原因組成），或其他底線代號
 - 有旗標或被退的下時，用了「完美」這類泛稱讚
 語言模型壞掉（逾時、格式錯、沒金鑰）也有報告：全部用內建訊息，meta.llm_fallback 是 true。
@@ -25,6 +26,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import os
 import re
 from collections.abc import Mapping, Sequence
@@ -33,11 +35,11 @@ from typing import TYPE_CHECKING, Any
 
 from groundedcoach.agents.base import ReadOnlyMcpCaller, StationError
 from groundedcoach.agents.claims import (
-    NUMBER_RE,
     ClaimsError,
     CoachDraft,
     CoachSentence,
     build_candidates,
+    numbers_in,
 )
 from groundedcoach.errors import GCError
 from groundedcoach.verifier.checks.c6_praise import PRAISE_WORDS
@@ -202,12 +204,16 @@ def llm_messages(system_text: str, draft: CoachDraft) -> list[dict[str, Any]]:
 # ---- 檢查一句話 ---------------------------------------------------------------------------
 
 
+def _round_half_up(a: float) -> int:
+    return int(math.copysign(math.floor(abs(a) + 0.5), a))
+
+
 def _allowed(x: float, allowed: Sequence[float]) -> bool:
-    """等於事實裡的數字；或是它四捨五入到整數（事實 ≥ 1 才算，免得機率 0.3 放行「0」）、到小數一位。"""
+    """等於事實裡的數字；或是它四捨五入到整數（事實 ≥ 1 才算，免得機率 0.3 放行「0」）。"""
     for a in allowed:
-        if abs(x - a) < 1e-9 or round(x, 1) == round(a, 1):
+        if abs(x - a) < 1e-9:
             return True
-        if x.is_integer() and abs(a) >= 1 and x == round(a):
+        if x.is_integer() and abs(a) >= 1 and x == _round_half_up(a):
             return True
     return False
 
@@ -223,10 +229,14 @@ def check_text(s: CoachSentence, text: Any, draft: CoachDraft) -> str | None:
     for tok in _CODE_TOKEN.findall(text):
         kind = "code_word" if tok.lower() in draft.forbidden_codes else "code_like"
         return f"{kind}:{tok}"
-    for m in NUMBER_RE.findall(text):
-        if not _allowed(float(m), s.allowed_numbers):
-            kind = "rest_sec_mismatch" if s.section == "next_set" else "number_not_in_facts"
-            return f"{kind}:{m}"
+    rest = draft.next_set["rest_sec"]
+    for h in numbers_in(text):  # 數字寫成文字（sixty、六十）也算
+        if s.section == "next_set" and h.seconds is not None:
+            # 下一組建議裡的秒數（分鐘換算成秒）只能是程式給的休息秒數
+            if rest is None or abs(h.seconds - rest) > 1e-9:
+                return f"rest_sec_mismatch:{h.text}"
+        elif not _allowed(h.value, s.allowed_numbers):
+            return f"number_not_in_facts:{h.text}"
     if draft.has_flags:
         low = text.lower()
         word = next((w for w in PRAISE_WORDS if w.lower() in low), None)

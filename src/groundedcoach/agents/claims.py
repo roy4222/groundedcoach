@@ -615,12 +615,184 @@ def _numbers(*groups: Iterable[Any]) -> tuple[float, ...]:
     return tuple(sorted(out))
 
 
-# 句子裡的數字：負號只在前面不是數字時才算（「4-6 下」是 4 和 6，不是 -6）
+# ---- 句子裡的數字（claims 與 coach 的檢查共用）------------------------------------------
+#
+# 數字寫成文字（sixty、一百七十、六十秒）也要抓到，不然句子檢查能被繞過（審查第 1 輪建議 1）。
+# - 阿拉伯數字：負號只在前面不是數字時才算（「4-6 下」是 4 和 6，不是 -6）。
+# - 英文數字字 zero–thousand：twenty-five、one hundred and seventy 這種組合算一個數；
+#   「four and five」是兩個數（and 只接在 hundred、thousand 後面）。
+# - 中文數字只認：含十百千的（六十、一百七十）、「第X」、或後面接秒、度、公斤、分的；
+#   所以「下一組」「一下」「兩手一起」不算。沒有十百千的連續數字照位數讀（九〇 是 90）。
+# 數字後面緊接秒（seconds、sec、s、秒）或分鐘（minutes、min、分鐘、分）時記單位；「一分半」是 1.5 分鐘。
+
 NUMBER_RE = re.compile(r"(?:(?<![\d.])-)?\d+(?:\.\d+)?")
+
+_EN_SMALL = (
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
+    "fifteen sixteen seventeen eighteen nineteen"
+).split()
+_EN_TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split()
+_EN_VALUE: dict[str, int] = {
+    **{w: i for i, w in enumerate(_EN_SMALL)},
+    **{w: 20 + 10 * i for i, w in enumerate(_EN_TENS)},
+    "hundred": 100,
+    "thousand": 1000,
+}
+_EN_WORD = "|".join(sorted(_EN_VALUE, key=len, reverse=True))
+# 一串數字字：中間只能是空白、連字號，或 and
+_EN_RUN = re.compile(rf"\b(?:{_EN_WORD})(?:(?:\s+and\s+|\s+|-)(?:{_EN_WORD}))*\b", re.IGNORECASE)
+# 前一個字是哪一類時，這一類可以接上去（同一個數）
+_EN_FOLLOWS = {
+    "unit": ("hundred", "thousand"),
+    "teen": ("hundred", "thousand"),
+    "tens": ("unit", "thousand"),
+    "hundred": ("unit", "teen", "tens", "thousand"),
+    "thousand": ("unit", "teen", "tens"),
+    "zero": (),
+}
+
+_ZH_DIGIT = {"零": 0, "〇": 0, "一": 1, "二": 2, "兩": 2, "两": 2, "三": 3, "四": 4, "五": 5,
+             "六": 6, "七": 7, "八": 8, "九": 9}  # fmt: skip
+_ZH_SCALE = {"十": 10, "百": 100, "千": 1000}
+_ZH_CHARS = "".join(_ZH_DIGIT) + "".join(_ZH_SCALE)
+_ZH_RUN = re.compile(rf"[{_ZH_CHARS}]+(?:點[{''.join(_ZH_DIGIT)}]+)?")
+_ZH_UNIT_AFTER = re.compile(r"\s*(?:秒|度|公斤|分)")
+
+_UNIT_AFTER = re.compile(
+    r"\s*-?\s*(?:(?P<sec>seconds?\b|secs?\b|s\b|秒)|(?P<min>minutes?\b|mins?\b|分鐘|分)(?P<half>半)?)",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class NumberHit:
+    """句子裡的一個數字：原文、值、位置；後面緊接秒或分鐘時 unit 是 sec、min。"""
+
+    text: str
+    value: float
+    start: int
+    unit: str | None = None
+
+    @property
+    def seconds(self) -> float | None:
+        """換算成秒；不是時間就是 None。"""
+        if self.unit == "sec":
+            return self.value
+        if self.unit == "min":
+            return self.value * 60
+        return None
+
+
+def _en_kind(word: str) -> str:
+    v = _EN_VALUE[word]
+    if v == 0:
+        return "zero"
+    if v >= 1000:
+        return "thousand"
+    if v >= 100:
+        return "hundred"
+    return "unit" if v < 10 else "teen" if v < 20 else "tens"
+
+
+def _en_run(words: Sequence[tuple[str, int, int]]) -> list[tuple[int, int, float]]:
+    """一串數字字（已轉小寫、帶位置）→ [(開始, 結束, 值)]：能接上的併成一個數，接不上就另起一個。"""
+    out: list[tuple[int, int, float]] = []
+    cur: list[Any] | None = None  # [開始, 結束, 已滿千的部分, 未滿千的部分, 上一個字的類別]
+    for i, (w, a, b) in enumerate(words):
+        if w == "and":  # 只接在 hundred、thousand 後面（one hundred and seventy）
+            nxt = words[i + 1][0] if i + 1 < len(words) else ""
+            if not (
+                cur is not None
+                and cur[4] in ("hundred", "thousand")
+                and nxt in _EN_VALUE
+                and _en_kind(nxt) in ("unit", "teen", "tens")
+            ):
+                if cur is not None:
+                    out.append((cur[0], cur[1], float(cur[2] + cur[3])))
+                cur = None
+            continue
+        kind, v = _en_kind(w), _EN_VALUE[w]
+        if cur is None or kind not in _EN_FOLLOWS[cur[4]]:
+            if cur is not None:
+                out.append((cur[0], cur[1], float(cur[2] + cur[3])))
+            cur = [a, b, 0, 0, kind]
+        if kind == "hundred":
+            cur[3] = (cur[3] or 1) * 100
+        elif kind == "thousand":
+            cur[2] += (cur[3] or 1) * 1000
+            cur[3] = 0
+        else:
+            cur[3] += v
+        cur[1], cur[4] = b, kind
+    if cur is not None:
+        out.append((cur[0], cur[1], float(cur[2] + cur[3])))
+    return out
+
+
+def _en_numbers(text: str) -> list[tuple[int, int, float]]:
+    """英文數字字 → [(開始, 結束, 值)]。"""
+    out: list[tuple[int, int, float]] = []
+    for run in _EN_RUN.finditer(text):
+        words = [
+            (m.group(0).lower(), run.start() + m.start(), run.start() + m.end())
+            for m in re.finditer(r"[A-Za-z]+", run.group(0))
+        ]
+        out += _en_run(words)
+    return out
+
+
+def _zh_value(s: str) -> float:
+    whole, _, frac = s.partition("點")
+    if not any(c in _ZH_SCALE for c in whole):  # 沒有十百千：照位數讀（九〇＝90）
+        value = float("".join(str(_ZH_DIGIT[c]) for c in whole) or 0)
+    else:
+        total = part = 0
+        for c in whole:
+            if c in _ZH_SCALE:
+                total += (part or 1) * _ZH_SCALE[c]
+                part = 0
+            else:
+                part = _ZH_DIGIT[c]
+        value = float(total + part)
+    if frac:
+        value += float("0." + "".join(str(_ZH_DIGIT[c]) for c in frac))
+    return value
+
+
+def _zh_numbers(text: str) -> list[tuple[int, int, float]]:
+    """中文數字 → [(開始, 結束, 值)]；只認含十百千、「第X」、或後面接秒、度、公斤、分的。"""
+    out = []
+    for m in _ZH_RUN.finditer(text):
+        whole = m.group(0).partition("點")[0]
+        ok = (
+            any(c in _ZH_SCALE for c in whole)
+            or (m.start() > 0 and text[m.start() - 1] == "第")
+            or _ZH_UNIT_AFTER.match(text, m.end()) is not None
+        )
+        if ok:
+            out.append((m.start(), m.end(), _zh_value(m.group(0))))
+    return out
+
+
+def numbers_in(text: str) -> list[NumberHit]:
+    """句子裡的數字（阿拉伯數字、英文數字字、中文數字），照出現順序。"""
+    spans = [(m.start(), m.end(), float(m.group(0))) for m in NUMBER_RE.finditer(text)]
+    spans += _en_numbers(text) + _zh_numbers(text)
+    out = []
+    for a, b, value in sorted(spans):
+        unit = None
+        m = _UNIT_AFTER.match(text, b)
+        if m and m.group("sec"):
+            unit = "sec"
+        elif m and m.group("min"):
+            unit = "min"
+            value += 0.5 if m.group("half") else 0
+        out.append(NumberHit(text[a:b], value, a, unit))
+    return out
 
 
 def _numbers_in(text: str) -> list[float]:
-    return [float(m) for m in NUMBER_RE.findall(text)]
+    return [h.value for h in numbers_in(text)]
 
 
 # ---- 決策模型 -------------------------------------------------------------------------
@@ -1266,7 +1438,8 @@ def _next_set_sentence(
         basis=_basis("rule", dict(focus.basis["rule"])),
         certainty=focus.certainty,
         facts={"focus_cue": cue, "rest_sec": rest},
-        # 休息秒數之外，只准規則內建訊息本身帶的數字（內建訊息原樣照抄也要過）
+        # 休息秒數之外，只准規則內建訊息本身帶的數字（內建訊息原樣照抄也要過）；
+        # 緊接秒、分鐘的數字一律要等於休息秒數（coach.check_text），規則訊息的數字不能拿來當秒數
         allowed_numbers=_numbers([rest] if rest is not None else [], _numbers_in(cue)),
     )
 
