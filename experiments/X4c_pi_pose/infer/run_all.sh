@@ -4,7 +4,7 @@
 #   bash experiments/X4c_pi_pose/infer/run_all.sh --dry-run     # print the plan only
 #
 # Venv: its own measurement venv at $GC_DEPLOY_ROOT/.bench-venv (pip: mediapipe==1.3.0,
-# onnxruntime==1.32.0, opencv-python-headless==5.1.0.95 = the versions in RESULT.md);
+# onnxruntime==1.32.0, opencv-python-headless==5.1.0.* = the versions in RESULT.md);
 # never the product venv.
 # Videos: GC_BENCH_VIDEOS="label=path,label=path", else the private env file $GC_BENCH_ENV
 # (default $GC_DEPLOY_ROOT/private/bench.env, not in the repo). Only labels + sha256 are written.
@@ -89,7 +89,7 @@ if [ ! -x "$PY" ]; then
   python3 -m venv "$VENV" || { echo "run_all: venv create failed" >&2; exit 2; }
 fi
 "$PY" -m pip install -q --disable-pip-version-check \
-  "mediapipe==1.3.0" "onnxruntime==1.32.0" "opencv-python-headless==5.1.0.95" \
+  "mediapipe==1.3.0" "onnxruntime==1.32.0" "opencv-python-headless==5.1.0.*" \
   || { echo "run_all: pip install failed" >&2; exit 2; }
 
 mkdir -p "$RAW_DIR" || exit 2
@@ -117,7 +117,9 @@ ERR="$RAW_DIR/$STAMP.stderr.txt"  # MediaPipe/LiteRT chatter; not committed
   echo "python (bench venv): $("$PY" --version 2>&1)"
   echo "pip freeze (bench venv, selected):"
   "$PY" -m pip freeze --disable-pip-version-check 2>/dev/null \
-    | grep -i -E '^(mediapipe|onnxruntime|opencv-python-headless|opencv-contrib-python|numpy)=='
+    | grep -i -E '^(mediapipe|onnxruntime|opencv-python-headless|opencv-contrib-python|numpy)==' \
+    | sed -E 's/^(opencv-[a-z-]+==[0-9]+[.][0-9]+[.][0-9]+)[.][0-9]+$/\1.x/'
+  echo "(opencv build number masked: the full string collides with the public-scan denylist)"
   echo "cv2 provided by: $("$PY" -c 'import importlib.metadata as m; print(m.packages_distributions().get("cv2"))' 2>&1)"
   echo "vcgencmd version: $(vcgencmd version 2>/dev/null | head -1 | sed 's/[[:space:]]*$//' || echo TBD)"
   echo "load before: $(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null)"

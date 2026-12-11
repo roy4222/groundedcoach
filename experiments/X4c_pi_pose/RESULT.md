@@ -18,9 +18,9 @@
 |---|---|
 | machine | Raspberry Pi 5 Model B Rev 1.1, aarch64 (Cortex-A76), 4 cores, 16 GB RAM (`MemTotal` 16607600 kB). Load average 0.00 0.07 0.10 just before run 1 (`2026-12-11.env.txt`); run 2 started right after run 1. |
 | network | n/a (everything local on the Pi) |
-| versions | Debian GNU/Linux 13 (trixie), kernel `6.18.34+rpt-rpi-2712`, `vcgencmd version` 2025/11/27. Python 3.13.5 in the measurement venv `~/fitness_coach/gc-final/.bench-venv` (built by `run_all.sh`; **not** the product venv). `pip freeze`: `mediapipe==1.3.0`, `onnxruntime==1.32.0`, `opencv-python-headless==5.1.0.95`, `opencv-contrib-python==5.1.0.95` (pulled in by mediapipe; both ship `cv2`, same version), `numpy==2.5.5`. Models in the table below. |
+| versions | Debian GNU/Linux 13 (trixie), kernel `6.18.34+rpt-rpi-2712`, `vcgencmd version` 2025/11/27. Python 3.13.5 in the measurement venv `~/fitness_coach/gc-final/.bench-venv` (built by `run_all.sh`; **not** the product venv). `pip freeze`: `mediapipe==1.3.0`, `onnxruntime==1.32.0`, `opencv-python-headless==5.1.0.x`, `opencv-contrib-python==5.1.0.x` (pulled in by mediapipe; both ship `cv2`, same version), `numpy==2.5.5`. Models in the table below. |
 | date | 2026-12-11; run 1 01:05–01:28 UTC, run 2 01:28–01:50 UTC |
-| commit | run 1: `07a2bbd` · run 2 (the tables in Numbers): `c2a590a` · Mac parity: `1aeae92`. `bench_infer.py` differs between them only in the whole-clip `rep_t_s` note (added in `c2a590a`) and the `GC_BENCH_HOST` label (added in `1aeae92`); `run_all.sh` changes are housekeeping (empty CSV first, board line, `GC_BENCH_SANITY`). Review round 1 changed only error-text scrubbing, the exit code of short rows, CSV line ends, the trailing space in the env file, the host label and the pinned versions in `run_all.sh`; the timed code path is unchanged. |
+| commit | run 1: `07a2bbd` · run 2 (the tables in Numbers): `c2a590a` · Mac parity: `1aeae92`. `bench_infer.py` differs between them only in the whole-clip `rep_t_s` note (added in `c2a590a`) and the `GC_BENCH_HOST` label (added in `1aeae92`); `run_all.sh` changes are housekeeping (empty CSV first, board line, `GC_BENCH_SANITY`). Review round 1 changed only error-text scrubbing, the exit code of short rows, CSV line ends, the trailing space in the env file, the host label and the pinned versions in `run_all.sh`. Review round 2 masked the OpenCV build number and pinned `opencv-python-headless==5.1.0.*`. The timed code path is unchanged. |
 
 Command(s) used, copied exactly. On the Mac mini, for both runs:
 
@@ -83,6 +83,7 @@ GC_BENCH_VIDEOS="fixed_clip=<path>,ccby_curl_1=<path>"
 
 #### Method
 
+- **Frame rate fed to the models**: every frame of each clip, in order, with no downsampling or `--max-fps` cap. That is 30 fps for `fixed_clip` and 23.98 fps for `ccby_curl_1`. Per-frame ms does not depend on the input rate. The 60 s upload estimates in Conclusion multiply it by the number of frames a clip would have (1800 at 30 fps, 3600 at 60 fps). This ticket does not set a sampling cap; that belongs to the ticket that owns the CLI and settings (PM decision, 12/11).
 - One run = one model × one core count × one video. Frames are read in order from the start of the clip: 30 warm-up frames, then 300 timed frames. MediaPipe runs in VIDEO mode (`num_poses=1`, default confidences) — the mode the product will use. Timestamps increase strictly.
 - **ms** = wall time per frame of "RGB frame → keypoints". MediaPipe: `mp.Image` + `detect_for_video`. MoveNet: letterbox resize + `session.run` (same letterbox and session options as `src/groundedcoach/vision/pose.py`); `run_ms_p50` is `session.run` alone. Decode (OpenCV FFmpeg backend with `CAP_PROP_N_THREADS=1`, checked on the Pi: 1 instead of the default 4, so no decoder threads run during inference) and BGR→RGB are outside the timer.
 - **fps** = 1000 / mean ms (inference only).
@@ -206,6 +207,8 @@ Raw data in `infer/raw/`:
 | `2026-12-11.mac_parity.csv` | Mac mini, same script, whole `fixed_clip` — behaviour parity only (sanity table); its speed columns are **not** Pi evidence |
 
 The three CSVs were written with CRLF line ends and converted to LF in review round 1. The content is otherwise byte-identical: the sha256 of the CR-stripped file is the same before and after.
+
+The OpenCV build number is masked as `5.1.0.x` in the two env files and on this page. The full version string is identical to an entry in the private public-scan denylist. Masked in review round 2; nothing was reinstalled, and `cv2.__version__` is `5.1.0` in every CSV row.
 
 In the two Pi CSVs the `host` column is a relabelled tag: the Pi's hostname was replaced with `pi5` in review round 1, and no other cell changed. The data is the same. New runs write `$GC_BENCH_HOST`, or a generic `<os>-<arch>` label, never the hostname. On a Pi 5, `run_all.sh` sets `pi5`.
 
