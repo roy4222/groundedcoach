@@ -46,7 +46,8 @@ function buildPath(template: string, params: Params = {}, query: Query = {}): st
   })
   const qs = new URLSearchParams()
   for (const [key, value] of Object.entries(query)) if (value !== undefined) qs.set(key, String(value))
-  return qs.size ? `${path}?${qs}` : path
+  const search = qs.toString() // 不用 qs.size：iOS 16（Safari 17 以前）沒有
+  return search ? `${path}?${search}` : path
 }
 
 /** 狀態碼＋body 文字 → 合格資料，或丟 ApiError／ContractError（fetch 與 XHR 共用）。 */
@@ -126,6 +127,7 @@ export type UploadFields = Pick<
 
 /**
  * 上傳影片並建立分析工作。用 XHR（fetch 沒有上傳進度）；onProgress 收 0～1。
+ * 連續 TIMEOUT_MS 沒有任何進度就中止，丟 unreachable（後端在 TCP 層連不上時，瀏覽器要很久才報錯）。
  * 不走網路的來源（有 Source.fetch）沒有上傳進度，完成時回報 1。
  */
 export async function uploadWithProgress(
@@ -151,14 +153,30 @@ export async function uploadWithProgress(
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     const started = performance.now()
-    const done = (status: number | null, ok: boolean) =>
+    let idle: ReturnType<typeof setTimeout> | undefined
+    let stalled = false
+    const cancel = () => xhr.abort()
+    /** 有進度就重新計時；TIMEOUT_MS 都沒動靜就中止。 */
+    const keepAlive = () => {
+      clearTimeout(idle)
+      idle = setTimeout(() => {
+        stalled = true
+        xhr.abort()
+      }, TIMEOUT_MS)
+    }
+    const done = (status: number | null, ok: boolean) => {
+      clearTimeout(idle)
+      signal?.removeEventListener('abort', cancel)
       record({ method: 'POST', path: template, mode: source.mode, status, ok, ms: performance.now() - started, at: Date.now() })
+    }
     xhr.open('POST', url)
     for (const [key, value] of Object.entries({ Accept: 'application/json', ...source.headers() }))
       xhr.setRequestHeader(key, value)
     xhr.upload.onprogress = (e) => {
+      keepAlive()
       if (e.lengthComputable && e.total > 0) onProgress(e.loaded / e.total)
     }
+    xhr.onprogress = keepAlive // 回應下載中也算有動靜
     xhr.onload = () => {
       try {
         const result = settle<z.output<typeof JobCreated>>(ep, xhr.status, xhr.responseText)
@@ -176,9 +194,14 @@ export async function uploadWithProgress(
     }
     xhr.onabort = () => {
       done(null, false)
-      reject(new DOMException('上傳已取消', 'AbortError'))
+      reject(
+        stalled
+          ? new ApiError('unreachable', `連不上：POST ${url}（${source.mode}，超過 ${TIMEOUT_MS / 1000} 秒沒有進度）`)
+          : new DOMException('上傳已取消', 'AbortError'),
+      )
     }
-    signal?.addEventListener('abort', () => xhr.abort(), { once: true })
+    signal?.addEventListener('abort', cancel, { once: true })
     xhr.send(form)
+    keepAlive()
   })
 }
