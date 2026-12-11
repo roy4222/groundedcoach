@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from groundedcoach.api.app import create_app
-from groundedcoach.store.sessions import SessionStore
+from groundedcoach.store.sessions import MAX_LIST_LIMIT, SessionStore
 from tests.api.conftest import (
     LiveServer,
     contract_errors,
@@ -62,7 +62,7 @@ def test_uploaded_sets_are_listed_newest_first(server, two_sets):
     assert {s["exercise"] for s in rows} == {"bicep_curl"}
     assert all(s["report_available"] for s in rows)
     # 和 MCP session_list 同一個函式、同一份資料
-    assert body == SessionStore().list_sessions(USER)
+    assert body == SessionStore().list_sessions(USER, MAX_LIST_LIMIT)
     # 列出來的每一組都點得進報告（訓練紀錄頁的連結）
     for s in rows:
         rep = httpx.get(f"{server.url}/api/sessions/{s['session_id']}/report", timeout=5)
@@ -81,6 +81,19 @@ def test_limit_keeps_the_newest(server, two_sets):
     assert r.status_code == 200, r.text
     assert [s["session_id"] for s in r.json()["sessions"]] == [two_sets[1]]
     assert contract_errors("history", r.json()) == []
+
+
+def test_without_limit_every_set_is_listed_not_just_20(server, tiny_mp4):
+    """紀錄頁不帶 limit，照日期加總組數：同一天 21 組要全回，少一組那天就算錯。"""
+    ids = [_upload(server.url, tiny_mp4) for _ in range(21)]
+    r = httpx.get(_url(server.url, USER), timeout=5)
+    assert r.status_code == 200, r.text
+    rows = r.json()["sessions"]
+    assert [s["session_id"] for s in rows] == ids[::-1]
+    assert [s["set_index"] for s in rows] == list(range(21, 0, -1))
+    assert contract_errors("history", r.json()) == []
+    # MCP session_list 的預設（給 LLM 用）照舊是 20 筆
+    assert len(SessionStore().list_sessions(USER)["sessions"]) == 20
 
 
 def test_other_users_sets_are_not_listed(server, two_sets):
