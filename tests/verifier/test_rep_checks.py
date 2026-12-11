@@ -22,12 +22,14 @@ import pytest
 
 from groundedcoach import contracts
 from groundedcoach.agents import JobContext, StationError
+from groundedcoach.agents.claims import build_candidates
 from groundedcoach.agents.orchestrator import load_stations
 from groundedcoach.config import EXERCISES_DIR
 from groundedcoach.counting.rules import load_exercise
 from groundedcoach.verifier import arbitration
 from groundedcoach.verifier.rep_checks import _unit, build_rep_checks, rep_status
 from groundedcoach.verifier.settings import load_xcheck_settings
+from tests.agents import coach_data
 
 REPO = Path(__file__).resolve().parents[2]
 CONTRACTS = REPO / "contracts"
@@ -527,9 +529,9 @@ def _service(rep: int, qid: str, probs: dict, **changes) -> dict:
         "rep": rep,
         "question_id": qid,
         "kind": "form",
-        "choice": max(probs, key=probs.get),
+        "choice": max(probs, key=probs.get) if probs else None,
         "probabilities": probs,
-        "confidence": max(probs.values()),
+        "confidence": max(probs.values(), default=None),
         "verdict": None,
         "judgeable": True,
         "reason": None,
@@ -606,12 +608,21 @@ def test_real_question_bank_and_judge_output():
 
 
 def test_arm_not_visible_makes_every_model_row_not_visible():
+    # Form Judge 的做法（judge/service.py）：可見性題「是」低於 GC_JUDGE_VISIBLE_MIN，
+    # 這一下的判斷題都回空白結果，judgeable false、reason not_visible
+    blank = {"judgeable": False, "reason": "not_visible"}
     judges = _bank_judges()
-    judges[2][0] = _service(2, "arm_visible", {"true": 0.1, "false": 0.9}, kind="visibility")
+    judges[2] = [
+        _service(2, "arm_visible", {"true": 0.1, "false": 0.9}, kind="visibility"),
+        _service(2, "upper_arm_swing", {}, **blank),
+        _service(2, "torso_swing", {}, **blank),
+    ]
     reps = _build(questions=BANK, judges=judges)
     for rule_id in ("upper_arm_swing", "trunk_swing"):
         row = _row(reps, f"r2:{rule_id}")
-        assert row["model"]["verdict"] == "not_visible"
+        assert (row["model"]["judgeable"], row["model"]["verdict"]) == (False, "not_visible")
+        assert row["model"]["probabilities"] is None
+        assert _check_row_problems(row) == []
         assert (row["cross_check"]["status"], row["cross_check"]["reason_code"]) == (
             "not_visible",
             "model_cannot_see",
@@ -670,3 +681,32 @@ def test_station_without_its_inputs_fails_loudly(missing):
         asyncio.run(_station().station.run(ctx))
     assert e.value.code == "missing_input"
     assert ctx.report["reps"] == []
+
+
+@pytest.mark.parametrize("who", ["beginner", "injured", "advanced"])
+def test_station_fills_the_d6a_report_and_the_whole_report_passes_the_contract(who):
+    """D6a（station 50）寫報告時 reps 留空；station 62 填上之後整份過合約，句子的 check_id 都有列。"""
+    session, judges = coach_data.contract_session(), coach_data.judge_results()
+    rules = coach_data.load(coach_data.RULES)  # D6a 只收 dict 形狀（rules.json 原文）
+    draft = build_candidates(session, rules, judges, coach_data.policy(who), coach_data.rest())
+    ctx = JobContext(job_id="job-690", exercise="bicep_curl")
+    ctx.data.update(session=session, rules=rules, judge_results=judges)
+    ctx.report = draft.to_report()
+    assert ctx.report["reps"] == []
+
+    asyncio.run(_station().station.run(ctx))
+
+    assert contracts.validate("report", ctx.report) == []
+    rows = {c["check_id"]: c for r in ctx.report["reps"] for c in r["checks"]}
+    cited = [
+        cid
+        for k in ("claims", "removed", "omitted")
+        for s in ctx.report[k]
+        for cid in s["check_ids"]
+    ]
+    assert cited and set(cited) <= set(rows)
+    # 「要改的」句子指到的列，規則那一邊都有旗標
+    to_fix = set(ctx.report["sections"]["to_fix"])
+    for s in ctx.report["claims"]:
+        if s["id"] in to_fix:
+            assert any(rows[cid]["rule"]["flagged"] for cid in s["check_ids"]), s["id"]
