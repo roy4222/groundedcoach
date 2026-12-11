@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
-import asyncio
+import contextlib
 import dataclasses
+import json
 import time
-import types
-from datetime import datetime, timezone
 
 import httpx
 import pytest
+from fastmcp import Client
 
+from groundedcoach.agents import McpCaller
 from groundedcoach.api.app import create_app
 from groundedcoach.api.jobs import (
     JobRequest,
@@ -20,7 +21,15 @@ from groundedcoach.api.jobs import (
     now_iso,
 )
 from groundedcoach.api.run_log import EventRejected, RunLog
-from tests.api.conftest import LiveServer, contract_errors, poll_job, post_job
+from tests.agents.conftest import ServerProbe, make_server, station_source
+from tests.api.conftest import (
+    LiveServer,
+    contract_errors,
+    needs_zod,
+    poll_job,
+    post_job,
+    zod_errors,
+)
 
 FIXTURE_STEPS = ["standards", "pose", "count", "judge", "coach", "verify", "persist"]
 
@@ -63,8 +72,7 @@ def test_events_in_order_and_after_returns_only_new(api_settings, tiny_mp4):
     assert [e["seq"] for e in mid] == list(range(6, last + 1))
     assert bad.status_code == 400
     assert [e["seq"] for e in events] == list(range(1, len(events) + 1))
-    for e in events:
-        assert contract_errors("event", e) == [], e
+    assert contract_errors("event_list", events) == []
 
     first, final = events[0], events[-1]
     assert (first["step_id"], first["phase"], first["state"]) == ("upload", "end", "done")
@@ -169,166 +177,169 @@ def test_store_drops_image_event_without_consuming_seq(tmp_path, capsys):
     assert [s["id"] for s in store.get("job_x")["stages"]] == ["upload", "pose"]
 
 
-# ---- 假的流程總管（D1d 的事件格式；D1d 合併後改接真的 run_stations）----
+# ---- 接真的流程總管（D1d run_stations）：暫存資料夾放站檔，MCP 走真的 FastMCP ----
 
 
-def _ts() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+@pytest.fixture
+def stations(tmp_path):
+    d = tmp_path / "stations"
+    d.mkdir()
+
+    def write(filename: str, body: str, **kw) -> None:
+        name = filename.removesuffix(".py").split("_", 1)[1]
+        (d / filename).write_text(station_source(name, body, **kw), encoding="utf-8")
+
+    write.dir = d
+    return write
 
 
-class FakeOrchestrator:
-    """照 D1d 票面：事件自己從 seq 1 編；段號 10 的兩站同時跑；有 substep、progress、
-    mcp_call、逾時與跳過的站。跑完把報告放進 ctx.report。"""
+def _open_mcp(probe: ServerProbe):
+    """D1f 的 groundedcoach.agents.runner.open_mcp 同一個形狀：進去後給 McpCaller。"""
 
-    def __init__(self, report: dict):
-        self.report = report
+    @contextlib.asynccontextmanager
+    async def open_mcp(job):
+        async with Client(make_server(probe)) as client:
+            yield McpCaller(client, job_id=job.job_id)
 
-    async def run_stations(self, ctx, *, stations_dir=None, mode="parallel", on_event=None):
-        seq = 0
-
-        def emit(step_id, step_name, phase, state, ms=None, progress=None, error=None, **call):
-            nonlocal seq
-            seq += 1
-            ev = {"seq": seq, "ts": _ts(), "job_id": ctx.job_id, "step_id": step_id,
-                  "step_name": step_name, "phase": phase, "state": state, "ms": ms,
-                  "progress": progress, "error": error, **call}  # fmt: skip
-            on_event(ev)
-
-        async def station(step_id, name, calls):
-            emit(step_id, name, "start", "running")
-            for c in calls:
-                await asyncio.sleep(0.01)
-                emit(step_id, name, "mcp_call", "done", ms=10, kind=c[0], name=c[1], ok=c[2])
-            emit(step_id, name, "end", "done", ms=20)
-
-        await asyncio.gather(  # 段號 10：兩站同時
-            station("standards", "Read standards", [("resource", "gc://standards/rules/x", True)]),
-            station("profile", "Read profile", [("tool", "profile_get_policy", True)]),
-        )
-        emit("ingest", "Check upload", "end", "skipped", ms=0)  # skip_if：只有一則 end
-        emit("pose", "Pose", "start", "running")
-        emit("pose", "Pose", "mcp_call", "done", ms=30, kind="tool", name="vision_pose", ok=True)
-        emit("pose", "Pose", "end", "done", ms=40)
-        emit("count", "Count reps", "start", "running")  # substep
-        emit("count", "Count reps", "end", "done", ms=5)
-        emit("judge", "Ask decision model", "start", "running")
-        for i in (1, 2, 3):
-            emit("judge", "Ask decision model", "mcp_call", "done", ms=7, kind="tool",
-                 name="judge_ask", ok=i != 2)  # fmt: skip
-            emit("judge", "Ask decision model", "progress", "running",
-                 progress={"current": i, "total": 3})  # fmt: skip
-        emit("judge", "Ask decision model", "end", "done", ms=50)
-        emit("coach", "Write report", "start", "running")
-        emit("coach", "Write report", "end", "timeout", ms=9000)
-        emit("verify", "Verify", "start", "running")
-        emit("verify", "Verify", "end", "failed", ms=3,
-             error={"code": "verifier_down", "message": "verifier unavailable"})  # fmt: skip
-        ctx.report = self.report
-        return []
+    return open_mcp
 
 
-def test_fake_orchestrator_events_become_contract_stages(api_settings, tiny_mp4):
-    from groundedcoach.api.jobs import _load_fixture
-
-    report = _load_fixture(api_settings.contracts_dir, "report/all_verified.json")
-    fake = FakeOrchestrator(report)
-    seen_ctx = []
-
-    def make_context(job):
-        ctx = types.SimpleNamespace(**dataclasses.asdict(job), report=None)
-        seen_ctx.append(ctx)
-        return ctx
-
-    runner = OrchestratorRunner(
-        "parallel", run_stations=fake.run_stations, make_context=make_context
+@pytest.mark.parametrize("mode", ["sequential", "parallel"])
+def test_real_orchestrator_events_become_contract_stages(api_settings, tiny_mp4, stations, mode):
+    report = json.loads(
+        (api_settings.contracts_dir / "fixtures/report/all_verified.json").read_text("utf-8")
     )
+    stations("10_profile.py", 'await ctx.mcp.call_tool("slow_read", {"tag": "profile"})',
+             display="Read profile")  # fmt: skip
+    stations("10_standards.py", 'await ctx.mcp.read_resource("rules://bicep_curl")',
+             display="Read standards")  # fmt: skip
+    stations("20_ingest.py", "pass", display="Check upload",
+             extra="def skip_if(self, ctx):\n    return True")  # fmt: skip
+    stations("30_vision.py", """
+        with ctx.substep("pose", "Pose"):
+            await ctx.mcp.call_tool("slow_read", {"tag": "pose"})
+        with ctx.substep("count", "Count reps"):
+            pass
+    """, display="Vision")  # fmt: skip
+    stations("40_judge.py", """
+        for i in range(1, 4):
+            await ctx.mcp.call_tool("slow_read", {"tag": f"rep{i}"})
+            ctx.progress(i, 3)
+    """, display="Ask decision model")  # fmt: skip
+    stations("50_coach.py", "import asyncio\nawait asyncio.sleep(5)", display="Write report",
+             required=False, extra="timeout_s = 0.2")  # fmt: skip
+    stations("65_report.py", f"import json\nctx.report.update(json.loads({json.dumps(report)!r}))",
+             display="Report fallback")  # fmt: skip
+    stations("70_persist.py", 'raise StationError("persist_down", "store unavailable")',
+             display="Save", required=False)  # fmt: skip
+    probe = ServerProbe()
+    runner = OrchestratorRunner(stations_dir=stations.dir, mode=mode, open_mcp=_open_mcp(probe))
+
     with LiveServer(create_app(api_settings, runner=runner)) as srv:
         job_id = post_job(srv.url, tiny_mp4, compare="true").json()["job_id"]
-        final = poll_job(srv.url, job_id)[-1]
-        events = httpx.get(f"{srv.url}/api/jobs/{job_id}/events").json()
+        events, batches = _poll_events(srv.url, job_id)
+        final = httpx.get(f"{srv.url}/api/jobs/{job_id}").json()
         rep = httpx.get(f"{srv.url}/api/sessions/{final['session_id']}/report").json()
         health = httpx.get(f"{srv.url}/api/health").json()
 
     assert health["runner"] == "orchestrator"
-    assert seen_ctx[0].options == {"consent_cloud": False, "compare": True}
-    # seq 重編：upload 佔 1，總管自己的 seq 接在後面，done 最後
+    assert set(probe.job_ids) == {job_id}  # 每次 MCP 呼叫都帶這個 job_id（經真的 MCP 協定）
+    assert len(batches) > 1  # 一路輪詢看到中間的事件
+    # seq：upload 佔 1，總管的事件接著編，done 最後
     assert [e["seq"] for e in events] == list(range(1, len(events) + 1))
     assert events[0]["step_id"] == "upload" and events[-1]["step_id"] == "done"
     for e in events:
         assert contract_errors("event", e) == [], e
-    # Q3(a)：總管沒帶 kind、name、ok 的事件補 null；其他欄位原樣
-    assert all({"kind", "name", "ok"} <= set(e) for e in events)
-    # Q3(b)：跳過的站只有一則 end＋skipped，沒有 start
+    # Q3(b)：跳過的站只有一則 end＋skipped
     assert [(e["phase"], e["state"]) for e in events if e["step_id"] == "ingest"] == [
         ("end", "skipped")
     ]
-    # Q3(c)：逾時記 failed＋error.code=timeout（事件和步驟都一樣）
+    # Q3(c)：總管發的 timeout 落檔成 failed＋error.code=timeout
     assert not any(e["state"] == "timeout" for e in events)
     coach_end = next(e for e in events if e["step_id"] == "coach" and e["phase"] == "end")
-    assert coach_end["state"] == "failed" and coach_end["ms"] == 9000
-    assert coach_end["error"] == {"code": "timeout", "message": "station timed out"}
+    assert coach_end["state"] == "failed" and coach_end["error"]["code"] == "timeout"
+    # 每站 start／end 各一（跳過的站只有 end）
+    for step in ("profile", "standards", "vision", "pose", "count", "judge", "coach", "report"):
+        phases = [e["phase"] for e in events if e["step_id"] == step]
+        assert phases.count("start") == 1 and phases.count("end") == 1, (step, phases)
 
+    assert final["state"] == "done"  # 失敗的只有非必要的站
+    # PM 12/11（ab7634f7 下的回覆）：done 時不能有 running／pending；非必要站失敗記 failed
+    assert {s["state"] for s in final["stages"]} == {"done", "failed", "skipped"}
     assert contract_errors("job_status", final) == []
     by_id = {s["id"]: s for s in final["stages"]}
-    assert list(by_id)[:3] == ["upload", "standards", "profile"]
-    assert by_id["standards"]["tool_calls"] == [
-        {"kind": "resource", "name": "gc://standards/rules/x", "ms": 10, "ok": True, "stub": False}
-    ]
-    assert by_id["standards"]["mcp_tool"] is None  # 只讀了 resource，沒有呼叫 tool
+    assert list(by_id)[0] == "upload"
+    assert set(list(by_id)[1:3]) == {"profile", "standards"}
+    assert list(by_id)[3:] == ["ingest", "vision", "pose", "count", "judge", "coach", "report",
+                               "persist"]  # fmt: skip
+    assert by_id["standards"]["tool_calls"][0]["kind"] == "resource"
+    assert by_id["standards"]["mcp_tool"] is None
+    assert by_id["profile"]["mcp_tool"] == "slow_read"
     assert by_id["ingest"]["state"] == "skipped"
-    assert by_id["pose"]["mcp_tool"] == "vision_pose"
+    assert [c["name"] for c in by_id["pose"]["tool_calls"]] == ["slow_read"]
+    assert by_id["count"]["state"] == "done" and by_id["count"]["tool_calls"] == []
     assert by_id["judge"]["progress"] == {"current": 3, "total": 3}
-    assert [c["ok"] for c in by_id["judge"]["tool_calls"]] == [True, False, True]
-    assert by_id["coach"]["state"] == "failed"  # 合約沒有 timeout：failed＋error.code
-    assert by_id["coach"]["error"] == {"code": "timeout", "message": "station timed out"}
-    assert by_id["verify"]["error"]["code"] == "verifier_down"
-    assert final["state"] == "done"  # 總管有交出報告（65 報告保底）就算完成
+    assert len(by_id["judge"]["tool_calls"]) == 3
+    assert all(c["ok"] and c["stub"] is False for c in by_id["judge"]["tool_calls"])
+    assert by_id["coach"]["state"] == "failed" and by_id["coach"]["error"]["code"] == "timeout"
+    assert by_id["persist"]["error"] == {"code": "persist_down", "message": "store unavailable"}
     assert rep["trace"]["stages"] == final["stages"]
+    assert contract_errors("report", rep) == []
 
 
 # ---- C1 審查 Q3(d)：job failed 時不能還有 running 的站 ----
 
 
-def test_failed_job_has_no_running_stage_and_drops_late_events(api_settings, tiny_mp4):
-    class Boom(Exception):
-        code, message = "pose_failed", "no person found"
-
-    async def run_stations(ctx, *, mode, on_event=None):
-        def ev(step_id, phase, state):
-            return {"seq": 1, "ts": _ts(), "job_id": ctx.job_id, "step_id": step_id,
-                    "step_name": step_id.title(), "phase": phase, "state": state, "ms": None,
-                    "progress": None, "error": None}  # fmt: skip
-
-        async def straggler():  # 總管丟錯後還沒收掉的站，晚一點才發事件
-            await asyncio.sleep(0.2)
-            on_event(ev("late", "start", "running"))
-
-        on_event(ev("standards", "start", "running"))
-        on_event(ev("pose", "start", "running"))
-        ctx.straggler = asyncio.create_task(straggler())
-        raise Boom()
-
-    def make_context(job):
-        return types.SimpleNamespace(job_id=job.job_id, report=None)
-
-    runner = OrchestratorRunner(run_stations=run_stations, make_context=make_context)
+def test_required_station_failure_fails_job_without_running_stages(api_settings, tiny_mp4,
+                                                                   stations):  # fmt: skip
+    stations("10_pose.py", 'raise StationError("pose_failed", "no person found\\nsecond line")',
+             display="Pose")  # fmt: skip
+    stations("10_profile.py", 'await ctx.mcp.call_tool("slow_read", {"tag": "p"})',
+             display="Read profile")  # fmt: skip
+    stations("30_judge.py", "pass", display="Ask decision model")
+    runner = OrchestratorRunner(stations_dir=stations.dir, open_mcp=_open_mcp(ServerProbe()))
     with LiveServer(create_app(api_settings, runner=runner)) as srv:
         job_id = post_job(srv.url, tiny_mp4).json()["job_id"]
         final = poll_job(srv.url, job_id)[-1]
-        time.sleep(0.4)  # 等晚到的事件
-        again = httpx.get(f"{srv.url}/api/jobs/{job_id}").json()
         events = httpx.get(f"{srv.url}/api/jobs/{job_id}/events").json()
 
     assert final["state"] == "failed"
-    assert final["error"] == {"code": "pose_failed", "message": "no person found"}
-    assert again == final  # 晚到的事件沒有改到快照
+    assert final["error"] == {"code": "pose_failed", "message": "no person found second line"}
+    assert final["session_id"] is None
     states = {s["id"]: s["state"] for s in final["stages"]}
-    assert states == {"upload": "done", "standards": "failed", "pose": "failed"}
-    assert "running" not in states.values() and "pending" not in states.values()
-    assert all(s["error"] == final["error"] for s in final["stages"] if s["id"] != "upload")
-    assert events[-1]["step_id"] == "done" and events[-1]["state"] == "failed"
-    assert "late" not in {e["step_id"] for e in events}
+    assert states == {"upload": "done", "pose": "failed", "profile": "done", "judge": "skipped"}
+    judge = next(s for s in final["stages"] if s["id"] == "judge")
+    assert judge["error"] is None  # 合約：只有 failed 有 error；D1d 給的 upstream_failed 不落
+    judge_end = next(e for e in events if e["step_id"] == "judge")
+    assert (judge_end["phase"], judge_end["state"], judge_end["error"]) == ("end", "skipped", None)
+    pose = next(s for s in final["stages"] if s["id"] == "pose")
+    assert pose["ms"] is not None and pose["started_at"]  # failed 的站要有 ms、started_at
     assert contract_errors("job_status", final) == []
+    assert events[-1]["step_id"] == "done" and events[-1]["state"] == "failed"
+    assert events[-1]["error"] == final["error"]
+
+
+def test_default_orchestrator_without_stations_fails_with_no_report(api_settings, tiny_mp4):
+    """D1f 之前 agents/stations/ 是空的：跑完沒有報告，job 誠實地標 failed（no_report）。"""
+    settings = dataclasses.replace(api_settings, runner="orchestrator")
+    with LiveServer(create_app(settings)) as srv:
+        job_id = post_job(srv.url, tiny_mp4).json()["job_id"]
+        final = poll_job(srv.url, job_id)[-1]
+        events = httpx.get(f"{srv.url}/api/jobs/{job_id}/events").json()
+    assert final["state"] == "failed" and final["error"]["code"] == "no_report"
+    assert [e["step_id"] for e in events] == ["upload", "done"]
+
+
+def test_late_event_after_finish_is_dropped(tmp_path, capsys):
+    store = JobStore(tmp_path)
+    store.create(JobRequest("job_z", "s_z", "demo", "bicep_curl", "en", "uploads/job_z/source",
+                            now_iso()))  # fmt: skip
+    store.on_event("job_z", make_event("job_z", "pose", "Pose", "start", "running"))
+    store.finish("job_z", "failed", error={"code": "pose_failed", "message": "x"})
+    assert store.on_event("job_z", make_event("job_z", "late", "Late", "start", "running")) is None
+    assert "late event dropped" in capsys.readouterr().err
+    assert [e["step_id"] for e in store.events("job_z")] == ["pose", "done"]
+    assert [s["state"] for s in store.get("job_z")["stages"]] == ["failed"]
 
 
 def test_finish_twice_writes_one_done(tmp_path):
@@ -339,3 +350,67 @@ def test_finish_twice_writes_one_done(tmp_path):
     second = store.finish("job_y", "failed", error={"code": "other", "message": "y"})
     assert second == first
     assert [e["step_id"] for e in store.events("job_y")] == ["done"]
+
+
+# ---- 用合約正本的 Zod 驗（含跨欄位規則；JSON Schema 驗不到的那些）----
+
+
+@needs_zod
+def test_fixture_flow_passes_zod_contract(api_settings, tiny_mp4, tmp_path):
+    slow = dataclasses.replace(api_settings, fixture_delay_ms=10)
+    with LiveServer(create_app(slow)) as srv:
+        created = post_job(srv.url, tiny_mp4).json()
+        snaps = poll_job(srv.url, created["job_id"])
+        events = httpx.get(f"{srv.url}/api/jobs/{created['job_id']}/events").json()
+        after5 = httpx.get(f"{srv.url}/api/jobs/{created['job_id']}/events?after=5").json()
+        err400 = post_job(srv.url, tiny_mp4, exercise=None).json()
+        err404 = httpx.get(f"{srv.url}/api/jobs/job_nope").json()
+    out = tmp_path / "zod"
+    assert len(snaps) > 2
+    checks = [("JobCreated", created), ("ProgressEventList", events),
+              ("ProgressEventList", after5), ("ErrorResponse", err400),
+              ("ErrorResponse", err404), ("job_status", snaps[0]),
+              ("job_status", snaps[len(snaps) // 2]), ("job_status", snaps[-1])]  # fmt: skip
+    for name, obj in checks:
+        assert zod_errors(name, obj, out) == [], name
+
+
+@needs_zod
+def test_required_failure_passes_zod_contract(api_settings, tiny_mp4, stations, tmp_path):
+    stations("10_pose.py", 'raise StationError("pose_failed", "no person found")')
+    stations("10_profile.py", 'await ctx.mcp.call_tool("slow_read", {"tag": "p"})')
+    stations("30_judge.py", "pass")  # 上游失敗 → skipped
+    runner = OrchestratorRunner(stations_dir=stations.dir, open_mcp=_open_mcp(ServerProbe()))
+    with LiveServer(create_app(api_settings, runner=runner)) as srv:
+        job_id = post_job(srv.url, tiny_mp4).json()["job_id"]
+        final = poll_job(srv.url, job_id)[-1]
+        events = httpx.get(f"{srv.url}/api/jobs/{job_id}/events").json()
+    assert final["state"] == "failed"
+    assert zod_errors("job_status", final, tmp_path / "zod") == []
+    assert zod_errors("ProgressEventList", events, tmp_path / "zod") == []
+
+
+@needs_zod
+@pytest.mark.xfail(
+    strict=True,
+    reason="C1c（ROY-650）的合約變更合併前，合約還規定 done 時每站都要是 done 或 skipped；"
+    "PM 12/11 已決定放寬成 done 時不能有 running／pending。合併後這條會 XPASS，拿掉 xfail",
+)
+def test_optional_failure_done_job_passes_zod_contract(api_settings, tiny_mp4, stations, tmp_path):
+    report = json.loads(
+        (api_settings.contracts_dir / "fixtures/report/all_verified.json").read_text("utf-8")
+    )
+    stations("10_profile.py", 'await ctx.mcp.call_tool("slow_read", {"tag": "p"})')
+    stations("65_report.py", f"import json\nctx.report.update(json.loads({json.dumps(report)!r}))")
+    stations("70_persist.py", 'raise StationError("persist_down", "store unavailable")',
+             required=False)  # fmt: skip
+    runner = OrchestratorRunner(stations_dir=stations.dir, open_mcp=_open_mcp(ServerProbe()))
+    with LiveServer(create_app(api_settings, runner=runner)) as srv:
+        job_id = post_job(srv.url, tiny_mp4).json()["job_id"]
+        final = poll_job(srv.url, job_id)[-1]
+    # 語意照 PM 決定：job done、非必要站 failed、沒有 running／pending（這幾條現在就要過）
+    assert final["state"] == "done"
+    assert {s["id"]: s["state"] for s in final["stages"]}["persist"] == "failed"
+    assert not {s["state"] for s in final["stages"]} & {"running", "pending"}
+    # 合約正本（Zod）還沒跟上 → 這裡現在會紅，所以整條標 xfail
+    assert zod_errors("job_status", final, tmp_path / "zod") == []
