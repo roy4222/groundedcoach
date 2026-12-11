@@ -440,6 +440,86 @@
       "json_schema_blocks": false
     },
     {
+      "fixture": "fixtures/report/invalid/focus_rule_not_fix.json",
+      "schema_file": "schema/report.schema.json",
+      "def": "Report",
+      "valid": false,
+      "expect": "$.sections.next_set.focus_rule_id: elbow_flare 沒有任何一列 outcome＝fix",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/report/invalid/verified_sentence_on_cannot_say_rows.json",
+      "schema_file": "schema/report.schema.json",
+      "def": "Report",
+      "valid": false,
+      "expect": "r1:trunk_swing 的 can_say 是 false，verified 的句子不能拿它當根據",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/report/invalid/next_set_rule_not_fix.json",
+      "schema_file": "schema/report.schema.json",
+      "def": "Report",
+      "valid": false,
+      "expect": "$.claims[4].basis.rule.rule_id: trunk_swing 沒有任何一列 outcome＝fix",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/report/invalid/summary_not_overview_text.json",
+      "schema_file": "schema/report.schema.json",
+      "def": "Report",
+      "valid": false,
+      "expect": "$.summary: summary 要等於概況句",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/report/invalid/next_set_tip_not_sentence.json",
+      "schema_file": "schema/report.schema.json",
+      "def": "Report",
+      "valid": false,
+      "expect": "$.next_set_tip: next_set_tip 要等於下一組句",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/report/invalid/basis_value_not_in_rows.json",
+      "schema_file": "schema/report.schema.json",
+      "def": "Report",
+      "valid": false,
+      "expect": "basis.rule.value 99 對不到任何一列 trunk_swing（trunk_swing_deg）的值",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/report/invalid/check_flagged_without_triggered_by.json",
+      "schema_file": "schema/report.schema.json",
+      "def": "Report",
+      "valid": false,
+      "expect": "$.reps[3].checks[1].rule.triggered_by: flagged 是 true 時才有 triggered_by",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/report/invalid/check_primary_not_over_threshold.json",
+      "schema_file": "schema/report.schema.json",
+      "def": "Report",
+      "valid": false,
+      "expect": "$.reps[5].checks[1].rule.value: 9.4 > 10 不成立，不能寫主條件觸發",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/report/invalid/basis_primary_not_over_threshold.json",
+      "schema_file": "schema/report.schema.json",
+      "def": "Report",
+      "valid": false,
+      "expect": "$.claims[1].basis.rule.value: 9.4 > 10 不成立，不能寫主條件觸發",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/report/invalid/n_reps_mismatch.json",
+      "schema_file": "schema/report.schema.json",
+      "def": "Report",
+      "valid": false,
+      "expect": "$.claims[1].rank_reason.n_reps: n_reps 是 5，check_ids 涵蓋 3 下",
+      "json_schema_blocks": false
+    },
+    {
       "fixture": "fixtures/rest_advice/bicep_curl.json",
       "schema_file": "schema/rest_advice.schema.json",
       "def": "RestAdvice",
@@ -458,6 +538,138 @@
       "valid": false,
       "expect": "$.basis: 缺少必填鍵",
       "json_schema_blocks": true
+    },
+    {
+      "fixture": "fixtures/series/bicep_curl_6reps.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/series/track_unavailable.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/series/invalid/kp_16_points.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "$.frames[0].kp: kp 要剛好 17 點",
+      "json_schema_blocks": true
+    },
+    {
+      "fixture": "fixtures/series/invalid/phase_name_concentric.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "$.reps[0].phases[0].name: Invalid option",
+      "json_schema_blocks": true
+    },
+    {
+      "fixture": "fixtures/series/invalid/phase_outside_rep.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "超出這一下的起訖",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/series/invalid/track_unit_meters.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "Unrecognized key: \"unit\"",
+      "json_schema_blocks": true
+    },
+    {
+      "fixture": "fixtures/series/invalid/keypoint_names_reordered.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "$.keypoint_names[1]",
+      "json_schema_blocks": true
+    },
+    {
+      "fixture": "fixtures/series/invalid/angle_without_meta.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "角度 knee_angle_right 沒有寫在 angle_meta",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/series/invalid/frame_after_duration.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "$.frames[14].t_sec: 時間 40 超過影片長度",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/series/invalid/phase_duplicate_name.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "$.reps[0].phases[1].name: 階段 ascent 重複",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/series/invalid/phase_out_of_order.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "重疊或順序顛倒",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/series/invalid/angle_meta_duplicate.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "$.angle_meta[4].key: 角度 elbow_angle_right 重複",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/series/invalid/track_points_backwards.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "$.track.points[5].t_sec: t_sec 要遞增",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/series/invalid/track_rep_times_duplicate.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "$.track.rep_times[1].rep: 第 1 下重複",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/series/invalid/track_unavailable_with_points.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "available 是 false 時 points、rep_times 要是空陣列",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/series/invalid/track_available_without_points.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "$.track.points: available 是 true 時至少要有一個點",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/series/invalid/reps_overlap.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "$.reps[1].t_start: 第 2 下和前一下重疊或順序顛倒",
+      "json_schema_blocks": false
     },
     {
       "fixture": "fixtures/session/bicep_curl.json",

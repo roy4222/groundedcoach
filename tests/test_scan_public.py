@@ -60,6 +60,65 @@ def test_hits_list_file_and_line_without_the_secret(tmp_path: Path):
         assert secret not in r.stdout
 
 
+def test_github_actions_uses_is_not_an_account(tmp_path: Path):
+    """`uses: owner/repo@ref` 是 GitHub Actions 的固定寫法，不是帳號@主機；同檔其他行照掃。"""
+    wf = tmp_path / "ci.yml"
+    wf.write_text(
+        "steps:\n"
+        "  - uses: actions/checkout" + "@" + "3d3c42e5aac5ba805825da76410c181273ba90b1 # v7\n"
+        "  - uses: 'astral-sh/setup-uv" + "@" + "v10.4.2'\n"
+        "  - uses: owner/repo/sub/path" + "@" + "main\n"
+        f"  - run: ssh {ACCOUNT_AT_HOST}\n"
+        f"  - uses: actions/cache" + "@" + f"v4 # {ACCOUNT_AT_HOST}\n"
+    )
+    r = _scan("--path", str(tmp_path))
+    assert r.returncode == 1, r.stdout + r.stderr
+    hits = [ln for ln in r.stdout.splitlines() if "[account-or-email]" in ln]
+    assert hits == [f"{wf}:5: [account-or-email]", f"{wf}:6: [account-or-email]"], r.stdout
+
+
+AT = "@"
+
+
+def test_name_at_version_is_not_an_account(tmp_path: Path):
+    """`名稱@版本號`（npm 套件版本）和 `uses: owner/repo@ref` 都不是帳號@主機。"""
+    sha40 = "0123456789abcdef" * 2 + "01234567"
+    (tmp_path / "versions.txt").write_text(
+        "  - uses: actions/checkout" + AT + "v4\n"
+        "  - uses: owner/repo" + AT + sha40 + "\n"
+        '"workerd' + AT + '1.20251210.0"\n'
+        "pkg" + AT + "^1.2.3\n"  # ^ 本來就進不了帳號規則；留著防退步
+        "pkg" + AT + "1.2.3\n"
+        "// Runtime types generated with workerd" + AT + "1.20261208.1 2026-12-08\n"
+        "npm i @scope/pkg" + AT + "5.0.1 vite" + AT + "7.1.3\n"
+    )
+    r = _scan("--path", str(tmp_path))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "0 hit(s)" in r.stdout
+
+
+def test_real_accounts_and_hosts_still_hit(tmp_path: Path):
+    """放行版本號之後，帳號@主機、信箱、帳號@位址照樣命中（含跟版本號同一行）。"""
+    lines = [
+        "ssh alice" + AT + "devbox",
+        "scp user" + AT + "host.local:/tmp/x .",
+        "mail someone" + AT + "example.com",
+        "ssh bob" + AT + ".".join(["10", "0", "0", "5"]),  # 四段且都 ≤255：當位址，不當版本號
+        "ssh ops" + AT + "10-0-0-5",  # 數字開頭的主機名，不是版本號
+        "ssh u" + AT + "10.5",  # 兩段的 IPv4 簡寫：版本號要三段以上
+        "ssh u" + AT + str(10 << 24 | 5),  # 整數寫法的 IPv4
+        "ssh u" + AT + "1.2.3-box.lan",  # 版本號不收預發布字尾
+        "workerd" + AT + "1.2.3 then ssh alice" + AT + "devbox",
+    ]
+    f = tmp_path / "accounts.txt"
+    f.write_text("\n".join(lines) + "\n")
+    r = _scan("--path", str(tmp_path))
+    assert r.returncode == 1, r.stdout + r.stderr
+    hits = [ln for ln in r.stdout.splitlines() if "[account-or-email]" in ln]
+    assert hits == [f"{f}:{i}: [account-or-email]" for i in range(1, len(lines) + 1)], r.stdout
+    assert "devbox" not in r.stdout and "example" not in r.stdout
+
+
 def test_media_files_are_hits(tmp_path: Path):
     (tmp_path / "clip.mov").write_bytes(b"\x00\x01")
     (tmp_path / "pose.task").write_bytes(b"\x00\x01")
@@ -77,6 +136,23 @@ def test_denylist_only_when_set(tmp_path: Path):
     assert _scan("--path", str(data)).returncode == 0
     r = _scan("--path", str(data), env_extra={"GC_SCAN_DENYLIST": str(deny)})
     assert r.returncode == 1 and "notes.md:1: [denylist]" in r.stdout
+
+
+def test_denylisted_account_with_three_part_host_still_hits(tmp_path: Path):
+    """三段數字（版本號，也可能是 IPv4 簡寫）會被帳號規則放行；真的帳號名靠 denylist 擋。"""
+    name = "acct" + "-x9"
+    data = tmp_path / "data"
+    data.mkdir()
+    f = data / "notes.md"
+    f.write_text("ssh " + name + AT + "10.0.5\n" + name + AT + "1.2.3\n")
+    deny = tmp_path / "deny.txt"
+    deny.write_text(name + "\n")
+
+    assert _scan("--path", str(data)).returncode == 0  # 只靠帳號規則：兩行都放行
+    r = _scan("--path", str(data), env_extra={"GC_SCAN_DENYLIST": str(deny)})
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert f"{f}:1: [denylist]" in r.stdout and f"{f}:2: [denylist]" in r.stdout, r.stdout
+    assert name not in r.stdout
 
 
 def _git_repo(tmp_path: Path):
