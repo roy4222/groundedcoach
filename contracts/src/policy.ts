@@ -23,8 +23,8 @@ export const Policy = z.strictObject({
   user_id: UserId,
   exercise: Slug,
   level: Level,
-  /** 一次最多報幾個要改的地方；和 C1 報告的 policy.max_to_fix 同名。 */
-  max_to_fix: z.int().min(1).max(5),
+  /** 一次最多報幾個要改的地方；和 C1 報告的 policy.max_to_fix 同名、同上限（最多 3），值照抄進報告。 */
+  max_to_fix: z.int().min(1).max(3),
   tone: z.enum(["plain", "standard", "technical"]),
   report_min_severity: Severity,
   /** 這些關節的問題一律往上報（例：有肩傷 → shoulder）。 */
@@ -46,4 +46,5 @@ export const fixtures: FixtureManifest = {
   "demo_injured.json": "Policy",
   "demo_advanced.json": "Policy",
   "invalid/with_rule_threshold.json": { schema: "Policy", expect: 'Unrecognized key: "upper_arm_swing_deg"' },
+  "invalid/max_to_fix_over_report.json": { schema: "Policy", expect: "$.max_to_fix: Too big" },
 };

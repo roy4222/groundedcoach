@@ -172,7 +172,7 @@ async function probe(p: Probe, vals: Record<string, string>) {
       if (typeof v === "string" && v !== "" && known[k] === undefined) known[k] = v;
   const r = parse(c.schemas[ep.response]!, data);
   const problems = r.success ? [] : formatIssues(r.error);
-  for (const k of ["user_id", "session_id", "job_id"])
+  for (const k of ["user_id", "session_id", "job_id", "exercise"])
     if (vals[k] !== undefined && p.params.includes(k) && data && typeof data === "object" && k in data && (data as any)[k] !== vals[k])
       problems.push(`$.${k}: 是 ${JSON.stringify((data as any)[k])}，路徑上是 ${vals[k]}`);
   if (problems.length) {
