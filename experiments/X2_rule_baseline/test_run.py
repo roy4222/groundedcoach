@@ -155,6 +155,23 @@ def _results(o: Path) -> dict:
     return json.loads((o / "results.json").read_text(encoding="utf-8"))
 
 
+def check_calibration(cal: dict, rules: dict, plugin: str) -> None:
+    """PR #31（ROY-612）`_check_calibration` 的同樣條件：PM 12/11 定的 calibration.json 格式。
+
+    那邊多檢查 rules.json 的 value_status 都是 proposed；彎舉有一條 source，所以這裡改成
+    「rules.json 一個位元都沒變」（呼叫端另外比）。
+    """
+    assert (cal["exercise"], cal["rules_version"]) == (plugin, rules["rules_version"])
+    assert [r["rule_id"] for r in cal["rules"]] == [fc["id"] for fc in rules["form_checks"]]
+    for rec, fc in zip(cal["rules"], rules["form_checks"], strict=True):
+        assert rec["proposed_value"] == fc["value"]
+        got = rec["calibrated"]
+        if got is not None:
+            value = got.get("value") if isinstance(got, dict) else None
+            assert isinstance(value, int | float) and not isinstance(value, bool), rec
+            assert math.isfinite(value), rec
+
+
 @pytest.fixture(scope="module")
 def x0(tmp_path_factory) -> Path:
     return make_x0(tmp_path_factory.mktemp("x2"))
@@ -194,15 +211,20 @@ def test_end_to_end(tmp_path, x0, capsys):
     assert f"`{digest}`" in block
     assert "## 「身體晃動」疑點" in md  # 標記外的手寫內容不動
 
-    doc = json.loads((tmp_path / "exercises/bicep_curl/calibration.json").read_text("utf-8"))
-    assert doc["train_subjects"] == res["split"]["train"]
-    by_id = {c["id"]: c for c in doc["checks"]}
-    assert set(by_id) == {"upper_arm_swing", "trunk_swing", "elbow_flare", "eccentric_fast"}
+    ex_dir = tmp_path / "exercises"
+    rules_json = json.loads((ex_dir / "bicep_curl/rules.json").read_text("utf-8"))
+    doc = json.loads((ex_dir / "bicep_curl/calibration.json").read_text("utf-8"))
+    check_calibration(doc, rules_json, "bicep_curl")
+    src = load_settings().exercises_dir / "bicep_curl/rules.json"
+    assert (ex_dir / "bicep_curl/rules.json").read_bytes() == src.read_bytes()  # rules.json 不動
+    by_id = {r["rule_id"]: r for r in doc["rules"]}
     for knob in cal["knobs"]:
-        if knob["calibrated"] and "." not in knob["key"]:
-            assert by_id[knob["key"]]["value_status"] == "calibrated"
-            assert by_id[knob["key"]]["value"] == knob["after"]
-    assert by_id["trunk_swing"]["or"][0]["feature"] == "shoulder_shift_norm"
+        rule_id, _, alt = knob["key"].partition(".")
+        got = by_id[rule_id]["calibrated"]
+        part = got["or"][0] if alt else got
+        assert part["value"] == knob["after"]
+        assert (part["value_status"] == "calibrated") == knob["calibrated"]
+    assert by_id["trunk_swing"]["calibrated"]["or"][0]["feature"] == "shoulder_shift_norm"
     assert not (tmp_path / "exercises/squat/calibration.json").exists()  # 沒跑深蹲就不寫
     out = capsys.readouterr().out
     assert "x2: shoulder TBD" in out and "x2: digest=" in out
@@ -428,3 +450,66 @@ def test_x0_without_duplicate_list_is_rejected(tmp_path, x0, capsys):
     (x0b / "summary.json").unlink()
     assert run_x2(tmp_path, x0b, "--exercises", "bicep_curl")[0] == 2
     assert "summary.json" in capsys.readouterr().err
+
+
+# ---- 必修 #2：calibration.json 照 PM 12/11 的格式；已有的檔只換 calibrated ----
+def _d12_style(rules: dict) -> dict:
+    """D12 票建的 calibration.json：多的鍵要原樣留著。"""
+    return {
+        "exercise": "bicep_curl",
+        "rules_version": rules["rules_version"],
+        "note": "made by a D12 ticket",
+        "rules": [
+            {"rule_id": fc["id"], "proposed_value": fc["value"], "calibrated": {"value": -1},
+             "comment": f"keep {fc['id']}"}
+            for fc in rules["form_checks"]
+        ],
+    }  # fmt: skip
+
+
+def test_existing_calibration_only_calibrated_is_replaced(tmp_path, x0):
+    ex_dir = _exercises_dir(tmp_path)
+    rules = json.loads((ex_dir / "bicep_curl/rules.json").read_text("utf-8"))
+    path = ex_dir / "bicep_curl/calibration.json"
+    path.write_text(json.dumps(_d12_style(rules)), encoding="utf-8")
+    rc, o = run_x2(tmp_path, x0, "--exercises", "bicep_curl")
+    assert rc == 0
+    doc = json.loads(path.read_text("utf-8"))
+    check_calibration(doc, rules, "bicep_curl")
+    assert doc["note"] == "made by a D12 ticket"
+    assert [r["comment"] for r in doc["rules"]] == [f"keep {r['rule_id']}" for r in doc["rules"]]
+    assert all(r["calibrated"] is None or r["calibrated"]["value"] != -1 for r in doc["rules"])
+
+
+@pytest.mark.parametrize("break_it", ["proposed_value", "order", "exercise"])
+def test_calibration_that_does_not_match_rules_is_rejected(tmp_path, x0, capsys, break_it):
+    ex_dir = _exercises_dir(tmp_path)
+    rules = json.loads((ex_dir / "bicep_curl/rules.json").read_text("utf-8"))
+    doc = _d12_style(rules)
+    if break_it == "proposed_value":
+        doc["rules"][1]["proposed_value"] = 12
+    elif break_it == "order":
+        doc["rules"].reverse()
+    else:
+        doc["exercise"] = "bicep"
+    path = ex_dir / "bicep_curl/calibration.json"
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    before = path.read_bytes()
+    rc, o = run_x2(tmp_path, x0, "--exercises", "bicep_curl")
+    assert rc == 2 and "calibration.json" in capsys.readouterr().err
+    assert path.read_bytes() == before and not (o / "results.json").exists()
+
+
+def test_write_calibration_clears_stale_values(tmp_path):
+    """這次沒校正的規則寫 null＋理由，舊的值不會殘留。"""
+    ex_dir = _exercises_dir(tmp_path)
+    rules_json = json.loads((ex_dir / "bicep_curl/rules.json").read_text("utf-8"))
+    path = ex_dir / "bicep_curl/calibration.json"
+    path.write_text(json.dumps(_d12_style(rules_json)), encoding="utf-8")
+    rules = load_exercise("bicep_curl", ex_dir)
+    records = run.calibration_records(rules, None, reason="no usable videos")
+    run.write_calibration(path, "bicep_curl", rules, records)
+    doc = json.loads(path.read_text("utf-8"))
+    check_calibration(doc, rules_json, "bicep_curl")
+    assert all(r["calibrated"] is None for r in doc["rules"])
+    assert {r["not_calibrated_reason"] for r in doc["rules"]} == {"no usable videos"}

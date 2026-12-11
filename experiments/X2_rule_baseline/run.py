@@ -519,48 +519,100 @@ def update_result_md(path: Path, block: str) -> None:
     path.write_text(text[:i] + block + text[j + len(END) :], encoding="utf-8")
 
 
-def calibration_doc(ex: str, rules: ExerciseRules, r: dict, res: dict) -> dict:
-    by_key = {k["key"]: k for k in r["calibration"]["knobs"]}
+METHOD = "X2 (ROY-610): train-subject video-level F1; see experiments/X2_rule_baseline/RESULT.md"
 
-    def entry(cond: dict, key: str, status: str) -> dict:
-        """一個門檻（主條件或 or[i]）；有校正 ⇒ calibrated，沒有 ⇒ 原狀態＋理由。"""
-        k = by_key[key]
-        out = {
-            "feature": cond["feature"],
-            "op": cond["op"],
-            "value": k["after"],
-            "value_before": cond["value"],
-            "value_status": "calibrated" if k["calibrated"] else status,
-            "value_status_before": status,
-            "n_train_reps": k["n_train_reps"],
-        }
-        if k["skipped"]:
-            out["not_calibrated_reason"] = k["skipped"]
-        return out
 
-    checks = []
-    for c in rules.form_checks:
-        item = {"id": c["id"], **entry(c, c["id"], c["value_status"])}
-        if c.get("or"):
-            item["or"] = [
-                entry(alt, f"{c['id']}.or[{i}]", c["value_status"]) for i, alt in enumerate(c["or"])
-            ]
-        checks.append(item)
-    return {
-        "exercise": ex,
-        "rules_version": rules.rules_version,
-        "generated_by": "experiments/X2_rule_baseline/run.py（ROY-610）",
-        "dataset": "Mendeley kgbb3yn47p v3，CC BY 4.0，DOI 10.17632/kgbb3yn47p.3",
-        "pose_backend": res["pose_backend"],
-        "max_fps": res["max_fps"],
-        "train_subjects": res["split"]["train"],
-        "objective": (
-            f"train 受試者的影片層級 F1（壞＝正類；計入的下裡 ≥{BAD_SHARE:.0%} 有規則觸發 ⇒ 判壞）"
-        ),
-        "train_f1_before": r["calibration"]["train_f1_before"],
-        "train_f1_after": r["calibration"]["train_f1_after"],
-        "checks": checks,
+def _calibrated_part(k: dict, status: str) -> dict:
+    """一個門檻（主條件或 or[i]）的校正結果；沒校正就維持原狀態並寫理由。"""
+    got: dict[str, Any] = {
+        "value": k["after"],
+        "value_status": "calibrated" if k["calibrated"] else status,
+        "n_train_reps": k["n_train_reps"],
     }
+    if not k["calibrated"]:
+        got["not_calibrated_reason"] = k["skipped"]
+    return got
+
+
+def calibration_records(
+    rules: ExerciseRules, knob_report: list[dict] | None, *, reason: str | None = None
+) -> list[dict]:
+    """每條規則的 {rule_id, calibrated[, not_calibrated_reason]}，順序同 form_checks。
+
+    格式是 PM 12/11 在 ROY-612 定的：calibrated 是 null，或至少有數字 value 的物件。
+    主條件或任一個「或」條件有校正 ⇒ 物件（各部分自己記 value_status）；都沒有 ⇒ null＋理由。
+    knob_report 是 None ⇒ 這次整個動作都沒校正，全部 null，理由用 reason。
+    """
+    by_key = {k["key"]: k for k in knob_report or []}
+    out = []
+    for c in rules.form_checks:
+        keys = [c["id"]] + [f"{c['id']}.or[{i}]" for i in range(len(c.get("or", [])))]
+        parts = [by_key.get(k) for k in keys]
+        rec: dict[str, Any] = {"rule_id": c["id"], "calibrated": None}
+        if not any(p and p["calibrated"] for p in parts):
+            reasons = {p["skipped"] for p in parts if p} or {reason or "not run"}
+            rec["not_calibrated_reason"] = "; ".join(sorted(reasons))
+            out.append(rec)
+            continue
+        main = _calibrated_part(parts[0], c["value_status"])
+        if c.get("or"):
+            main["or"] = [
+                {"feature": alt["feature"], "op": alt["op"], "proposed_value": alt["value"],
+                 **_calibrated_part(k, c["value_status"])}
+                for alt, k in zip(c["or"], parts[1:], strict=True)
+            ]  # fmt: skip
+        rec["calibrated"] = {**main, "method": METHOD}
+        out.append(rec)
+    return out
+
+
+def load_calibration(path: Path, plugin: str, rules: ExerciseRules) -> dict | None:
+    """已有的 calibration.json（D12 票建的）：exercise、rules_version、rule_id 順序、
+    proposed_value 都要和 rules.json 對得上，否則 GCError（不要蓋掉別人的檔）。沒有檔 ⇒ None。"""
+    if not path.is_file():
+        return None
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as e:
+        raise GCError(f"{path} 不是合法的 JSON：{e}") from e
+    recs = doc.get("rules") if isinstance(doc, dict) else None
+    problems = []
+    if not isinstance(recs, list):
+        problems.append("沒有 rules 陣列")
+    else:
+        if (doc.get("exercise"), doc.get("rules_version")) != (plugin, rules.rules_version):
+            problems.append(
+                f"exercise／rules_version 是 {doc.get('exercise')}／{doc.get('rules_version')}，"
+                f"rules.json 是 {plugin}／{rules.rules_version}"
+            )
+        ids = [r.get("rule_id") if isinstance(r, dict) else None for r in recs]
+        if ids != [c["id"] for c in rules.form_checks]:
+            problems.append(f"rule_id 順序 {ids} 和 form_checks 不同")
+        else:
+            problems += [
+                f"{c['id']} 的 proposed_value {r.get('proposed_value')} ≠ rules.json 的 {c['value']}"
+                for r, c in zip(recs, rules.form_checks, strict=True)
+                if r.get("proposed_value") != c["value"]
+            ]
+    if problems:
+        raise GCError(f"{path} 和 rules.json 對不上：" + "；".join(problems))
+    return doc
+
+
+def write_calibration(path: Path, plugin: str, rules: ExerciseRules, records: list[dict]) -> None:
+    """已有的檔只換每條的 calibrated（和 not_calibrated_reason），其他鍵原樣留著；沒有檔就新建。"""
+    doc = load_calibration(path, plugin, rules) or {
+        "exercise": plugin,
+        "rules_version": rules.rules_version,
+        "rules": [
+            {"rule_id": c["id"], "proposed_value": c["value"], "calibrated": None}
+            for c in rules.form_checks
+        ],
+    }
+    for rec, new in zip(doc["rules"], records, strict=True):
+        rec.pop("not_calibrated_reason", None)
+        rec.update(new)
+    path.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 def _dump(obj: Any) -> str:
@@ -613,6 +665,8 @@ def main(argv: list[str] | None = None) -> int:
             raise GCError(f"{cache_dir / backend} 沒有 fps-{fps_tag(max_fps)} 的快取")
         _markers(Path(args.result_md))  # 先確認標記在，不要算完才失敗
         rules_by_ex = {e: load_plugin(PLUGIN[e], ex_dir).rules for e in exercises if PLUGIN[e]}
+        for e, rules in rules_by_ex.items():  # 先驗已有的 calibration.json，不要算完才發現對不上
+            load_calibration(ex_dir / PLUGIN[e] / "calibration.json", PLUGIN[e], rules)
     except (GCError, OSError, json.JSONDecodeError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
@@ -628,7 +682,8 @@ def main(argv: list[str] | None = None) -> int:
         },
         "exercises": {},
     }
-    calibrations: dict[str, dict] = {}
+    calibrations: dict[str, list[dict]] = {}  # 外掛名 → 每條規則的紀錄；每次都寫，舊值不殘留
+    rules_by_ex_plugin = {PLUGIN[e]: r for e, r in rules_by_ex.items()}
     for ex in exercises:
         plugin = PLUGIN[ex]
         if plugin is None:
@@ -651,10 +706,9 @@ def main(argv: list[str] | None = None) -> int:
             sides[v.split].append(Replayed(v, "ok", replay(poses, plugin, rules, ex_dir)))
         train, test = make_batch(sides["train"]), make_batch(sides["test"])
         if not train.videos or not test.videos:
-            res["exercises"][ex] = {
-                "status": "no_data",
-                "reason": "train 或 test 沒有任何有快取的影片",
-            }
+            reason = "no usable train or test video in this run"
+            res["exercises"][ex] = {"status": "no_data", "reason": reason}
+            calibrations[plugin] = calibration_records(rules, None, reason=reason)
             continue
         th, knob_report = calibrate(rules, train)
         before = with_values(rules, {k.key: k.value for k in knobs(rules)})
@@ -684,15 +738,16 @@ def main(argv: list[str] | None = None) -> int:
             "or_breakdown": or_breakdown(rules, both),
         }
         res["exercises"][ex] = r
-        if any(k["calibrated"] for k in knob_report):
-            calibrations[plugin] = calibration_doc(ex, rules, r, res)
+        calibrations[plugin] = calibration_records(rules, knob_report)
 
     body = _dump(res)
     res["_digest"] = hashlib.sha256(body.encode("utf-8")).hexdigest()
     Path(args.results).write_text(body, encoding="utf-8")
     update_result_md(Path(args.result_md), render(res))
-    for plugin, doc in calibrations.items():
-        (ex_dir / plugin / "calibration.json").write_text(_dump(doc), encoding="utf-8")
+    for plugin, records in calibrations.items():
+        write_calibration(
+            ex_dir / plugin / "calibration.json", plugin, rules_by_ex_plugin[plugin], records
+        )
     for ex, r in res["exercises"].items():
         if r["status"] != "ok":
             print(f"x2: {ex} TBD（{r['reason']}）")
