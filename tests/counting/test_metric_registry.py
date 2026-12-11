@@ -311,7 +311,8 @@ def test_pipeline_rep_rows_carry_metrics_as_19th_column(tmp_path):
     """D0 基準同一支 13 秒假影片：每一下第 19 個鍵是 metrics，值是這組指標的實際值。
 
     假姿勢是 40°–170° 的餘弦、每下 2 秒（下 1 秒、上 1 秒）。計次視窗從角度跨過 exit 門檻（150°）
-    才開始，所以幅度量到 120.9°（不是 130°）、兩段節奏各 0.767 秒（不是 1 秒）；兩段仍然一樣長。
+    才開始，幅度和節奏都量同一段（視窗起點 153.3° → 谷底 40.4° → 回到 153.3°）：幅度 112.9°（不是
+    130°）、兩段節奏各 0.767 秒（不是 1 秒）；兩段仍然一樣長。
     """
     from groundedcoach.config import Settings
     from groundedcoach.pipeline import analyze_video
@@ -327,7 +328,7 @@ def test_pipeline_rep_rows_carry_metrics_as_19th_column(tmp_path):
         assert list(r)[18] == "metrics" and list(r["metrics"]) == names
         m = r["metrics"]
         print(f"19th column rep {r['rep']}: {m}")
-        assert m["rom_deg"] == pytest.approx(120.936, abs=0.01)
+        assert m["rom_deg"] == pytest.approx(112.948, abs=0.01)
         assert m["tempo_concentric_sec"] == pytest.approx(0.767, abs=0.001)
         assert m["tempo_eccentric_sec"] == pytest.approx(0.767, abs=0.001)
         assert m["peak_velocity_deg_s"] == pytest.approx(65 * math.pi, rel=0.01)  # 餘弦峰值 65π
@@ -361,3 +362,59 @@ def test_metrics_meta_with_null_reasons_passes_contract(curl_rules):
     bad = [dict(out["metrics_meta"][0], null_reason="hidden")]
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate(bad, SESSION_PROPS["metrics_meta"])  # 先證明合約會擋列舉外的代碼
+
+
+# ---- 審查 r1：other_side_of 的載入檢查；套件外的指標檔要登記進 sys.modules ----
+
+
+@pytest.mark.parametrize(
+    ("body", "want"),
+    [
+        ("other_side_of='nope'", "other_side_of 'nope' must name a per-rep metric"),
+        ("other_side_of='base_pct'", "other_side_of 'base_pct' must name a per-rep metric"),
+        ("other_side_of='base_deg', unit='sec'", "UNIT 'sec' must equal the unit of 'base_deg'"),
+        ("other_side_of='base_deg', relative_to='base_deg'", "not both"),
+    ],
+)
+def test_other_side_of_is_checked_at_startup(rep_dir, curl_rules, body, want):
+    unit = "" if "unit=" in body else "unit='deg', "
+    (rep_dir / "pair.py").write_text(
+        "from groundedcoach.counting.rep_metrics import Metric\n"
+        "def f(window, side, rules, plugin, view):\n    return 1.0\n"
+        "METRICS = [\n"
+        "    Metric(name='base_deg', unit='deg', description='B.', compute=f),\n"
+        "    Metric(name='base_pct', unit='pct_of_first_rep', description='P.',"
+        " relative_to='base_deg'),\n"
+        f"    Metric(name='pair_deg', {unit}description='X.', compute=f, {body}),\n"
+        "]\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(GCError, match=want) as e:
+        SetMetricsObserver(curl_rules)
+    assert "pair.py" in str(e.value)
+
+
+def test_metric_file_outside_package_can_use_dataclass(rep_dir, set_dir, curl_rules):
+    (rep_dir / "dc.py").write_text(
+        textwrap.dedent("""
+            from __future__ import annotations
+
+            from dataclasses import dataclass
+
+            NAME = "dc_const"
+            UNIT = "ratio"
+            DESCRIPTION = "Uses a dataclass."
+
+
+            @dataclass
+            class Box:
+                value: float
+
+
+            def compute(window, side, rules, plugin, view):
+                return Box(2.0).value
+            """),
+        encoding="utf-8",
+    )
+    rows = _rows(curl_rules, reps=1)
+    assert rows[0].to_dict()["metrics"] == {"dc_const": 2.0}

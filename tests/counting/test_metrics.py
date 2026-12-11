@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 
 from groundedcoach.config import EXERCISES_DIR
-from groundedcoach.counting.features import frame_features
+from groundedcoach.counting.features import counter_feature, frame_features
 from groundedcoach.counting.rep_metrics import compute_rep_metrics
 from groundedcoach.counting.rep_metrics.velocity import median_filter
 from groundedcoach.counting.rep_table import build_rep_row
@@ -196,6 +196,62 @@ def test_lr_diff_front_20_deg_and_side_is_null(curl_rules):
     m, r = _metrics(right, curl_rules, view="side", other=left)
     print(f"AC10 side lr_diff_deg={m['lr_diff_deg']} reason={r.get('lr_diff_deg')}")
     assert m["lr_diff_deg"] is None and r["lr_diff_deg"] == "view_not_front"
+
+
+def _counted_rows(frames, rules, view):
+    """frames＝[(左肘角, 右肘角)]，30 fps；經過 counter_feature（side_policy min）與 RepCounter。"""
+    rc = RepCounter(rules)
+    rows = []
+    for i, (left, right) in enumerate(frames):
+        f = feats_for("bicep_curl", left, "left", elbow_angle_right=right)
+        for j in ("shoulder", "elbow", "wrist", "hip"):
+            f[f"conf_right_{j}"] = 0.9
+        value, side = counter_feature(f, rules)
+        ev = rc.update(i / FPS, value, side, f)
+        if ev:
+            rows.append(build_rep_row(ev, rules, "bicep_curl", view, 0.9))
+    return rows
+
+
+def test_rom_does_not_depend_on_lowering_speed(curl_rules):
+    """審查 r1 必修 1：同一個 40°–170° 的動作只改下放秒數，經過真的計次後幅度要一樣。
+
+    計次視窗結尾多收了確認用的幾幀，角度已回到 exit 門檻以上；放得越快、那幾幀轉越多。
+    幅度要和節奏用同一段（split_at_turn），不能取整個視窗的最大減最小。"""
+    roms = {}
+    for down_sec in (1.0, 1.5, 2.0):
+        one = _rep(_ease(170, 40, FPS), _ease(40, 170, round(down_sec * FPS)))
+        vals = [170.0] * FPS + one + [170.0] * FPS
+        rows = _counted_rows([(v, 170.0) for v in vals], curl_rules, "side")
+        assert len(rows) == 1
+        roms[down_sec] = rows[0].metrics["rom_deg"]
+    print(f"r1 must-fix 1: rom_deg by lowering seconds {roms}")
+    assert max(roms.values()) - min(roms.values()) <= 0.01
+
+
+def _alternating(left_bottom: float, right_bottom: float, pairs: int = 2):
+    """交替式彎舉：左手做一下時右手垂著（170°），再換右手。每側每秒 100 度等速。"""
+    frames = [(170.0, 170.0)] * FPS
+    for _ in range(pairs):
+        for bottom, arm in ((left_bottom, 0), (right_bottom, 1)):
+            for v in _rep(_linear(170, bottom, 100), _linear(bottom, 170, 100)):
+                frames.append((v, 170.0) if arm == 0 else (170.0, v))
+            frames += [(170.0, 170.0)] * 10
+    return frames + [(170.0, 170.0)] * FPS
+
+
+@pytest.mark.parametrize(("right_bottom", "want"), [(40.0, 0.0), (60.0, 20.0)])
+def test_lr_diff_alternating_compares_with_the_other_arms_last_rep(curl_rules, right_bottom, want):
+    """審查 r1 必修 2：交替式時同一個視窗裡只有一手在動，要拿另一側最近一下的幅度來比。"""
+    rows = _counted_rows(_alternating(40.0, right_bottom), curl_rules, "front")
+    _, reasons = _observe(rows, curl_rules)
+    got = [(r.side, r.metrics["rom_deg"], r.metrics["lr_diff_deg"]) for r in rows]
+    print(f"r1 must-fix 2: right bottom {right_bottom} -> (side, rom_deg, lr_diff_deg) {got}")
+    assert [r.side for r in rows] == ["left", "right", "left", "right"]
+    assert rows[0].metrics["lr_diff_deg"] is None  # 第一下：另一側還沒有做過
+    assert rows[0].metric_reasons["lr_diff_deg"] == "too_few_reps"
+    for r in rows[1:]:
+        assert abs(r.metrics["lr_diff_deg"] - want) <= 2, r.rep
 
 
 # ---- 驗收 11：速度衰退 ----

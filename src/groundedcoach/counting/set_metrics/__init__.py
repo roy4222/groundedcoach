@@ -32,6 +32,7 @@ from groundedcoach.schema import RepRow
 _HERE = Path(__file__).parent
 SET_METRIC_DIRS: list[Path] = [_HERE]
 SESSION_KEYS: tuple[str, ...] = ("set_metrics", "metrics_meta")
+OTHER_SIDE = {"left": "right", "right": "left"}
 
 
 @lru_cache(maxsize=32)
@@ -96,22 +97,49 @@ class SetMetricsObserver:
                 )
         self._rows: list[RepRow] = []
         self._first: dict[str, float] = {}  # relative_to 的指標名 → 這組第一個計入的那一下的值
+        # (other_side_of 的指標名, 側) → 那一側最近一下（正面、計入）的值
+        self._last_side: dict[tuple[str, str], float] = {}
 
     def on_frame(self, rgb, out) -> None:
         return None
 
     def on_rep(self, event, row: RepRow) -> None:
-        """填 relative_to 指標（和第一下比的百分比），再收下這一列。直接改 row.metrics。"""
+        """填 relative_to（和第一下比的 %）與 other_side_of（交替式的左右差），再收下這一列。
+
+        直接改 row.metrics，所以要在這一下的 rep row 輸出（即時模式）之前呼叫。"""
         for m in self.rep_metrics:
-            if m.relative_to is None:
-                continue
-            val, reason = self._relative(m.relative_to, row)
-            row.metrics[m.name] = val
-            if reason is None:
-                row.metric_reasons.pop(m.name, None)
-            else:
-                row.metric_reasons[m.name] = reason
+            if m.relative_to is not None:
+                val, reason = self._relative(m.relative_to, row)
+                row.metrics[m.name] = val
+                if reason is None:
+                    row.metric_reasons.pop(m.name, None)
+                else:
+                    row.metric_reasons[m.name] = reason
+            elif m.other_side_of is not None:
+                self._pair_other_side(m, row)
+        self._remember_side(row)
         self._rows.append(row)
+
+    def _pair_other_side(self, m: Metric, row: RepRow) -> None:
+        """compute 回 too_few_reps（這個視窗裡另一側沒做）時，改和另一側最近一下比。"""
+        if row.metrics.get(m.name) is not None or row.metric_reasons.get(m.name) != TOO_FEW_REPS:
+            return
+        base = m.other_side_of
+        assert base is not None
+        mine = row.metrics.get(base)
+        other = self._last_side.get((base, OTHER_SIDE.get(row.side, "")))
+        if mine is None or other is None:
+            return  # 另一側還沒有做過，維持 too_few_reps
+        row.metrics[m.name] = round(abs(mine - other), ROUND_DIGITS)
+        row.metric_reasons.pop(m.name, None)
+
+    def _remember_side(self, row: RepRow) -> None:
+        if not row.counted or row.view != "front" or row.side not in OTHER_SIDE:
+            return
+        for key in {m.other_side_of for m in self.rep_metrics if m.other_side_of}:
+            val = row.metrics.get(key)
+            if val is not None:
+                self._last_side[(key, row.side)] = val
 
     def _relative(self, base_key: str, row: RepRow) -> tuple[float | None, str | None]:
         base = row.metrics.get(base_key)

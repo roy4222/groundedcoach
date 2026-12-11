@@ -104,7 +104,12 @@ To define several metrics in one file, use
 `METRICS = [Metric(name=..., unit=..., description=..., compute=...)]` with
 `from groundedcoach.counting.rep_metrics import Metric`. For a "percent of the
 first rep" metric, use `Metric(..., unit="pct_of_first_rep",
-relative_to="<per-rep metric name>")` with no `compute`.
+relative_to="<per-rep metric name>")` with no `compute`. For a left-right
+difference, use `Metric(..., compute=..., other_side_of="<per-rep metric
+name>")`: `compute` compares both sides inside the rep window and returns
+`(None, "too_few_reps")` when the other side did not do the rep in that window
+(alternating reps). The set observer then compares this rep with the latest
+counted front-view rep of the other side.
 
 What happens on bad input:
 
@@ -122,20 +127,26 @@ The values appear in each rep row under `metrics.<NAME>`, in the CSV as
 
 ### Known limit: range of motion and tempo are short
 
-A rep window starts only when the counter angle crosses `counter.exit_threshold`.
-Motion beyond that threshold (for a curl: the last part of straightening the
-arm, above 150 degrees) is not in the window. So `rom_deg`,
-`tempo_concentric_sec` and `tempo_eccentric_sec` are lower than the full
-movement. Example, the fake pose used by the tests (curl from 40 to 170 degrees,
-1 second down and 1 second up): `rom_deg` is 120.9, not 130, and each tempo
-phase is 0.77 seconds, not 1. Both phases lose the same part, so their ratio is
-still right.
+A rep window starts at the last frame before the counter angle crosses
+`counter.exit_threshold`, and ends a few frames after the angle comes back past
+it (the counter uses those frames to confirm the rep). `rom_deg`,
+`tempo_concentric_sec` and `tempo_eccentric_sec` all measure the same span:
+from the angle at the start of the window to the turning point, and back to
+that same angle. The confirmation frames at the end are cut off, so lowering
+faster or slower does not change `rom_deg`.
+
+Motion beyond the threshold (for a curl: the last part of straightening the
+arm, above 150 degrees) is not in that span, so these three numbers are lower
+than the full movement. Example, the fake pose used by the tests (curl from 40
+to 170 degrees, 1 second down and 1 second up): `rom_deg` is 112.9 (from 153.3
+down to 40.4), not 130, and each tempo phase is 0.77 seconds, not 1. Both
+phases lose the same part, so their ratio is still right.
 
 Use these three numbers to compare reps within a set (`rom_pct_of_first`,
-`velocity_loss_pct`), not as the full range or full duration. Measuring the
-missing part needs a change in the counting engine and is a separate ticket.
-`peak_velocity_deg_s` is not affected: the fastest part of the movement is
-inside the window.
+`lr_diff_deg`, `velocity_loss_pct`), not as the full range or full duration.
+Measuring the missing part needs a change in the counting engine and is a
+separate ticket. `peak_velocity_deg_s` is not affected: the fastest part of the
+movement is inside the window.
 
 ## 5. Check that it loads
 

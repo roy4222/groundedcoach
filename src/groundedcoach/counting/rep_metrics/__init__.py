@@ -16,7 +16,10 @@ compute 回數字；看不到或不適用時回 `(None, 原因代碼)`。原因�
 回別的東西（字串、NaN、無限大、沒帶原因的 None）或丟例外 ⇒ 這個值存 None、原因記 compute_error，
 這一下照常產生（不讓整下失敗）。
 `Metric(relative_to="rom_deg")` 是「和這組第一下比」的百分比：不寫 compute，由 SetMetricsObserver
-在每一下進來時，用這組第一個計入（counted）的那一下當分母填值；單位固定 pct_of_first_rep。
+在每一下進來時，用這組第一個計入（counted）而且有值的那一下當分母填值；單位固定 pct_of_first_rep。
+`Metric(other_side_of="rom_deg")` 是左右差：compute 先在這一下的視窗裡比兩側；另一側在這個視窗裡
+沒做完一下（交替式）時回 `(None, "too_few_reps")`，由 SetMetricsObserver 改拿這一下的 rom_deg
+和另一側最近一下（正面、計入）的 rom_deg 相減取絕對值；單位要和 rom_deg 一樣。
 
 compute 的參數：window＝這一下每幀的 (t_sec, feats)（RepEvent.window）；side＝這一下用哪一側
 （left／right／both）；rules＝ExerciseRules；plugin＝exercises.load_plugin 回的 ExercisePlugin（讀 concentric）；
@@ -34,6 +37,7 @@ import logging
 import math
 import numbers
 import re
+import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
@@ -79,6 +83,7 @@ class Metric:
     description: str
     compute: Callable[..., Any] | None = None
     relative_to: str | None = None  # 只給每下指標：和這組第一下的哪個指標比
+    other_side_of: str | None = None  # 只給每下指標：交替式時和另一側最近一下的哪個指標比
     origin: str = ""  # 從哪個檔載入（報錯用），載入時填
 
     def meta(self, null_reason: str | None) -> dict[str, Any]:
@@ -108,7 +113,14 @@ def _import(path: Path, package: str, package_dir: Path):
         if spec is None or spec.loader is None:
             raise ImportError("no loader")
         mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
+        sys.modules[mod_name] = (
+            mod  # dataclass 等要從 sys.modules 找得到自己的模組（同 exercises._exec）
+        )
+        try:
+            spec.loader.exec_module(mod)
+        except BaseException:
+            sys.modules.pop(mod_name, None)
+            raise
         return mod
     except Exception as e:  # 指標檔本身壞掉：啟動就報，指出檔名
         raise GCError(f"metric file {_where(path)}: import failed: {type(e).__name__}: {e}") from e
@@ -124,9 +136,11 @@ def _validate(m: Metric, where: str, kind: str) -> None:
     d = m.description
     if not isinstance(d, str) or not d.strip() or not d.isascii() or len(d) > MAX_DESCRIPTION:
         raise GCError(f"{tag}: DESCRIPTION must be non-empty English (ASCII), <= {MAX_DESCRIPTION}")
+    if (m.relative_to or m.other_side_of) and kind != "rep":
+        raise GCError(f"{tag}: relative_to and other_side_of are only for per-rep metrics")
+    if m.relative_to is not None and m.other_side_of is not None:
+        raise GCError(f"{tag}: use relative_to or other_side_of, not both")
     if m.relative_to is not None:
-        if kind != "rep":
-            raise GCError(f"{tag}: relative_to is only for per-rep metrics")
         if m.unit != "pct_of_first_rep" or m.compute is not None:
             raise GCError(f"{tag}: relative_to needs UNIT 'pct_of_first_rep' and no compute")
     elif not callable(m.compute):
@@ -181,12 +195,19 @@ def load_metrics(
                 out.append(m)
     by_name = {m.name: m for m in out}
     for m in out:
-        base = by_name.get(m.relative_to) if m.relative_to else None
-        if m.relative_to and (base is None or base.relative_to is not None):
-            raise GCError(
-                f"metric file {m.origin} ({m.name}): relative_to {m.relative_to!r} "
-                "must name a per-rep metric that has its own compute"
-            )
+        for attr in ("relative_to", "other_side_of"):
+            ref = getattr(m, attr)
+            base = by_name.get(ref) if ref else None
+            if ref and (base is None or base.relative_to or base.other_side_of):
+                raise GCError(
+                    f"metric file {m.origin} ({m.name}): {attr} {ref!r} "
+                    "must name a per-rep metric that has its own compute"
+                )
+            if ref and attr == "other_side_of" and base is not None and base.unit != m.unit:
+                raise GCError(
+                    f"metric file {m.origin} ({m.name}): UNIT {m.unit!r} must equal the unit "
+                    f"of {ref!r} ({base.unit!r})"
+                )
     return tuple(out)
 
 
@@ -319,3 +340,23 @@ def _until_level(seg: list[tuple[float, float]], level: float, *, rising: bool):
             t = tb if vb == va else ta + (tb - ta) * (level - va) / (vb - va)
             return seg[:j] + [(t, level)]
     return seg
+
+
+def turn_range(pts: list[tuple[float, float]], rules, plugin) -> float | None:
+    """split_at_turn 那兩段的最大減最小：和節奏量同一段，不含計次確認多收的幾幀。切不出兩段 ⇒ None。
+
+    取整個視窗的最大減最小的話，上端會是最後幾幀轉到哪裡，放得越快幅度越大（審查 r1 必修 1）。"""
+    phases = split_at_turn(pts, rules, plugin)
+    if phases is None:
+        return None
+    vals = [v for seg in phases for _, v in seg]
+    return max(vals) - min(vals)
+
+
+def passes_enter(pts: list[tuple[float, float]], rules) -> bool:
+    """這一側在視窗裡有沒有做到一下的深度：角度越過 enter 門檻（down_then_up 低於、up_then_down 高於）。"""
+    enter = float(rules.counter["enter_threshold"])
+    vals = [v for _, v in pts]
+    if rules.counter.get("direction", "down_then_up") == "up_then_down":
+        return max(vals) > enter
+    return min(vals) < enter

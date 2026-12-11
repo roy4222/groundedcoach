@@ -59,7 +59,8 @@ METRICS = [
         name="peak_velocity_pct_of_first",
         unit="pct_of_first_rep",
         description=(
-            "peak_velocity_deg_s of this rep as a percentage of the first counted rep of the set."
+            "peak_velocity_deg_s of this rep as a percentage of the first counted rep of the "
+            "set that has a peak_velocity_deg_s value."
         ),
         relative_to="peak_velocity_deg_s",
     ),
