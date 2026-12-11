@@ -48,7 +48,6 @@ def test_fixed_clip_counts_six_and_trunk_swing_never_fires(monkeypatch, tmp_path
         )
 
     assert s["model"]["pose"] == "mediapipe_heavy"
-    assert s["summary"]["reps_counted"] == EXPECTED_REPS
     # 放啞鈴那段：不能算一下（有成形的話原因要是 outside_set 或狀態機的退件原因）
     late = [r for r in s["reps"] if r["t_end"] > PUT_DOWN_FROM]
     assert not any(r["counted"] for r in late)
@@ -59,3 +58,5 @@ def test_fixed_clip_counts_six_and_trunk_swing_never_fires(monkeypatch, tmp_path
         assert "trunk_swing" not in r["flags"]
     # 頭、腳沒入鏡：取景不合格，提醒手機放遠一點
     assert s["framing"]["ok"] is False and s["framing"]["hint_code"] == "move_camera_back"
+    # 次數放最後：上面幾條和次數無關，次數不對也先驗完。不為了湊數放寬（後端門檻校正在 ROY-714）
+    assert s["summary"]["reps_counted"] == EXPECTED_REPS
