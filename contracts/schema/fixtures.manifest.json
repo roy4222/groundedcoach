@@ -256,6 +256,150 @@
       "json_schema_blocks": true
     },
     {
+      "fixture": "fixtures/live_event/bicep_curl_10reps.json",
+      "schema_file": "schema/live_event.schema.json",
+      "def": "LiveEventTimeline",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/live_event/ws_resume_discarded.json",
+      "schema_file": "schema/live_event.schema.json",
+      "def": "LiveEventTimeline",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/live_event/session_create.json",
+      "schema_file": "schema/live_event.schema.json",
+      "def": "LiveSessionCreate",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/live_event/session_created.json",
+      "schema_file": "schema/live_event.schema.json",
+      "def": "LiveSession",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/live_event/session_live.json",
+      "schema_file": "schema/live_event.schema.json",
+      "def": "LiveSession",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/live_event/session_closed.json",
+      "schema_file": "schema/live_event.schema.json",
+      "def": "LiveSession",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/live_event/ice_stun_only.json",
+      "schema_file": "schema/live_event.schema.json",
+      "def": "IceServers",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/live_event/ice_with_turn.json",
+      "schema_file": "schema/live_event.schema.json",
+      "def": "IceServers",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/live_event/rtc_offer.json",
+      "schema_file": "schema/live_event.schema.json",
+      "def": "RtcOffer",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/live_event/rtc_answer.json",
+      "schema_file": "schema/live_event.schema.json",
+      "def": "RtcAnswer",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/live_event/control_ping.json",
+      "schema_file": "schema/live_event.schema.json",
+      "def": "LiveControl",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/live_event/control_end_set.json",
+      "schema_file": "schema/live_event.schema.json",
+      "def": "LiveControl",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/live_event/invalid/unknown_event_type.json",
+      "schema_file": "schema/live_event.schema.json",
+      "def": "LiveEventTimeline",
+      "valid": false,
+      "expect": "$[5].type: Invalid discriminator value",
+      "json_schema_blocks": true
+    },
+    {
+      "fixture": "fixtures/live_event/invalid/cues_over_limit.json",
+      "schema_file": "schema/live_event.schema.json",
+      "def": "LiveEventTimeline",
+      "valid": false,
+      "expect": "$[9].n_in_set: 一組最多 3 則重大錯誤提示",
+      "json_schema_blocks": true
+    },
+    {
+      "fixture": "fixtures/live_event/invalid/keypoints_16_points.json",
+      "schema_file": "schema/live_event.schema.json",
+      "def": "LiveEvent",
+      "valid": false,
+      "expect": "$.kp: kp 要剛好 17 點",
+      "json_schema_blocks": true
+    },
+    {
+      "fixture": "fixtures/live_event/invalid/cue_single_rep.json",
+      "schema_file": "schema/live_event.schema.json",
+      "def": "LiveEvent",
+      "valid": false,
+      "expect": "同一個錯要連續 2 下才報",
+      "json_schema_blocks": true
+    },
+    {
+      "fixture": "fixtures/live_event/invalid/cue_with_probability.json",
+      "schema_file": "schema/live_event.schema.json",
+      "def": "LiveEvent",
+      "valid": false,
+      "expect": "Unrecognized key: \"probability\"",
+      "json_schema_blocks": true
+    },
+    {
+      "fixture": "fixtures/live_event/invalid/suppressed_bad_reason.json",
+      "schema_file": "schema/live_event.schema.json",
+      "def": "LiveEvent",
+      "valid": false,
+      "expect": "$.cues_suppressed[0].reason: Invalid option",
+      "json_schema_blocks": true
+    },
+    {
+      "fixture": "fixtures/live_event/invalid/rep_count_skips.json",
+      "schema_file": "schema/live_event.schema.json",
+      "def": "LiveEventTimeline",
+      "valid": false,
+      "expect": "count 要接著上一則加 1",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/live_event/invalid/ice_turn_without_credential.json",
+      "schema_file": "schema/live_event.schema.json",
+      "def": "IceServers",
+      "valid": false,
+      "expect": "TURN 要有 username 和 credential",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/live_event/invalid/offer_without_candidates.json",
+      "schema_file": "schema/live_event.schema.json",
+      "def": "RtcOffer",
+      "valid": false,
+      "expect": "要等 ICE 收集完再送整份",
+      "json_schema_blocks": true
+    },
+    {
       "fixture": "fixtures/policy/demo_novice.json",
       "schema_file": "schema/policy.schema.json",
       "def": "Policy",

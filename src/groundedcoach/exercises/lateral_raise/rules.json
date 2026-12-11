@@ -1,0 +1,74 @@
+{
+  "exercise": "lateral_raise",
+  "rules_version": "0.1.0",
+  "counter": {
+    "mode": "hysteresis",
+    "feature": "elbow_height",
+    "side_policy": "best",
+    "enter_threshold": -0.2,
+    "exit_threshold": -0.45,
+    "single_threshold": null,
+    "direction": "up_then_down",
+    "min_frames_in_state": 3,
+    "min_rep_sec": 0.5,
+    "max_rep_sec": 8.0,
+    "conf_min": 0.3,
+    "max_invisible_ratio": 0.3,
+    "pause_sec": 1.5
+  },
+  "form_checks": [
+    {
+      "id": "raise_too_high",
+      "feature": "max_elbow_height",
+      "op": ">",
+      "value": 0.15,
+      "message": {"zh": "舉到和肩膀同高就好，不要舉過肩", "en": "Stop when your arms are level with your shoulders; don't raise them higher"},
+      "required_joints": ["shoulder", "elbow", "hip"],
+      "required_view": ["front", "side", "34"],
+      "applicable_views": ["front", "side", "34"],
+      "source": "https://www.acefitness.org/resources/everyone/exercise-library/26/lateral-raise/",
+      "source_read_at": "2026-12-11",
+      "value_status": "proposed"
+    },
+    {
+      "id": "shrug",
+      "feature": "shoulder_rise",
+      "op": ">",
+      "value": 0.06,
+      "message": {"zh": "肩膀往下沉，不要聳肩", "en": "Keep your shoulders down; don't shrug"},
+      "required_joints": ["ear", "shoulder", "hip"],
+      "required_view": ["front", "side", "34"],
+      "applicable_views": ["front", "side", "34"],
+      "source": "https://www.acefitness.org/resources/everyone/exercise-library/26/lateral-raise/",
+      "source_read_at": "2026-12-11",
+      "value_status": "proposed"
+    },
+    {
+      "id": "momentum",
+      "feature": "trunk_swing_deg",
+      "op": ">",
+      "value": 10,
+      "message": {"zh": "身體不要晃來借力，收緊腹部、慢慢舉起", "en": "Don't swing your body for momentum; brace your core and lift slowly"},
+      "required_joints": ["shoulder", "hip"],
+      "required_view": ["side", "34"],
+      "applicable_views": ["side", "34"],
+      "source": "https://www.acefitness.org/resources/everyone/exercise-library/26/lateral-raise/",
+      "source_read_at": "2026-12-11",
+      "value_status": "proposed"
+    },
+    {
+      "id": "elbow_bend_changes",
+      "feature": "elbow_range_deg",
+      "op": ">",
+      "value": 35,
+      "message": {"zh": "手肘保持一樣的微彎，不要邊舉邊彎", "en": "Keep the same slight bend in your elbows the whole time"},
+      "required_joints": ["shoulder", "elbow", "wrist"],
+      "required_view": ["front"],
+      "applicable_views": ["front"],
+      "source": "https://www.acefitness.org/resources/everyone/exercise-library/26/lateral-raise/",
+      "source_read_at": "2026-12-11",
+      "value_status": "proposed"
+    }
+  ],
+  "unobservable": ["wrist_flexion", "grip_type", "scapular_elevation_detail", "load_kg", "lower_back_rounding", "dumbbell_rotation"]
+}
