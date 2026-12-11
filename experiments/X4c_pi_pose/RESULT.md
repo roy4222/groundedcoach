@@ -1,6 +1,6 @@
 # X4c_pi_pose: pose model speed on Raspberry Pi 5 (ROY-668)
 
-> **The step 1 part of this page is pure inference.** It times only "RGB frame in → keypoints out". It does **not** include video decode, tracking, smoothing, rep counting or MCP, so it is **not** an end-to-end number. Step 2 is the product pipeline end to end (decode, pose, tracking, counting); its soak part is still TBD.
+> **The step 1 part of this page is pure inference.** It times only "RGB frame in → keypoints out". It does **not** include video decode, tracking, smoothing, rep counting or MCP, so it is **not** an end-to-end number. Step 2 is the product pipeline end to end (decode, pose, tracking, counting), plus a ≥ 10-minute soak through the local API (upload to report) and a 720p check.
 >
 > Format: `experiments/_template/RESULT.md`. Each section has a step 1 part and a step 2 part.
 
@@ -8,7 +8,7 @@
 
 **Step 1 (pure inference).** Can a Raspberry Pi 5 run MediaPipe Pose Landmarker heavy and full, and MoveNet Thunder, fast enough for upload mode (pose stage of a 60 s clip within a proposed 90 s budget) and for live mode (≥ 15 fps)? The answer picks the upload model, the live model and the core count. lite and Lightning are reference rows. The decision rules are fixed in Setup, before the numbers.
 
-**Step 2 (end to end).** The same questions through the product pipeline (`gc analyze` and the per-frame core `analysis.FrameProcessor`, product venv), plus live load at 15 fps and a ≥ 10-minute soak. The upload-path and live-load tables need only D2a1, D2a2 and D2b, which are merged. The soak runs the whole upload-to-report path through the local API, so it waits for X4a step 2 and D1f (TBD).
+**Step 2 (end to end).** The same questions through the product pipeline (`gc analyze` and the per-frame core `analysis.FrameProcessor`, product venv), plus live load at 15 fps and a ≥ 10-minute soak. The upload-path and live-load tables need only D2a1, D2a2 and D2b, which are merged. The soak runs the whole upload-to-report path through the local API (X4a step 2 and D1f, both merged). After PM's answer on the ticket (keep the Pi, shrink uploads to 720p), step 2 also compares a 720p copy of `fixed_clip` with the original (rule 7).
 
 ## Setup
 
@@ -117,6 +117,7 @@ Fixed before the full matrix ran; at that point only two smoke runs (heavy on 2 
 | versions | Debian GNU/Linux 13 (trixie), kernel `6.18.34+rpt-rpi-2712`, `vcgencmd version` 2025/11/27. **Product venv** (Python 3.13.5, `uv sync --locked` from this repo's `uv.lock` by `deploy/pi/install.sh`): `mediapipe==1.3.0`, `onnxruntime==1.31.1`, `opencv-python-headless==5.0.0.x` (build number masked, same reason as step 1), `numpy==2.5.4`. Model files: the same five files as step 1 (sha256 first 16 identical, listed in `e2e/raw/2026-12-11_132034.env.txt`). |
 | date | 2026-12-11; upload path 05:20–05:51 UTC, live load 05:51–06:36 UTC |
 | commit | `29b59b5` (deployed with `deploy/pi/push.sh`; `.gc_commit` in the env file). Later commits change only the report tooling (`summarize.py`), the results page and the `GC_MODEL_DIR` default of `pi_bench.sh` in the deploy layout; the measured code path is unchanged. Acceptance-style re-run of one row: `f8f8cc3`. Merging main later (`338cfad`, with ROY-671) added one call to the per-frame core: per-rep metrics (`fill_from_history`) when a rep completes, not on every frame. The tables were measured before that merge. |
+| soak and 720p runs | commit `56f0dcb` (main `9542ae9` merged in, with D1f and X4a step 2), deployed with `deploy/pi/push.sh` to the same X4c root (the previous `app/` was kept as `app.bak-20261211T123231Z`). Same Pi, OS, kernel and product venv versions as above (`e2e/raw/2026-12-11_203241.soak.env.txt`). 2026-12-11, soak 12:32:42–12:43:52 UTC, 720p 12:43:53–12:46:34 UTC, back to back (the 720p runs started on a warm Pi: load average 4.06 just after the soak). ffmpeg `7.1.4-0+deb13u1+rpt1` made the 720p copy. Started by the lead from the Mac mini: `ssh $GC_PI_SSH 'cd ~/fitness_coach/gc-final/x4c-e2e/app && timeout 2400 bash experiments/X4c_pi_pose/e2e/run_soak.sh; …; timeout 1200 bash experiments/X4c_pi_pose/e2e/res720.sh; …'`, all exit codes 0. The raw files were printed with their sha256 on the Pi and rebuilt from that output; all 12 hashes match. |
 
 Where it ran. ROY-658 owns `~/fitness_coach/gc-final/app/` (it was mid-install with a branch whose venv has no MediaPipe). So this run used its **own deploy root** `~/fitness_coach/gc-final/x4c-e2e/`, installed by the product installer: `GC_DEPLOY_ROOT='~/fitness_coach/gc-final/x4c-e2e' bash deploy/pi/push.sh` (layout `app/`, `.venv/`, as in `deploy/pi/INSTALL.md`). Its `models/` holds symbolic links to the step-1 files in `~/fitness_coach/gc-final/models/` (`mediapipe/pose_landmarker_{heavy,full,lite}.task`, `115T/`, `115L/`), so `GC_MODEL_DIR=<root>/models` has the layout the product expects. Nothing in ROY-658's `app/`, `.venv/` or the shared `models/`, `private/`, `.bench-venv/` was changed.
 
@@ -366,13 +367,72 @@ Tables generated by `e2e/summarize.py` from the raw files (no hand edits).
 | MediaPipe lite (ref) | 4 | 1801 | 1801 | 0 (0.0) | 15.0 | 32.4 / 38.6 | 29.596 / 35.564 | 71.2 | 82.3 (3.29) | 306.4 | 51.6 → 52.1 | 0x0 → 0x0 | 34 | 37 / 41.0 | 14.1 | yes |
 | MoveNet Lightning (ref) | 4 | 1801 | 1801 | 0 (0.0) | 15.01 | 23.9 / 25.1 | 16.584 / 17.386 | 106.1 | 73.5 (2.94) | 153.4 | 49.9 → 50.5 | 0x0 → 0x0 | 34 | 34 / 39.0 | 15.0 | yes |
 
-#### Soak (≥ 10 minutes, upload to report)
+Soak and 720p: tables generated by `e2e/summarize.py` from `e2e/raw/2026-12-11_203241.soak*` and `e2e/raw/2026-12-11_204353.res720.*` (no hand edits). The soak's backend was started by `run_soak.sh` from the X4c root (orchestrator runner, MediaPipe full, `GC_API_OPEN=1`: no env file) and stopped by it afterwards; nothing else was started or stopped.
 
-TBD. Both prerequisites (X4a step 2, D1f) are merged and the tools are ready (`e2e/run_soak.sh`, rule 6). The run on the Pi is still to do (from the Mac mini: the machine that wrote the tools has no access to the Pi).
+#### Soak — `fixed_clip` — 1080x1920, 30.00 fps, 1276 frames, 42.53 s, sha256 `63191d7b42913d969932821437d067adc89590e1de7788c62c7cbe5dce6b9d37`; uploaded back to back through the local API for 11.17 min, a sample every 30 s
+
+Not real in this run: report `meta.model` = null in every upload (`null` = the fallback wrote the report: no OpenRouter key on the Pi); tool calls marked stub: none. The table is about heat and throttling, not latency.
+
+| uploads | done | not done | samples | temp °C min / max | get_throttled seen | backend CPU % median (min–max) | backend RSS MB max | machine idle % median | holds (rule 6) |
+|---:|---:|---:|---:|---|---|---|---:|---:|---|
+| 9 | 9 | 0 | 24 | 51.0 / 58.2 | 0x0 | 150.0 (132.4–154.2) | 543.9 | 62.45 | yes |
+
+Every sample (`backend CPU %` = CPU seconds of the backend process tree since the previous sample ÷ 30 s × 100, so 100 = one core; `procs` = processes in that tree):
+
+| t (s) | UTC | temp °C | get_throttled | backend CPU % | backend RSS MB | procs | machine idle % | loadavg | uploads done | upload running |
+|---:|---|---:|---|---:|---:|---:|---:|---|---:|---|
+| 0.0 | 2026-12-11T12:32:42Z | 51.0 | 0x0 | TBD | 152.1 | 1 | 71.4 | 0.69 0.17 0.05 | 0 | TBD |
+| 30.0 | 2026-12-11T12:33:12Z | 53.8 | 0x0 | 147.4 | 492.0 | 1 | 63.0 | 1.07 0.31 0.10 | 0 | 1 |
+| 60.0 | 2026-12-11T12:33:42Z | 56.0 | 0x0 | 153.8 | 468.3 | 1 | 61.6 | 1.39 0.46 0.16 | 0 | 1 |
+| 90.1 | 2026-12-11T12:34:12Z | 56.0 | 0x0 | 139.4 | 474.6 | 1 | 64.8 | 1.93 0.70 0.25 | 1 | 2 |
+| 120.1 | 2026-12-11T12:34:42Z | 56.5 | 0x0 | 150.8 | 523.5 | 1 | 61.8 | 1.82 0.79 0.30 | 1 | 2 |
+| 150.1 | 2026-12-11T12:35:12Z | 56.0 | 0x0 | 151.6 | 412.6 | 1 | 62.1 | 1.66 0.86 0.33 | 1 | 2 |
+| 180.1 | 2026-12-11T12:35:42Z | 57.6 | 0x0 | 146.7 | 519.7 | 1 | 63.2 | 1.56 0.91 0.37 | 2 | 3 |
+| 210.1 | 2026-12-11T12:36:12Z | 57.1 | 0x0 | 153.7 | 525.7 | 1 | 61.6 | 1.64 0.98 0.41 | 2 | 3 |
+| 240.1 | 2026-12-11T12:36:42Z | 57.6 | 0x0 | 142.6 | 521.2 | 1 | 64.3 | 1.57 1.03 0.45 | 3 | 4 |
+| 270.1 | 2026-12-11T12:37:12Z | 57.1 | 0x0 | 152.2 | 540.4 | 1 | 61.7 | 2.12 1.21 0.53 | 3 | 4 |
+| 300.2 | 2026-12-11T12:37:42Z | 56.0 | 0x0 | 147.0 | 519.2 | 1 | 63.4 | 2.09 1.28 0.57 | 4 | 5 |
+| 330.2 | 2026-12-11T12:38:12Z | 58.2 | 0x0 | 149.8 | 519.2 | 1 | 62.3 | 1.73 1.27 0.59 | 4 | 5 |
+| 360.2 | 2026-12-11T12:38:42Z | 58.2 | 0x0 | 153.7 | 543.9 | 1 | 61.4 | 1.76 1.32 0.64 | 4 | 5 |
+| 390.2 | 2026-12-11T12:39:12Z | 57.1 | 0x0 | 143.3 | 532.2 | 1 | 64.2 | 1.57 1.32 0.66 | 5 | 6 |
+| 420.2 | 2026-12-11T12:39:42Z | 57.1 | 0x0 | 152.8 | 532.3 | 1 | 61.4 | 1.47 1.32 0.68 | 5 | 6 |
+| 450.2 | 2026-12-11T12:40:12Z | 53.8 | 0x0 | 146.2 | 529.5 | 1 | 63.4 | 1.41 1.32 0.70 | 6 | 7 |
+| 480.2 | 2026-12-11T12:40:42Z | 57.1 | 0x0 | 150.0 | 529.5 | 1 | 62.6 | 1.45 1.34 0.73 | 6 | 7 |
+| 510.3 | 2026-12-11T12:41:12Z | 57.6 | 0x0 | 154.0 | 535.5 | 1 | 61.4 | 1.27 1.31 0.74 | 6 | 7 |
+| 540.3 | 2026-12-11T12:41:42Z | 57.1 | 0x0 | 142.4 | 519.2 | 1 | 64.4 | 1.78 1.42 0.80 | 7 | 8 |
+| 570.3 | 2026-12-11T12:42:12Z | 57.6 | 0x0 | 153.2 | 519.2 | 1 | 61.8 | 1.96 1.49 0.84 | 7 | 8 |
+| 600.3 | 2026-12-11T12:42:42Z | 57.6 | 0x0 | 145.7 | 521.6 | 1 | 63.6 | 1.58 1.45 0.85 | 8 | 9 |
+| 630.3 | 2026-12-11T12:43:12Z | 58.2 | 0x0 | 150.1 | 522.1 | 1 | 62.3 | 1.90 1.53 0.90 | 8 | 9 |
+| 660.4 | 2026-12-11T12:43:42Z | 58.2 | 0x0 | 154.2 | 522.1 | 1 | 61.5 | 1.55 1.48 0.90 | 8 | 9 |
+| 670.1 | 2026-12-11T12:43:52Z | 55.4 | 0x0 | 132.4 | 471.0 | 1 | 66.7 | 1.46 1.46 0.90 | 9 | TBD |
+
+Every upload (stage times from the job status; `vision` contains `pose`):
+
+| upload | start s | wall s | state | total ms | vision ms | pose ms | count ms | pose model | reps | report meta.model | stub calls |
+|---:|---:|---:|---|---:|---:|---:|---:|---|---:|---|---|
+| 1 | 0.0 | 76.2 | done | 74404 | 73534 | 58540 | 503 | mediapipe_full | 5 | null | none |
+| 2 | 76.2 | 74.4 | done | 73895 | 73608 | 58942 | 502 | mediapipe_full | 5 | null | none |
+| 3 | 150.6 | 74.2 | done | 73030 | 72730 | 58410 | 504 | mediapipe_full | 5 | null | none |
+| 4 | 224.8 | 74.2 | done | 73407 | 73093 | 58758 | 503 | mediapipe_full | 5 | null | none |
+| 5 | 299.0 | 74.2 | done | 73361 | 73056 | 58711 | 504 | mediapipe_full | 5 | null | none |
+| 6 | 373.2 | 74.2 | done | 73217 | 72948 | 58598 | 504 | mediapipe_full | 5 | null | none |
+| 7 | 447.4 | 74.2 | done | 73186 | 72908 | 58579 | 503 | mediapipe_full | 5 | null | none |
+| 8 | 521.7 | 74.2 | done | 73220 | 72871 | 58500 | 502 | mediapipe_full | 5 | null | none |
+| 9 | 595.9 | 74.2 | done | 73341 | 73074 | 58698 | 508 | mediapipe_full | 5 | null | none |
 
 #### 720p uploads (rule 7)
 
-TBD. Tool ready (`e2e/res720.sh`); waits for the same run on the Pi.
+- `fixed_clip` — 1080x1920, 30.00 fps, 1276 frames, 42.53 s, sha256 `63191d7b42913d969932821437d067adc89590e1de7788c62c7cbe5dce6b9d37`
+- `fixed_clip_720p` — 720x1280, 30.00 fps, 1276 frames, 42.53 s, sha256 `e81d678a3b192a4cdd4dd744b0778bb19b4c07c30a7a8abfba25af73995766c6`
+
+| video | model | cores | e2e fps | pose ms p50 / p95 | CPU % | RSS MB | process wall s | reps | est. 60 s clip @ 30 fps (s) | temp °C before → after | get_throttled | loadavg before |
+|---|---|---:|---:|---|---:|---:|---:|---:|---:|---|---|---|
+| `fixed_clip` | MediaPipe full | 4 | 17.47 | 41.607 / 66.542 | 150.0 | 442.9 | 75.24 | 5 | 103.0 | 58.7 → 54.9 | 0x0 | 4.06 2.06 1.12 |
+| `fixed_clip_720p` | MediaPipe full | 4 | 20.18 | 41.328 / 65.719 | 128.9 | 391.9 | 65.44 | 4 | 89.2 | 54.3 → 56.0 | 0x0 | 2.41 1.98 1.16 |
+
+| model | reps original | reps 720p | difference | est. 60 s clip @ 720p (s) | adopt 720p (rule 7) |
+|---|---:|---:|---:|---:|---|
+| MediaPipe full | 5 | 4 | -1 | 89.2 | yes |
 
 #### Raw files
 
@@ -387,6 +447,12 @@ Raw data in `e2e/raw/` (file stamp = Pi local time, UTC+8; times inside are UTC)
 | `2026-12-11_132034.videos.txt` | alias, sha256, resolution, fps, frames, length of each clip |
 | `2026-12-11_132034.env.txt` | machine, OS, product venv versions, model sha256, knobs |
 | `2026-12-11_132034.log` | runner log (`run:` and `live:` summary lines); library chatter stayed on the Pi in a git-ignored `.stderr.txt` |
+| `2026-12-11_203241.soak.csv` | soak: one row per 30 s sample (`pi_probe.SOAK_SAMPLE_FIELDS`) |
+| `2026-12-11_203241.soak_jobs.csv` | soak: one row per upload (`pi_probe.SOAK_JOB_FIELDS`: state, stage times, pose model, reps, report `meta.model`, stub calls) |
+| `2026-12-11_203241.soak.vcgencmd.txt` | soak: raw `measure_temp` / `get_throttled` line of every sample |
+| `2026-12-11_203241.soak.videos.txt`, `.soak.env.txt`, `.soak.log` | soak: clip alias and sha256; machine, OS, product venv versions; summary lines |
+| `2026-12-11_204353.res720.csv`, `.res720.proc.jsonl` | 720p check: `pi_bench.sh` rows (original and copy) and per-run reps, wall time, load average |
+| `2026-12-11_204353.res720.vcgencmd.txt`, `.res720.videos.txt`, `.res720.env.txt`, `.res720.log` | 720p check: raw `vcgencmd` lines; both clips' sha256 and size; ffmpeg version and settings; summary lines |
 
 #### Re-run of one row (acceptance item 6, by the implementer)
 
@@ -439,7 +505,7 @@ Limits and what is not measured:
 
 Next: step 2 measures the product pipeline end to end on the Pi once its prerequisites are merged. The 30 fps cap question goes to the ticket that owns the CLI and settings.
 
-### Step 2, by the decision rules in Setup (soak still TBD)
+### Step 2, by the decision rules in Setup
 
 Rule checks, generated by `e2e/summarize.py` from the same raw files:
 
@@ -473,7 +539,9 @@ Live (rule 2): holds on both videos?
 | Upload mode model (rule 1) | **None of heavy, full, Thunder fits 90 s** for a 60 s clip like `fixed_clip` (1080×1920, 30 fps). By the rule the Pi does not cope in upload mode; reported to the lead and asked on the ticket. | Slower clip, 4 cores: full 96.1 s, Thunder 134.5 s, heavy 285.7 s. full misses by 6 s. On the 720p clip full fits (81.3 s). The whole `gc analyze` process adds about 2 s for import and model load (full, `fixed_clip`: 70.0 s wall vs 1276 ÷ 18.74 = 68.1 s of frames). |
 | Live mode model (rule 2) | **MediaPipe full** at 15 fps, 2 cores | heavy fails (≈ 57–60 % dropped, ≈ 6 fps). full holds on both clips: dropped 8 of 1800 (0.44 %) and 0 of 1801, 14.92 / 15.0 fps, latency p50 55 / 49 ms, p95 95 / 52 ms, fewest frames in a counted rep 30 / 35 (floor 15). The 10 fps fallback is not needed. |
 | Core count (rule 3) | Live: **2 cores** for full. Upload: core count does not matter for MediaPipe; MoveNet wants 4. | Live full with 4 cores is no better (0.56 % dropped on `fixed_clip`). Upload full 18.34 → 18.74 e2e fps (2 → 4 cores), heavy 6.27 → 6.30; Thunder 10.46 → 13.38. |
-| Does the Pi cope? (rule 4) | **Live: yes. Upload: no** for 1080p 30 fps clips within 90 s. No throttling (soak pending). | While full runs live on 2 cores, 2.85 (`fixed_clip`) / 3.23 (`ccby_curl_1`) of the 4 cores stay idle for transport and the servers. `get_throttled` `0x0` in all 40 runs; at most 61.5 °C. |
+| Does the Pi cope? (rule 4) | **Live: yes. Upload: no** for 1080p 30 fps clips within 90 s; **yes at 720p** (rule 7). No throttling. | While full runs live on 2 cores, 2.85 (`fixed_clip`) / 3.23 (`ccby_curl_1`) of the 4 cores stay idle for transport and the servers. `get_throttled` `0x0` in all 40 runs; at most 61.5 °C. |
+| Soak (rule 6) | **Holds.** | 11.17 minutes, 9 uploads of `fixed_clip` back to back, all `done`; `get_throttled` `0x0` in all 24 samples; 51.0 → at most 58.2 °C. Uploads 2–9 took 74.2–74.4 s from upload to report (the first 76.2 s), so there was no slowdown over the run. |
+| 720p uploads (rule 7, PM 12/11) | **Adopt 720p** (MediaPipe full, 4 cores). | Reps: 5 at 1080×1920, 4 at 720×1280 (difference 1, the most PM allows). 60 s clip at 720p: 1800 ÷ 20.18 = 89.2 s ≤ 90 s. |
 
 What the lead should see:
 
@@ -481,6 +549,11 @@ What the lead should see:
 2. **full's live margin on `fixed_clip` is small.** Its per-frame time rises from 41 ms (upload) to 51 ms p50 / 79 ms p95 in live, most likely because decode shares the same 2 cores; frames slower than 66.7 ms (one frame interval at 15 fps; p95 is 79 ms) are the likely cause of the 0.44 % drops (not traced frame by frame). On `ccby_curl_1` (720p) nothing was dropped. Transport and the real WebRTC decoder are not in this test (X6a / X6c).
 3. **The 15-frames-per-rep floor (ROY-627) is met with room** by full (≥ 30). It is not a reason to pick anything here. lite (reference) fails it on `fixed_clip` with a 12-frame rep (lite counted 23 reps where about 17 are known); MoveNet Lightning (reference) counted no rep at all on `fixed_clip`, as in the 12/10 note.
 4. Rep counts in the live runs are sanity only. full counted 19 in about 2.8 loops of `fixed_clip` (6 known reps per loop, so about 17), in line with step 1's note that full adds counts outside the set.
-5. Not measured here: the ≥ 10-minute soak (waits for X4a step 2 and D1f), transport, sampling caps, other resolutions, the Mac mini as host, several MediaPipe workers in parallel.
+5. **The soak says heat is no problem; it is not a latency result.** 58.2 °C at most after 11 minutes of continuous uploads, with the backend using about 1.5 cores and the machine about 62 % idle. The language-model stations ran their fallback (no OpenRouter key on the Pi: report `meta.model` null), so a real model call would add network wait, not Pi CPU. For information only (latency per stage is X7b's table): at 1080×1920 one upload of the 42.5 s clip took about 74.2 s end to end, about 105 s for a 60 s clip by proportion, inside the 120 s upload-to-report proposal in the ticket. That is arithmetic, not a measured 60 s clip.
+6. **720p passes rule 7 with no room to spare on either test.**
+   - **Count.** 4 against 5 is exactly the one-rep difference PM allows. Both counts are below the 6 reps the ticket notes for `fixed_clip` (an eyeball count, still to be confirmed by a person), so on this clip 720p moves the count one rep further from that number. One clip only; accuracy is out of scope here.
+   - **Time.** 89.2 s is 0.8 s under the budget. These two runs started on a Pi that was still warm from the soak (load average 4.06 and 2.41 before them). The 1080p row here is 6.8 % slower than the quieter step-2 table (17.47 vs 18.74 e2e fps), so 89.2 s is more likely pessimistic than optimistic. It was not re-run on a cold Pi.
+   - **Transcode.** The copy was made by ffmpeg with the settings in Setup; the product's own transcode (D7a2) may differ. Time spent transcoding on upload is not in the 89.2 s.
+7. Not measured here: transport, sampling caps, the Mac mini as host, several MediaPipe workers in parallel, a 720p clip filmed at 720p (this one was scaled down from 1080p).
 
-Next: the soak once ROY-658 step 2 and ROY-633 are merged; then the PR. Changing the product defaults (sampling cap, host) belongs to the tickets that own them.
+Next: the product defaults (scale uploads to 720p, MediaPipe full for upload and live, 2 cores for live) belong to the tickets that own ingest and settings; reported to the lead.
