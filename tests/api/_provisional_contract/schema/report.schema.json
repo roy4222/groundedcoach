@@ -1,0 +1,115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Report": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "summary",
+        "claims",
+        "cannot_judge",
+        "next_set_tip",
+        "lang",
+        "schema_version",
+        "session_id",
+        "user_id",
+        "exercise",
+        "trace",
+        "system1",
+        "removed",
+        "omitted",
+        "errors",
+        "meta",
+        "policy",
+        "sections",
+        "reps"
+      ],
+      "properties": {
+        "summary": {
+          "type": "string"
+        },
+        "claims": {
+          "type": "array"
+        },
+        "cannot_judge": {
+          "type": "array"
+        },
+        "next_set_tip": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lang": {
+          "enum": [
+            "en",
+            "zh"
+          ]
+        },
+        "schema_version": {
+          "type": "string"
+        },
+        "session_id": {
+          "type": "string"
+        },
+        "user_id": {
+          "type": "string"
+        },
+        "exercise": {
+          "type": "string"
+        },
+        "trace": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "job_id",
+            "total_ms",
+            "stages"
+          ],
+          "properties": {
+            "job_id": {
+              "type": "string"
+            },
+            "total_ms": {
+              "type": "number"
+            },
+            "stages": {
+              "type": "array",
+              "items": {
+                "$ref": "job.schema.json#/$defs/JobStatus/properties/stages/items"
+              }
+            }
+          }
+        },
+        "system1": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "removed": {
+          "type": "array"
+        },
+        "omitted": {
+          "type": "array"
+        },
+        "errors": {
+          "type": "array"
+        },
+        "meta": {
+          "type": "object"
+        },
+        "policy": {
+          "type": "object"
+        },
+        "sections": {
+          "type": "object"
+        },
+        "reps": {
+          "type": "array",
+          "minItems": 1
+        }
+      }
+    }
+  }
+}
