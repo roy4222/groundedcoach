@@ -576,6 +576,22 @@
       "json_schema_blocks": false
     },
     {
+      "fixture": "fixtures/series/invalid/track_available_without_points.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "$.track.points: available 是 true 時至少要有一個點",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/series/invalid/reps_overlap.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "$.reps[1].t_start: 第 2 下和前一下重疊或順序顛倒",
+      "json_schema_blocks": false
+    },
+    {
       "fixture": "fixtures/session/bicep_curl.json",
       "schema_file": "schema/session.schema.json",
       "def": "Session",
