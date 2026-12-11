@@ -5,7 +5,7 @@
   end_set  手機送 {"type": "end_set"}
   closed   連線閒置被關、或場次結束
 結束時算進去的下數不到 GC_LIVE_MIN_REPS ⇒ 不存檔，送 set_discarded（原因見 discard_reason）。
-時間一律用影格收到的時間（t_recv）；沒有新的影格時用同一個時鐘的現在時間。
+時間一律用影格收到的時間（t_recv）；沒有新的影格時用同一個時鐘（time.monotonic）的現在時間。
 """
 
 from __future__ import annotations

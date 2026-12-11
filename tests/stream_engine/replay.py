@@ -56,17 +56,17 @@ async def feed_video(ctx: FakeLiveContext, video: Path, fps: float) -> list[floa
 
     threading.Thread(target=decode, daemon=True).start()
     late: list[float] = []
-    t0 = time.time() + 0.5  # 先讓解碼跑一點
+    t0 = time.monotonic() + 0.5  # 先讓解碼跑一點
     k = 0
     while True:
         bgr = await asyncio.to_thread(q.get)
         if bgr is _END:
             return late
         due = t0 + k / fps
-        delay = due - time.time()
+        delay = due - time.monotonic()
         if delay > 0:
             await asyncio.sleep(delay)
-        now = time.time()
+        now = time.monotonic()
         late.append(now - due)
         ctx.push(Frame(t_recv=now, t_capture=due, bgr=bgr))
         k += 1

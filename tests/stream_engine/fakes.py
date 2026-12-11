@@ -4,7 +4,8 @@
   Frame(t_recv, t_capture, jpeg, bgr)；`.as_bgr()` 要用時才解碼。
   LiveContext：`next_frame()`、`emit(event)`、`ring`、`exercise`、`user_id`、`controls`。
 另外假設（已請主腦轉告 D7b1）：`next_frame()` 是 async，場次關閉回 None；`controls` 是
-asyncio.Queue；`stats()` 回 {"received", "dropped"}；`t_recv` 用 time.time()。
+asyncio.Queue；`stats()` 回 {"received", "dropped"}。
+`t_recv` 用 time.monotonic()（傳輸那邊的做法，PM 12/11 定：引擎時鐘統一用 monotonic）。
 
 最新一幀的位置只放一張（D7b1 驗收 1）：新的一幀進來時上一張還沒被取走，就蓋掉並 dropped += 1。
 """
@@ -80,7 +81,7 @@ class FakeLiveContext:
 
     def emit(self, event: dict) -> None:
         self.events.append(dict(event))
-        self.emit_times.append(time.time())
+        self.emit_times.append(time.monotonic())
 
     def stats(self) -> dict:
         return {"received": self.received, "dropped": self.dropped}
@@ -104,14 +105,14 @@ async def feed(
 
     t_capture 放排定時間（手機拍下的時間）；t_recv 是總機真的收到的時間。
     """
-    t0 = time.time()
+    t0 = time.monotonic()
     late: list[float] = []
     for k, bgr in enumerate(frames):
         due = t0 + k / fps
-        delay = due - time.time()
+        delay = due - time.monotonic()
         if delay > 0:
             await asyncio.sleep(delay)
-        now = time.time()
+        now = time.monotonic()
         late.append(now - due)
         if jpeg:
             ok, buf = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, 90])

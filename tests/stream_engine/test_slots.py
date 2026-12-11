@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+import time
 import types
 
 import pytest
@@ -193,6 +194,7 @@ def test_timing_fields_only_when_enabled(runs_dir, tmp_path):
     for e in on.of_type("rep_counted"):
         t = e["timing"]
         assert t["t_recv"] <= t["t_pose_done"] <= t["t_emit"]
+        assert t["t_emit"] - t["t_recv"] < 1.0, t  # 同一個時鐘：差的是處理時間，不是兩種時鐘的差
     off = asyncio.run(run_live(make_engine(tmp_path / "off", set_end_sec=60), steps))
     assert all("timing" not in e for e in off.events)
 
@@ -291,6 +293,22 @@ def test_bad_settings_are_rejected(monkeypatch, name, value):
     monkeypatch.setenv(name, value)
     with pytest.raises(GCError, match=name):
         load_engine_settings()
+
+
+def test_engine_clock_is_monotonic_like_the_transport():
+    """PM 12/11（ROY-664）：傳輸用 time.monotonic 蓋 t_recv，引擎的時鐘要同一個。
+    用 time.time 的話，兩者相減差約 17 億秒：計時一到第一下就結束、timing 全錯。"""
+    assert LiveCountEngine().clock is time.monotonic
+
+
+def test_reps_keep_going_into_one_set_with_monotonic_frames(runs_dir):
+    """影格用 monotonic 蓋時間、引擎用預設時鐘：3 下都在同一組，計時沒有一開始就到期。"""
+    engine = make_engine(runs_dir, set_end_sec=5)
+    ctx = asyncio.run(
+        run_live(engine, [("frames", (_reps(3), 30)), ("control", END_SET), ("wait", 0.3)])
+    )
+    assert [e["count"] for e in ctx.of_type("rep_counted")] == [1, 2, 3]
+    assert [(e["reason"], e["reps"]) for e in ctx.of_type("set_end")] == [("end_set", 3)]
 
 
 def test_engine_entry_point_for_gc_live_engine():

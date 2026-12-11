@@ -18,6 +18,7 @@
   error         code（save_failed｜report_unavailable｜report_failed）、message、session_id
 引擎被取消時（總機關場）：進行中的一組夠下數就存，但不產報告、不送事件。
 GC_LIVE_TIMING=1 時 rep_counted 與 cue 多帶 timing：t_recv、t_pose_done、t_emit。
+時間一律用 time.monotonic（和傳輸蓋 Frame.t_recv 的時鐘相同；只拿來相減，不是牆上時間）。
 
 提示插槽（D14b 實作，本檔只定介面）：模組 `groundedcoach.stream.engine.cue_policy` 存在就載入，
 要有 `create(ctx: CueContext) -> 物件`，物件要有：
@@ -169,7 +170,7 @@ class LiveCountEngine:
         backend_factory: Callable[[Settings], Any] | None = None,
         report_maker: ReportMaker | None = None,
         context_loader: Callable[[str, str | None], Awaitable[dict]] | None = None,
-        clock: Callable[[], float] = time.time,
+        clock: Callable[[], float] = time.monotonic,
         stats_every_sec: float = STATS_EVERY_SEC,
         counter_mode: str = "hysteresis",
     ):
@@ -178,7 +179,9 @@ class LiveCountEngine:
         self.backend_factory = backend_factory or _default_backend
         self.report_maker = report_maker or pipeline_report
         self.context_loader = context_loader or mcp_set_context
-        self.clock = clock  # 要和總機的 Frame.t_recv 同一個時鐘
+        # 要和總機蓋 Frame.t_recv 的時鐘同一個：傳輸用 time.monotonic（PM 12/11，ROY-664）。
+        # 換成 time.time 的話兩者差約 17 億秒，計時一到第一下就結束、timing 全錯。
+        self.clock = clock
         self.stats_every_sec = stats_every_sec
         self.counter_mode = counter_mode
 
