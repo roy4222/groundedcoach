@@ -17,11 +17,11 @@ Pass condition (proposed):
 
 | Item | Value |
 |---|---|
-| machine | TBD (Mac mini; the clips and model files are only on its data disk) |
-| network | n/a |
-| versions | TBD (Python, mediapipe, onnxruntime, MediaPipe model file, MoveNet variant) |
-| date | TBD |
-| commit | TBD |
+| machine | Mac mini, Apple M4, 24 GB (Mac16,10). Other jobs ran at the same time (load average about 9 on 10 cores); no timings are reported here, so this does not change the counts. |
+| network | n/a (the MediaPipe model file was already on the data disk; the fetch script only checked its sha256) |
+| versions | macOS 26.2 arm64, Python 3.13.12, mediapipe 1.3.0, onnxruntime 1.31.1, opencv 5.0.0, numpy 2.5.4. Backends at their defaults, the same as the ROY-670 comparison: `mediapipe_full` (`mediapipe/pose_landmarker_full.task`, sha256 `4eaa5eb7a983…`) and `movenet_thunder` (`115T/model_float32.onnx`, sha256 `27b253e0606f…`). |
+| date | 2026-12-11, 13:52–14:02 +0800 |
+| commit | `80bc62d` (clean worktree) |
 
 Rule change in `src/groundedcoach/exercises/squat/rules.json` (rules_version 0.1.0 → 0.2.0):
 
@@ -46,6 +46,17 @@ Command:
 uv run python experiments/D2b_squat_side/run.py --videos $GC_VIDEO_DIR --backends mediapipe,movenet
 ```
 
+As run on the Mac mini (`GC_DATA_DIR` set to the data disk, no other `GC_*` variables set):
+
+```bash
+uv sync --extra dev
+GC_DATA_DIR=$GC_DATA_DIR scripts/fetch_pose_models.sh full
+# ok (already there): .../models/models/mediapipe/pose_landmarker_full.task   (exit 0)
+GC_DATA_DIR=$GC_DATA_DIR uv run --no-sync python experiments/D2b_squat_side/run.py \
+    --videos $GC_DATA_DIR/test_videos --backends mediapipe,movenet
+# wrote experiments/D2b_squat_side/raw/counts.csv (18 row(s))   (exit 0)
+```
+
 The `mediapipe` backend is ROY-670 (D2b1), merged into this branch (merge commit e62cca4).
 Its model file is not in the repo: run `scripts/fetch_pose_models.sh full` first.
 
@@ -62,31 +73,75 @@ Inputs: the 9 CC BY clips of the ROY-670 comparison (5 curl, 4 squat), listed in
 
 ## Numbers
 
-Not measured yet. The run is on the Mac mini.
-This machine (fenris-isaac) has no clips, and MediaPipe cannot load here: the system library libGLESv2 is missing, and system packages may not be installed on this machine.
+Measured on the Mac mini (Setup above). The table is the script's own output, copied as printed.
+Counts are reps; "rejected" is reps the counter saw but did not count; "sides after" is counted reps per side.
 
-| video | backend | before counted / rejected ("best") | after counted / rejected ("deepest") | diff | sides after |
+| video | backend | before (counted / rejected) | after (counted / rejected) | diff | sides after |
 |---|---|---|---|---|---|
-| squat_side_bodyweight_barbelllogic | mediapipe | TBD | TBD | TBD | TBD |
-| squat_side_bodyweight_barbelllogic | movenet | TBD | TBD | TBD | TBD |
-| squat_side_air_squat_coachmisch | mediapipe | TBD | TBD | TBD | TBD |
-| squat_side_air_squat_coachmisch | movenet | TBD | TBD | TBD | TBD |
-| squat_34front_bodyweight_kimmerle | mediapipe | TBD | TBD | TBD | TBD |
-| squat_34front_bodyweight_kimmerle | movenet | TBD | TBD | TBD | TBD |
-| squat_34front_air_squat_sandburg | mediapipe | TBD | TBD | TBD | TBD |
-| squat_34front_air_squat_sandburg | movenet | TBD | TBD | TBD | TBD |
-| 5 curl clips × 2 backends | both | TBD | TBD | must be +0 | TBD |
+| bicep_curl_front_alternating_amandaking | mediapipe_full | 11 / 2 (min) | 11 / 2 (min) | +0 | left:7 right:4 |
+| bicep_curl_front_alternating_amandaking | movenet_thunder | 12 / 1 (min) | 12 / 1 (min) | +0 | left:6 right:6 |
+| bicep_curl_front_half_full_isohold_emily | mediapipe_full | 2 / 2 (min) | 2 / 2 (min) | +0 | left:2 |
+| bicep_curl_front_half_full_isohold_emily | movenet_thunder | 3 / 1 (min) | 3 / 1 (min) | +0 | left:3 |
+| bicep_curl_front_alternating_fitnessyard | mediapipe_full | 8 / 0 (min) | 8 / 0 (min) | +0 | left:4 right:4 |
+| bicep_curl_front_alternating_fitnessyard | movenet_thunder | 6 / 1 (min) | 6 / 1 (min) | +0 | left:3 right:3 |
+| bicep_curl_34side_dumbbell_kimmerle | mediapipe_full | 10 / 0 (min) | 10 / 0 (min) | +0 | right:10 |
+| bicep_curl_34side_dumbbell_kimmerle | movenet_thunder | 10 / 0 (min) | 10 / 0 (min) | +0 | left:1 right:9 |
+| bicep_curl_34side_hammer_kimmerle | mediapipe_full | 9 / 0 (min) | 9 / 0 (min) | +0 | right:9 |
+| bicep_curl_34side_hammer_kimmerle | movenet_thunder | 9 / 0 (min) | 9 / 0 (min) | +0 | left:4 right:5 |
+| squat_side_bodyweight_barbelllogic | mediapipe_full | 3 / 0 (best) | 7 / 1 (deepest) | +4 | left:5 right:2 |
+| squat_side_bodyweight_barbelllogic | movenet_thunder | 11 / 3 (best) | 7 / 1 (deepest) | -4 | left:5 right:2 |
+| squat_side_air_squat_coachmisch | mediapipe_full | 3 / 0 (best) | 2 / 1 (deepest) | -1 | right:2 |
+| squat_side_air_squat_coachmisch | movenet_thunder | 3 / 0 (best) | 2 / 1 (deepest) | -1 | right:2 |
+| squat_34front_bodyweight_kimmerle | mediapipe_full | 10 / 0 (best) | 10 / 0 (deepest) | +0 | left:10 |
+| squat_34front_bodyweight_kimmerle | movenet_thunder | 10 / 0 (best) | 10 / 0 (deepest) | +0 | left:10 |
+| squat_34front_air_squat_sandburg | mediapipe_full | 26 / 0 (best) | 26 / 0 (deepest) | +0 | right:26 |
+| squat_34front_air_squat_sandburg | movenet_thunder | 25 / 1 (best) | 25 / 1 (deepest) | +0 | left:18 right:7 |
 
-Raw file: `raw/counts.csv`, written by the script.
+Sides before ("best"), from `raw/counts.csv`, for the squat rows whose side changed:
+
+| video | backend | sides before | sides after |
+|---|---|---|---|
+| squat_side_bodyweight_barbelllogic | mediapipe_full | right:3 | left:5 right:2 |
+| squat_side_bodyweight_barbelllogic | movenet_thunder | left:9 right:2 | left:5 right:2 |
+| squat_side_air_squat_coachmisch | both | left:3 | right:2 |
+| squat_34front_bodyweight_kimmerle | both | right:10 | left:10 |
+| squat_34front_air_squat_sandburg | movenet_thunder | left:21 right:4 | left:18 right:7 |
+
+Check against the pass condition (proposed) in Question:
+
+| condition | result | numbers |
+|---|---|---|
+| barbelllogic with MediaPipe within 1 rep of MoveNet | met if compared with MoveNet after; not met if compared with MoveNet before | after: 7 vs 7 (0). MediaPipe after vs MoveNet before: 7 vs 11 (-4) |
+| no MoveNet squat count changes by more than 1 | **not met** | barbelllogic 11 → 7 (-4). coachmisch 3 → 2 (-1), kimmerle 10 → 10, sandburg 25 → 25 |
+| curl counts identical before and after | met | 10 of 10 curl rows +0; the script's curl check passed (exit 0) |
+
+Other squat clips, MediaPipe minus MoveNet (counted): coachmisch 0 before / 0 after, kimmerle 0 / 0, sandburg +1 / +1.
+Rejected went up on coachmisch (0 → 1 on both backends) and on barbelllogic with MediaPipe (0 → 1); it went down on barbelllogic with MoveNet (3 → 1).
+The script does not record reject reasons.
+
+Reproduction check: every "before" cell (counted and rejected, all 18 rows) equals Table 1 of
+`experiments/D2b2_pose_backend_compare/RESULT.md` (ROY-670, run on a Mac16,10 at commit `8037f8f`).
+
+Raw file: `raw/counts.csv`, written by the script (18 rows, one per clip and backend; `frames` is the number of poses).
 
 ROY-684 is merged into this branch (merge commit c57d3cc), so `conf_min` already comes from the pose backend, not from the rules file.
 So the one Mac mini run on this branch also counts as the rerun the ticket asks for.
 
 ## Conclusion
 
-TBD until the Mac mini run.
+Partly. On barbelllogic, "deepest" makes the two backends agree: 3 vs 11 before, 7 vs 7 after,
+with the same sides (left:5 right:2) and 1 rejected on each. Curl counts did not change.
+But MoveNet on barbelllogic also went from 11 to 7, so the proposed condition
+"no MoveNet squat count changes by more than 1" is not met.
+On coachmisch both backends went from 3 counted / 0 rejected to 2 counted / 1 rejected.
+There is no hand count for these clips (ROY-712), so the numbers cannot say whether 7 or 11 is right for barbelllogic,
+or whether 3 or 2 is right for coachmisch.
 
-Synthetic evidence so far (`tests/counting/test_squat_side.py`; 17 keypoints, not a video):
+Next: hand-count barbelllogic (57 s) and coachmisch (14 s) before deciding on "deepest".
+If the hand count is close to 7, the old MoveNet count of 11 was too high.
+If it is close to 11, "deepest" under-counts on this side view and needs more work (for example, locking the side for each rep).
+
+Synthetic evidence (`tests/counting/test_squat_side.py`; 17 keypoints, not a video):
 
 - MediaPipe-like keypoints (both legs about 0.99, right leg about 170° all the time):
   - "best" counts 0 of 5.
@@ -102,6 +157,7 @@ Limits:
 - If both legs are equally confident and the hidden leg jumps, "deepest" can still follow it.
   For an extra counted rep, that leg must stay below 130° for at least 3 frames, and the whole dip must last at least 0.5 s.
   The real-clip run is what shows whether that happens: watch `rejected` and any count above MoveNet.
+  On these 4 squat clips, MediaPipe after is never further above MoveNet than before (sandburg +1 both times).
   If it happens, the next step is to lock the side for each rep, with state kept in the counter. That is not done here.
 - The side of a rep is the side chosen most often in its frames (`RepCounter._emit`, shared with curl).
   The form checks of that rep (`min_knee` and others) use that side.
