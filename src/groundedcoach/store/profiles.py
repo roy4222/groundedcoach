@@ -12,6 +12,7 @@ is_default 改 false、is_demo 看是不是 3 位示範使用者。所以 GET �
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from groundedcoach import contracts
@@ -67,6 +68,13 @@ def prepare_profile(user_id: str, profile: Any, *, now: str | None = None) -> di
     problems = contracts.validate(UPDATE_SCHEMA_NAME, update)
     if problems:
         raise InvalidProfile(problems)
+    bad_numbers = [
+        f"$.{k}: must be a finite number"
+        for k, v in update.items()
+        if isinstance(v, float) and not math.isfinite(v)
+    ]
+    if bad_numbers:  # NaN 和範圍比較都是 False，合約驗不出來
+        raise InvalidProfile(bad_numbers)
     out = _ordered(
         {
             **update,

@@ -32,7 +32,7 @@ from typing import Any
 from groundedcoach.counting.session import assert_no_image
 from groundedcoach.errors import GCError
 from groundedcoach.schema.profile import USER_ID_PATTERN, USER_ID_RE
-from groundedcoach.store.json_store import JsonStore
+from groundedcoach.store.json_store import JsonStore, dumps
 from groundedcoach.store.settings import StoreSettings, load_store_settings
 
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")  # 同 D1e 的 job_id、session_id：拿來當檔名
@@ -66,6 +66,11 @@ def check_session_id(session_id: Any) -> str:
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def local_now_iso() -> str:
+    """帶本機時區的現在時間：沒有 session 檔時拿來當 created_at，日期才不會差一天。"""
+    return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
 def _parse_ts(value: Any) -> datetime:
@@ -105,7 +110,10 @@ class SessionStore:
 
     def _read_session(self, session_id: str) -> dict | None:
         # runs/sessions 是 Vision 的資料夾，這裡只讀：不建資料夾、不加鎖
-        return JsonStore(self.settings.sessions_dir).read(check_session_id(session_id))
+        session = JsonStore(self.settings.sessions_dir).read(check_session_id(session_id))
+        if session is not None and not isinstance(session, dict):
+            raise GCError(f"session {session_id} 的檔案壞掉（不是 JSON 物件）")
+        return session
 
     def _found_id(self, session_id: Any) -> str:
         """讀取用：格式不對的 session_id 不可能存在，照期中的做法回 session not found。"""
@@ -122,13 +130,18 @@ class SessionStore:
         return session
 
     def get_rep_table(self, session_id: str) -> list[dict]:
-        return self.get_session(session_id)["reps"]
+        reps = self.get_session(session_id).get("reps")
+        if not isinstance(reps, list):
+            raise GCError(f"session {session_id} 沒有 reps 陣列")
+        return reps
 
     # ---- 報告 -------------------------------------------------------------------------
 
     def owner(self, session_id: str) -> str | None:
         row = self._owners.read(check_session_id(session_id))
-        return row.get("user_id") if isinstance(row, dict) else None
+        user_id = row.get("user_id") if isinstance(row, dict) else None
+        # 拿來當資料夾名：格式不對（手改、壞掉）就當作沒有主人，不往外讀
+        return user_id if isinstance(user_id, str) and USER_ID_RE.match(user_id) else None
 
     def save_report(self, user_id: str, session_id: str, report: Any) -> dict:
         """存一組的報告（原子寫入）並更新索引，回存下的報告。
@@ -141,6 +154,7 @@ class SessionStore:
         if not isinstance(report, dict):
             raise GCError(f"report 要是 JSON 物件，拿到 {type(report).__name__}")
         assert_no_image(report)
+        dumps(report)  # 存不成 JSON（NaN、不是 JSON 的值）先擋，免得先佔了這組才失敗
         for key, expected in (("user_id", user_id), ("session_id", session_id)):
             if key in report and report[key] != expected:
                 raise GCError(f"report.{key} 是 {report[key]!r}，和參數 {expected!r} 不同")
@@ -151,7 +165,11 @@ class SessionStore:
         def claim(row: Any) -> dict:
             if isinstance(row, dict) and row.get("user_id") not in (None, user_id):
                 raise GCError(f"session {session_id} 屬於別的使用者，不能存在 {user_id} 底下")
-            return row if isinstance(row, dict) else {"user_id": user_id, "claimed_at": now_iso()}
+            old = row if isinstance(row, dict) else {}
+            claimed_at = old.get("claimed_at")
+            if not isinstance(claimed_at, str):
+                claimed_at = local_now_iso()
+            return {**old, "user_id": user_id, "claimed_at": claimed_at}
 
         owner = self._owners.update(session_id, claim)
         self._user(user_id, "reports").write(session_id, report)
@@ -210,12 +228,14 @@ class SessionStore:
         rows = self._user(user_id).read(INDEX_KEY, [])
         if not isinstance(rows, list):
             raise GCError(f"{user_id} 的索引壞掉（不是陣列）")
+        rows = [r for r in rows if isinstance(r, dict)]  # 壞掉的列略過，不讓整份列表失敗
         order = sorted(range(len(rows)), key=lambda i: (_parse_ts(rows[i].get("created_at")), i))
         seen: Counter[tuple[str | None, Any]] = Counter()
         out: list[dict] = []
         for i in order:
             row = rows[i]
-            created_at = row.get("created_at") or ""
+            created_at = row.get("created_at")
+            created_at = created_at if isinstance(created_at, str) else ""
             group = (created_at[:10] or None, row.get("exercise"))  # 同一天、同一個動作
             seen[group] += 1
             item = {**row, "workout_date": group[0], "set_index": seen[group]}

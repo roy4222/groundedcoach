@@ -77,13 +77,20 @@ class JsonStore:
             return new
 
     def append_index(self, key: str, row: dict, *, unique_by: str | None = None) -> list[dict]:
-        """索引加一列，回整份索引。unique_by：同值的舊列先拿掉（同一組重存不會重複）。"""
+        """索引加一列，回整份索引。unique_by：同值的舊列就地換掉（同一組重存不重複、不換位置）。"""
 
         def add(rows: Any) -> list[dict]:
             if not isinstance(rows, list):
                 raise GCError(f"{self.path(key)}: 索引要是 JSON 陣列")
             if unique_by is not None:
-                rows = [r for r in rows if r.get(unique_by) != row.get(unique_by)]
+                same = [
+                    i
+                    for i, r in enumerate(rows)
+                    if isinstance(r, dict) and r.get(unique_by) == row.get(unique_by)
+                ]
+                if same:
+                    rows[same[0]] = row
+                    return [r for i, r in enumerate(rows) if i not in same[1:]]
             rows.append(row)
             return rows
 

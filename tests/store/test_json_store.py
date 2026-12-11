@@ -72,7 +72,7 @@ def test_append_index_appends_and_unique_by_replaces(tmp_path):
     store.append_index("idx", {"id": "a", "v": 1})
     store.append_index("idx", {"id": "b", "v": 1})
     rows = store.append_index("idx", {"id": "a", "v": 2}, unique_by="id")
-    assert rows == [{"id": "b", "v": 1}, {"id": "a", "v": 2}]
+    assert rows == [{"id": "a", "v": 2}, {"id": "b", "v": 1}]  # 就地換掉，不換位置
     assert store.read("idx") == rows
     store.write("obj", {"not": "a list"})
     with pytest.raises(GCError, match="索引要是 JSON 陣列"):

@@ -118,6 +118,15 @@ def test_put_body_example_profile_update_is_accepted(store, cdir):
     assert store.get("user_aaa") == saved
 
 
+@pytest.mark.parametrize("value", [float("nan"), float("inf")])
+def test_non_finite_numbers_are_rejected_with_field_name(store, cdir, value):
+    """NaN 和任何範圍比較都是 False，合約的 minimum／maximum 擋不到；這裡另外擋（API 才不會 500）。"""
+    update = {**profile_example("update_example", cdir), "height_cm": value}
+    with pytest.raises(InvalidProfile, match="height_cm"):
+        store.save("user_aaa", update)
+    assert not (store.settings.users_dir / "user_aaa").exists()
+
+
 @pytest.mark.parametrize("missing", ["level", "injuries", "height_cm"])
 def test_missing_field_is_rejected_with_field_name(store, cdir, missing):
     """ProfileUpdate 每欄都必填（不填就給 null）：少了就擋，訊息指出是哪個欄位，不寫檔。"""

@@ -393,3 +393,52 @@ def test_public_functions_used_by_d1e(dirs):
         get_report("nope")
     with pytest.raises(GCError, match="invalid session_id"):  # 寫入時格式不對是錯誤，不是找不到
         save_report("demo", "../x", report)
+
+
+# ---- 自查補的邊界：壞資料回 GCError、被擋不佔位 ------------------------------------------
+
+
+def test_unserializable_report_is_refused_before_claiming_the_session(dirs):
+    from groundedcoach.store.sessions import save_report
+
+    bad = {**sample_report("demo", "nan-s"), "meta": {"tempo": float("nan")}}
+    with pytest.raises(GCError, match="JSON"):
+        save_report("demo", "nan-s", bad)
+    assert all_files(dirs.data) == []  # 沒有佔下這組：別人之後照樣存得進來
+    good = sample_report("demo_novice", "nan-s")
+    assert save_report("demo_novice", "nan-s", good) == good
+
+
+def test_owner_row_without_claimed_at_or_with_bad_user_id(dirs):
+    from groundedcoach.store.sessions import NotFound, get_report, save_report
+
+    owners = dirs.data / "session_owners"
+    owners.mkdir(parents=True)
+    (owners / "old.json").write_text(json.dumps({"user_id": "demo"}), encoding="utf-8")
+    report = sample_report("demo", "old")
+    assert save_report("demo", "old", report) == report  # 舊格式的主人列：補上 claimed_at
+    assert get_report("old") == report
+    assert json.loads((owners / "old.json").read_text(encoding="utf-8"))["claimed_at"]
+    (owners / "evil.json").write_text(json.dumps({"user_id": "../../etc"}), encoding="utf-8")
+    with pytest.raises(NotFound):  # 主人格式不對：當作沒有，不拿它拼路徑
+        get_report("evil")
+
+
+def test_broken_session_file_and_index_rows_give_clean_errors(dirs):
+    (dirs.runs / "sessions" / "arr.json").write_text("[1, 2]", encoding="utf-8")
+    (dirs.runs / "sessions" / "noreps.json").write_text('{"session_id": "noreps"}', "utf-8")
+    index = dirs.data / "users" / "demo_novice" / "index.json"
+    index.parent.mkdir(parents=True)
+    row = {"session_id": "ok1", "created_at": 1702300000, "exercise": "bicep_curl",
+           "reps_counted": 1, "top_errors": [], "report_available": True}  # fmt: skip
+    index.write_text(json.dumps([None, "x", row]), encoding="utf-8")
+    arr, noreps, listed = _calls(
+        build_main(),
+        ("session_get_session", {"session_id": "arr"}),
+        ("session_get_rep_table", {"session_id": "noreps"}),
+        ("session_list", {"user_id": "demo_novice"}),
+    )
+    assert arr.is_error and "不是 JSON 物件" in _text(arr)
+    assert noreps.is_error and "沒有 reps" in _text(noreps)
+    assert not listed.is_error
+    assert [r["session_id"] for r in _json(listed)["sessions"]] == ["ok1"]
