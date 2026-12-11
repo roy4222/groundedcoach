@@ -2,6 +2,12 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 
+/**
+ * dev server 熱更新的錯誤不算這頁的錯：別的 spec 會暫時寫入 src/ 底下的檔（例如 3D 預覽位的假元件），
+ * vite 重新載入（網址帶 ?t=）或 /@vite/client 報的錯只在 dev 出現，正式 build 不會有。
+ */
+const fromHotReload = (url: string) => url.includes('/@vite/client') || /[?&]t=\d+/.test(url)
+
 // 頁面內錄一組（mock）：Chromium 的假相機（測試圖樣），攔截 getUserMedia 記下每次要的設定。
 // 只證明桌機 Chromium 的流程；真手機的格式、方向看 X17 與 D8b1。
 
@@ -43,7 +49,7 @@ async function prepare(page: Page, options: Options = {}) {
   }, options)
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
-  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
+  page.on('console', (m) => m.type() === 'error' && !fromHotReload(m.location().url) && errors.push(m.text()))
   const urls: string[] = []
   page.on('framenavigated', (f) => f === page.mainFrame() && urls.push(f.url()))
   return { errors, urls }
