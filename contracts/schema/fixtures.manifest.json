@@ -440,6 +440,86 @@
       "json_schema_blocks": false
     },
     {
+      "fixture": "fixtures/report/invalid/focus_rule_not_fix.json",
+      "schema_file": "schema/report.schema.json",
+      "def": "Report",
+      "valid": false,
+      "expect": "$.sections.next_set.focus_rule_id: elbow_flare 沒有任何一列 outcome＝fix",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/report/invalid/verified_sentence_on_cannot_say_rows.json",
+      "schema_file": "schema/report.schema.json",
+      "def": "Report",
+      "valid": false,
+      "expect": "r1:trunk_swing 的 can_say 是 false，verified 的句子不能拿它當根據",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/report/invalid/next_set_rule_not_fix.json",
+      "schema_file": "schema/report.schema.json",
+      "def": "Report",
+      "valid": false,
+      "expect": "$.claims[4].basis.rule.rule_id: trunk_swing 沒有任何一列 outcome＝fix",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/report/invalid/summary_not_overview_text.json",
+      "schema_file": "schema/report.schema.json",
+      "def": "Report",
+      "valid": false,
+      "expect": "$.summary: summary 要等於概況句",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/report/invalid/next_set_tip_not_sentence.json",
+      "schema_file": "schema/report.schema.json",
+      "def": "Report",
+      "valid": false,
+      "expect": "$.next_set_tip: next_set_tip 要等於下一組句",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/report/invalid/basis_value_not_in_rows.json",
+      "schema_file": "schema/report.schema.json",
+      "def": "Report",
+      "valid": false,
+      "expect": "basis.rule.value 99 對不到任何一列 trunk_swing（trunk_swing_deg）的值",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/report/invalid/check_flagged_without_triggered_by.json",
+      "schema_file": "schema/report.schema.json",
+      "def": "Report",
+      "valid": false,
+      "expect": "$.reps[3].checks[1].rule.triggered_by: flagged 是 true 時才有 triggered_by",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/report/invalid/check_primary_not_over_threshold.json",
+      "schema_file": "schema/report.schema.json",
+      "def": "Report",
+      "valid": false,
+      "expect": "$.reps[5].checks[1].rule.value: 9.4 > 10 不成立，不能寫主條件觸發",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/report/invalid/basis_primary_not_over_threshold.json",
+      "schema_file": "schema/report.schema.json",
+      "def": "Report",
+      "valid": false,
+      "expect": "$.claims[1].basis.rule.value: 9.4 > 10 不成立，不能寫主條件觸發",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/report/invalid/n_reps_mismatch.json",
+      "schema_file": "schema/report.schema.json",
+      "def": "Report",
+      "valid": false,
+      "expect": "$.claims[1].rank_reason.n_reps: n_reps 是 5，check_ids 涵蓋 3 下",
+      "json_schema_blocks": false
+    },
+    {
       "fixture": "fixtures/rest_advice/bicep_curl.json",
       "schema_file": "schema/rest_advice.schema.json",
       "def": "RestAdvice",

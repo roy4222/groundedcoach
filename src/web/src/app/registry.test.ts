@@ -36,7 +36,8 @@ describe('路由自動註冊', () => {
     const after = await loadRoutes()
     expect(after).toHaveLength(before.length + 1)
     expect(after.map((r) => r.path)).toContain('/zz-dummy')
-    expect(navEntries(after)[0]?.path).toBe('/zz-dummy')
+    // 只看有沒有進導覽列，不綁排第幾（之後的畫面票 order 多小都不影響）
+    expect(navEntries(after).map((r) => r.path)).toContain('/zz-dummy')
 
     fs.rmSync(dummyDir, { recursive: true, force: true })
     expect(await loadRoutes()).toHaveLength(before.length)
