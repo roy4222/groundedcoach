@@ -1,0 +1,174 @@
+"""60 Verifier（D6b3）：Coach 草稿（ctx.report）逐句查核，不過就改寫一次，再不過就寫「無法判斷」。
+
+- 輸入：ctx.report（50 Coach 寫的草稿，合約 C1 步驟 2 的 Report 形狀）；session 優先用
+  ctx.data["session"]，沒有就經唯讀 MCP 呼叫 `session_get_session`；規則用 ctx.data["rules"]，
+  沒有就讀動作外掛資料夾的 rules.json（GC_EXERCISES_DIR）。決策模型結果放 ctx.data["judge_results"]。
+- 改寫：提示詞經 ctx.mcp_readonly 取 `verifier_rewrite`；語言模型 client 用 ctx.data["llm_client"]
+  （測試放假的；放 None＝沒有語言模型），沒放就建預設的（X16 的 achat_json，金鑰由程式自己載入）。
+- 輸出：ctx.report 換成查核後的報告（meta.verified_by＝verifier）；ctx.data["verifier_outcomes"]、
+  ctx.data["grounding"]；不是 verified 的句子各寫一列 runs/verification_log.csv（mode＝system2）。
+- 守門：出站時建議根據率不是 100% ⇒ StationError(grounding_below_100)，這個工作失敗。
+- ctx.report 是空的（沒有 Coach 草稿）⇒ 跳過；有報告卻沒有 claims 清單 ⇒ StationError(no_draft)。
+- 逾時：`session_get_session` 帶 timeout＝MCP_TIMEOUT_S（逾時記 timeout，站失敗）；改寫一句（取提示詞＋
+  語言模型）共用 GC_VERIFIER_REWRITE_TIMEOUT。取提示詞的 McpCaller.get_prompt 沒有 timeout 參數（D1d），
+  逾時是 Rewriter 自己用 wait_for 截斷的，mcp_call 事件會記成 cancelled，那句改用固定句。
+- 錯誤訊息不帶路徑與設定值：設定不合法、找不到動作規則、查核紀錄寫不進去，各包成固定說明的
+  StationError，細節只進本機 log。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from pathlib import Path
+from typing import Any
+
+from groundedcoach.agents.base import JobContext, Station, StationError
+from groundedcoach.agents.verifier_agent import (
+    VerifierSettingsError,
+    load_verifier_settings,
+    verify_report,
+    vlog_rows,
+)
+from groundedcoach.config import load_settings
+from groundedcoach.counting.rules import ExerciseRules, load_exercise
+from groundedcoach.errors import GCError
+from groundedcoach.verifier.grounding import grounding
+from groundedcoach.verifier.rewrite import REWRITE_PROMPT, Rewriter
+from groundedcoach.verifier.vlog import append_row
+
+logger = logging.getLogger(__name__)
+
+VLOG_NAME = "verification_log.csv"
+MCP_TIMEOUT_S = 10.0  # 唯讀 MCP 工具（session_get_session）一次最多等幾秒
+
+
+def _structured(result: Any) -> Any:
+    sc = getattr(result, "structured_content", None)
+    if isinstance(sc, dict):
+        return sc["result"] if set(sc) == {"result"} else sc
+    return getattr(result, "data", None)
+
+
+async def _session(ctx: JobContext) -> dict:
+    session = ctx.data.get("session")
+    if isinstance(session, dict):
+        return session
+    if ctx.mcp_readonly is None or not ctx.session_id:
+        raise StationError("no_session", "no session in ctx.data and no MCP session_id to fetch it")
+    res = await ctx.mcp_readonly.call_tool(
+        "session_get_session", {"session_id": ctx.session_id}, timeout=MCP_TIMEOUT_S
+    )
+    session = _structured(res)
+    if not isinstance(session, dict) or "summary" not in session:
+        raise StationError("bad_session", "session_get_session did not return a session")
+    return session
+
+
+def _rules(ctx: JobContext, session: dict) -> ExerciseRules:
+    rules = ctx.data.get("rules")
+    if isinstance(rules, ExerciseRules):
+        return rules
+    exercise = ctx.exercise or session.get("exercise")
+    if not exercise:
+        raise StationError("no_exercise", "job has no exercise")
+    try:
+        return load_exercise(str(exercise), load_settings().exercises_dir)
+    except GCError as exc:
+        # 訊息帶規則資料夾的路徑：事件裡只放代碼與固定說明，細節進本機 log
+        logger.warning("verify: %s", exc)
+        raise StationError("unknown_exercise", "exercise rules could not be loaded") from exc
+
+
+def _append_rows(path: Path, rows: list[dict]) -> None:
+    for row in rows:
+        append_row(path, row)
+
+
+def _default_client() -> Any:
+    """預設的語言模型 client；建不起來（例：沒有金鑰）就回 None，錯句直接走固定句。"""
+    try:
+        from groundedcoach.llm.client import make_client
+
+        return make_client(load_settings(), fake=False)
+    except Exception:
+        logger.warning("建不起改寫用的語言模型 client，查不過的句子直接換固定句", exc_info=True)
+        return None
+
+
+class VerifyStation(Station):
+    name = "verify"
+    display_name = "Verify"
+    required = True
+
+    def skip_if(self, ctx: JobContext) -> bool:
+        """Coach 完全沒寫報告（ctx.report 是空的）就跳過：沒有句子，就沒有錯句會出去。"""
+        return not ctx.report
+
+    async def run(self, ctx: JobContext) -> None:
+        if not isinstance(ctx.report.get("claims"), list):
+            raise StationError("no_draft", "coach draft (ctx.report.claims) is missing")
+        try:
+            settings = load_verifier_settings()
+        except VerifierSettingsError as exc:
+            logger.warning("verify: %s", exc)
+            raise StationError(
+                "bad_verifier_setting", "a GC_VERIFIER_* setting is invalid"
+            ) from exc
+        session = await _session(ctx)
+        rules = _rules(ctx, session)
+        rewriter = None
+        if settings.rewrite:
+            client = ctx.data["llm_client"] if "llm_client" in ctx.data else _default_client()
+            if not hasattr(client, "achat_json"):
+                logger.warning(
+                    "沒有改寫用的語言模型 client（例：沒有金鑰）：查不過的句子直接換固定句"
+                )
+            rewriter = Rewriter(
+                ctx.mcp_readonly,
+                client,
+                session_id=ctx.session_id,
+                lang=ctx.lang,
+                timeout_s=settings.rewrite_timeout_s,
+            )
+        result = await verify_report(
+            ctx.report,
+            session,
+            rules,
+            rewriter=rewriter,
+            judge_results=ctx.data.get("judge_results"),
+        )
+        ctx.report.clear()
+        ctx.report.update(result.report)
+        ctx.data["verifier_outcomes"] = result.outcomes
+
+        gc = load_settings()
+        session_id = ctx.session_id or session.get("session_id") or "unknown"
+        rows = vlog_rows(
+            result.outcomes,
+            job_id=ctx.job_id,
+            session_id=session_id,
+            exercise=rules.exercise,
+            view=(session.get("summary") or {}).get("dominant_view"),
+            system_version=f"system2/{rules.exercise}@{rules.rules_version}",
+            prompt_ref=REWRITE_PROMPT,
+            # 裁定照的是這份 session 的表（counting/session.py 寫在 <runs>/sessions/<id>.json）
+            evidence_file=f"sessions/{session_id}.json",
+        )
+        try:
+            # 寫檔要拿檔案鎖（鎖不到會等），放到執行緒裡做，不卡住事件迴圈
+            await asyncio.to_thread(_append_rows, gc.runs_dir / VLOG_NAME, rows)
+        except (GCError, OSError) as exc:
+            logger.warning("verify: %s", exc)
+            raise StationError("vlog_write_failed", "could not write the verification log") from exc
+
+        g = grounding(ctx.report)
+        ctx.data["grounding"] = g
+        if not g.ok:
+            raise StationError(
+                "grounding_below_100",
+                f"grounded {g.n_grounded}/{g.n_total}; ungrounded {', '.join(g.ungrounded)}",
+            )
+
+
+station = VerifyStation()
