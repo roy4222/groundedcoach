@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from groundedcoach.config import Settings, load_settings
+from groundedcoach.config import REPO_ROOT, Settings, load_settings
 from groundedcoach.errors import GCError
 from groundedcoach.schema import FramePose
 from groundedcoach.vision import backends
@@ -24,6 +24,7 @@ from groundedcoach.vision.settings import PoseSettings, load_pose_settings
 from groundedcoach.vision.view import DEFAULT_VIEW_THRESHOLDS, ViewThresholds, classify_view
 from tests.test_pipeline import make_synthetic_video
 
+GOLDEN = REPO_ROOT / "tests" / "fixtures" / "golden" / "fake_curl_session.json"
 POSE_ENV = (
     "GC_POSE_BACKEND",
     "GC_POSE_MODEL",
@@ -204,6 +205,17 @@ def test_cli_fake_backend_counts(tmp_path, synth13, reps, expected):
     s = json.loads(r.stdout)
     assert s["summary"]["reps_counted"] == expected
     assert s["model"] == {"pose": "fake_sine", "onnx": None, "threads": 4}
+
+
+def test_cli_fake_backend_matches_golden(tmp_path, synth13):
+    """驗收 6 的新寫法：GC_POSE_BACKEND=fake 和 D0 基準檔逐鍵相同（舊寫法見 test_golden_fake_curl.py）。"""
+    r = _gc(tmp_path, synth13, GC_POSE_BACKEND="fake")
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)
+    del got["session_id"], got["perf"]
+    golden = json.loads(GOLDEN.read_text(encoding="utf-8"))
+    assert got == golden
+    assert list(got) == list(golden)  # key 順序也一樣
 
 
 def test_cli_unknown_backend_one_line_exit_2(tmp_path, synth13):

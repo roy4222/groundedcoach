@@ -177,14 +177,17 @@ def test_fake_pose_synth_loaded_by_path():
     [(KIMMERLE, "bicep_curl"), (COACHMISCH, "squat")],
     ids=["kimmerle", "coachmisch"],
 )
-def test_real_video_smoke(rel, exercise, video_path, pose_onnx, settings, tmp_path):
+def test_real_video_smoke(rel, exercise, video_path, settings, tmp_path):
     s = dataclasses.replace(settings, runs_dir=tmp_path / "runs")
+    variant = load_pose_settings(s).movenet_variant  # 預設 thunder；GC_POSE_MODEL=lightning ⇒ 115L
+    onnx = dataclasses.replace(s, pose_model=variant).resolved_pose_onnx  # 同 backends/movenet.py
+    if not onnx.is_file():  # 照實際要載入的版本檢查（conftest 的 pose_onnx 固定看 Lightning）
+        pytest.skip(f"pose onnx not found: {onnx}（設 GC_DATA_DIR／GC_MODEL_DIR 指到資料）")
     res = analyze_video(video_path(rel), exercise, settings=s)
     text = res.json_path.read_text()
     sess = json.loads(text)
     assert sess["summary"]["reps_counted"] >= 1
     assert 0 <= sess["summary"]["mean_keypoint_conf"] <= 1
-    variant = load_pose_settings(s).movenet_variant  # 預設 thunder；GC_POSE_MODEL=lightning ⇒ 115L
     assert sess["model"]["onnx"] == f"{POSE_MODEL_SUBDIR[variant]}/model_float32.onnx"
     assert sess["source"]["path_or_url"] == rel
     assert not sess["source"]["path_or_url"].startswith("/")
