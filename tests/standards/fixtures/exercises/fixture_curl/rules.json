@@ -1,0 +1,49 @@
+{
+  "exercise": "fixture_curl",
+  "rules_version": "0.0.1",
+  "counter": {
+    "mode": "hysteresis",
+    "feature": "elbow_angle",
+    "side_policy": "min",
+    "enter_threshold": 70,
+    "exit_threshold": 150,
+    "single_threshold": null,
+    "direction": "down_then_up",
+    "min_frames_in_state": 3,
+    "min_rep_sec": 0.5,
+    "max_rep_sec": 8.0,
+    "conf_min": 0.3,
+    "max_invisible_ratio": 0.3,
+    "pause_sec": 1.5
+  },
+  "form_checks": [
+    {
+      "id": "upper_arm_swing",
+      "feature": "upper_arm_range_deg",
+      "op": ">",
+      "value": 35,
+      "message": {"zh": "測試用：上臂晃動", "en": "Fixture: upper arm swing"},
+      "required_joints": ["shoulder", "elbow", "hip"],
+      "required_view": ["side", "34"],
+      "applicable_views": ["side", "34"],
+      "source": "https://arxiv.org/abs/2006.11718",
+      "source_read_at": "2026-10-29",
+      "value_status": "source"
+    },
+    {
+      "id": "trunk_swing",
+      "feature": "trunk_swing_deg",
+      "op": ">",
+      "value": 10,
+      "or": [{"feature": "shoulder_shift_norm", "op": ">", "value": 0.10}],
+      "message": {"zh": "測試用：身體擺動", "en": "Fixture: trunk swing"},
+      "required_joints": ["shoulder", "hip"],
+      "required_view": ["side", "34"],
+      "applicable_views": ["side", "34"],
+      "source": "https://arxiv.org/abs/2006.11718",
+      "source_read_at": "2026-10-29",
+      "value_status": "proposed"
+    }
+  ],
+  "unobservable": ["grip_type"]
+}
