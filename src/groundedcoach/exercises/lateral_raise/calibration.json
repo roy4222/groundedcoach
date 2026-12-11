@@ -1,0 +1,10 @@
+{
+  "exercise": "lateral_raise",
+  "rules_version": "0.1.0",
+  "rules": [
+    {"rule_id": "raise_too_high", "proposed_value": 0.15, "calibrated": null},
+    {"rule_id": "shrug", "proposed_value": 0.10, "calibrated": null},
+    {"rule_id": "momentum", "proposed_value": 10, "calibrated": null},
+    {"rule_id": "elbow_bend_changes", "proposed_value": 30, "calibrated": null}
+  ]
+}

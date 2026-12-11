@@ -1,0 +1,503 @@
+"""ROY-615 啞鈴側平舉：規則、題庫、目錄、校正紀錄、計次與四條規則（合成關鍵點）、經 MCP 讀。
+
+合成關鍵點：在 3D 擺一個站著做側平舉的人，再投影成正面、側面或斜側面的 2D 畫面（大小同 Mendeley
+的直式影片 810×1440、15 fps）。只拿來驗程式；真影片的驗收寫在票上和 docs/standards/lateral_raise.md。
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from typing import Any
+
+import anyio
+import numpy as np
+import pytest
+from fastmcp import Client
+from mcp.types import TextResourceContents
+
+from groundedcoach.config import EXERCISES_DIR, REPO_ROOT
+from groundedcoach.counting.features import counter_feature, frame_features
+from groundedcoach.counting.rep_table import build_rep_row
+from groundedcoach.counting.rules import load_exercise
+from groundedcoach.counting.state_machine import RepCounter
+from groundedcoach.exercises import load_plugin
+from groundedcoach.mcp import build_main
+from groundedcoach.schema import KP, VALUE_STATUS, FramePose
+from groundedcoach.standards import load_standards, validate_all
+from groundedcoach.standards.validate import JOINTS as JOINT_NAMES
+from groundedcoach.standards.validate import VIEWS
+from groundedcoach.vision.view import classify_view, shoulder_torso_ratio
+
+EX = "lateral_raise"
+FOLDER = EXERCISES_DIR / EX
+ACE = "https://www.acefitness.org/resources/everyone/exercise-library/26/lateral-raise/"
+RULE_IDS = ["raise_too_high", "shrug", "momentum", "elbow_bend_changes"]
+
+# ---- 合成：3D 站姿側平舉 → 2D 關鍵點 ----------------------------------------------------
+
+W, H, FPS = 810, 1440, 15.0
+SCALE, FOOT_Y = 600.0, 1380.0  # 每公尺幾像素；腳底在影像的 y
+UPPER, FORE = 0.30, 0.27  # 上臂、前臂長（公尺）；上臂＝0.6 個軀幹長
+HIP_C = np.array([0.0, 0.95, 0.0])
+# (X 人的左手邊為正, Y 往上, Z 人的前方)；軀幹長（肩中點到髖中點）0.5 公尺
+BODY = {
+    "nose": (0.0, 1.62, 0.10),
+    "left_eye": (0.03, 1.65, 0.08),
+    "right_eye": (-0.03, 1.65, 0.08),
+    "left_ear": (0.07, 1.63, 0.0),
+    "right_ear": (-0.07, 1.63, 0.0),
+    "left_shoulder": (0.20, 1.45, 0.0),
+    "right_shoulder": (-0.20, 1.45, 0.0),
+    "left_hip": (0.15, 0.95, 0.0),
+    "right_hip": (-0.15, 0.95, 0.0),
+    "left_knee": (0.15, 0.50, 0.0),
+    "right_knee": (-0.15, 0.50, 0.0),
+    "left_ankle": (0.15, 0.08, 0.0),
+    "right_ankle": (-0.15, 0.08, 0.0),
+}
+UPPER_BODY = ("nose", "eye", "ear", "shoulder", "elbow", "wrist")
+FORWARD, DOWN = np.array([0.0, 0.0, 1.0]), np.array([0.0, -1.0, 0.0])
+
+
+def _rot_x(v: np.ndarray, deg: float) -> np.ndarray:
+    """繞左右軸轉：正的角度把「往上」轉向前方（上身前傾），負的往後仰。"""
+    a = math.radians(deg)
+    x, y, z = v
+    return np.array([x, y * math.cos(a) - z * math.sin(a), y * math.sin(a) + z * math.cos(a)])
+
+
+def _unit(v: np.ndarray) -> np.ndarray:
+    return v / float(np.linalg.norm(v))
+
+
+def _arm(sigma: float, elev: float, bend: float, bend_toward: np.ndarray, plane_fwd: float):
+    """一隻手的上臂、前臂單位向量。
+
+    elev：上臂離開身體的角度（0＝垂在身旁，90＝和肩膀同高）；整隻手所在的平面往前轉 plane_fwd 度
+    （ACE：手肘略在前）。bend：手肘彎幾度（0＝伸直），前臂往 bend_toward 那邊彎。
+    """
+    e, fwd = math.radians(elev), math.radians(plane_fwd)
+    u = np.array([sigma * math.sin(e) * math.cos(fwd), -math.cos(e), math.sin(e) * math.sin(fwd)])
+    d = bend_toward - float(np.dot(bend_toward, u)) * u
+    d = _unit(d) if np.linalg.norm(d) > 1e-6 else _unit(FORWARD - float(np.dot(FORWARD, u)) * u)
+    b = math.radians(bend)
+    return u, math.cos(b) * u + math.sin(b) * d
+
+
+def raise_pose(
+    p: float,
+    *,
+    view: str,
+    top_elev: float = 90.0,
+    shrug: float = 0.0,
+    sway: float = 0.0,
+    bend_top: float = 15.0,
+    plane_fwd: float = 20.0,
+) -> np.ndarray:
+    """舉到進度 p（0＝手垂著，1＝舉到頂）時的 (17, 3) (y, x, score)。
+
+    top_elev：舉到頂時上臂離開身體幾度（90＝和肩同高）。shrug：舉到頂時肩膀往上抬幾公尺。
+    sway：舉到頂時上身往後仰幾度（借力）。bend_top：舉到頂時手肘彎幾度；15＝從頭到尾一樣微彎、
+    前臂往前；大於 15 ⇒ 邊舉邊彎，啞鈴往下垂在手肘下面。
+    view：front；side_right（鏡頭在人的右手邊，人面向畫面右邊）、side_left；
+    34（鏡頭在人的右前方 45 度）。
+    """
+    pts = {k: np.array(v, dtype=float) for k, v in BODY.items()}
+    elev = 10.0 + (top_elev - 10.0) * p
+    bend = 15.0 + (bend_top - 15.0) * p
+    toward = FORWARD if bend_top <= 15.0 else _unit(DOWN + 0.3 * FORWARD)
+    for s, sigma in (("left", 1.0), ("right", -1.0)):
+        pts[f"{s}_shoulder"] = pts[f"{s}_shoulder"] + np.array([0.0, shrug * p, 0.0])
+        u, f = _arm(sigma, elev, bend, toward, plane_fwd)
+        pts[f"{s}_elbow"] = pts[f"{s}_shoulder"] + UPPER * u
+        pts[f"{s}_wrist"] = pts[f"{s}_elbow"] + FORE * f
+    for k in pts:  # 借力：上半身繞髖往後仰
+        if k.split("_")[-1] in UPPER_BODY:
+            pts[k] = HIP_C + _rot_x(pts[k] - HIP_C, -sway * p)
+    kp = np.zeros((17, 3), dtype=np.float32)
+    hidden = {  # 側面拍時遠側的手被身體擋住
+        "side_right": ("left_elbow", "left_wrist"),
+        "side_left": ("right_elbow", "right_wrist"),
+    }.get(view, ())
+    for k, (x3, y3, z3) in pts.items():
+        horiz = {
+            "front": -x3,  # 面對鏡頭：人的左手在畫面右邊
+            "side_right": z3,
+            "side_left": -z3,
+            "34": (z3 - x3) / math.sqrt(2),
+        }[view]
+        x_px, y_px = W / 2 + horiz * SCALE, FOOT_Y - y3 * SCALE
+        kp[KP[k]] = (y_px / H, x_px / W, 0.15 if k in hidden else 0.9)
+    return kp
+
+
+def raise_set(reps: int = 5, rep_sec: float = 2.5, **pose_kw):
+    """reps 下，每下 p 照餘弦 0→1→0；前後各停 1 秒。"""
+    n_rest, n_rep = round(FPS), round(rep_sec * FPS)
+    ps = [0.0] * n_rest
+    for _ in range(reps):
+        ps += [(1 - math.cos(2 * math.pi * i / n_rep)) / 2 for i in range(n_rep)]
+    ps += [0.0] * (n_rest + 1)
+    return [(k / FPS, raise_pose(p, **pose_kw)) for k, p in enumerate(ps)]
+
+
+def analyze(frames):
+    """照 pipeline.analyze_video 的順序跑：每幀特徵 → 計次 → 每下判視角 → rep row。"""
+    rules = load_exercise(EX, EXERCISES_DIR)
+    conf_min = float(rules.counter["conf_min"])
+    counter = RepCounter(rules)
+    ratios, events = {}, []
+    for k, (t, kp) in enumerate(frames):
+        pose = FramePose(k, t, kp, frame_w=W, frame_h=H)
+        feats = frame_features(pose, EX, conf_min, exercises_dir=EXERCISES_DIR)
+        ratios[t] = shoulder_torso_ratio(kp, W, H, conf_min)
+        value, side = counter_feature(feats, rules)
+        ev = counter.update(t, value, side, feats)
+        if ev is not None:
+            events.append(ev)
+    rows = []
+    for ev in events:
+        view, conf = classify_view([ratios.get(t) for t, _ in ev.window])
+        rows.append(build_rep_row(ev, rules, EX, view, conf, exercises_dir=EXERCISES_DIR))
+    return events, rows
+
+
+def rep_feats(ev) -> dict[str, Any]:
+    rules = load_exercise(EX, EXERCISES_DIR)
+    return load_plugin(EX, EXERCISES_DIR).rep_features(ev.window, ev.side, rules)
+
+
+def _frame(kp) -> dict[str, Any]:
+    return frame_features(
+        FramePose(0, 0.0, kp, frame_w=W, frame_h=H), EX, 0.3, exercises_dir=EXERCISES_DIR
+    )
+
+
+# ---- 規則檔、題庫、目錄、校正紀錄 ---------------------------------------------------------
+
+
+def test_plugin_loads_as_up_then_down():
+    plugin = load_plugin(EX, EXERCISES_DIR)
+    assert plugin.joints == ("shoulder", "elbow", "wrist", "hip", "ear")
+    assert plugin.counter_joints == ("shoulder", "elbow")
+    assert plugin.concentric == "increasing"
+    c = plugin.rules.counter
+    assert (c["feature"], c["direction"], c["mode"]) == (
+        "elbow_height",
+        "up_then_down",
+        "hysteresis",
+    )
+    assert c["enter_threshold"] > c["exit_threshold"]  # up_then_down：enter 是舉到頂那端
+    assert (c["conf_min"], c["pause_sec"], c["max_invisible_ratio"]) == (0.3, 1.5, 0.3)
+
+
+def test_rules_have_sources_and_value_status():
+    """驗收：規則檔每條有出處和 value_status；正面規則只寫 front，其他同時含 side 與 34。"""
+    std = load_standards(EX, EXERCISES_DIR)
+    assert [r.rule_id for r in std.rules] == RULE_IDS
+    for r in std.rules:
+        assert r.source.url == ACE and r.source.read_at == "2026-12-11"
+        assert r.value_status in VALUE_STATUS
+        views = set(r.applicable_views)
+        assert views == {"front"} or {"side", "34"} <= views, (r.rule_id, views)
+    by_id = {r.rule_id: r for r in std.rules}
+    assert set(by_id["raise_too_high"].applicable_views) == set(VIEWS)
+    assert set(by_id["shrug"].applicable_views) == set(VIEWS)
+    assert set(by_id["momentum"].applicable_views) == {"side", "34"}
+    assert by_id["elbow_bend_changes"].applicable_views == ("front",)
+
+
+def test_questions_pass_the_d4_check_and_follow_the_judge_shape():
+    """驗收：題庫通過 D4 格式檢查。1 題可見性（是非、不對到規則）＋每條規則 1 題判斷題。"""
+    assert validate_all(EXERCISES_DIR) == []
+    std = load_standards(EX, EXERCISES_DIR)
+    visibility = [q for q in std.questions if q.type == "noul" and q.maps_to_rule is None]
+    assert [q.question_id for q in visibility] == ["raise_visible"]
+    assert set(visibility[0].applicable_views) == set(VIEWS)
+    rules = {r.rule_id: r for r in std.rules}
+    judged = [q for q in std.questions if q.maps_to_rule is not None]
+    assert [q.maps_to_rule for q in judged] == RULE_IDS
+    for q in judged:  # 題目問的角度和規則一樣；出處也和規則一樣
+        rule = rules[str(q.maps_to_rule)]
+        assert set(q.applicable_views) == set(rule.applicable_views)
+        assert q.source == rule.source
+
+
+def test_required_joints_are_keypoints():
+    for fc in load_exercise(EX, EXERCISES_DIR).form_checks:
+        assert set(fc["required_joints"]) <= set(JOINT_NAMES)
+
+
+def test_rule_messages_avoid_unobservable_keywords():
+    """規則自己的說法不能被 Verifier C2（看不到的項目）擋掉；講到看不到的項目才擋。"""
+    from groundedcoach.verifier.checks import CheckContext
+    from groundedcoach.verifier.checks.c2_unobservable import run as c2
+
+    rules = load_exercise(EX, EXERCISES_DIR)
+    ctx = CheckContext(session={}, rules=rules)
+    for fc in rules.form_checks:
+        for text in fc["message"].values():
+            assert c2({"type": "form", "rule_id": fc["id"], "text": text}, ctx) is None, text
+    for said in ("你的肩胛骨沒有往後收", "腰往後拱了", "手腕彎了"):
+        assert c2({"type": "form", "rule_id": "shrug", "text": said}, ctx) is not None, said
+
+
+CATALOG_KEYS = {
+    "id", "name", "status", "camera", "cues", "common_errors", "rest_sec_by_level", "motion_id",
+}  # fmt: skip
+
+
+def test_catalog_follows_c1c_and_points_at_real_rules():
+    """C1c 的 Exercise：鍵不多不少；常見錯誤對到 rules.json 的規則，說法和規則一樣。"""
+    cat = json.loads((FOLDER / "catalog.json").read_text(encoding="utf-8"))
+    assert set(cat) == CATALOG_KEYS
+    assert cat["id"] == EX and cat["status"] == "available" and cat["motion_id"] is None
+    assert set(cat["name"]) == {"en", "zh"} and all(cat["name"].values())
+    cam = cat["camera"]
+    assert set(cam) == {"views", "must_include", "tips"}
+    assert set(cam["views"]) == {"front", "side"} and set(cam["views"]) <= set(VIEWS)
+    assert set(cam["must_include"]) == {"head", "hips"}  # 聳肩要看耳朵；軀幹長要看髖
+    assert set(cam["tips"]) == {"en", "zh"} and all(cam["tips"].values())
+    assert cat["cues"] and all(set(c) == {"en", "zh"} and all(c.values()) for c in cat["cues"])
+    rules = {fc["id"]: fc for fc in load_exercise(EX, EXERCISES_DIR).form_checks}
+    assert [e["rule_id"] for e in cat["common_errors"]] == RULE_IDS
+    for e in cat["common_errors"]:
+        assert set(e) == {"rule_id", "label"} and e["label"] == rules[e["rule_id"]]["message"]
+    rest = cat["rest_sec_by_level"]
+    assert set(rest) == {"beginner", "intermediate", "advanced"}
+    assert all(isinstance(v, int) and v >= 0 for v in rest.values())
+
+
+def test_calibration_record_matches_the_rules():
+    """每條規則一筆 {rule_id, proposed_value, calibrated}（PM 12/11 定）；沒校正前門檻＝提案值。"""
+    cal = json.loads((FOLDER / "calibration.json").read_text(encoding="utf-8"))
+    rules = load_exercise(EX, EXERCISES_DIR)
+    assert cal["exercise"] == EX and cal["rules_version"] == rules.rules_version
+    assert [c["rule_id"] for c in cal["rules"]] == RULE_IDS
+    by_id = {fc["id"]: fc for fc in rules.form_checks}
+    for c in cal["rules"]:
+        assert set(c) == {"rule_id", "proposed_value", "calibrated"}
+        fc = by_id[c["rule_id"]]
+        if c["calibrated"] is None:
+            assert fc["value"] == c["proposed_value"] and fc["value_status"] == "proposed"
+        else:
+            assert fc["value"] == c["calibrated"]["value"] and fc["value_status"] == "calibrated"
+
+
+# ---- 合成：計次與規則 -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("view", ["front", "side_right", "34"])
+def test_elbow_height_is_the_same_from_every_view(view):
+    """計次值只看上下：手垂著約 -0.59、和肩同高 0、舉過肩是正的，從哪個角度拍都一樣。"""
+    side = "right"  # 三個角度都看得到右手（side_right 擋住的是左手）
+    assert _frame(raise_pose(0.0, view=view))[f"elbow_height_{side}"] == pytest.approx(
+        -0.6 * math.cos(math.radians(10)), abs=0.01
+    )
+    assert _frame(raise_pose(1.0, view=view))[f"elbow_height_{side}"] == pytest.approx(0, abs=0.01)
+    high = _frame(raise_pose(1.0, view=view, top_elev=120.0))[f"elbow_height_{side}"]
+    assert high == pytest.approx(0.3, abs=0.01)
+
+
+@pytest.mark.parametrize("view", ["front", "side_right", "side_left", "34"])
+def test_good_raise_counts_five_without_flags(view):
+    events, rows = analyze(raise_set(view=view))
+    assert [r.counted for r in rows] == [True] * 5
+    assert all(r.flags == [] for r in rows), [r.flags for r in rows]
+    want = {"front": "front", "34": "34"}.get(view, "side")
+    assert {r.view for r in rows} == {want}
+    for ev in events:  # 每一下都是完整的「舉起再放下」
+        assert 1.0 <= ev.t_end - ev.t_start <= 3.0
+    for ev in events:
+        f = rep_feats(ev)
+        assert abs(f["max_elbow_height"]) < 0.02 and abs(f["shrug_norm"]) < 0.01
+
+
+@pytest.mark.parametrize("view", ["front", "side_right", "side_left", "34"])
+def test_raise_above_the_shoulder_is_flagged_from_every_view(view):
+    events, rows = analyze(raise_set(view=view, top_elev=120.0))
+    assert [r.counted for r in rows] == [True] * 5
+    assert all(r.flags == ["raise_too_high"] for r in rows), [r.flags for r in rows]
+    assert all(rep_feats(ev)["max_elbow_height"] == pytest.approx(0.3, abs=0.02) for ev in events)
+
+
+@pytest.mark.parametrize("view", ["front", "side_right", "34"])
+def test_shrug_is_flagged(view):
+    """舉到頂時肩膀往上抬 8 公分（隨舉起的進度慢慢抬）。
+
+    手垂著時耳肩距離 0.36 個軀幹長；這一下的第一幀是手肘剛過 exit 門檻（約舉起 37 度），
+    那時已經抬了約 2.5 公分、距離約 0.30，到頂約 0.17：量到約 0.125，不是 0.19。
+    """
+    events, rows = analyze(raise_set(view=view, shrug=0.08))
+    assert [r.counted for r in rows] == [True] * 5
+    assert all(r.flags == ["shrug"] for r in rows), [r.flags for r in rows]
+    assert all(r.shoulder_rise == pytest.approx(0.125, abs=0.01) for r in rows)
+
+
+def test_a_small_shoulder_rise_is_not_a_shrug():
+    """肩膀只抬 3 公分（量到約 0.05）：低於門檻 0.10，不算聳肩。"""
+    _, rows = analyze(raise_set(view="front", shrug=0.03))
+    assert [r.counted for r in rows] == [True] * 5
+    assert all(r.flags == [] for r in rows), [r.flags for r in rows]
+    assert all(r.shoulder_rise is not None and 0.03 < r.shoulder_rise < 0.07 for r in rows)
+
+
+@pytest.mark.parametrize("view", ["side_right", "side_left", "34"])
+def test_swinging_the_body_is_flagged_from_the_side(view):
+    events, rows = analyze(raise_set(view=view, sway=20.0))
+    assert [r.counted for r in rows] == [True] * 5
+    assert all(r.flags == ["momentum"] for r in rows), [r.flags for r in rows]
+    assert all(r.trunk_swing_deg is not None and r.trunk_swing_deg > 10 for r in rows)
+
+
+def test_swinging_is_not_judged_from_the_front():
+    """正面拍看不到前後晃：借力只在側面、斜側面判。"""
+    _, rows = analyze(raise_set(view="front", sway=20.0))
+    assert [r.counted for r in rows] == [True] * 5
+    assert all("momentum" not in r.flags for r in rows)
+
+
+def test_elbow_bend_changing_is_flagged_from_the_front():
+    """邊舉邊彎（舉到頂時手肘彎 75 度、啞鈴垂在手肘下）：正面拍看得到肘角一直變。"""
+    events, rows = analyze(raise_set(view="front", bend_top=75.0))
+    assert [r.counted for r in rows] == [True] * 5
+    assert all(r.flags == ["elbow_bend_changes"] for r in rows), [r.flags for r in rows]
+    assert all(rep_feats(ev)["elbow_range_deg"] > 45 for ev in events)
+    assert all(r.min_elbow is not None and r.min_elbow < 120 for r in rows)
+
+
+@pytest.mark.parametrize("view", ["front", "side_right", "34"])
+def test_a_constant_slight_bend_is_not_flagged(view):
+    """從頭到尾一樣微彎（15 度、前臂往前）：正面看肘角幾乎不變。側面、斜側面本來就不判這條。"""
+    events, rows = analyze(raise_set(view=view))
+    assert all("elbow_bend_changes" not in r.flags for r in rows)
+    if view == "front":
+        assert all(rep_feats(ev)["elbow_range_deg"] < 10 for ev in events)
+
+
+def test_elbow_bend_is_not_judged_from_the_side():
+    events, rows = analyze(raise_set(view="side_right", bend_top=75.0))
+    assert [r.counted for r in rows] == [True] * 5
+    assert all("elbow_bend_changes" not in r.flags for r in rows)
+
+
+def test_half_raise_is_not_counted():
+    """只舉到 60 度（手肘沒到 enter_threshold）：狀態機判 partial_range，不算一下。"""
+    _, rows = analyze(raise_set(view="front", top_elev=60.0))
+    assert rows and all(not r.counted and r.reject_reason == "partial_range" for r in rows)
+
+
+def test_hidden_ears_leave_shrug_unknown():
+    kp = raise_pose(0.5, view="front")
+    kp[KP["left_ear"], 2] = kp[KP["right_ear"], 2] = 0.1
+    f = _frame(kp)
+    assert f["neck_gap"] is None
+    assert f["elbow_height_left"] is not None  # 計次不靠耳朵
+
+
+# ---- 經 MCP 讀 ------------------------------------------------------------------------
+
+
+def test_rules_and_questions_readable_through_the_main_mcp(monkeypatch, tmp_path):
+    """驗收 (3)：經主 MCP server（build_main）讀規則、題目、出處總表。URI 取自命名表 C1g。"""
+    for var in ("GC_MCP_SERVERS_DIR", "GC_EXERCISES_DIR"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("GC_RUNS_DIR", str(tmp_path / "runs"))
+    contract = json.loads((REPO_ROOT / "contracts/mcp/standards.json").read_text("utf-8"))
+    uris = {r["mounted_uri"].split("/")[3]: r["mounted_uri"] for r in contract["resources"]}
+
+    async def go():
+        async with Client(build_main()) as c:
+            out = {}
+            for kind in ("rules", "questions", "sources"):
+                content = (await c.read_resource(uris[kind].format(exercise=EX)))[0]
+                assert isinstance(content, TextResourceContents)
+                out[kind] = json.loads(content.text)
+            return out
+
+    got = anyio.run(go)
+    assert [r["rule_id"] for r in got["rules"]["rules"]] == RULE_IDS
+    assert all(r["value_status"] == "proposed" for r in got["rules"]["rules"])
+    assert [q["question_id"] for q in got["questions"]["questions"]] == ["raise_visible", *RULE_IDS]
+    assert [s["url"] for s in got["sources"]["sources"]] == [ACE]
+    assert got["sources"]["sources"][0]["rule_ids"] == RULE_IDS
+
+
+# ---- 經 Form Judge（ROY-606，假模型）問題庫 ---------------------------------------------
+
+JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 60 + b"\xff\xd9"  # 假的小 JPEG；假模型不解碼
+
+
+def _judge(
+    monkeypatch, tmp_path, view: str, script: dict[str, Any] | None = None
+) -> dict[str, dict[str, Any]]:
+    """C1 的 session 範例改成側平舉、第 2 下改成 view，經主 MCP 的 judge_ask_rep 問全部題目。"""
+    runs = tmp_path / "runs"
+    session = json.loads(
+        (REPO_ROOT / "contracts/fixtures/session/bicep_curl.json").read_text("utf-8")
+    )
+    session["exercise"] = EX
+    for row in session["reps"]:
+        if row["rep"] == 2:
+            row["view"] = view
+    for k in session["keyframes"]:
+        (runs / k["ref"]).parent.mkdir(parents=True, exist_ok=True)
+        (runs / k["ref"]).write_bytes(JPEG)
+    (runs / "sessions").mkdir(parents=True)
+    (runs / "sessions" / "raise-0001.json").write_text(json.dumps(session), "utf-8")
+    for name in ("GC_JUDGE_PROVIDER", "GC_JUDGE_FAKE_SCRIPT", "GC_MCP_SERVERS_DIR"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GC_RUNS_DIR", str(runs))
+    monkeypatch.setenv("GC_EXERCISES_DIR", str(EXERCISES_DIR))
+    if script is not None:
+        (tmp_path / "script.json").write_text(json.dumps(script), "utf-8")
+        monkeypatch.setenv("GC_JUDGE_FAKE_SCRIPT", str(tmp_path / "script.json"))
+    args = {
+        "session_id": "raise-0001",
+        "exercise": EX,
+        "rep": 2,
+        "keyframe_ids": ["rep2_bottom", "rep2_mid", "rep2_top"],
+    }
+
+    async def go():
+        async with Client(build_main()) as c:
+            return await c.call_tool("judge_ask_rep", args, raise_on_error=False)
+
+    res = anyio.run(go)
+    assert not res.is_error, res.content
+    assert res.structured_content is not None
+    return {r["question_id"]: r for r in res.structured_content["result"]}
+
+
+@pytest.mark.parametrize(
+    ("view", "judged"),
+    [
+        ("front", {"raise_visible", "raise_too_high", "shrug", "elbow_bend_changes"}),
+        ("side", {"raise_visible", "raise_too_high", "shrug", "momentum"}),
+        ("34", {"raise_visible", "raise_too_high", "shrug", "momentum"}),
+    ],
+)
+def test_form_judge_asks_only_the_questions_for_that_view(monkeypatch, tmp_path, view, judged):
+    """題庫接上 Form Judge：可見性題每個角度都問；判斷題照規則能判的角度問，其他回 view_not_supported。"""
+    from groundedcoach.judge.models import VIEW_NOT_SUPPORTED
+
+    got = _judge(monkeypatch, tmp_path, view)
+    assert list(got) == ["raise_visible", *RULE_IDS]
+    assert {q for q, r in got.items() if r["judgeable"]} == judged
+    for q, r in got.items():
+        if q not in judged:
+            assert r["reason"] == VIEW_NOT_SUPPORTED, (q, r)
+    assert got["raise_visible"]["kind"] == "visibility"
+    assert all(got[q]["verdict"] == "false" for q in judged - {"raise_visible"})  # 假模型：沒毛病
+
+
+def test_form_judge_true_means_the_error_is_there(monkeypatch, tmp_path):
+    """判斷題「是」＝有這個錯；可見性「否」⇒ 判斷題都不可判。"""
+    got = _judge(
+        monkeypatch, tmp_path, "front", {"answers": {"shrug": {"true": 0.9, "false": 0.1}}}
+    )
+    assert got["shrug"]["verdict"] == "true" and got["raise_too_high"]["verdict"] == "false"
+    blind = {"answers": {"raise_visible": {"true": 0.1, "false": 0.9}}}
+    got = _judge(monkeypatch, tmp_path / "blind", "front", blind)
+    assert not any(got[q]["judgeable"] for q in RULE_IDS)
