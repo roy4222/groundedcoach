@@ -229,9 +229,13 @@ class WebRTCTransport:
             return {"sdp": local.sdp, "type": local.type}, conn
 
     async def close(self, live_id: str) -> None:
-        """總機要結束這一場（closed 事件已在事件流裡）：送完再關。不碰總機的鎖。"""
-        for conn in [c for c in self.connections if c.live_id == live_id]:
-            await self._end(conn, "live_closed")
+        """總機要結束這一場（closed 事件已在事件流裡）：送完再關。不呼叫總機。
+
+        總機只等這裡有限的時間；shield 讓它不等了也會關完，不會停在關到一半。
+        """
+        ends = [self._end(c, "live_closed") for c in self.connections if c.live_id == live_id]
+        if ends:
+            await asyncio.shield(asyncio.gather(*ends))
 
     async def aclose(self) -> None:
         for conn in list(self.connections):
