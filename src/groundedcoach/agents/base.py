@@ -24,12 +24,15 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from fastmcp.exceptions import ToolError
 from mcp import MCPError
+from mcp_types import REQUEST_TIMEOUT
 
 from groundedcoach.agents.events import EventLog, Kind, State, make_error, ms_since, one_line
 from groundedcoach.errors import GCError
 
 if TYPE_CHECKING:
     from fastmcp import Client
+
+logger = logging.getLogger(__name__)
 
 
 class StationError(GCError):
@@ -80,6 +83,14 @@ class StageRecord:
 
 
 @dataclass
+class ScopeGate:
+    """一站（含它的 substep）共用：總管取消這站時記原因；這站的 end 發出後關上，之後的事件一律丟掉。"""
+
+    cancel_code: str | None = None  # timeout｜cancelled
+    closed: bool = False
+
+
+@dataclass
 class StepScope:
     """目前這段程式屬於哪一站（或哪個 substep）；放在 contextvar，每個站的 task 各一份。"""
 
@@ -87,8 +98,16 @@ class StepScope:
     record: StageRecord
     step_id: str
     step_name: str
+    gate: ScopeGate = field(default_factory=ScopeGate)
+
+    def _dropped(self, what: str) -> bool:
+        if self.gate.closed:
+            logger.warning("站 %s 已結束（逾時或取消），丟掉晚到的 %s 事件", self.record.name, what)
+        return self.gate.closed
 
     def progress(self, current: float, total: float, note: str | None = None) -> None:
+        if self._dropped("progress"):
+            return
         event = self.events.emit(
             step_id=self.step_id,
             step_name=self.step_name,
@@ -102,6 +121,8 @@ class StepScope:
     def mcp_call(
         self, kind: Kind, name: str, ms: int, ok: bool, error: dict[str, str] | None
     ) -> None:
+        if self._dropped("mcp_call"):
+            return
         self.record.tool_calls.append(ToolCall(kind=kind, name=name, ms=ms, ok=ok))
         self.events.emit(
             step_id=self.step_id,
@@ -115,8 +136,6 @@ class StepScope:
             ok=ok,
         )
 
-
-logger = logging.getLogger(__name__)
 
 _URI_VAR = re.compile(r"\{([^}]*)\}")
 
@@ -150,10 +169,23 @@ def bind_scope(scope: StepScope | None) -> Token:
     return _SCOPE.set(scope)
 
 
-def _error_for(exc: BaseException) -> dict[str, str]:
-    """MCP 呼叫失敗的事件錯誤：只放代碼與例外類別，不放訊息（訊息可能帶參數值）。"""
+def _is_timeout(exc: BaseException) -> bool:
+    """MCP 請求逾時（fastmcp 丟 MCPError，code -32001）或 asyncio／內建的 TimeoutError。"""
+    if isinstance(exc, MCPError):
+        return exc.code == REQUEST_TIMEOUT
+    return isinstance(exc, (TimeoutError, asyncio.TimeoutError))
+
+
+def _error_for(exc: BaseException, scope: StepScope | None = None) -> dict[str, str]:
+    """MCP 呼叫失敗的事件錯誤：只放代碼與例外類別，不放訊息（訊息可能帶參數值）。
+
+    逾時一律 code＝timeout（合約 C1）。被總管取消時，照取消原因記 timeout 或 cancelled。
+    """
     if isinstance(exc, asyncio.CancelledError):
-        return make_error("cancelled", "CancelledError")
+        reason = scope.gate.cancel_code if scope is not None else None
+        return make_error(reason or "cancelled", "CancelledError")
+    if _is_timeout(exc):
+        return make_error("timeout", type(exc).__name__)
     if isinstance(exc, StationError):
         return make_error(exc.code, type(exc).__name__)
     if isinstance(exc, ToolError):
@@ -223,7 +255,7 @@ class McpCaller:
                 error = make_error("tool_error", "is_error")
             return result
         except BaseException as exc:
-            error = _error_for(exc)
+            error = _error_for(exc, scope)
             raise
         finally:
             if scope is not None:
@@ -376,7 +408,9 @@ class _Substep:
         parent = current_scope()
         if parent is None:
             raise RuntimeError("ctx.substep() 只能在站的 run() 裡用")
-        self._scope = StepScope(parent.events, parent.record, self.step_id, self.display_name)
+        self._scope = StepScope(
+            parent.events, parent.record, self.step_id, self.display_name, gate=parent.gate
+        )
         self._entry: dict[str, Any] = {
             "step_id": self.step_id,
             "name": self.display_name,
@@ -395,9 +429,16 @@ class _Substep:
     def __exit__(self, exc_type: Any, exc: BaseException | None, tb: Any) -> bool:
         _SCOPE.reset(self._token)
         ms = ms_since(self._t0)
-        error = None if exc is None else station_error(exc)
+        if exc is None:
+            error = None
+        elif isinstance(exc, asyncio.CancelledError):
+            error = _error_for(exc, self._scope)  # 照總管的取消原因：timeout 或 cancelled
+        else:
+            error = station_error(exc)
         state = "done" if error is None else "failed"
         self._entry.update(status=state, ms=ms, error_code=error and error["code"])
+        if self._scope._dropped("substep end"):
+            return False
         self._scope.events.emit(
             step_id=self.step_id,
             step_name=self.display_name,
@@ -424,7 +465,7 @@ def station_error(exc: BaseException) -> dict[str, str]:
     """
     if isinstance(exc, StationError):
         return make_error(exc.code, exc.message)
-    if isinstance(exc, (asyncio.CancelledError, ToolError, MCPError)):
+    if isinstance(exc, (asyncio.CancelledError, ToolError, MCPError)) or _is_timeout(exc):
         return _error_for(exc)
     return make_error("unexpected_error", f"{type(exc).__name__}: {one_line(exc)}")
 
