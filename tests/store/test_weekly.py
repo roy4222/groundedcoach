@@ -34,6 +34,7 @@ from groundedcoach import contracts
 from groundedcoach.config import REPO_ROOT
 from groundedcoach.errors import GCError
 from groundedcoach.mcp import build_main, list_components
+from groundedcoach.store import weekly as weekly_mod
 from groundedcoach.store.json_store import JsonStore
 from groundedcoach.store.sessions import SessionStore
 from groundedcoach.store.settings import StoreSettings
@@ -268,6 +269,46 @@ def test_user_with_data_but_none_recent_gets_zero_weeks(store):
     ]
     assert all(w["sessions"] == w["sets"] == w["reps"] == 0 for w in got["weeks"])
     assert weekly_rule_problems(got) == []
+
+
+def _server_today(monkeypatch, day: date) -> None:
+    class _Date(date):
+        @classmethod
+        def today(cls):
+            return cls(day.year, day.month, day.day)
+
+    monkeypatch.setattr(weekly_mod, "date", _Date)
+
+
+def _add_set(store, sid: str, created_at: str, n: int) -> None:
+    JsonStore(store.settings.sessions_dir).write(sid, _session(sid, created_at, n, {}))
+    SessionStore(store.settings).save_report(USER, sid, _report(sid, n, {}))
+
+
+def test_window_follows_the_users_date_when_the_server_is_a_day_behind(store, monkeypatch):
+    """伺服器在 UTC 還是週日 12-13，使用者在 +08:00 的週一 12-14 早上練了一組：那週要算進來。"""
+    _server_today(monkeypatch, date(2026, 12, 13))
+    before = session_weekly_stats(USER, 4, settings=store.settings)
+    assert before["weeks"] == EXPECTED  # 還沒有週一那組：照伺服器的今天
+
+    _add_set(store, "set-mon", "2026-12-14T07:00:00+08:00", 5)
+    got = session_weekly_stats(USER, 4, settings=store.settings)
+    assert [w["week_start"] for w in got["weeks"]] == [
+        "2026-11-23",
+        "2026-11-30",
+        "2026-12-07",
+        "2026-12-14",
+    ]
+    assert (got["weeks"][-1]["sets"], got["weeks"][-1]["reps"]) == (1, 5)
+
+
+def test_window_does_not_follow_a_clock_far_ahead(store, monkeypatch):
+    """最新一組比伺服器晚超過一天（時鐘錯）：不跟，範圍最多到伺服器明天那週。"""
+    _server_today(monkeypatch, date(2026, 12, 13))
+    _add_set(store, "set-future", "2027-01-05T09:00:00+08:00", 5)
+    got = session_weekly_stats(USER, 4, settings=store.settings)
+    assert got["weeks"][-1]["week_start"] == "2026-12-14"
+    assert [w["sets"] for w in got["weeks"]] == [0, 1, 2, 0]  # 2027 那組不在範圍裡
 
 
 def test_unknown_user_gets_empty_weeks_and_nothing_is_written(tmp_path):

@@ -20,10 +20,8 @@ from groundedcoach.store.sessions import MAX_LIST_LIMIT, SessionStore, check_use
 def parse_limit(raw: str | None) -> int | None:
     if raw is None:
         return None
-    try:
-        limit = int(raw)
-    except ValueError:
-        limit = 0
+    # 只收 ASCII 數字：int() 還會吃空白、+、底線（1_0）和全形數字
+    limit = int(raw) if raw.isascii() and raw.isdigit() else 0
     if not 1 <= limit <= MAX_LIST_LIMIT:
         raise GCError(f"limit must be an integer from 1 to {MAX_LIST_LIMIT}, got {raw!r}")
     return limit

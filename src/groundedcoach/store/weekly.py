@@ -16,6 +16,7 @@
 資料（D5a 的儲存層）：使用者索引 → 哪幾組、哪天、幾下；報告 → 錯誤；session → 指標。
 訓練日是 created_at 照它自己時區的日期（和 session_list 的 workout_date 同一個算法）。週一開始。
 範圍：今天所在的那週往回共 weeks 週，沒練的週也列（全 0）；這位使用者完全沒有資料回 weeks: []。
+「今天」是伺服器的日期，但最新一組的日期比它晚一天時（伺服器在 UTC、使用者在 +08:00 的週一早上）用後者。
 """
 
 from __future__ import annotations
@@ -62,6 +63,16 @@ def workout_date(created_at: Any) -> date | None:
         return None
 
 
+def _users_today(rows: list[dict]) -> date:
+    """週的範圍要跟著使用者的日期。created_at 帶使用者的時區，伺服器（例 UTC）可能還在前一天：
+    最新一組的日期比伺服器的今天晚，就用它，但最多晚一天（時區差不到一天；更晚的當成時鐘錯，不跟）。"""
+    server_today = date.today()
+    newest = max(
+        (d for d in (workout_date(r.get("created_at")) for r in rows) if d), default=server_today
+    )
+    return min(max(server_today, newest), server_today + timedelta(days=1))
+
+
 def _index_rows(settings: StoreSettings, user_id: str) -> list[dict]:
     rows = JsonStore(settings.users_dir / user_id, lock_timeout=settings.lock_timeout).read(
         INDEX_KEY, []
@@ -85,7 +96,8 @@ def _metric_values(session: dict) -> dict[str, list[float]]:
     for rep in session.get("reps") or []:
         if not isinstance(rep, dict) or rep.get("counted") is False:
             continue
-        metrics = rep.get("metrics") if isinstance(rep.get("metrics"), dict) else {}
+        raw = rep.get("metrics")
+        metrics = raw if isinstance(raw, dict) else {}
         for k in METRIC_KEYS:
             v = metrics.get(k)
             # NaN、Infinity 不算（JSON 回應放不下，平均也沒意義）
@@ -124,7 +136,7 @@ def session_weekly_stats(
     if not rows:
         return {"user_id": user_id, "weeks": []}
 
-    last = monday(today or date.today())
+    last = monday(today or _users_today(rows))
     starts = [last - timedelta(weeks=n - 1 - i) for i in range(n)]
     out = {s: _empty_week(s) for s in starts}
     days: dict[date, set[date]] = {s: set() for s in starts}
@@ -134,15 +146,15 @@ def session_weekly_stats(
     store = SessionStore(settings)
     for row in rows:
         day = workout_date(row.get("created_at"))
-        start = monday(day) if day else None
-        if start not in out:
+        if day is None or monday(day) not in out:
             continue
+        start = monday(day)
         week = out[start]
         days[start].add(day)
         week["sets"] += 1
         reps = row.get("reps_counted")
         week["reps"] += reps if isinstance(reps, int) and not isinstance(reps, bool) else 0
-        session_id = row.get("session_id")
+        session_id = str(row.get("session_id") or "")  # 沒有或格式不對 → 儲存層回 NotFound
         try:
             errors[start].update(_fix_counts(store.get_report(session_id)))
         except NotFound:

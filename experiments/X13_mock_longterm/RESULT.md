@@ -14,7 +14,7 @@ Real users will have only a handful of sets by 12/18, so the weekly analysis pag
 | network | n/a: client and API on the same machine over 127.0.0.1 |
 | versions | Linux 6.17, Python 3.13.15, starlette 1.10.0, uvicorn 0.54.0, httpx 0.28.1, fastmcp 4.0.3 |
 | date | 2026-12-11 10:19 +08:00 |
-| commit | `bcd4f8c`, local only, stacked on the unmerged ROY-650 (C1c), ROY-675 (D5a), ROY-682 (D1e) and ROY-618 step 2 (Report) branches |
+| commit | `bcd4f8c` (timing run), on branch `roy-667-d5b1-history`, stacked on the unmerged ROY-650 (C1c), ROY-675 (D5a), ROY-682 (D1e) and ROY-618 step 2 (Report) branches. To be rerun on the merged commit before the PR |
 
 Command used, copied exactly:
 
@@ -47,11 +47,11 @@ How the mock data is generated (numbers are made up): training days per week fol
 | demo_injured | intermediate | 12 | 38 | 376 |
 | demo_advanced | advanced | 23 | 82 | 851 |
 
-`flagged / rep` = sum of `top_errors[].count` ÷ `reps`. It is computed here, not returned by the API. Bicep curl from the side has exactly 3 observable rules, so the top 3 is the full total.
+`flags / rep` = sum of `top_errors[].count` ÷ `reps`. It is computed here, not returned by the API. Bicep curl from the side has exactly 3 observable rules, so the top 3 is the full total. A rep flagged by 2 rules counts twice, so the value can be above 1. (The timing run labelled this column `flagged / rep`.)
 
 ### demo_novice (mock)
 
-| week_start | sessions | sets | reps | flagged / rep | top_errors |
+| week_start | sessions | sets | reps | flags / rep | top_errors |
 |---|---|---|---|---|---|
 | 2026-11-16 | 1 | 2 | 17 | 1.12 | eccentric_fast 7, upper_arm_swing 7, trunk_swing 5 |
 | 2026-11-23 | 1 | 3 | 21 | 0.90 | upper_arm_swing 9, eccentric_fast 5, trunk_swing 5 |
@@ -60,7 +60,7 @@ How the mock data is generated (numbers are made up): training days per week fol
 
 ### demo_injured (mock)
 
-| week_start | sessions | sets | reps | flagged / rep | top_errors |
+| week_start | sessions | sets | reps | flags / rep | top_errors |
 |---|---|---|---|---|---|
 | 2026-11-16 | 3 | 10 | 103 | 0.62 | eccentric_fast 23, trunk_swing 23, upper_arm_swing 18 |
 | 2026-11-23 | 3 | 9 | 94 | 0.64 | trunk_swing 25, eccentric_fast 22, upper_arm_swing 13 |
@@ -69,7 +69,7 @@ How the mock data is generated (numbers are made up): training days per week fol
 
 ### demo_advanced (mock)
 
-| week_start | sessions | sets | reps | flagged / rep | top_errors |
+| week_start | sessions | sets | reps | flags / rep | top_errors |
 |---|---|---|---|---|---|
 | 2026-11-16 | 6 | 23 | 237 | 0.15 | eccentric_fast 14, trunk_swing 12, upper_arm_swing 9 |
 | 2026-11-23 | 6 | 22 | 220 | 0.19 | eccentric_fast 22, trunk_swing 11, upper_arm_swing 8 |
@@ -105,7 +105,8 @@ What works:
 What is missing or needs care:
 
 1. **Metrics are empty.** `tempo_eccentric_sec` and `lr_diff_deg` are `null` until D13 (ROY-671) is merged and sessions carry `reps[].metrics`. A tempo or symmetry chart on the weekly page would be blank. `session_weekly_stats` already averages these keys when they exist (tested with hand-computed values), so mockgen only needs to generate them after D13 lands.
-2. **Raw counts mislead.** The advanced user has more flagged reps per week than the novice in absolute terms, because they do far more reps (e.g. eccentric_fast 12–22 vs 1–8). The page should show `count / reps` (flagged per rep) rather than raw counts. The frontend can compute this from fields already in `WeeklyStats`.
+2. **Raw counts mislead.** The advanced user has more flagged reps per week than the novice in absolute terms, because they do far more reps (e.g. eccentric_fast 12–22 vs 1–8). The page should show `count / reps` (flags per rep) rather than raw counts. The frontend can compute this from fields already in `WeeklyStats`.
 3. **Weekly cost grows with sets.** `weekly` reads every set's report and session file in the window, about 0.8 ms per set here (67 ms for 82 sets). Fine for 4 weeks on this machine. On a Pi 5 it will be slower (not measured). A long window (`weeks=52`) for a heavy user may need a cached summary.
-4. **Dates move with time.** The weekly window ends at today's week. Mock data has to be regenerated with `--end <demo date>` (default today) shortly before a demo, or the newest weeks will be empty.
-5. **Other parts of the demo are not covered.** Only bicep curl is generated. Rest advice is null (D5a3). In this stack, `GET /api/sessions/{id}/report` still returned 404 for mock sessions, because D1e's report route had not yet been switched to D5a's report store (the PM already decided it should be).
+4. **Dates move with time.** The weekly window ends at today's week (the server's date, or one day later if the newest set is already dated tomorrow, e.g. a UTC server and a +08:00 user on Monday morning). Mock data has to be regenerated with `--end <demo date>` (default today) shortly before a demo, or the newest weeks will be empty.
+5. **Other parts of the demo are not covered.** Only bicep curl is generated. Rest advice is null (D5a3). In the timing stack, `GET /api/sessions/{id}/report` returned 404 for mock sessions, because D1e's report route had not yet been switched to D5a's report store. With the newer D1e merged in (2026-12-11 13:00), it returns 200 and passes `api:check`.
+6. **Mock reports were not checked by the verifier.** mockgen writes the `verifier` fields as `verified` itself. Their `evidence` rows point at `eccentric_sec` and `upper_arm_range_deg`, which the contract's rep row does not carry (the contract example `report/all_verified.json` does the same). The real C5 evidence check would mark those claims `contradicted`. Do not use the mock reports to test or demo the verifier.

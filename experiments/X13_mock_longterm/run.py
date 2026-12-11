@@ -113,6 +113,8 @@ def main() -> int:
     p.add_argument("--weeks", type=int, default=4)
     p.add_argument("--n", type=int, default=50, help="每個端點每位使用者量幾次")
     args = p.parse_args()
+    if args.n < 2:
+        p.error("--n 至少 2（要算 p95）")
 
     today = date.today()
     tmp = Path(tempfile.mkdtemp(prefix="x13-"))
@@ -135,7 +137,11 @@ def main() -> int:
                     }
         finally:
             proc.terminate()
-            proc.wait(timeout=15)
+            try:
+                proc.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                proc.kill()  # 不留下佔著埠的 API
+                proc.wait(timeout=5)
 
         print(f"## Run {time.strftime('%Y-%m-%d %H:%M %z')}\n")
         print(
@@ -159,7 +165,7 @@ def main() -> int:
 
         for u in DEMO_USER_IDS:
             print(f"### {u} (mock)\n")
-            print("| week_start | sessions | sets | reps | flagged / rep | top_errors |")
+            print("| week_start | sessions | sets | reps | flags / rep | top_errors |")
             print("|---|---|---|---|---|---|")
             for w in results[u]["weekly"][1]["weeks"]:
                 flagged = sum(e["count"] for e in w["top_errors"])

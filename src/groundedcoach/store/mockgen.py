@@ -143,7 +143,7 @@ def make_session(
     n_reps: int,
     error_rate: dict[str, float],
 ) -> dict:
-    rows = []
+    rows: list[dict[str, Any]] = []
     t = round(rng.uniform(0.8, 2.0), 2)
     for i in range(1, n_reps + 1):
         checks, flags, by_feature = [], [], {}

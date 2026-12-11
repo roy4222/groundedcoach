@@ -21,10 +21,10 @@ from groundedcoach.store.weekly import MAX_WEEKS, check_weeks, session_weekly_st
 def parse_weeks(raw: str | None) -> int:
     if raw is None:
         return check_weeks(None)
-    try:
-        return check_weeks(int(raw))
-    except ValueError:
-        raise GCError(f"weeks must be an integer from 1 to {MAX_WEEKS}, got {raw!r}") from None
+    # 只收 ASCII 數字：int() 還會吃空白、+、底線（1_0）和全形數字
+    if not (raw.isascii() and raw.isdigit()):
+        raise GCError(f"weeks must be an integer from 1 to {MAX_WEEKS}, got {raw!r}")
+    return check_weeks(int(raw))
 
 
 async def weekly(request: Request):

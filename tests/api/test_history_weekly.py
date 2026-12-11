@@ -81,7 +81,9 @@ def test_weekly_returns_four_weeks_matching_the_store(api):
     assert _get(api, "/api/users/demo_novice/weekly").json() == body  # 不給 weeks 是 4
 
 
-@pytest.mark.parametrize("weeks", ["0", "999", "-1", "53", "abc", "4.5", ""])
+@pytest.mark.parametrize(
+    "weeks", ["0", "999", "-1", "53", "abc", "4.5", "", "1_0", "%2B4", "%204", "%EF%BC%94"]
+)
 def test_bad_weeks_is_400(api, weeks):
     """驗收 5：weeks 是 0 或 999（或不是整數）→ 400 bad_request。"""
     r = _get(api, f"/api/users/demo_novice/weekly?weeks={weeks}")
@@ -89,7 +91,7 @@ def test_bad_weeks_is_400(api, weeks):
     assert r.json()["error"]["code"] == "bad_request"
 
 
-@pytest.mark.parametrize("limit", ["0", "201", "x"])
+@pytest.mark.parametrize("limit", ["0", "201", "x", "1_0", "%2B3", "%EF%BC%93"])
 def test_bad_limit_is_400(api, limit):
     r = _get(api, f"/api/users/demo_novice/sessions?limit={limit}")
     assert r.status_code == 400 and r.json()["error"]["code"] == "bad_request"
