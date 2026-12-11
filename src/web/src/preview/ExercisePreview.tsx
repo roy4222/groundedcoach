@@ -1,4 +1,5 @@
-import { type CSSProperties, useEffect, useRef, useState } from 'react'
+import { type ComponentType, type CSSProperties, useEffect, useRef, useState } from 'react'
+import type { PreviewProps } from '@/components/PreviewSlot'
 import { defineStrings, useLang, useStrings } from '@/lib/i18n'
 // 只 import 型別（編譯後消失）：three 和引擎在掛上畫布時才 import()，首頁的初始包不含 three。
 import type { PreviewEngine, PreviewMode } from './engine'
@@ -66,7 +67,7 @@ const STAGE_BG = 'bg-[#f1f0ec]'
  * 3D 動作示範元件。動作說明頁的 PreviewSlot（D8a3）、錄影畫面都用它；`/preview` 是它的獨立示範頁。
  * 一個元件只開一個 WebGL 畫面：放大是同一個畫布改用 CSS 蓋滿畫面（不用 Fullscreen API，iOS 只部分支援）。
  */
-export default function ExercisePreview({
+function ExercisePreview({
   exerciseId,
   mode = 'demo',
   errorId,
@@ -196,6 +197,10 @@ export default function ExercisePreview({
     </div>
   )
 }
+
+// 動作說明頁的 PreviewSlot 用 import.meta.glob 找這個元件，那邊的型別只是斷言：
+// 這裡用 satisfies 對它的 PreviewProps，props 對不上時 tsc 就紅（不然要到 e2e 疊起來才發現）。
+export default ExercisePreview satisfies ComponentType<PreviewProps>
 
 /** 套模式；error 模式但動作檔沒有這個錯誤版時播示範並警告（說明頁不該因此整頁壞掉）。 */
 function applyMode(engine: PreviewEngine, mode: PreviewMode, errorId: string | undefined, ruleId: string | undefined): void {
