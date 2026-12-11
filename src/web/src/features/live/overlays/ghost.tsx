@@ -20,6 +20,8 @@ type Kp = Extract<LiveEvent, { type: 'keypoints' }>
 
 /** 手機上每秒最多畫幾次：省 CPU 給相機和傳輸。 */
 const MAX_FPS = 30
+/** keypoints 超過這麼久沒更新（人走出畫面、斷線）就不畫，免得畫面上留著舊姿勢。 */
+const STALE_MS = 1000
 /** 本人的點信心低於這個不畫。 */
 const MIN_SCORE = 0.3
 /** 肩寬比軀幹長小於這個，當成側面拍。 */
@@ -55,11 +57,15 @@ export default function GhostOverlay({ subscribe }: OverlayProps) {
   const [motion, setMotion] = useState<Motion | null>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const latest = useRef<Kp | null>(null)
+  const latestAt = useRef(0)
 
   useEffect(
     () =>
       subscribe((e) => {
-        if (e.type === 'keypoints') latest.current = e
+        if (e.type === 'keypoints') {
+          latest.current = e
+          latestAt.current = performance.now()
+        }
         else if (e.type === 'hello')
           loadMotion(e.exercise).then(setMotion, (err) => console.error('[ghost] 動作檔讀不到', err))
       }),
@@ -78,9 +84,11 @@ export default function GhostOverlay({ subscribe }: OverlayProps) {
       const kp = latest.current
       if (!kp || now - last < 1000 / MAX_FPS - 2) return
       last = now
-      const { clientWidth: w, clientHeight: h } = canvas
+      const dpr = window.devicePixelRatio || 1
+      const [w, h] = [Math.round(canvas.clientWidth * dpr), Math.round(canvas.clientHeight * dpr)]
       if (canvas.width !== w || canvas.height !== h) Object.assign(canvas, { width: w, height: h })
       ctx.clearRect(0, 0, w, h)
+      if (performance.now() - latestAt.current > STALE_MS) return
       drawSkeleton(ctx, userPoints(kp.kp), USER_STYLE)
       if (motion) {
         const ghost = projectPose(poseToJointPositions(motion, now / 1000 / motion.loop_sec), viewOf(kp.kp))

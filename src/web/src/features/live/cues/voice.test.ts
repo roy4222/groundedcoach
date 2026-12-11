@@ -42,6 +42,8 @@ function setup({ stored = {}, lang }: { stored?: Record<string, string>; lang?: 
       u.onstart?.()
     }),
     cancel: vi.fn(),
+    speaking: false,
+    pending: false,
   }
   const tracks = [new FakeTrack()]
   const restartCamera = vi.fn(() => void tracks.push(new FakeTrack()))
@@ -141,6 +143,20 @@ describe('語音提示（cues/voice）', () => {
   })
 })
 
+describe('次數不排隊', () => {
+  it('上一句次數還沒講完就來新的一下：先取消，只唸最新的', () => {
+    const { coach, synth } = setup()
+    coach.setEnabled(true)
+    coach.onEvent(ev.rep(1))
+    synth.pending = true
+    coach.onEvent(ev.rep(2))
+    expect(synth.cancel).toHaveBeenCalledTimes(1)
+    coach.onEvent(ev.cue(1)) // 提示不會被取消
+    coach.onEvent(ev.rep(3))
+    expect(synth.cancel).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('語音讓相機中斷時（WebKit 218815）', () => {
   beforeEach(() => void vi.useFakeTimers())
   afterEach(() => void vi.useRealTimers())
@@ -160,6 +176,15 @@ describe('語音讓相機中斷時（WebKit 218815）', () => {
     coach.onEvent(ev.cue(1))
     expect(texts()).toEqual(['Voice on', '1'])
     expect(storage.dump()).toMatchObject({ 'gc.live.voice': 'off', 'gc.live.voiceBlocked': '1' })
+  })
+
+  it('畫面自己換掉相機軌（重開、換鏡頭）後舊軌被靜音：不算語音害的', () => {
+    const { coach, tracks, restartCamera } = setup()
+    coach.setEnabled(true)
+    tracks.push(new FakeTrack())
+    tracks[0]!.mute()
+    expect(coach.enabled).toBe(true)
+    expect(restartCamera).not.toHaveBeenCalled()
   })
 
   it('這台記得出過事：下次打開預設關、顯示原因', () => {

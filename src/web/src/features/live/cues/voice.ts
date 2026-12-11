@@ -26,7 +26,7 @@ export type CueContext = {
 
 type KeyStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 export type VoiceDeps = {
-  synth?: Pick<SpeechSynthesis, 'speak' | 'cancel'> | null
+  synth?: Pick<SpeechSynthesis, 'speak' | 'cancel' | 'speaking' | 'pending'> | null
   Utterance?: typeof SpeechSynthesisUtterance | null
   lang?: () => Lang
   storage?: KeyStore | null
@@ -47,6 +47,7 @@ export class VoiceCoach {
   readonly supported: boolean
   private unlocked = false
   private spoke = false
+  private lastKind: 'count' | 'other' = 'other'
   private cuesBySet = new Map<number, number>()
   private listeners = new Set<() => void>()
   private synth: VoiceDeps['synth']
@@ -96,7 +97,7 @@ export class VoiceCoach {
   onEvent(e: LiveEvent) {
     switch (e.type) {
       case 'rep_counted':
-        this.say(String(e.count))
+        this.say(String(e.count), 'count')
         break
       case 'cue': {
         const n = (this.cuesBySet.get(e.set) ?? 0) + 1
@@ -124,8 +125,11 @@ export class VoiceCoach {
     this.listeners.clear()
   }
 
-  private say(text: string) {
+  private say(text: string, kind: 'count' | 'other' = 'other') {
     if (!this.enabled || !this.unlocked || !this.synth || !this.Utterance) return
+    // 動作比語音快時，舊的次數還在排隊就丟掉，只唸最新的
+    if (kind === 'count' && this.lastKind === 'count' && (this.synth.speaking || this.synth.pending)) this.synth.cancel()
+    this.lastKind = kind
     const u = new this.Utterance(text)
     u.lang = VOICE_LANG[this.lang()]
     u.rate = 1.1
@@ -138,21 +142,21 @@ export class VoiceCoach {
   /** 講話後盯著相機軌 WATCH_MS：被靜音或結束就是語音害的（WebKit 218815）。重複講話會延長。 */
   private watch() {
     const track = this.ctx.videoTrack()
-    if (!track || track.readyState === 'ended') return
+    if (!track || track.readyState === 'ended' || track.muted) return
     this.stopWatch?.()
-    const wasMuted = track.muted
-    const onBad = () => this.trip()
+    // 只看「靜音」：軌道結束多半是畫面自己停掉或換鏡頭；切到背景時 iOS 也會靜音，不算語音害的
+    const blame = () => {
+      const hidden = typeof document !== 'undefined' && document.hidden
+      if (!hidden && this.ctx.videoTrack() === track && track.readyState === 'live') this.trip()
+    }
     const timer = setTimeout(() => {
       this.stopWatch?.()
-      // 事件漏掉時的保險：講話前好好的，現在卻被靜音或結束
-      if (!wasMuted && (track.muted || track.readyState === 'ended')) this.trip()
+      if (track.muted) blame() // 事件漏掉時的保險
     }, WATCH_MS)
-    if (!wasMuted) track.addEventListener('mute', onBad)
-    track.addEventListener('ended', onBad)
+    track.addEventListener('mute', blame)
     this.stopWatch = () => {
       clearTimeout(timer)
-      track.removeEventListener('mute', onBad)
-      track.removeEventListener('ended', onBad)
+      track.removeEventListener('mute', blame)
       this.stopWatch = null
     }
   }
