@@ -20,6 +20,8 @@ for (const viewport of SIZES) {
 
       // 首頁：英文、預設 mock，頁首看得到目前模式；三種狀態標籤都有圖示＋文字
       await page.goto('/')
+      // 首頁第一次進站會跳背景表單（ROY-631），先按「稍後再填」
+      await page.getByRole('dialog').getByRole('button', { name: 'Later' }).click()
       await expect(h1).toHaveText('Train with feedback you can check')
       await expect(badge).toBeVisible()
       await expect(badge).toHaveAttribute('data-mode', 'mock')
