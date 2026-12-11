@@ -94,6 +94,7 @@ def analyze_video(
     on_progress: Callable[..., None] | None = None,
     dump_poses: bool = False,
     pose_model: PoseBackend | None = None,
+    session_id: str | None = None,
 ) -> AnalysisResult:
     """整支影片跑完、寫 session JSON 與 rep CSV（dump_poses ⇒ 另寫 poses CSV）。
 
@@ -104,6 +105,8 @@ def analyze_video(
     有暫時的提示（D2d 取景：分析到第 15 幀起、手機太近），而且回呼收 note（有 note 參數或
     **kwargs）時，改呼叫 on_progress(done, total, note=<提示代碼>)，和 agents 的
     progress(current, total, note) 同一個樣子；只收兩個參數的舊回呼照舊、拿不到提示。
+    session_id：呼叫端指定的代號（vision_analyze_set 帶上傳工作的 s_<job_id>，ROY-650 合約）；
+    沒給 ⇒ new_session_id(video)。session 檔、序列檔都用它當檔名。
     """
     video = Path(video)
     if backend is not None and pose_model is not None:
@@ -113,7 +116,7 @@ def analyze_video(
     info = probe(video)
     if backend is None:
         backend = pose_model if pose_model is not None else make_pose_model(settings, info.fps)
-    session_id = new_session_id(video)
+    session_id = session_id or new_session_id(video)
     source = {
         "type": "upload",  # 本機影片檔一律標 upload（C1 合約：upload｜live｜mock｜fixture）
         "path_or_url": _relative(video, settings.resolved_video_dir),

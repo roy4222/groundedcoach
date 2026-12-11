@@ -19,7 +19,7 @@ from groundedcoach.counting.session import assert_no_image, build_session
 from groundedcoach.counting.set_metrics import SetMetricsObserver
 from groundedcoach.counting.state_machine import RepCounter
 from groundedcoach.errors import GCError
-from groundedcoach.schema import REP_ROW_FIELDS
+from groundedcoach.schema import REP_ROW_FIELDS, SESSION_EXTRA_FIELDS
 from tests.fixtures.counting.synth import curl_sequence, feats_for
 
 # 期中 schema.py:42-46 的 18 欄（固定清單，不從程式讀）
@@ -342,7 +342,10 @@ def test_pipeline_rep_rows_carry_metrics_as_19th_column(tmp_path):
         assert m["rom_pct_of_first"] == 100.0 and m["peak_velocity_pct_of_first"] == 100.0
     # 驗收 5 走完整管線：session 頂層有 set_metrics、metrics_meta，照合約的匯出檔驗
     s = res.session
-    assert list(s)[10:12] == ["set_metrics", "metrics_meta"]
+    # 期中 10 鍵後面是觀察者的鍵、照 SESSION_EXTRA_FIELDS 排；別的觀察者（例：關鍵幀）的鍵可能在前
+    extra = list(s)[10:]
+    assert extra == [k for k in SESSION_EXTRA_FIELDS if k in s]
+    assert {"set_metrics", "metrics_meta"} <= set(extra)
     print("pipeline set_metrics:", s["set_metrics"])
     assert s["set_metrics"] == {"velocity_loss_pct": 0.0, "mean_rep_sec": 1.6}
     for k in ("set_metrics", "metrics_meta"):

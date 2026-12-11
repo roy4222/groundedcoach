@@ -20,6 +20,7 @@ CI（`.github/workflows/backend.yml`）跑的就是 `scripts/verify`，所以加
 | 檔 | 做什麼 |
 |---|---|
 | `00_scan_public.sh` | 公開前掃描工作樹（`scripts/scan_public.sh`）：內網位址、帳號、金鑰開頭、影片與模型檔 |
+| `30_e2e_slice.sh` | 上傳到報告整條路（`scripts/e2e_slice.sh`）：合成影片 → API → 202 → done → 報告過合約檢查；驗收列的步驟都要 done、經 MCP、有進度與平行時間 |
 
 ## 自己試
 
