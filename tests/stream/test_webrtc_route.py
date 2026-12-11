@@ -268,3 +268,39 @@ def test_bad_offers_do_not_touch_the_hub():
         await hub.aclose()
 
     asyncio.run(go())
+
+
+def test_bad_stun_setting_disables_only_webrtc(monkeypatch, capsys):
+    """GC_STUN_URLS 寫錯：總機照樣建得起來（別的傳輸能用），WebRTC 的兩個端點回 503。"""
+    monkeypatch.setenv("GC_STUN_URLS", "turn:not-a-stun.example:3478")
+    transports = load_transports()
+    t = transports["webrtc"]
+    assert t.error and "GC_STUN_URLS" in t.error
+    assert "webrtc disabled" in capsys.readouterr().err
+
+    async def go():
+        hub = LiveHub(LiveSettings(stall_sec=3.0, idle_close_sec=30.0), transports=transports)
+        live = await hub.create("bicep_curl", "route_test")
+        async with _client(_bare_app(hub)) as c:
+            r = await c.get(live_rtc.ICE_PATH)
+            assert r.status_code == 503 and r.json()["error"]["code"] == "webrtc_unavailable"
+            r = await c.post(
+                live_rtc.OFFER_PATH, json={"live_id": live.live_id, "sdp": "v=0", "type": "offer"}
+            )
+            assert r.status_code == 503 and r.json()["error"]["code"] == "webrtc_unavailable"
+        await hub.aclose()
+
+    asyncio.run(go())
+
+
+@pytest.mark.skipif(not HAS_AIORTC, reason="needs the live extra: uv sync --extra live")
+def test_extra_ice_fields_are_not_passed_to_aiortc():
+    servers = webrtc.rtc_ice_servers(
+        [{"urls": ["turn:t.example:3478"], "username": "u", "credential": "c", "ttl": 86400}]
+    )
+    assert len(servers) == 1
+    assert (servers[0].urls, servers[0].username, servers[0].credential) == (
+        ["turn:t.example:3478"],
+        "u",
+        "c",
+    )

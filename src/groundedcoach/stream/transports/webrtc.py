@@ -35,6 +35,7 @@ import numpy as np
 from groundedcoach.errors import GCError
 from groundedcoach.stream.engine_api import event
 from groundedcoach.stream.frames import Frame
+from groundedcoach.stream.hub import LiveError
 from groundedcoach.stream.ice_providers import (
     IceServerProvider,
     gather_ice_servers,
@@ -49,6 +50,7 @@ RECV_GRACE_SEC = 1.0  # recv 逾時＝GC_LIVE_STALL_SEC＋這個：通常總機�
 CONNECT_TIMEOUT_SEC = 15.0  # 第一張畫面最多等多久（打洞、DTLS、第一個關鍵幀；行動網路可能要幾秒）
 FLUSH_SEC = 0.5  # 關連線前等資料通道把最後幾則事件送出去，最多這麼久
 MAX_CONTROL_BYTES = 4096  # 手機往上送的控制訊息，太大的丟掉
+ICE_SERVER_KEYS = ("urls", "username", "credential")  # aiortc RTCIceServer 收的欄位；其他的不傳
 
 
 class OfferError(GCError):
@@ -79,6 +81,13 @@ def _to_bgr_jpeg(av_frame, rotate: int, quality: int) -> tuple[np.ndarray, bytes
     if not ok:
         raise GCError("cannot encode frame as JPEG")
     return bgr, buf.tobytes()
+
+
+def rtc_ice_servers(entries: list[dict]) -> list:
+    """清單 → aiortc 的 RTCIceServer；只傳它收的欄位（來源多給的欄位，例 ttl，不讓提案失敗）。"""
+    from aiortc import RTCIceServer
+
+    return [RTCIceServer(**{k: e[k] for k in ICE_SERVER_KEYS if k in e}) for e in entries]
 
 
 class Connection:
@@ -156,7 +165,12 @@ class WebRTCTransport:
         providers: list[IceServerProvider] | None = None,
         jpeg_quality: int = JPEG_QUALITY,
     ) -> None:
-        self.providers = load_providers() if providers is None else list(providers)
+        self.error: str | None = None  # 設定錯（例：GC_STUN_URLS）只停用 WebRTC，不連累別的傳輸
+        try:
+            self.providers = load_providers() if providers is None else list(providers)
+        except GCError as e:
+            self.providers, self.error = [], str(e)
+            print(f"[live] webrtc disabled: {e}", file=sys.stderr)
         self.jpeg_quality = jpeg_quality
         self.connections: list[Connection] = []  # 還開著的；一次只會有一條
         self._accept_lock = asyncio.Lock()
@@ -170,21 +184,18 @@ class WebRTCTransport:
         live_id 錯或已結束 → 總機的 LiveError；提案不能用 → OfferError；aiortc 沒裝 →
         WebRTCUnavailable。成功時其他還開著的連線都會被關（一次一支手機）。
         """
+        if self.error is not None:
+            raise WebRTCUnavailable(self.error)
         if not available():
             raise WebRTCUnavailable("aiortc is not installed (uv sync --extra live)")
         if type_ != "offer":
             raise OfferError("type must be 'offer'")
         if rotate not in ROTATIONS:
             raise OfferError(f"rotate must be one of {ROTATIONS}")
-        from aiortc import (
-            RTCConfiguration,
-            RTCIceServer,
-            RTCPeerConnection,
-            RTCSessionDescription,
-        )
+        from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
 
         async with self._accept_lock:
-            servers = [RTCIceServer(**s) for s in await self.ice_servers()]
+            servers = rtc_ice_servers(await self.ice_servers())
             pc = RTCPeerConnection(RTCConfiguration(iceServers=servers))
             conn = Connection(live_id, pc, rotate)
             self._wire(hub, conn)
@@ -201,16 +212,19 @@ class WebRTCTransport:
             except Exception:
                 await self._end(conn, "attach_failed")
                 raise
+            # 先登記，之後總機要關這一場（close(live_id)）才找得到它
+            others, self.connections = self.connections, [conn]
             # 新連線進來先關舊的（同一個 live_id 換了一支手機；別場的總機已經關過）
-            for old in list(self.connections):
+            for old in others:
                 await self._end(old, "superseded", notify=event("closed", reason="superseded"))
-            self.connections.append(conn)
             self._start_if_ready(conn)
             try:
                 await pc.setLocalDescription(await pc.createAnswer())  # 等候選位址收集完
             except Exception as e:
                 await self._end(conn, "answer_failed", detach=True)
                 raise OfferError(f"cannot create answer: {type(e).__name__}") from None
+            if conn.reason is not None:  # 等的時候這一場被總機結束了
+                raise LiveError("live_closed", "live session closed while connecting")
             local = pc.localDescription
             return {"sdp": local.sdp, "type": local.type}, conn
 
@@ -243,7 +257,9 @@ class WebRTCTransport:
 
             @channel.on("message")
             def _on_message(msg) -> None:
-                if conn.handle is None or not isinstance(msg, str) or len(msg) > MAX_CONTROL_BYTES:
+                if not isinstance(msg, str) or len(msg.encode()) > MAX_CONTROL_BYTES:
+                    return
+                if conn.handle is None:
                     return
                 try:
                     data = json.loads(msg)
@@ -277,6 +293,9 @@ class WebRTCTransport:
             await self._end(conn, "recv_timeout")  # 不 detach：總機留在 stalled
         except MediaStreamError:
             await self._end(conn, "track_ended", detach=True)
+        except Exception as e:  # 解碼器之類的意外：照斷線處理，不讓連線默默掛著
+            print(f"[live] webrtc recv failed: {type(e).__name__}", file=sys.stderr)
+            await self._end(conn, "recv_error", detach=True)
 
     async def _convert(self, conn: Connection) -> None:
         while True:
@@ -305,10 +324,16 @@ class WebRTCTransport:
             await opened.wait()
         async for ev in conn.handle.events():
             conn._send(ev)
-            if ev.get("type") == "stalled" and conn.received:
+            # 只認「有過畫面、而且現在仍然停著」：建連線時排著的舊 stalled 不算
+            if ev.get("type") == "stalled" and conn.received and self._still_stalled(conn):
                 await self._end(conn, "stalled")  # 不 detach：總機留在 stalled
                 return
         await self._end(conn, "handle_ended")
+
+    @staticmethod
+    def _still_stalled(conn: Connection) -> bool:
+        session = getattr(conn.handle, "session", None)
+        return getattr(session, "state", "stalled") == "stalled"
 
     async def _end(
         self, conn: Connection, reason: str, *, detach: bool = False, notify: dict | None = None

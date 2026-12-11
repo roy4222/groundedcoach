@@ -31,13 +31,13 @@ def _error(status: int, code: str, message: str) -> JSONResponse:
 
 def _transport(request: Request):
     t = get_hub(request.app).transports.get(webrtc.NAME)
-    return t if isinstance(t, webrtc.WebRTCTransport) else None
+    return t if isinstance(t, webrtc.WebRTCTransport) and t.error is None else None
 
 
 async def get_ice(request: Request) -> JSONResponse:
     t = _transport(request)
     if t is None:
-        return _error(503, "webrtc_unavailable", "webrtc transport is not loaded")
+        return _error(503, "webrtc_unavailable", "webrtc transport is not loaded or misconfigured")
     return JSONResponse({"iceServers": await t.ice_servers()})
 
 
@@ -74,6 +74,8 @@ async def post_offer(request: Request) -> JSONResponse:
         return _error(status, "not_found" if status == 404 else "live_closed", str(e))
     except webrtc.OfferError as e:
         return _error(400, "bad_offer", str(e))
+    except webrtc.WebRTCUnavailable as e:
+        return _error(503, "webrtc_unavailable", str(e))
     return JSONResponse(answer)
 
 
