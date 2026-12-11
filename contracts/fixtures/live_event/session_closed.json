@@ -1,0 +1,17 @@
+{
+  "live_id": "9f2c4e6a8b0d1f3e5a7c9e1b3d5f7a90",
+  "exercise": "bicep_curl",
+  "user_id": "demo_novice",
+  "state": "closed",
+  "closed_reason": "stopped",
+  "transport": "webrtc",
+  "created_at": "2026-12-11T10:00:00+08:00",
+  "expires_at": "2026-12-11T10:10:00+08:00",
+  "set": 2,
+  "count": 0,
+  "stats": {
+    "received": 1190,
+    "dropped": 112,
+    "fps": 0
+  }
+}

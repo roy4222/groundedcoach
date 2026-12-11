@@ -20,6 +20,7 @@ def test_list_exercises():
         "bent_over_row",
         "bicep_curl",
         "goblet_squat",
+        "lateral_raise",
         "shoulder_press",
         "squat",
     ]
