@@ -125,6 +125,11 @@ appended with `lockedfile.append_locked`:
 It stores no query strings (so no URL signatures), no headers, no IP addresses and no
 demo code.
 
+This file is the only access log: `python -m groundedcoach.api` turns uvicorn's own
+console access log off, because it prints whole URLs, signatures included.
+Do not set `GC_API_LOG_LEVEL=trace` with real users: at that level uvicorn prints every
+raw request, query string included.
+
 ## Open mode (`GC_API_OPEN=1`)
 
 For tests, local development, and the Pi before the owner puts the real code in its

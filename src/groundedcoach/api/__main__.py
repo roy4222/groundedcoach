@@ -35,6 +35,9 @@ def main() -> int:
         host=HOST,
         port=settings.port,
         log_level=os.environ.get("GC_API_LOG_LEVEL", "info"),
+        # uvicorn 的存取紀錄會印整個網址（含影片簽名網址的 ?exp=…&sig=…，D8b1）；
+        # 每次呼叫已經記在 runs/api_access.jsonl（守門的 AccessLog，不記查詢字串）
+        access_log=False,
     )
     return 0
 

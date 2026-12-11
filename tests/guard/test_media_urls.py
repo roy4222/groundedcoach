@@ -22,7 +22,7 @@ import pytest
 from groundedcoach.api import media_urls
 from groundedcoach.api.media_urls import BAD, EXPIRED, MISSING, OK, MediaSigner, load_ttl_sec
 from groundedcoach.errors import GCError
-from tests.api.conftest import REAL_CONTRACTS, contract_errors, needs_zod, zod_errors
+from tests.api.conftest import REAL_CONTRACTS, ApiProcess, contract_errors, needs_zod, zod_errors
 from tests.guard.conftest import ALLOWED_ORIGIN, CODE, bearer, upload
 
 JPEG = b"\xff\xd8\xff\xe0" + b"\0" * 64 + b"\xff\xd9"
@@ -255,6 +255,48 @@ def test_access_log_keeps_no_signature(serve, runs_dir, tiny_mp4):
         assert httpx.get(srv.url + url).status_code == 200
     raw = (runs_dir / "api_access.jsonl").read_text(encoding="utf-8")
     assert q(url)["sig"] not in raw and "sig=" not in raw
+    lines = [json.loads(ln) for ln in raw.splitlines() if ln.strip()]
+    assert any(ln["path"] == f"/api/sessions/{sid}/video" and ln["status"] == 200 for ln in lines)
+
+
+@pytest.mark.parametrize("level", [None, "debug"])
+def test_console_log_keeps_no_signature(tmp_path, tiny_mp4, level):
+    """審查第 1 輪：uvicorn 預設的存取紀錄會把整個網址（含 ?exp=…&sig=…）印到主控台。
+    起真的 `python -m groundedcoach.api`（預設 log 等級＝info；debug 也查），打一次簽名網址，
+    主控台輸出裡不得有 sig=。每次呼叫照樣記在 api_access.jsonl（不含查詢字串）。"""
+    runs_dir = tmp_path / "runs"
+    env = {"GC_API_KEYS": CODE, "GC_API_RUNNER": "fixture"}
+    proc = ApiProcess(runs_dir, tmp_path / "api.log", **env)
+    if level is None:
+        proc.env.pop("GC_API_LOG_LEVEL")  # ApiProcess 預設設成 warning；這裡要看沒設時的樣子
+    else:
+        proc.env["GC_API_LOG_LEVEL"] = level
+    proc.start()
+    try:
+        r = upload(proc.url, tiny_mp4, bearer())
+        assert r.status_code == 202, r.text
+        job_id = r.json()["job_id"]
+        deadline = time.monotonic() + 30
+        while httpx.get(f"{proc.url}/api/jobs/{job_id}", headers=bearer()).json()["state"] not in (
+            "done",
+            "failed",
+        ):
+            assert time.monotonic() < deadline, "job not finished"
+            time.sleep(0.05)
+        sid = "s_" + job_id.removeprefix("job_")
+        write_session(runs_dir, sid)  # job 跑完才放，fixture runner 不會再蓋掉
+        r = httpx.get(f"{proc.url}/api/sessions/{sid}", headers=bearer())
+        assert r.status_code == 200, r.text
+        url = r.json()["media"]["video_url"]
+        assert "sig=" in url
+        assert httpx.get(proc.url + url).status_code == 200
+    finally:
+        proc.stop()
+    console = proc.log()
+    assert "[api] http://127.0.0.1:" in console  # 有抓到主控台輸出
+    assert q(url)["sig"] not in console and "sig=" not in console, console
+    raw = (runs_dir / "api_access.jsonl").read_text(encoding="utf-8")
+    assert "sig=" not in raw
     lines = [json.loads(ln) for ln in raw.splitlines() if ln.strip()]
     assert any(ln["path"] == f"/api/sessions/{sid}/video" and ln["status"] == 200 for ln in lines)
 
