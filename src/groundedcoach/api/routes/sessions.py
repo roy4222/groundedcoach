@@ -1,4 +1,6 @@
-"""GET /api/sessions/{session_id}（合約 Session）、GET /api/sessions/{session_id}/report（合約 Report）。"""
+"""GET /api/sessions/{session_id}（合約 Session，讀 $GC_RUNS_DIR/sessions）、
+GET /api/sessions/{session_id}/report（合約 Report，經 ROY-675 的存檔層讀）。
+"""
 
 from __future__ import annotations
 
@@ -17,7 +19,10 @@ async def get_session(request: Request):
 
 
 async def get_report(request: Request):
-    report = request.app.state.jobs.report(request.path_params["session_id"])
+    try:
+        report = request.app.state.jobs.report(request.path_params["session_id"])
+    except ImportError:  # 報告正本在 ROY-675 的存檔層，還沒裝
+        return error_response(503, "report_store_unavailable", "report store is not installed")
     if report is None:
         return error_response(404, "not_found", "report not found")
     return JSONResponse(report)

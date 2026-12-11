@@ -3,8 +3,9 @@
 檔案配置（都在 $GC_RUNS_DIR 底下）：
   jobs/<job_id>.json            job 快照：{"status": 合約 JobStatus, "request": 上傳時的欄位}
   jobs/<job_id>.events.jsonl    run log，一行一則進度事件（run_log.py）
-  reports/<session_id>.json     報告（工作結束時寫入，含 trace）
   uploads/<job_id>/source<副檔名> 上傳的影片（routes/jobs.py 串流寫入）
+報告（工作結束時加上 trace）不放這裡：正本交給 ROY-675（D5a）的存檔函式，
+存在 $GC_DATA_DIR/users/<user_id>/reports（PM 12/11 決定，見 ReportStore）。
 
 事件的欄位和總管（D1d）發的同一組，原樣落檔；只有 `seq` 由這裡重編：
 API 自己發的 upload 佔第 1 則，總管的事件接著編，最後一則是 done。
@@ -13,7 +14,10 @@ API 自己發的 upload 佔第 1 則，總管的事件接著編，最後一則�
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import copy
+import importlib
+import importlib.util
 import json
 import os
 import re
@@ -103,7 +107,8 @@ def normalize_event(event: dict) -> dict:
     """總管的事件對齊合約（C1 審查 Q3），不改名、不刪鍵：
 
     (a) 沒帶 kind、name、ok 的補 null；
-    (c) state=timeout → state=failed＋error.code=timeout（原本的 message 留著）。
+    (c) state=timeout → state=failed＋error.code=timeout（原本的 message 留著）；
+    合約 job.ts：只有 failed 有 error。跳過的站（D1d 的 upstream_failed）error 清成 null。
     """
     ev = dict(event)
     for k in MCP_CALL_KEYS:
@@ -112,6 +117,10 @@ def normalize_event(event: dict) -> dict:
         msg = (ev.get("error") or {}).get("message") or TIMEOUT_MESSAGE
         ev["state"] = "failed"
         ev["error"] = {"code": "timeout", "message": msg}
+    if ev.get("state") == "failed" and not ev.get("error"):
+        ev["error"] = {"code": "failed", "message": "step failed"}
+    elif ev.get("state") != "failed":
+        ev["error"] = None
     return ev
 
 
@@ -145,7 +154,7 @@ def _new_stage(event: dict) -> dict:
     return {
         "id": event["step_id"],
         "name": {"en": event.get("step_name") or event["step_id"]},
-        "state": "pending",
+        "state": "running",  # 第一則就是 end 時下面會改掉
         "started_at": _started_at(event),
         "ms": None,
         "progress": None,
@@ -170,8 +179,6 @@ def apply_event(stages: list[dict], event: dict, *, stub: bool = False) -> None:
         stage["started_at"] = event.get("ts") or stage["started_at"]
     elif phase == "progress":
         stage["progress"] = event.get("progress")
-        if stage["state"] == "pending":
-            stage["state"] = "running"
     elif phase == "mcp_call":
         call = {
             "kind": event.get("kind"),
@@ -192,16 +199,61 @@ def apply_event(stages: list[dict], event: dict, *, stub: bool = False) -> None:
         stage["error"] = event.get("error")
 
 
+# ---- 報告存檔（ROY-675）----
+
+REPORT_STORE_MODULE = "groundedcoach.store.sessions"  # ROY-675（D5a）
+
+
+class ReportStore:
+    """報告正本由 ROY-675 存在 $GC_DATA_DIR/users/<user_id>/reports；D1e 不再寫 runs/reports。
+
+    照 ROY-675 票面的介面（同名 MCP 工具 session_save_report、session_get_report 的函式版）：
+      save_report(user_id, session_id, report)、get_report(session_id) → dict（找不到回 None
+      或丟 LookupError／FileNotFoundError）。
+    模組在用到時才 import：ROY-675 還沒裝時 API 照樣啟動（進度端點可用），存報告那一步才失敗。
+    """
+
+    def __init__(self, module_name: str = REPORT_STORE_MODULE):
+        self.module_name = module_name
+
+    def available(self) -> bool:
+        try:
+            return importlib.util.find_spec(self.module_name) is not None
+        except (ModuleNotFoundError, ValueError):
+            return False
+
+    def _module(self):
+        return importlib.import_module(self.module_name)
+
+    def save(self, user_id: str, session_id: str, report: dict) -> None:
+        self._module().save_report(user_id, session_id, report)
+
+    def get(self, session_id: str) -> dict | None:
+        try:
+            return self._module().get_report(session_id)
+        except (LookupError, FileNotFoundError):
+            return None
+
+
+def report_save_error(exc: BaseException) -> dict:
+    if isinstance(exc, ImportError):
+        return {
+            "code": "report_store_unavailable",
+            "message": f"{REPORT_STORE_MODULE} (ROY-675) is not installed",
+        }
+    return {"code": "report_save_failed", "message": error_from_exc(exc)["message"]}
+
+
 # ---- JobStore ----
 
 
 class JobStore:
     """一個 job 一個 JSON 檔；事件落 run log 並更新快照。所有寫入在同一把鎖底下。"""
 
-    def __init__(self, runs_dir: Path):
+    def __init__(self, runs_dir: Path, reports: ReportStore | None = None):
         self.runs_dir = Path(runs_dir)
         self.jobs_dir = self.runs_dir / "jobs"
-        self.reports_dir = self.runs_dir / "reports"
+        self.reports = reports or ReportStore()
         self.sessions_dir = self.runs_dir / "sessions"
         self.run_log = RunLog(self.runs_dir)
         self._lock = threading.RLock()
@@ -277,7 +329,9 @@ class JobStore:
             status = data["status"]
             if ev.get("step_id") != "done":
                 apply_event(status["stages"], ev, stub=stub)
-                if status["state"] == "queued" and ev.get("step_id") != "upload":
+                if (
+                    status["state"] == "queued"
+                ):  # 上傳完成就算開始跑（合約：queued 時每站都 pending）
                     status["state"] = "running"
                 self._save(job_id, data)
         return ev
@@ -290,7 +344,10 @@ class JobStore:
         report: dict | None = None,
         error: dict | None = None,
     ) -> dict:
-        """收尾：寫報告（含 trace）→ 寫快照 → 發 done 事件。回最後的 JobStatus。"""
+        """收尾：存報告（含 trace，經 ReportStore）→ 寫快照 → 發 done 事件。回最後的 JobStatus。
+
+        報告存不進去 → job 改成 failed（report_store_unavailable／report_save_failed）。
+        """
         if state not in ("done", "failed"):
             raise GCError(f"finish state must be done or failed, got {state!r}")
         with self._lock:
@@ -302,23 +359,29 @@ class JobStore:
                 return copy.deepcopy(status)
             end_ts = now_iso()
             total_ms = ms_between(status["created_at"], end_ts)
-            if state == "failed":  # Q3(d)：job failed 時不能還有 running／pending 的站
-                for st in status["stages"]:
-                    if st["state"] in ("pending", "running"):
-                        st["state"] = "failed"
-                        st["error"] = error
-            status.update(state=state, total_ms=total_ms, error=error)
             if state == "done" and report is not None:
                 sid = req["session_id"]
-                out = dict(report)
-                out["session_id"] = sid
-                out["trace"] = {
+                trace = {
                     "job_id": job_id,
                     "total_ms": total_ms,
                     "stages": copy.deepcopy(status["stages"]),
                 }
-                _write_json(self.reports_dir / f"{sid}.json", out)
-                status["session_id"] = sid
+                try:
+                    self.reports.save(req["user_id"], sid, {**report, "session_id": sid,
+                                                            "trace": trace})  # fmt: skip
+                except Exception as e:
+                    traceback.print_exc(file=sys.stderr)
+                    state, error = "failed", report_save_error(e)
+                else:
+                    status["session_id"] = sid
+            if state == "failed":  # Q3(d)：job failed 時不能還有 running／pending 的站
+                for st in status["stages"]:
+                    if st["state"] in ("pending", "running"):
+                        st["state"] = "failed"  # 合約：failed 的站要有 started_at、ms、error
+                        st["started_at"] = st["started_at"] or end_ts
+                        st["ms"] = ms_between(st["started_at"], end_ts)
+                        st["error"] = error
+            status.update(state=state, total_ms=total_ms, error=error)
             self._save(job_id, data)
             done = make_event(job_id, "done", "Done", "end", state, ms=total_ms, error=error)
             done["ts"] = end_ts
@@ -340,7 +403,10 @@ class JobStore:
         return self.run_log.read(job_id, after)
 
     def report(self, session_id: str) -> dict | None:
-        return _read_json(self.reports_dir, session_id)
+        """不合法的 id 不碰存檔層；ROY-675 沒裝時丟 ImportError（端點回 503）。"""
+        if not valid_id(session_id):
+            return None
+        return self.reports.get(session_id)
 
     def session(self, session_id: str) -> dict | None:
         return _read_json(self.sessions_dir, session_id)
@@ -462,57 +528,94 @@ class FixtureRunner:
         return {**copy.deepcopy(self._report), **ids}
 
 
-class OrchestratorRunner:
-    """接 D1d 的流程總管：run_stations(ctx, mode=…, on_event=…)，跑完回 ctx.report。
+class JobFailed(GCError):
+    """runner 判定整個工作失敗（不是程式錯）：execute 照 code、message 收尾，不印 traceback。"""
 
-    run_stations、make_context 可注入（測試用假的總管）；預設在第一次跑時才 import
-    groundedcoach.agents，所以沒有總管時 fixture 模式照常啟動。
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code, self.message = code, message
+
+
+MCP_HOOK = "groundedcoach.agents.runner"  # D1f：提供 open_mcp(job)
+
+
+def _hook_open_mcp():
+    try:
+        mod = importlib.import_module(MCP_HOOK)
+    except ModuleNotFoundError as e:
+        if e.name != MCP_HOOK:  # 模組在但它 import 的東西壞了：讓錯誤出去
+            raise
+        return None
+    return getattr(mod, "open_mcp", None)
+
+
+class OrchestratorRunner:
+    """接 D1d 的流程總管：建 JobContext → run_stations → job_state 判定 → 回 ctx.report。
+
+    - 事件：ctx.events 的每一則經 on_event 交給 JobStore.on_event 落檔（seq 由 JobStore 重編，
+      因為 upload、done 不經過 ctx.events；檔案裡 seq 連續、從 1 起）。
+    - 結果：job_state(records) 是 failed → 丟 JobFailed，代碼與訊息取第一個失敗的 required 站；
+      done 但 ctx.report 是空的 → execute 標 failed（no_report）。
+    - MCP 連線：`open_mcp(job)` 回 async context manager，進去後給 McpCaller（job_id 同 job）。
+      沒注入時用 groundedcoach.agents.runner（D1f）的 open_mcp；那個模組不存在時 ctx.mcp 是 None。
+    - 模式與逾時：mode 沒給時由 D1d 讀 GC_ORCH_MODE、GC_ORCH_STATION_TIMEOUT。
     """
 
     kind = "orchestrator"
 
-    def __init__(self, mode: str = "parallel", *, run_stations=None, make_context=None):
-        self.mode = mode
-        self._run_stations = run_stations
-        self._make_context = make_context
+    def __init__(self, *, stations_dir: Path | None = None, mode: str | None = None, open_mcp=None):
+        from groundedcoach.agents import load_orch_settings
 
-    def _resolve(self):
-        run_stations, make_context = self._run_stations, self._make_context
-        if run_stations is None:
-            from groundedcoach.agents.orchestrator import run_stations
-        if make_context is None:
-            make_context = _default_context
-        return run_stations, make_context
+        load_orch_settings()  # 設定值不合法 → 啟動時就拒絕（OrchSettingsError 是 GCError）
+        self.stations_dir = stations_dir
+        self.mode = mode
+        self._open_mcp = open_mcp
 
     async def run_job(self, job: JobRequest, store: JobStore) -> dict | None:
-        run_stations, make_context = self._resolve()
-        ctx = make_context(job)
+        from groundedcoach.agents import JobContext, job_state, run_stations
 
-        def on_event(ev: dict) -> None:
-            store.on_event(job.job_id, ev)
+        open_mcp = self._open_mcp or _hook_open_mcp()
+        cm = open_mcp(job) if open_mcp is not None else contextlib.nullcontext()
+        async with _as_async(cm) as mcp:
+            ctx = JobContext(
+                job_id=job.job_id,
+                user_id=job.user_id,
+                session_id=job.session_id,
+                exercise=job.exercise,
+                lang=job.lang,
+                video_ref=job.video_ref,
+                options=dict(job.options),
+                mcp=mcp,
+            )
+            records = await run_stations(
+                ctx,
+                stations_dir=self.stations_dir,
+                mode=self.mode,
+                on_event=lambda ev: store.on_event(job.job_id, ev),
+            )
+        if job_state(records) == "failed":
+            cause = next(r for r in records if r.required and r.status in ("failed", "timeout"))
+            raise JobFailed(
+                cause.error_code or cause.status,
+                cause.error or f"required station {cause.name} {cause.status}",
+            )
+        return ctx.report or None
 
-        await run_stations(ctx, mode=self.mode, on_event=on_event)
-        return getattr(ctx, "report", None)
 
-
-def _default_context(job: JobRequest):
-    from groundedcoach.agents.base import JobContext
-
-    return JobContext(
-        job_id=job.job_id,
-        user_id=job.user_id,
-        session_id=job.session_id,
-        exercise=job.exercise,
-        lang=job.lang,
-        video_ref=job.video_ref,
-        options=dict(job.options),
-    )
+@contextlib.asynccontextmanager
+async def _as_async(cm):
+    if hasattr(cm, "__aenter__"):
+        async with cm as value:
+            yield value
+    else:
+        with cm as value:
+            yield value
 
 
 def make_runner(settings) -> Runner:
     if settings.runner == "fixture":
         return FixtureRunner(settings.contracts_dir, settings.fixture_delay_ms)
-    return OrchestratorRunner(settings.orch_mode)
+    return OrchestratorRunner()
 
 
 def error_from_exc(exc: BaseException) -> dict:
@@ -530,10 +633,12 @@ async def execute(job: JobRequest, store: JobStore, runner: Runner) -> dict:
     except asyncio.CancelledError:
         store.finish(job.job_id, "failed", error=dict(INTERRUPTED))
         raise
+    except JobFailed as e:
+        return store.finish(job.job_id, "failed", error={"code": e.code, "message": e.message})
     except Exception as e:
         traceback.print_exc(file=sys.stderr)
         return store.finish(job.job_id, "failed", error=error_from_exc(e))
-    if report is None:
+    if not report:
         err = {"code": "no_report", "message": "pipeline finished without a report"}
         return store.finish(job.job_id, "failed", error=err)
     return store.finish(job.job_id, "done", report=report)

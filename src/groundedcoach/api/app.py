@@ -27,7 +27,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import BaseRoute
 
 from groundedcoach.api import routes as routes_pkg
-from groundedcoach.api.jobs import JobStore, Runner, make_runner
+from groundedcoach.api.jobs import REPORT_STORE_MODULE, JobStore, ReportStore, Runner, make_runner
 from groundedcoach.api.settings import ApiSettings
 from groundedcoach.errors import GCError
 
@@ -128,7 +128,13 @@ def create_app(
     hook_names=HOOKS,
 ) -> Starlette:
     hooks = load_hooks(settings, hook_names)
-    store = JobStore(settings.runs_dir)
+    store = JobStore(settings.runs_dir, ReportStore())
+    if not store.reports.available():
+        print(
+            f"[api] WARNING: {REPORT_STORE_MODULE} (ROY-675) not installed; "
+            "finished jobs will fail with report_store_unavailable",
+            file=sys.stderr,
+        )
     runner = runner or make_runner(settings)
 
     @contextlib.asynccontextmanager
