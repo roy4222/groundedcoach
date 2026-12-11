@@ -72,6 +72,10 @@ def main(argv: list[str] | None = None) -> int:
     if a.repeat < 1:
         ap.error("--repeat must be >= 1")
 
+    if a.fake:
+        # 先蓋環境再讀設定：本程序裡的主 MCP server 也用假的，重跑指令也照假的後端寫
+        # （晚蓋的話 settings.pose_model 還是預設值，重跑指令會寫成 lightning）
+        os.environ.update(FAKE_ENV)
     settings = with_runs_dir(load_settings(), a.runs_dir)
     if a.runs_dir:  # 主 MCP server 在本程序裡讀 GC_RUNS_DIR，要和 API 同一個
         os.environ["GC_RUNS_DIR"] = str(settings.runs_dir)
@@ -92,8 +96,6 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"flaw_run: API at {base} (log {rel(log)})")
             api = ApiClient(base, job_timeout_s=a.timeout)
             stack.callback(api.close)
-            if a.fake:
-                os.environ.update(FAKE_ENV)  # 本程序裡的主 MCP server 也用假的
             checker = McpClaimChecker()
             counted = []
             for cid in cases:
