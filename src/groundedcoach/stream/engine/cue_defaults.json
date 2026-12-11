@@ -1,0 +1,6 @@
+{
+  "_doc": "D14b（ROY-621）：標準（gc://standards/rules/{exercise}）還沒有 severity 欄時，每個動作哪幾條規則算重大。只放規則編號；門檻、訊息、出處都在規則檔。沒列的動作＝沒有重大規則，即時不提示。",
+  "major": {
+    "bicep_curl": ["upper_arm_swing", "trunk_swing"]
+  }
+}
