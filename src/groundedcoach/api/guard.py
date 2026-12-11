@@ -322,7 +322,8 @@ def install(app) -> None:
     app.add_middleware(
         OriginCheck,
         allow_origins=s.cors_origins,
-        allow_methods=("GET", "POST", "PUT", "OPTIONS"),  # C1c api.md §4
+        # C1c api.md §4 的 GET POST PUT OPTIONS；DELETE 給即時模式結束場次（C1f 草稿 §7）
+        allow_methods=("GET", "POST", "PUT", "DELETE", "OPTIONS"),
         allow_headers=("Authorization", "Content-Type"),
         expose_headers=("Retry-After", "Location"),
         max_age=600,

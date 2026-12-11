@@ -224,7 +224,8 @@ def test_preflight_allowed_origin_ok_without_code(serve):
         assert r.headers["access-control-allow-origin"] == ALLOWED_ORIGIN
         allowed = [h.strip().lower() for h in r.headers["access-control-allow-headers"].split(",")]
         assert "authorization" in allowed
-        assert "POST" in r.headers["access-control-allow-methods"]
+        methods = {m.strip() for m in r.headers["access-control-allow-methods"].split(",")}
+        assert {"GET", "POST", "PUT", "DELETE"} <= methods  # 合約 §4＋即時結束場次的 DELETE
 
 
 def test_preflight_other_origin_gets_no_allow_headers(serve):

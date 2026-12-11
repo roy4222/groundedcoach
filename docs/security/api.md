@@ -61,8 +61,10 @@ access log → forwarded request outside /api/ → 404 → CORS (preflight answe
 
 - The browser's CORS preflight (`OPTIONS`, no demo code) is answered before the
   demo-code check; otherwise every request from the phone would fail. Allowed origins
-  come from `GC_CORS_ORIGINS` (exact origins, no `*`). A preflight from any other origin
-  gets no `Access-Control-Allow-*` headers.
+  come from `GC_CORS_ORIGINS` (exact origins, no `*`). Allowed methods are `GET`, `POST`,
+  `PUT`, `DELETE` (ending a live session) and `OPTIONS`; allowed request headers are
+  `Authorization` and `Content-Type`. A preflight from any other origin gets no
+  `Access-Control-Allow-*` headers.
 - 401, 413 and 429 responses carry CORS headers, and `Retry-After` is exposed, so the
   web app can show the reason.
 
