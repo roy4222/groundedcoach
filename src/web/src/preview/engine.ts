@@ -28,7 +28,7 @@ import {
 import { pickError } from './errors';
 import type { Motion, MotionError } from './motion-format';
 import { applyPose } from './pose';
-import { createRig, type Rig, setHighlight } from './rig';
+import { createRig, type Rig, setHighlight, setProp } from './rig';
 import { type JointRotations, sample, sampleError } from './sampler';
 
 /** demo＝正確的示範；error＝常見錯誤版（姿勢照覆寫表、出錯的部位標紅）。 */
@@ -131,6 +131,8 @@ export class PreviewEngine {
     this.motion = motion;
     this.error = null;
     setHighlight(this.rig, []);
+    // 沒有動作時照舊兩手各拿一個啞鈴（人偶的預設樣子）。
+    setProp(this.rig, motion ? motion.prop : { kind: 'dumbbell', hands: 'both', grip: 'supinated' });
     this.clock.seek(0);
     this.syncLoopSec();
     this.stats.reset();

@@ -2,14 +2,16 @@ import { Quaternion, Vector3 } from 'three';
 import { z } from 'zod';
 import { JOINT_NAMES, type JointName } from './joints';
 import { type JointAngles, jointAnglesSchema, type Motion } from './motion-format';
+import { plantFeet } from './planting';
 import { createRig, type Rig } from './rig';
 import { type JointRotations, sample } from './sampler';
 
 const REST = new Quaternion();
 
-/** 把關節旋轉套到人偶上；沒給的關節回到站姿。 */
+/** 把關節旋轉套到人偶上；沒給的關節回到站姿。再把整個人偶移到腳貼地（planting.ts，站姿時不動）。 */
 export function applyPose(rig: Rig, rotations: Partial<JointRotations>): void {
   for (const name of JOINT_NAMES) rig.joints[name].quaternion.copy(rotations[name] ?? REST);
+  plantFeet(rig);
 }
 
 /** 只拿來算位置的人偶：不加進場景、不畫，建一次重複用。 */

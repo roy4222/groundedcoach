@@ -1,0 +1,39 @@
+{
+  "$schema": "./motion.schema.json",
+  "id": "shoulder_press",
+  "name": { "en": "Standing dumbbell shoulder press", "zh": "站姿啞鈴肩推" },
+  "source": {
+    "url": "https://www.wwl.nhs.uk/media/.leaflets/65782839b9f209.72421315.pdf",
+    "read_at": "2026-12-11"
+  },
+  "loop_sec": 3,
+  "prop": { "kind": "dumbbell", "hands": "both", "grip": "pronated" },
+  "keyframes": [
+    {
+      "phase": 0,
+      "joints": {
+        "left_shoulder": [-90, 0, 90], "left_elbow": [-90, 0, 0], "left_wrist": [0, -90, 0],
+        "right_shoulder": [-90, 0, -90], "right_elbow": [-90, 0, 0], "right_wrist": [0, 90, 0]
+      }
+    },
+    {
+      "phase": 0.5,
+      "joints": {
+        "left_shoulder": [180, -90, 0], "left_wrist": [0, -90, 0],
+        "right_shoulder": [180, 90, 0], "right_wrist": [0, 90, 0]
+      }
+    }
+  ],
+  "errors": [
+    {
+      "id": "lean_back",
+      "rule_id": "lean_back",
+      "name": { "en": "Leaning back", "zh": "身體後仰" },
+      "highlight": ["spine"],
+      "overrides": [
+        { "phase": 0, "joints": { "spine": [-5, 0, 0] } },
+        { "phase": 0.5, "joints": { "spine": [-30, 0, 0] } }
+      ]
+    }
+  ]
+}

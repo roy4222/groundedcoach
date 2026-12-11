@@ -23,7 +23,7 @@ node src/web/scripts/export-motion-schema.ts   # from the repo root, Node 22.18+
 | `name` | `{ "en", "zh" }` | Display name |
 | `source` | `{ "url", "read_at" }` | Where the form comes from. Same shape as the standards sources (`docs/standards/README.md`); `read_at` is `YYYY-MM-DD` |
 | `loop_sec` | number > 0 | Seconds for one rep (phase 0 to 1) |
-| `prop` | object or `null` | What the figure holds: `kind` (`dumbbell`), `hands` (`both`, `left`, `right`), `grip` (`supinated` = palms forward, `neutral`, `pronated`) |
+| `prop` | object or `null` | What the figure holds: `kind` (`dumbbell`), `hands` (`both` = one in each hand, `left`, `right`), `grip` (`supinated` = palms forward, `neutral`, `pronated`, `goblet` = one upright dumbbell held at the chest with both hands; needs `hands: both`). The figure shows only the dumbbells listed here |
 | `keyframes` | array, at least 2 | Key poses, see below |
 | `errors` | array | Common-mistake versions, see [Common mistakes](#common-mistakes). Ids must be unique |
 
@@ -47,6 +47,12 @@ A file must be at most **5120 bytes**. The schema cannot express this; `parseMot
 - Between two keyframes the pose moves at a constant rate with spherical interpolation, along the
   shorter way round. Keep each joint's change between neighbouring keyframes well under 180°; split a
   bigger move into more keyframes.
+- Feet stay on the ground: after the angles are applied, the whole figure (the `pelvis` position) is moved
+  so the lower foot's sole is at `y = 0` and its ankle is back where it stands in the rest pose
+  (`planting.ts`). There is no general inverse kinematics: to keep a foot flat, make `hip + knee + ankle`
+  add up to zero (plus `pelvis` when the pelvis tilts). Motions that do not move the legs are unchanged.
+- The elbow bends about its own `x` axis. Turn the palm with the wrist's `y` angle (forearm twist), not the
+  shoulder's, or the elbow bends sideways.
 
 ## Common mistakes
 
@@ -84,7 +90,9 @@ angle range seen from the side is over 35°; the correct version stays under 5°
 | `parseMotion(text)` | `motion-format.ts` | The motion, or throws `MotionFormatError` naming each problem and where it is |
 | `sample(motion, phase)` | `sampler.ts` | Each joint's rotation (quaternion). `phase` wraps, so 1 equals 0 |
 | `poseToJointPositions(motion, phase)` | `pose.ts` | Each joint's 3D position in figure space (feet at `y = 0`, about 2.2 units tall). No screen needed |
-| `applyPose(rig, rotations)` | `pose.ts` | Sets the figure's joints; unlisted joints go back to rest |
+| `applyPose(rig, rotations)` | `pose.ts` | Sets the figure's joints (unlisted joints go back to rest), then keeps the feet on the ground |
+| `plantFeet(rig)`, `footContacts(rig)` | `planting.ts` | Moves the figure so the lower foot is on the ground; each foot's sole height, ankle position and direction |
+| `setProp(rig, prop)` | `rig.ts` | Shows the dumbbells the motion's `prop` lists (the engine calls it in `setMotion`) |
 | `sampleError(motion, error, phase)` | `sampler.ts` | Like `sample`, for a common-mistake version |
 | `checkErrorRules(motion, ruleIds)` | `motion-format.ts` | Throws `MotionFormatError` if an error's `rule_id` is not in `ruleIds` |
 | `PreviewEngine` | `engine.ts` | Plays a motion in a loop by elapsed time: `setMotion`, `setMode('demo' \| 'error', id?)`, `setTempo`, `play`, `pause`; stops updating when the canvas is off-screen or the tab is hidden |
@@ -117,6 +125,38 @@ only the elbows move (`docs/standards/form_standards.md` §1.1).
 
 The rep counter in `src/groundedcoach/exercises/bicep_curl/rules.json` counts a rep below 70° and
 above 150°; the tests check the figure stays inside those limits.
+
+## goblet_squat
+
+Source: ACE, *Goblet Squat* (read 2026-12-11): the dumbbell is held upright in front of the chest, elbows
+close to the rib cage, lowering "until the hips are below the knees". Both hands cup the top of one
+dumbbell (`grip: goblet`); the arms do not move.
+
+| Phase | Pose |
+|---|---|
+| 0 | Standing |
+| 0.5 | Bottom: thighs 10° below level (`hip -100`), shins leaning forward 35°, torso leaning forward 30° (`spine 30`) |
+
+Common mistake `depth_shallow` (rule `depth_shallow` in `src/groundedcoach/exercises/goblet_squat/rules.json`):
+the thighs stop 35° above level; the thighs (`left_hip`, `right_hip`) are red. `motions.test.ts` checks the
+thigh angle (side view, as `features.py` measures it) against the rule, that the knee angle still crosses the
+rep counter's thresholds, and that both soles stay at `y = 0` through the loop.
+
+## shoulder_press
+
+Source: Wrightington, Wigan and Leigh NHS leaflet *Shoulder Exercises Level 3*, item 5 Shoulder Press (read
+2026-12-11): stand tall, weights at shoulder height with the elbows pointing to the sides, press up to straight
+arms, keep the abs tight so the lower back does not arch. The backend's standards use the same leaflet; ACE has
+no standing dumbbell version. Up first, then down.
+
+| Phase | Pose |
+|---|---|
+| 0 | Dumbbells at shoulder height: upper arms out to the sides, elbows bent 90°, palms forward |
+| 0.5 | Arms straight overhead |
+
+Common mistake `lean_back` (rule `lean_back`): the torso (`spine`) leans back 30° at the top and is red.
+`motions.test.ts` checks the lean against the rule and that the correct version does not break `no_lockout`,
+`uneven_arms` or `drift_forward`.
 
 ## Changing the format
 

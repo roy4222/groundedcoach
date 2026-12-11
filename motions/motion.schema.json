@@ -61,7 +61,8 @@
               "enum": [
                 "supinated",
                 "neutral",
-                "pronated"
+                "pronated",
+                "goblet"
               ]
             }
           },
@@ -76,7 +77,7 @@
           "type": "null"
         }
       ],
-      "description": "What the figure holds and how; null = nothing."
+      "description": "What the figure holds and how; null = nothing. grip goblet = one upright dumbbell held at the chest with both hands."
     },
     "keyframes": {
       "$ref": "#/$defs/motion_keyframes"

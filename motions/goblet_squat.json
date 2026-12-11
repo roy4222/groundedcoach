@@ -1,0 +1,54 @@
+{
+  "$schema": "./motion.schema.json",
+  "id": "goblet_squat",
+  "name": { "en": "Goblet squat", "zh": "高腳杯深蹲" },
+  "source": {
+    "url": "https://www.acefitness.org/resources/everyone/exercise-library/362/goblet-squat/",
+    "read_at": "2026-12-11"
+  },
+  "loop_sec": 3,
+  "prop": { "kind": "dumbbell", "hands": "both", "grip": "goblet" },
+  "keyframes": [
+    {
+      "phase": 0,
+      "joints": {
+        "left_shoulder": [-20, -30, -20], "left_elbow": [-100, 0, 0],
+        "right_shoulder": [-20, 30, 20], "right_elbow": [-100, 0, 0]
+      }
+    },
+    {
+      "phase": 0.5,
+      "joints": {
+        "spine": [30, 0, 0],
+        "left_shoulder": [-20, -30, -20], "left_elbow": [-100, 0, 0],
+        "right_shoulder": [-20, 30, 20], "right_elbow": [-100, 0, 0],
+        "left_hip": [-100, 0, 0], "left_knee": [135, 0, 0], "left_ankle": [-35, 0, 0],
+        "right_hip": [-100, 0, 0], "right_knee": [135, 0, 0], "right_ankle": [-35, 0, 0]
+      }
+    }
+  ],
+  "errors": [
+    {
+      "id": "depth_shallow",
+      "rule_id": "depth_shallow",
+      "name": { "en": "Not deep enough", "zh": "蹲得不夠深" },
+      "highlight": ["left_hip", "right_hip"],
+      "overrides": [
+        {
+          "phase": 0,
+          "joints": {
+            "left_hip": [0, 0, 0], "left_knee": [0, 0, 0], "left_ankle": [0, 0, 0],
+            "right_hip": [0, 0, 0], "right_knee": [0, 0, 0], "right_ankle": [0, 0, 0]
+          }
+        },
+        {
+          "phase": 0.5,
+          "joints": {
+            "left_hip": [-55, 0, 0], "left_knee": [80, 0, 0], "left_ankle": [-25, 0, 0],
+            "right_hip": [-55, 0, 0], "right_knee": [80, 0, 0], "right_ankle": [-25, 0, 0]
+          }
+        }
+      ]
+    }
+  ]
+}

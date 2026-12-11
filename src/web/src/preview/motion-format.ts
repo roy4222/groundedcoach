@@ -68,10 +68,15 @@ export const motionSchema = z
       .strictObject({
         kind: z.literal('dumbbell'),
         hands: z.enum(['both', 'left', 'right']),
-        grip: z.enum(['supinated', 'neutral', 'pronated']),
+        // goblet（ROY-641）：雙手在胸前捧一個直立啞鈴（高腳杯深蹲），hands 要是 both。
+        grip: z.enum(['supinated', 'neutral', 'pronated', 'goblet']),
+      })
+      .refine((prop) => prop.grip !== 'goblet' || prop.hands === 'both', {
+        message: 'grip goblet holds one dumbbell with both hands: hands must be both',
+        path: ['hands'],
       })
       .nullable()
-      .describe('What the figure holds and how; null = nothing.'),
+      .describe('What the figure holds and how; null = nothing. grip goblet = one upright dumbbell held at the chest with both hands.'),
     keyframes,
     errors: z
       .array(motionError)
