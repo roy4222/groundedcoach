@@ -98,11 +98,8 @@ def test_new_exercise_is_just_a_folder(toy_dir):
     assert list_exercises() == ["toy_raise"]
     plugin = load_plugin("toy_raise")
     assert plugin.folder == toy_dir / "toy_raise" and plugin.rules.exercise == "toy_raise"
-    assert list_exercises(EXERCISES_DIR) == [
-        "bicep_curl",
-        "shoulder_press",
-        "squat",
-    ]  # 套件內的資料夾沒動
+    # 套件內的資料夾沒動
+    assert list_exercises(EXERCISES_DIR) == ["bicep_curl", "shoulder_press", "squat"]
 
     rules = load_exercise("toy_raise", toy_dir)
     counter = RepCounter(rules)

@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import math
 from statistics import median
+from typing import Any
 
 from groundedcoach.counting.features import SIDES
 from groundedcoach.counting.rep_table import max_of, min_of, series, vals
@@ -41,8 +42,19 @@ def _lean_deg(top, bottom) -> float:
     return math.degrees(math.atan2(float(top[0] - bottom[0]), float(bottom[1] - top[1])))
 
 
-def frame_features(kp, px, h) -> dict:
-    f: dict = {}
+def _trunk(px, h):
+    """肩、髖用同一組側邊：四點都看得到用兩側中點，否則用肩、髖都看得到的那一側（同引擎的
+    trunk_tilt）。只看得到一側的髖卻拿兩側肩中點比，斜側面會多出十度上下的假傾斜。"""
+    if h.visible(["left_shoulder", "right_shoulder", "left_hip", "right_hip"]):
+        return h.point("shoulder"), h.point("hip")
+    for s in SIDES:
+        if h.visible([f"{s}_shoulder", f"{s}_hip"]):
+            return px[KP[f"{s}_shoulder"]], px[KP[f"{s}_hip"]]
+    return None, None
+
+
+def frame_features(kp, px, h) -> dict[str, Any]:
+    f: dict[str, Any] = {}
     tl = h.torso_norm
     for s in SIDES:
         f[f"elbow_angle_{s}"] = h.angle(f"{s}_shoulder", f"{s}_elbow", f"{s}_wrist")
@@ -55,7 +67,7 @@ def frame_features(kp, px, h) -> dict:
         if tl and h.visible(["left_wrist", "right_wrist"])
         else None
     )
-    sh, hp = h.point("shoulder"), h.point("hip")
+    sh, hp = _trunk(px, h)
     f["trunk_lean"] = _lean_deg(sh, hp) if sh is not None and hp is not None else None
     ear = h.point("ear")
     f["nose_dx"] = (
@@ -77,7 +89,7 @@ def _facing(window) -> int | None:
     return 1 if m > 0 else -1
 
 
-def _top_frames(window, side: str) -> list[dict]:
+def _top_frames(window, side: str) -> list[dict[str, Any]]:
     """推到頂那段：手腕高度離這一下最高點不到 TOP_BAND 的幀。
 
     不用肘角找：側面拍時手肘一高過肩膀，2D 肘角就接近 180 度，推到一半也算進來。
@@ -90,9 +102,9 @@ def _top_frames(window, side: str) -> list[dict]:
     return [f for f in seen if f[key] >= peak - TOP_BAND]
 
 
-def rep_features(window, side: str, rules: ExerciseRules) -> dict:
+def rep_features(window, side: str, rules: ExerciseRules) -> dict[str, Any]:
     w, s = window, side
-    r: dict = {}
+    r: dict[str, Any] = {}
     r["min_elbow"] = min_of(vals(w, f"elbow_angle_{s}"))
     r["max_elbow"] = max_of(vals(w, f"elbow_angle_{s}"))
     r["wrist_level_diff"] = series(w, "wrist_level_diff")

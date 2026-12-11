@@ -100,7 +100,11 @@ def press_pose(
     drift: float = 0.0,
     elbows_fwd: float = 30.0,
 ) -> np.ndarray:
-    """(17, 3) 的 (y, x, score)。view：front、side_right（人面向畫面右邊）、side_left。"""
+    """(17, 3) 的 (y, x, score)。
+
+    view：front；side_right（鏡頭在人的右手邊，人面向畫面右邊）、side_left；
+    34（鏡頭在人的右前方 45 度，人斜向畫面右邊）。
+    """
     pts = {k: np.array(v, dtype=float) for k, v in BODY.items()}
     for s, sigma, p in (("left", 1.0, p_left), ("right", -1.0, p_right)):
         u, f = _arm(sigma, p, top_elbow, elbows_fwd, drift)
@@ -110,11 +114,21 @@ def press_pose(
         if k.split("_")[-1] in UPPER_BODY:
             pts[k] = HIP_C + _rot_x(pts[k] - HIP_C, -lean)
     kp = np.zeros((17, 3), dtype=np.float32)
-    far = {"side_right": "right", "side_left": "left"}.get(view)  # 側面拍時遠側的手被擋住
+    # 側面拍時遠側的手被身體擋住
+    hidden = {
+        "side_right": ("left_elbow", "left_wrist"),
+        "side_left": ("right_elbow", "right_wrist"),
+    }
+    hidden = hidden.get(view, ())
     for k, (x3, y3, z3) in pts.items():
-        horiz = {"front": x3, "side_right": z3, "side_left": -z3}[view]
+        horiz = {
+            "front": x3,
+            "side_right": z3,
+            "side_left": -z3,
+            "34": (x3 + z3) / math.sqrt(2),
+        }[view]
         x_px, y_px = W / 2 + horiz * SCALE, FOOT_Y - y3 * SCALE
-        score = 0.15 if far and k in (f"{far}_elbow", f"{far}_wrist") else 0.9
+        score = 0.15 if k in hidden else 0.9
         kp[KP[k]] = (y_px / H, x_px / W, score)
     return kp
 
@@ -204,8 +218,9 @@ def test_questions_pass_the_d4_check_and_follow_the_judge_shape():
     judged = [q for q in std.questions if q.maps_to_rule is not None]
     assert [q.maps_to_rule for q in judged] == RULE_IDS
     for q in judged:  # 題目問的角度和規則一樣；出處也和規則一樣
-        assert set(q.applicable_views) == set(rules[q.maps_to_rule].applicable_views)
-        assert q.source == rules[q.maps_to_rule].source
+        rule = rules[str(q.maps_to_rule)]
+        assert set(q.applicable_views) == set(rule.applicable_views)
+        assert q.source == rule.source
 
 
 def test_required_joints_are_keypoints():
@@ -214,14 +229,17 @@ def test_required_joints_are_keypoints():
 
 
 def test_rule_messages_avoid_unobservable_keywords():
-    """unobservable 有 lower_back_rounding（看不到腰椎）；規則自己的說法不能踩到 Verifier 的關鍵字。"""
-    from groundedcoach.verifier.rules_verifier import _hits, _keywords
+    """unobservable 有 lower_back_rounding（看不到腰椎）；規則自己的說法不能被 Verifier C2 擋掉。"""
+    from groundedcoach.verifier.checks import CheckContext
+    from groundedcoach.verifier.checks.c2_unobservable import run as c2
 
     rules = load_exercise(EX, EXERCISES_DIR)
+    ctx = CheckContext(session={}, rules=rules)
     for fc in rules.form_checks:
         for text in fc["message"].values():
-            hit = [kw for code in rules.unobservable for kw in _keywords(code) if _hits(text, kw)]
-            assert hit == [], (fc["id"], text, hit)
+            assert c2({"type": "form", "rule_id": fc["id"], "text": text}, ctx) is None, text
+    said = {"type": "form", "rule_id": "lean_back", "text": "你的下背拱起來了"}
+    assert c2(said, ctx) is not None  # 對照：講到看不到的腰椎會被擋
 
 
 CATALOG_KEYS = {
@@ -261,12 +279,12 @@ def test_synthetic_model_angles():
     assert rows[0].max_elbow == pytest.approx(153.8, abs=1.0)
 
 
-@pytest.mark.parametrize("view", ["front", "side_right", "side_left"])
+@pytest.mark.parametrize("view", ["front", "side_right", "side_left", "34"])
 def test_good_press_counts_five_without_flags(view):
     events, rows = analyze(press_set(view=view))
     assert [r.counted for r in rows] == [True] * 5
     assert all(r.flags == [] for r in rows), [r.flags for r in rows]
-    want = "front" if view == "front" else "side"
+    want = {"front": "front", "34": "34"}.get(view, "side")
     assert {r.view for r in rows} == {want}
     for ev in events:  # 每一下都是完整的「推上去再放回來」
         assert 1.0 <= ev.t_end - ev.t_start <= 3.0
@@ -319,6 +337,20 @@ def test_drift_forward_from_the_side(view):
     assert all(rep_feats(ev)["drift_forward_deg"] > 25 for ev in events)
     events, _ = analyze(press_set(view=view))
     assert all(abs(rep_feats(ev)["drift_forward_deg"]) < 5 for ev in events)
+
+
+def test_trunk_lean_uses_one_side_when_a_hip_is_hidden():
+    """斜側面、一側的髖看不到：肩和髖要用同一側比。
+
+    混用兩側肩中點和單側的髖，站直也會算出約 12 度後仰；同一側只差肩比髖寬的那幾度。
+    """
+    kp = press_pose(0.0, 0.0, view="34")
+    kp[KP["right_hip"], 2] = 0.1
+    f = frame_features(
+        FramePose(0, 0.0, kp, frame_w=W, frame_h=H), EX, 0.3, exercises_dir=EXERCISES_DIR
+    )
+    assert f["nose_dx"] > 0.08  # 斜側面還分得出面向右邊
+    assert f["trunk_lean"] is not None and abs(f["trunk_lean"]) < 5
 
 
 def test_front_view_has_no_facing_so_no_lean_or_drift_numbers():
