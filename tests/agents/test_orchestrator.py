@@ -291,8 +291,10 @@ def test_non_station_files_are_ignored(stations_dir, write_station):
 
 
 def test_default_stations_dir_loads():
-    # 這張票不放真的站；預設資料夾目前是空的，載入不會壞
-    assert load_stations() == []
+    # 真的站由各自的票加（第一個是 62 逐下檢查清單）；預設資料夾的站都載得起來，
+    # 段號都在 stations/__init__.py 的分配裡
+    allotted = {5, 10, 30, 40, 45, 50, 60, 62, 65, 70, 80}
+    assert {s.stage for s in load_stations()} <= allotted
 
 
 @pytest.mark.parametrize(

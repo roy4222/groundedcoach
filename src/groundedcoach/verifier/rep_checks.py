@@ -1,6 +1,13 @@
 """D6b5 逐下檢查清單（ROY-690）：報告的 reps[]，每一下 × 每條規則一列（合約 report.ts 的 CheckRow）。
 
-- rule：那一下的 rule_checks（D2d）；那一下沒有這條規則的 rule_checks 時，照 flags 與視角補。
+- rule：那一下的 rule_checks（D2d）照抄；沒有這條規則的 rule_checks 時（D2d 之前的 session），
+  值取那一下的欄位。有沒有旗標以裁定表讀到的為準，和 cross_check 同一個來源。
+- model：同一下、對到這條規則的題目的 judge_result（ROY-606）；模型沒有結果時是 null。
+  probability 是「是」那個答案的模型回傳選項機率（noul 題就是 probabilities["true"]），
+  不是校準過的機率，也不用 confidence 欄。
+- cross_check：呼叫 D6b4 的裁定表（verifier/arbitration.py 的 cross_check），這裡不另寫裁定。
+- outcome：裁定不能說 → undecidable；能說時規則有旗標 → fix，沒旗標 → ok。
+- 每下的 status：見 rep_status。
 - 只算計入的下（counted），照第幾下排；每下的列照規則檔的順序。
 """
 
@@ -11,6 +18,8 @@ from typing import Any
 
 from groundedcoach.counting.rules import ExerciseRules
 from groundedcoach.errors import GCError
+from groundedcoach.verifier import arbitration
+from groundedcoach.verifier.settings import XCheckSettings, load_xcheck_settings
 
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -22,14 +31,28 @@ def build_rep_checks(
     *,
     questions: Any = None,
 ) -> list[dict]:
-    """回合約的 reps[]：每一下 {rep, status, n_issues, checks}。"""
-    _, form_checks = normalize_rules(rules)
+    """回合約的 reps[]：每一下 {rep, status, n_issues, checks}。
+
+    rules：ExerciseRules、rules.json 的內容，或 standards 的 rules 文件。
+    judge_results：judge_result 清單、以第幾下為鍵的表（D1f 的 ctx.data），或 {"results": [...]}。
+    questions：題目檔（D4 的 questions.json 或 gc://standards/questions/{exercise}）；
+    沒給時裁定表自己讀動作資料夾的 questions.json，題目原文用題號代替。
+    """
+    rules_obj, form_checks = normalize_rules(rules)
+    results = judge_rows(judge_results)
+    payload: Any = results if questions is None else {"results": results, "questions": questions}
+    texts = _question_texts(questions)
+    settings = load_xcheck_settings()
     keyframes = _keyframes_by_rep(session)
     units = _metric_units(session)
     out = []
     for row in _counted_reps(session):
         rep = row["rep"]
-        checks = [_check_row(rep, row, fc, keyframes.get(rep, []), units) for fc in form_checks]
+        checks = []
+        for fc in form_checks:
+            cc = arbitration.cross_check(rep, fc, session, rules_obj, payload, settings)
+            model = _model_part(rep, cc, results, texts, settings)
+            checks.append(_check_row(rep, row, fc, cc, model, keyframes.get(rep, []), units))
         out.append(
             {
                 "rep": rep,
@@ -42,26 +65,45 @@ def build_rep_checks(
 
 
 def rep_status(checks: list[dict]) -> str:
+    """一下的色塊：有 fix 就 fix；否則有「規則量得到、卻判不了」的列（對不上、模型沒把握、
+    模型看不到）就 undecidable；否則 ok。
+
+    規則本身量不到的列（rule.flagged 是 null，例：側拍看不到手肘外開）不讓整下變灰：
+    不然側拍的每一下都是灰的。合約範例 all_verified.json 第 1 下就是這樣。
+    """
     if any(c["outcome"] == "fix" for c in checks):
         return "fix"
-    if any(c["outcome"] == "undecidable" for c in checks):
+    if any(c["outcome"] == "undecidable" and c["rule"]["flagged"] is not None for c in checks):
         return "undecidable"
     return "ok"
 
 
-def _check_row(rep: int, row: dict, fc: dict, keyframes: list[str], units: dict) -> dict:
-    rc = _rule_check(row, fc)
-    rule = _rule_part(row, fc, rc, units)
-    flagged = rule["flagged"]
-    outcome = "undecidable" if flagged is None else "fix" if flagged else "ok"
+def _check_row(
+    rep: int,
+    row: dict,
+    fc: dict,
+    cc: Any,
+    model: dict | None,
+    keyframes: list[str],
+    units: dict[str, str],
+) -> dict:
+    rule = _rule_part(row, fc, cc.rule.state, units)
+    if not cc.can_say or rule["flagged"] is None:
+        outcome = "undecidable"
+    else:
+        outcome = "fix" if rule["flagged"] else "ok"
     return {
         "check_id": f"r{rep}:{fc['id']}",
         "rep": rep,
         "rule_id": fc["id"],
         "label": _label(fc),
         "rule": rule,
-        "model": None,
-        "cross_check": {"status": "no_model_result", "reason_code": None, "can_say": True},
+        "model": model,
+        "cross_check": {
+            "status": cc.status,
+            "reason_code": cc.reason_code,
+            "can_say": cc.can_say,
+        },
         "outcome": outcome,
         "source": _source(fc),
         "keyframes": list(keyframes),
@@ -85,30 +127,129 @@ def _num(x: Any) -> float | None:
     return x if isinstance(x, int | float) and not isinstance(x, bool) else None
 
 
-def _rule_part(row: dict, fc: dict, rc: dict | None, units: dict[str, str]) -> dict:
+def _rule_part(row: dict, fc: dict, state: str, units: dict[str, str]) -> dict:
+    """state 是裁定表讀到的規則狀態：flagged／not_flagged／not_applicable。"""
+    rc = _rule_check(row, fc)
+    flagged = {"flagged": True, "not_flagged": False}.get(state)
     if rc is not None:
-        status = rc.get("status")
-        flagged = {"flagged": True, "ok": False}.get(status)
         feature = rc.get("feature") or fc["feature"]
-        value = _num(rc.get("value"))
-        null_reason = rc.get("reason") if flagged is None else None
-        op, threshold = rc.get("op") or fc["op"], rc.get("threshold", fc["value"])
-    else:  # 沒有 rule_checks（D2d 之前的 session）：看 flags 與規則要的視角
-        feature, op, threshold = fc["feature"], fc["op"], fc["value"]
-        views = fc.get("required_view") or []
-        visible = not views or row.get("view") in views
-        flagged = (fc["id"] in (row.get("flags") or [])) if visible else None
-        value = _num(row.get(feature)) if visible else None
-        null_reason = None if visible else "view_not_supported"
+        op, threshold, value = rc.get("op") or fc["op"], rc.get("threshold"), _num(rc.get("value"))
+        null_reason = rc.get("reason")
+    else:
+        feature, op, threshold = fc["feature"], fc["op"], None
+        value = _num(row.get(feature)) if flagged is not None else None
+        null_reason = "view_not_supported"
     return {
         "feature": feature,
         "op": op,
-        "threshold": threshold,
+        "threshold": threshold if _num(threshold) is not None else fc["value"],
         "value": value,
         "unit": _unit(fc, feature, units),
         "value_status": fc.get("value_status"),
         "flagged": flagged,
         "null_reason": null_reason if flagged is None else None,
+    }
+
+
+# ---- 模型一方 -----------------------------------------------------------------------------
+
+
+def judge_rows(judge_results: Any) -> list[dict]:
+    """judge_results → judge_result 清單。外層帶的 provider、model 補進每一筆（每筆自己有就用自己的）。"""
+    if isinstance(judge_results, list | tuple):
+        return [r for r in judge_results if isinstance(r, dict)]
+    if not isinstance(judge_results, dict):
+        return []
+    if "question_id" in judge_results:
+        return [judge_results]
+    if "results" in judge_results:
+        rows = []
+        for r in judge_rows(judge_results["results"]):
+            merged = dict(r)
+            for k in ("provider", "model"):
+                if not merged.get(k) and isinstance(judge_results.get(k), str):
+                    merged[k] = judge_results[k]
+            rows.append(merged)
+        return rows
+    rows = []
+    for key, value in judge_results.items():  # D1f：以第幾下為鍵（JSON 來的鍵是字串）
+        rep = int(key) if isinstance(key, str) and key.isdigit() else key
+        rows += [r if "rep" in r else {**r, "rep": rep} for r in judge_rows(value)]
+    return rows
+
+
+def _question_texts(questions: Any) -> dict[str, str]:
+    items = questions.get("questions") if isinstance(questions, dict) else questions
+    out: dict[str, str] = {}
+    for q in items if isinstance(items, list) else []:
+        if not isinstance(q, dict):
+            continue
+        qid = q.get("question_id", q.get("id"))
+        text = next(
+            (q[k] for k in ("question_text", "instructions", "text") if isinstance(q.get(k), str)),
+            None,
+        )
+        if isinstance(qid, str) and text and text.strip():
+            out[qid] = text
+    return out
+
+
+def _prob(x: Any) -> float | None:
+    p = _num(x)
+    return p if p is not None and 0.0 <= p <= 1.0 else None
+
+
+def _yes_probability(probs: dict | None) -> float | None:
+    """「是」那個答案的機率：noul 題是 probabilities["true"]；其他題把裁定表當成「有」的選項加起來。"""
+    if not probs:
+        return None
+    if "true" in probs:
+        return _prob(probs["true"])
+    stance = arbitration.load_table()["choice_stance"]["map"]
+    yes = [_prob(p) for k, p in probs.items() if stance.get(str(k).lower()) == "yes"]
+    if not yes or None in yes:
+        return None
+    return round(sum(p for p in yes if p is not None), 6)
+
+
+def _name(x: Any) -> str:
+    return x if isinstance(x, str) and x.strip() else "unknown"
+
+
+def _model_part(
+    rep: int, cc: Any, results: list[dict], texts: dict[str, str], settings: XCheckSettings
+) -> dict | None:
+    """模型沒有結果（裁定表的 no_result）時是 null；合約：cross_check 是 no_model_result 時 model 填 null。"""
+    if cc.model.state == "no_result" or cc.status == "no_model_result":
+        return None
+    qid = cc.model.question_id
+    r = next((x for x in results if x.get("rep") == rep and x.get("question_id") == qid), None)
+    if r is None:
+        return None
+    probs = r.get("probabilities") if isinstance(r.get("probabilities"), dict) else None
+    p_yes = _yes_probability(probs)
+    judgeable = cc.model.state != "cannot_see" and r.get("judgeable") is not False
+    if not judgeable:
+        verdict = "not_visible"
+    elif p_yes is None:
+        verdict = None
+    else:  # 和合約的檢查同一個算法：≥ 高門檻 yes、≤ 低門檻 no、中間 uncertain
+        verdict = (
+            "yes" if p_yes >= settings.high else "no" if p_yes <= settings.low else "uncertain"
+        )
+    return {
+        "provider": _name(r.get("provider")),
+        "model": _name(r.get("model")),
+        "question_id": qid,
+        "question_text": texts.get(qid, qid),
+        "choice": r.get("choice"),
+        "probabilities": probs,
+        "probability": p_yes,
+        "threshold_yes": settings.high,
+        "threshold_no": settings.low,
+        "verdict": verdict,
+        "judgeable": judgeable,
+        "used_frames": [f for f in r.get("used_frames") or [] if isinstance(f, str)],
     }
 
 
@@ -131,7 +272,11 @@ def _source(fc: dict) -> dict | None:
     if not (isinstance(url, str) and url and isinstance(accessed, str) and _DATE.match(accessed)):
         return None
     title = fc.get("source_title")
-    return {"title": title if isinstance(title, str) and title else url, "url": url, "accessed": accessed}
+    return {
+        "title": title if isinstance(title, str) and title else url,
+        "url": url,
+        "accessed": accessed,
+    }
 
 
 _UNITS = ("deg", "sec", "deg_per_sec", "pct", "pct_of_first_rep", "torso_len", "count", "ratio")
@@ -147,7 +292,12 @@ def _unit(fc: dict, feature: str, metric_units: dict[str, str]) -> str:
         return "deg_per_sec" if "deg" in parts else "sec"
     if "velocity" in parts:
         return "deg_per_sec"
-    for key, unit in (("norm", "torso_len"), ("ratio", "ratio"), ("pct", "pct"), ("count", "count")):
+    for key, unit in (
+        ("norm", "torso_len"),
+        ("ratio", "ratio"),
+        ("pct", "pct"),
+        ("count", "count"),
+    ):
         if key in parts:
             return unit
     if parts & {"deg", "angle", "knee", "elbow", "tilt"}:
@@ -169,8 +319,8 @@ def _counted_reps(session: dict) -> list[dict]:
 def _keyframes_by_rep(session: dict) -> dict[int, list[str]]:
     out: dict[int, list[str]] = {}
     for k in session.get("keyframes") or []:
-        if isinstance(k, dict) and isinstance(k.get("id"), str):
-            out.setdefault(k.get("rep"), []).append(k["id"])
+        if isinstance(k, dict) and isinstance(k.get("id"), str) and isinstance(k.get("rep"), int):
+            out.setdefault(k["rep"], []).append(k["id"])
     return out
 
 
@@ -184,9 +334,9 @@ def _metric_units(session: dict) -> dict[str, str]:
 
 def _from_standards(r: dict) -> dict:
     """standards 的 rules 文件（gc://standards/rules/{exercise}）一條 → rules.json 的 form_check。"""
-    extra = r.get("extra") if isinstance(r.get("extra"), dict) else {}
+    extra = r.get("extra")
     return {
-        **extra,
+        **(extra if isinstance(extra, dict) else {}),
         "id": r["rule_id"],
         "feature": r["feature"],
         "op": r["op"],

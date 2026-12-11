@@ -108,7 +108,9 @@ def _three_reps() -> dict:
     _rule_check(s, 2, "trunk_swing").update(status="flagged", value=12.2, triggered_by="primary")
     rep3 = s["reps"][2]
     rep3["flags"] = ["upper_arm_swing"]
-    _rule_check(s, 3, "upper_arm_swing").update(status="flagged", value=38.5, triggered_by="primary")
+    _rule_check(s, 3, "upper_arm_swing").update(
+        status="flagged", value=38.5, triggered_by="primary"
+    )
     return s
 
 
@@ -178,6 +180,20 @@ def test_rule_flagged_but_model_says_no_is_undecidable_not_fix():
     assert (row["model"]["probability"], row["model"]["verdict"]) == (0.08, "no")
 
 
+def test_the_1210_session_itself_without_rule_checks(rules):
+    """12/10 的手寫最小資料（期中格式，沒有 rule_checks）：每下 flags 都有身體晃動，模型看第 2 下說沒晃。"""
+    session = _read(REPO / "tests" / "fixtures" / "verifier" / "real_1210" / "session.json")
+    judges = {2: [_judge(2, "q_trunk_swing", 0.08)]}
+    reps = build_rep_checks(session, rules, judges, questions=QUESTIONS)
+    row = _row(reps, "r2:trunk_swing")
+    assert (row["rule"]["flagged"], row["rule"]["value"]) == (True, 6.8)  # 照 flags 與那一下的欄位
+    assert (row["cross_check"]["status"], row["outcome"]) == ("disagree", "undecidable")
+    others = [_row(reps, f"r{r}:trunk_swing") for r in (1, 3, 4, 5, 6)]
+    assert {(c["cross_check"]["status"], c["outcome"]) for c in others} == {
+        ("no_model_result", "fix")
+    }
+
+
 # ---- 驗收 3：看不到的不亂判 -------------------------------------------------------------
 
 
@@ -206,7 +222,9 @@ def test_every_sentence_check_id_points_at_a_row(example, rules):
     report = _read(example)
     reps = build_rep_checks(_read(SESSION_EXAMPLE), rules, [], questions=QUESTIONS)
     ids = {c["check_id"] for r in reps for c in r["checks"]}
-    cited = [i for key in ("claims", "removed", "omitted") for s in report[key] for i in s["check_ids"]]
+    cited = [
+        i for key in ("claims", "removed", "omitted") for s in report[key] for i in s["check_ids"]
+    ]
     assert cited, "範例報告至少要有一句引用檢查列"
     assert [i for i in cited if i not in ids] == []
 
