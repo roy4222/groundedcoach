@@ -38,7 +38,7 @@ async function loadRestSeconds(exercise: string | null): Promise<number> {
 
 /** 倒數開始前先問休息建議（有 session 才問）；問不到用目錄的預設秒數。面板顯示理由或「預設值」。 */
 const secondsFor = (sessionId: string | null, exercise: string | null) =>
-  planSeconds(sessionId, () => loadRestSeconds(exercise))
+  planSeconds(sessionId, () => loadRestSeconds(exercise), FALLBACK_REST_SEC)
 
 /** 報告頁用網址上的 session；分析中頁用該工作結束時記下的 session；其他（剛錄完）沒有。 */
 function sessionIdAt(pathname: string): string | null {
