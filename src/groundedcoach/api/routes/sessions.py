@@ -13,15 +13,21 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from groundedcoach.api.app import error_response
-from groundedcoach.api.media_urls import iso_utc, signer_for, video_path
+from groundedcoach.api.media_urls import iso_utc, purge_deadline, signer_for, video_path
 
 
 def with_media(sid: str, session: dict, store, signer) -> dict:
-    """session 的 media 換成這次簽的網址；沒有影片就照存檔原樣（通常兩欄 null）。"""
+    """session 的 media 換成這次簽的網址；沒有影片就照存檔原樣（通常兩欄 null）。
+
+    expires_at＝這個網址幾點不能用：簽名到期，或影片照保存期限被清掉，取早的那個。
+    """
     video = video_path(store, sid)
     if video is None:
         return session
     exp = signer.expiry()
+    deadline = purge_deadline(video)
+    if deadline is not None and int(signer.clock()) < deadline < exp:
+        exp = deadline
     media = dict(session.get("media") or {})
     media["video_url"] = signer.sign(f"/api/sessions/{sid}/video", exp)
     media["expires_at"] = iso_utc(exp)

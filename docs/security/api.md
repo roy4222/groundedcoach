@@ -90,6 +90,8 @@ access log → forwarded request outside /api/ → 404 → CORS (preflight answe
 `GET /api/sessions/{id}` (needs the code) fills `media.video_url` with
 `/api/sessions/{id}/video?exp=<unix seconds>&sig=<hex>` and `media.expires_at` with the
 same time, when the session has an uploaded video; otherwise both stay `null`.
+`exp` is the earlier of "signature lifetime from now" and "when the D7a3 cleanup deletes
+the file", so `expires_at` is when that URL stops working.
 Code: `src/groundedcoach/api/media_urls.py`, `routes/video.py`.
 
 - `sig` is HMAC-SHA256 over the path and `exp`. A URL opens only that one video
@@ -101,7 +103,9 @@ Code: `src/groundedcoach/api/media_urls.py`, `routes/video.py`.
   be used to guess the code offline.
 - Lifetime: `GC_MEDIA_URL_TTL_SEC` (default 3600, max 86400; `env.d/D8b1.env`). The
   file itself is deleted on the D7a3 schedule (`GC_RETENTION_HOURS`); after that the
-  endpoint returns 404.
+  endpoint returns 410 `media_expired` (404 `not_found` when the session never had an
+  uploaded video). A page left open past `expires_at` has to reload the session to get
+  a new URL.
 - The video endpoint serves `uploads/<job_id>/normalized.mp4` (D7a2) when present,
   else the original upload, supports `Range` (206, needed by iPhone Safari) and sends
   `Cache-Control: no-store`.
