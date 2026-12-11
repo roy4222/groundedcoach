@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "policy.schema.json",
+  "$comment": "由 contracts/src 產生，不要手改；改 src 後跑 npm --prefix contracts run export",
+  "$ref": "#/$defs/Policy",
+  "$defs": {
+    "Policy": {
+      "type": "object",
+      "properties": {
+        "user_id": {
+          "type": "string",
+          "maxLength": 2000,
+          "allOf": [
+            {
+              "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+            },
+            {
+              "pattern": "^[a-z0-9_-]{3,64}$"
+            }
+          ]
+        },
+        "exercise": {
+          "type": "string",
+          "maxLength": 2000,
+          "allOf": [
+            {
+              "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+            },
+            {
+              "pattern": "^[a-z][a-z0-9_]*$"
+            }
+          ]
+        },
+        "level": {
+          "type": "string",
+          "enum": [
+            "beginner",
+            "intermediate",
+            "advanced"
+          ]
+        },
+        "max_to_fix": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3
+        },
+        "tone": {
+          "type": "string",
+          "enum": [
+            "plain",
+            "standard",
+            "technical"
+          ]
+        },
+        "report_min_severity": {
+          "type": "string",
+          "enum": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "escalate_joints": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "nose",
+              "eye",
+              "ear",
+              "shoulder",
+              "elbow",
+              "wrist",
+              "hip",
+              "knee",
+              "ankle"
+            ]
+          }
+        },
+        "cautions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+              },
+              "basis": {
+                "type": "string",
+                "maxLength": 2000,
+                "allOf": [
+                  {
+                    "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                  },
+                  {
+                    "pattern": "^(?:default|(?:injury|level|frequency):[a-z0-9_]+)$"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "text",
+              "basis"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "rest_multiplier": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 2
+        },
+        "fallback": {
+          "type": "boolean"
+        },
+        "value_status": {
+          "type": "string",
+          "enum": [
+            "source",
+            "proposed",
+            "calibrated"
+          ]
+        }
+      },
+      "required": [
+        "user_id",
+        "exercise",
+        "level",
+        "max_to_fix",
+        "tone",
+        "report_min_severity",
+        "escalate_joints",
+        "cautions",
+        "rest_multiplier",
+        "fallback",
+        "value_status"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
