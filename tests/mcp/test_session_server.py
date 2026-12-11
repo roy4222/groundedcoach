@@ -254,18 +254,27 @@ def test_session_file_owner_wins(dirs):
 def test_resave_replaces_report_without_a_second_index_row(dirs):
     v1 = sample_report("demo_novice", "s1")
     v2 = {**v1, "summary": "second version"}
-    _calls(
+    (first,) = _calls(
         build_main(),
         ("session_save_report", {"user_id": "demo_novice", "session_id": "s1", "report": v1}),
-        ("session_save_report", {"user_id": "demo_novice", "session_id": "s1", "report": v2}),
     )
-    got, listed = _calls(
+    assert not first.is_error
+    owner_file = dirs.data / "session_owners" / "s1.json"
+    earlier = "2026-12-01T08:00:00+00:00"  # 假裝第一次是更早存的
+    owner_file.write_text(
+        json.dumps({**json.loads(owner_file.read_text(encoding="utf-8")), "claimed_at": earlier}),
+        encoding="utf-8",
+    )
+    _, got, listed = _calls(
         build_main(),
+        ("session_save_report", {"user_id": "demo_novice", "session_id": "s1", "report": v2}),
         ("session_get_report", {"session_id": "s1"}),
         ("session_list", {"user_id": "demo_novice"}),
     )
     assert _json(got)["summary"] == "second version"
-    assert [r["session_id"] for r in _json(listed)["sessions"]] == ["s1"]
+    rows = _json(listed)["sessions"]
+    assert [r["session_id"] for r in rows] == ["s1"]
+    assert rows[0]["created_at"] == earlier  # 沒有 session 檔：用第一次存的時間，重存不跳到最新
 
 
 def _session_file(runs: Path, sid: str, created_at: str, exercise: str = "bicep_curl") -> None:

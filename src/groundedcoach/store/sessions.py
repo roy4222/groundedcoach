@@ -147,14 +147,16 @@ class SessionStore:
                 raise GCError(f"session {session_id} 屬於別的使用者，不能存在 {user_id} 底下")
             return row if isinstance(row, dict) else {"user_id": user_id, "claimed_at": now_iso()}
 
-        self._owners.update(session_id, claim)
+        owner = self._owners.update(session_id, claim)
         self._user(user_id, "reports").write(session_id, report)
-        self._user(user_id).append_index(
-            INDEX_KEY, self._index_row(session_id, report, session), unique_by="session_id"
-        )
+        row = self._index_row(session_id, report, session, first_saved=owner["claimed_at"])
+        self._user(user_id).append_index(INDEX_KEY, row, unique_by="session_id")
         return report
 
-    def _index_row(self, session_id: str, report: dict, session: dict | None) -> dict:
+    def _index_row(
+        self, session_id: str, report: dict, session: dict | None, *, first_saved: str
+    ) -> dict:
+        """created_at 取 session 的；沒有 session 檔就用第一次存報告的時間（重存不會跳到最新）。"""
         session = session or {}
         raw_summary = session.get("summary")
         summary: dict = raw_summary if isinstance(raw_summary, dict) else {}
@@ -165,7 +167,7 @@ class SessionStore:
         created_at = session.get("created_at")
         return {
             "session_id": session_id,
-            "created_at": created_at if isinstance(created_at, str) else now_iso(),
+            "created_at": created_at if isinstance(created_at, str) else first_saved,
             "exercise": report.get("exercise") or session.get("exercise"),
             "reps_counted": reps_counted,
             "top_errors": _top_errors(report),
