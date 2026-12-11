@@ -1,10 +1,11 @@
 """進度事件（D1d）：一則一個 dict，欄位和合約 C1 的 ProgressEvent 是同一組。
 
-每則都有全部 13 個鍵，不適用的填 None（合約慣例「不省略 key」）：
+每則都有全部 14 個鍵，不適用的填 None（合約慣例「不省略 key」）：
   seq（從 1 連續遞增）、ts（UTC ISO 8601，到毫秒，Z 結尾）、job_id、step_id、step_name、
   phase（start｜progress｜end｜mcp_call）、state（running｜done｜failed｜timeout｜skipped）、
   ms（只有 end 與 mcp_call 有）、progress（{current, total}）、error（{code, message}）、
-  kind／name／ok（只有 mcp_call 有；kind 是 tool｜resource｜prompt）。
+  kind／name／ok（只有 mcp_call 有；kind 是 tool｜resource｜prompt）、
+  stub（只有 mcp_call 有：MCP 回應的 meta 標了 stub＝true，沒標＝false；其他 phase 是 None）。
 事件不放參數值、不放影像：這裡沒有任何收參數的欄位。
 emit() 也照合約的跨欄位規則檢查（state 是 failed／timeout 才有 error、mcp_call 的 state 跟 ok 一致、
 start／progress 是 running、progress 是 current ≤ total 的非負整數…），不合就丟 ValueError、不佔 seq。
@@ -41,6 +42,7 @@ EVENT_KEYS: tuple[str, ...] = (
     "kind",
     "name",
     "ok",
+    "stub",
 )
 PHASES: tuple[str, ...] = ("start", "progress", "end", "mcp_call")
 STATES: tuple[str, ...] = ("running", "done", "failed", "timeout", "skipped")
@@ -119,6 +121,7 @@ class EventLog:
         kind: Kind | None = None,
         name: str | None = None,
         ok: bool | None = None,
+        stub: bool | None = None,
     ) -> dict[str, Any]:
         if phase not in PHASES:
             raise ValueError(f"phase 不合法：{phase!r}")
@@ -134,6 +137,12 @@ class EventLog:
             raise ValueError("mcp_call 事件要有 kind（tool｜resource｜prompt）、name、ok")
         if not is_call and (kind is not None or name is not None or ok is not None):
             raise ValueError("kind／name／ok 只放在 mcp_call 事件")
+        if is_call:
+            stub = False if stub is None else stub  # 回應沒標 stub＝真的（合約：預設 false）
+            if not isinstance(stub, bool):
+                raise ValueError(f"mcp_call 事件的 stub 要是布林，收到 {stub!r}")
+        elif stub is not None:
+            raise ValueError("stub 只放在 mcp_call 事件")
         # 以下照合約 C1 ProgressEvent 的跨欄位規則（contracts/src/job.ts）
         if phase in ("start", "progress") and state != "running":
             raise ValueError(f"{phase} 事件的 state 要是 running")
@@ -169,6 +178,7 @@ class EventLog:
             "kind": kind,
             "name": name,
             "ok": ok,
+            "stub": stub,
         }
         self.events.append(event)
         for listener in list(self._listeners):

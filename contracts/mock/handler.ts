@@ -241,7 +241,7 @@ async function jobEvents(ctx: Ctx, jobId: string, t0: number, failed: boolean, a
   const failIdx = failed ? tl.failAt : -1;
   const ev: any[] = [];
   const push = (at: number, e: Record<string, unknown>) =>
-    ev.push({ at, seq: ev.length + 1, ts: iso(t0 + at), job_id: jobId, ms: null, progress: null, error: null, kind: null, name: null, ok: null, ...e });
+    ev.push({ at, seq: ev.length + 1, ts: iso(t0 + at), job_id: jobId, ms: null, progress: null, error: null, kind: null, name: null, ok: null, stub: null, ...e });
   tl.stages.forEach((s: Timed, i: number) => {
     const step = { step_id: s.tpl.id, step_name: s.tpl.name.en };
     if (failIdx >= 0 && i > failIdx) {
@@ -253,7 +253,7 @@ async function jobEvents(ctx: Ctx, jobId: string, t0: number, failed: boolean, a
       push(s.end, { ...step, phase: "end", state: "failed", ms: s.ms, error: tl.failError });
       return;
     }
-    for (const c of s.tpl.tool_calls) push(s.end, { ...step, phase: "mcp_call", state: c.ok ? "done" : "failed", ms: c.ms, kind: c.kind, name: c.name, ok: c.ok, error: c.ok ? null : { code: "internal", message: "mcp call failed" } });
+    for (const c of s.tpl.tool_calls) push(s.end, { ...step, phase: "mcp_call", state: c.ok ? "done" : "failed", ms: c.ms, kind: c.kind, name: c.name, ok: c.ok, stub: c.stub, error: c.ok ? null : { code: "internal", message: "mcp call failed" } });
     push(s.end, { ...step, phase: "end", state: "done", ms: s.ms });
   });
   const endAt = failIdx >= 0 ? tl.stages[failIdx]!.end : tl.stages.at(-1)!.end;

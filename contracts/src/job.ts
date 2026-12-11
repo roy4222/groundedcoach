@@ -89,7 +89,9 @@ export const JobStatus = z
 /**
  * 進度事件：run log 的一行，也是事件端點回的一則。不放參數值、不放影像。
  * API 自己發兩則：上傳完成（step_id＝upload、phase＝end）、工作結束（step_id＝done、phase＝end，state＝整個工作的結果）。
- * kind、name、ok 只有 mcp_call 有值，其他 phase 填 null（不省略 key）。
+ * kind、name、ok、stub 只有 mcp_call 有值，其他 phase 填 null（不省略 key）。
+ * stub（ROY-727）：這次 MCP 回應的 meta 標了 stub＝true（D1c 假站回的是合約範例）；沒標＝false。
+ * D1d 從回應 meta 帶進來，D1e 照它填 JobStatus 的 tool_calls[].stub。
  */
 export const ProgressEvent = z
   .strictObject({
@@ -106,6 +108,7 @@ export const ProgressEvent = z
     kind: CallKind.nullable(),
     name: Id.nullable(),
     ok: z.boolean().nullable(),
+    stub: z.boolean().nullable(),
   })
   .superRefine((e, ctx) => {
     const issue = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
@@ -116,7 +119,7 @@ export const ProgressEvent = z
     if (e.phase === "end" && e.state === "running") issue("state", "phase 是 end 時 state 不能是 running");
     if (e.phase === "progress" && e.progress === null) issue("progress", "phase 是 progress 時要有 progress");
     const isCall = e.phase === "mcp_call";
-    for (const k of ["kind", "name", "ok"] as const)
+    for (const k of ["kind", "name", "ok", "stub"] as const)
       if (isCall !== (e[k] !== null)) issue(k, `只有 mcp_call 有 ${k}，其他 phase 填 null`);
     if (isCall && e.ok !== null && e.state !== (e.ok ? "done" : "failed"))
       issue("state", "mcp_call 成功時 state 是 done，失敗時是 failed");
@@ -193,6 +196,7 @@ export const fixtures: FixtureManifest = {
   "invalid/done_without_session_id.json": { schema: "JobStatus", expect: "done 時要有 session_id" },
   "invalid/events_seq_gap.json": { schema: "ProgressEventList", expect: "seq 要連續" },
   "invalid/mcp_call_without_name.json": { schema: "ProgressEventList", expect: "只有 mcp_call 有 name" },
+  "invalid/mcp_call_stub_null.json": { schema: "ProgressEventList", expect: "$[5].stub: 只有 mcp_call 有 stub，其他 phase 填 null" },
   "invalid/done_with_running_stage.json": { schema: "JobStatus", expect: "$.stages[3].state: done 時不能有 running 或 pending 的站" },
   "invalid/done_with_pending_stage.json": { schema: "JobStatus", expect: "$.stages[8].state: done 時不能有 running 或 pending 的站" },
   "invalid/progress_event_without_progress.json": { schema: "ProgressEventList", expect: "phase 是 progress 時要有 progress" },

@@ -1,10 +1,10 @@
 [
-  {"type": "hello", "seq": 1, "t": 0.35, "live_id": "3b7d1f5a9c2e4b6d8f0a2c4e6b8d0f13", "exercise": "bicep_curl", "transport": "ws", "resumed": false, "set": 1, "count": 0, "schema_version": "1.0"},
+  {"type": "hello", "seq": 1, "t": 0.35, "live_id": "3b7d1f5a9c2e4b6d8f0a2c4e6b8d0f13", "exercise": "bicep_curl", "transport": "ws", "resumed": false, "set": 1, "count": 0, "schema_version": "1.1"},
   {"type": "error", "seq": 2, "t": 0.8, "code": "bad_frame", "message": "binary message is not a JPEG; frame dropped"},
   {"type": "rep_counted", "seq": 3, "t": 4.1, "set": 1, "count": 1, "timing": null},
   {"type": "stats", "seq": 4, "t": 5.0, "received": 58, "dropped": 3, "fps": 11.6},
   {"type": "stalled", "seq": 5, "t": 8.6, "idle_sec": 3.0},
-  {"type": "hello", "seq": 7, "t": 17.3, "live_id": "3b7d1f5a9c2e4b6d8f0a2c4e6b8d0f13", "exercise": "bicep_curl", "transport": "ws", "resumed": true, "set": 1, "count": 1, "schema_version": "1.0"},
+  {"type": "hello", "seq": 7, "t": 17.3, "live_id": "3b7d1f5a9c2e4b6d8f0a2c4e6b8d0f13", "exercise": "bicep_curl", "transport": "ws", "resumed": true, "set": 1, "count": 1, "schema_version": "1.1"},
   {"type": "pong", "seq": 8, "t": 17.9, "t_client": 1765418417950},
   {"type": "set_discarded", "seq": 9, "t": 23.4, "set": 1, "count": 1, "reason": "too_few_reps"},
   {"type": "closed", "seq": 10, "t": 53.4, "reason": "idle"}

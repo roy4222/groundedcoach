@@ -915,7 +915,7 @@
         },
         "schema_version": {
           "type": "string",
-          "const": "1.0"
+          "const": "1.1"
         },
         "session_id": {
           "type": "string",
@@ -1343,13 +1343,27 @@
             },
             "llm_fallback": {
               "type": "boolean"
+            },
+            "model": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000,
+                  "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
             "source",
             "verified_by",
             "prompt_ref",
-            "llm_fallback"
+            "llm_fallback",
+            "model"
           ],
           "additionalProperties": false
         },

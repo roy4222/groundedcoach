@@ -179,7 +179,11 @@ def test_upload_to_contract_report_through_the_api(tmp_path, monkeypatch, synth_
     assert stages["persist"]["mcp_tool"] == "session_save_report"
     kinds = {c["kind"] for s in job["stages"] for c in s["tool_calls"]}
     assert {"tool", "resource", "prompt"} <= kinds  # prompt 是 Coach（D6a）取的
-    progress = [e["progress"]["current"] for e in events if e["phase"] == "progress"]
+    progress = [
+        e["progress"]["current"]
+        for e in events
+        if e["phase"] == "progress" and e["step_id"] == "judge"  # ingest 另有轉檔百分比
+    ]
     assert progress == list(range(1, N_COUNTED + 1))
 
 
@@ -273,11 +277,13 @@ def test_judge_time_parallel_vs_sequential_with_stub_delay(monkeypatch, tmp_path
         assert judge.ms >= n * delay
 
 
-def test_adding_a_station_is_adding_a_file(tmp_path):
+def test_adding_a_station_is_adding_a_file(tmp_path, synth_video):
     d = tmp_path / "stations"
     shutil.copytree(STATIONS_DIR, d, ignore=shutil.ignore_patterns("__pycache__"))
     main = build_main()
     _, before = in_process(main, stations_dir=d)
+    # 05_ingest 轉檔成功就刪原始上傳檔：同一個工作再跑一次前，把上傳檔放回去
+    (tmp_path / "runs" / "uploads" / "job_inproc" / "source.mp4").write_bytes(synth_video)
     (d / "99_dummy.py").write_text(
         "class Dummy:\n"
         "    name = 'dummy'\n    display_name = 'Dummy'\n    required = False\n"
