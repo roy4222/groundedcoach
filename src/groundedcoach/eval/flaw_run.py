@@ -29,6 +29,7 @@ from groundedcoach.llm.client import make_client
 from groundedcoach.llm.system1 import naive_coach
 from groundedcoach.pipeline import analyze_video
 from groundedcoach.schema import VLOG_FIELDS
+from groundedcoach.vision.settings import load_pose_settings, rerun_env
 
 NO_LLM_TEXT = "N/A (no LLM in this case)"
 LABELS_CSV = REPO_ROOT / "eval" / "labels" / "manual_counts.csv"
@@ -125,7 +126,7 @@ def rerun_command(
     env = {
         "GC_DATA_DIR": str(settings.data_dir),
         "GC_RUNS_DIR": str(settings.runs_dir),
-        "GC_POSE_MODEL": settings.pose_model,
+        **rerun_env(load_pose_settings(settings)),  # 同一個姿勢後端（ROY-674）
     }
     for k in CONFIG_ENV:
         if os.environ.get(k):
