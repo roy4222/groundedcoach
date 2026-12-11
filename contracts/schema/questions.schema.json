@@ -1,0 +1,403 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "questions.schema.json",
+  "$comment": "由 contracts/src 產生，不要手改；改 src 後跑 npm --prefix contracts run export",
+  "$ref": "#/$defs/Questions",
+  "$defs": {
+    "Questions": {
+      "type": "object",
+      "properties": {
+        "exercise": {
+          "type": "string",
+          "maxLength": 2000,
+          "allOf": [
+            {
+              "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+            },
+            {
+              "pattern": "^[a-z][a-z0-9_]*$"
+            }
+          ]
+        },
+        "questions_version": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "questions": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "question_id": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "allOf": [
+                      {
+                        "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                      },
+                      {
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                      }
+                    ]
+                  },
+                  "instructions": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000,
+                    "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                  },
+                  "maps_to_rule": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000,
+                        "allOf": [
+                          {
+                            "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                          },
+                          {
+                            "pattern": "^[a-z][a-z0-9_]*$"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "source": {
+                    "type": "object",
+                    "properties": {
+                      "url": {
+                        "type": "string",
+                        "maxLength": 2000,
+                        "allOf": [
+                          {
+                            "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                          },
+                          {
+                            "pattern": "^https?:\\/\\/[^\\s/]+\\.[^\\s]+$"
+                          }
+                        ]
+                      },
+                      "read_at": {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      }
+                    },
+                    "required": [
+                      "url",
+                      "read_at"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "applicable_views": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "34",
+                        "front",
+                        "side"
+                      ]
+                    }
+                  },
+                  "type": {
+                    "type": "string",
+                    "const": "noul"
+                  },
+                  "criteria": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "true": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2000,
+                            "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                          },
+                          "false": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2000,
+                            "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                          }
+                        },
+                        "required": [
+                          "true",
+                          "false"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "question_id",
+                  "instructions",
+                  "maps_to_rule",
+                  "source",
+                  "applicable_views",
+                  "type",
+                  "criteria"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "question_id": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "allOf": [
+                      {
+                        "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                      },
+                      {
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                      }
+                    ]
+                  },
+                  "instructions": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000,
+                    "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                  },
+                  "maps_to_rule": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000,
+                        "allOf": [
+                          {
+                            "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                          },
+                          {
+                            "pattern": "^[a-z][a-z0-9_]*$"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "source": {
+                    "type": "object",
+                    "properties": {
+                      "url": {
+                        "type": "string",
+                        "maxLength": 2000,
+                        "allOf": [
+                          {
+                            "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                          },
+                          {
+                            "pattern": "^https?:\\/\\/[^\\s/]+\\.[^\\s]+$"
+                          }
+                        ]
+                      },
+                      "read_at": {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      }
+                    },
+                    "required": [
+                      "url",
+                      "read_at"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "applicable_views": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "34",
+                        "front",
+                        "side"
+                      ]
+                    }
+                  },
+                  "type": {
+                    "type": "string",
+                    "const": "choice"
+                  },
+                  "criteria": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 2000,
+                      "allOf": [
+                        {
+                          "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                        },
+                        {
+                          "pattern": "^[a-z][a-z0-9_]*$"
+                        }
+                      ]
+                    },
+                    "additionalProperties": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000,
+                          "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "question_id",
+                  "instructions",
+                  "maps_to_rule",
+                  "source",
+                  "applicable_views",
+                  "type",
+                  "criteria"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "question_id": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "allOf": [
+                      {
+                        "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                      },
+                      {
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                      }
+                    ]
+                  },
+                  "instructions": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000,
+                    "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                  },
+                  "maps_to_rule": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000,
+                        "allOf": [
+                          {
+                            "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                          },
+                          {
+                            "pattern": "^[a-z][a-z0-9_]*$"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "source": {
+                    "type": "object",
+                    "properties": {
+                      "url": {
+                        "type": "string",
+                        "maxLength": 2000,
+                        "allOf": [
+                          {
+                            "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                          },
+                          {
+                            "pattern": "^https?:\\/\\/[^\\s/]+\\.[^\\s]+$"
+                          }
+                        ]
+                      },
+                      "read_at": {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                      }
+                    },
+                    "required": [
+                      "url",
+                      "read_at"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "applicable_views": {
+                    "minItems": 1,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "34",
+                        "front",
+                        "side"
+                      ]
+                    }
+                  },
+                  "type": {
+                    "type": "string",
+                    "const": "score"
+                  },
+                  "criteria": {
+                    "minItems": 2,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000,
+                      "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                    }
+                  }
+                },
+                "required": [
+                  "question_id",
+                  "instructions",
+                  "maps_to_rule",
+                  "source",
+                  "applicable_views",
+                  "type",
+                  "criteria"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      },
+      "required": [
+        "exercise",
+        "questions_version",
+        "questions"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
