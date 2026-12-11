@@ -1,0 +1,128 @@
+"""evalkit.build：一行指令跑清單 → 切分 → 關鍵點快取；第二次直接讀快取。"""
+
+from __future__ import annotations
+
+import csv
+import json
+from pathlib import Path
+
+import pytest
+
+from groundedcoach.config import Settings
+from groundedcoach.evalkit.build import main
+from tests.test_pipeline import make_synthetic_video
+
+
+@pytest.fixture
+def dataset(tmp_path) -> Path:
+    root = tmp_path / "mendeley"
+    for n, (s, q) in enumerate([("1", "good"), ("1", "bad"), ("2", "good"), ("2", "bad")]):
+        p = root / "squat" / q / f"subject_{s}_squat_{q}_side.mp4"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        make_synthetic_video(p, seconds=1.0 + n / 10, fps=10)  # 長度不同 ⇒ 內容不同
+    (root / "squat" / "good" / "IMG_0001.mp4").write_bytes(b"\x00")  # 檔名不合規則
+    (root / "squat" / "bad" / "subject_3_squat_bad_front.mp4").write_bytes(b"broken")  # 壞檔
+    p = root / "back" / "good" / "subject_1_back_good_front.mp4"  # 沒選的動作
+    p.parent.mkdir(parents=True)
+    make_synthetic_video(p, seconds=1.0, fps=10)
+    return root
+
+
+@pytest.fixture
+def settings(tmp_path) -> Settings:
+    return Settings(data_dir=tmp_path, runs_dir=tmp_path / "runs", pose_model="fake")
+
+
+def _rows(path: Path) -> list[dict[str, str]]:
+    with path.open(encoding="utf-8") as fh:
+        return list(csv.DictReader(fh))
+
+
+def test_build_writes_manifest_split_and_pose_cache_then_reuses_it(dataset, settings, tmp_path):
+    out = tmp_path / "out"
+    argv = ["--root", str(dataset), "--exercises", "squat", "--out", str(out)]
+
+    assert main(argv, settings=settings) == 0
+
+    manifest = _rows(out / "manifest.csv")
+    assert sorted(r["rel"] for r in manifest) == [
+        "squat/bad/subject_1_squat_bad_side.mp4",
+        "squat/bad/subject_2_squat_bad_side.mp4",
+        "squat/bad/subject_3_squat_bad_front.mp4",
+        "squat/good/subject_1_squat_good_side.mp4",
+        "squat/good/subject_2_squat_good_side.mp4",
+    ]
+    by_subject = {}
+    for r in manifest:
+        by_subject.setdefault(r["subject"], set()).add(r["split"])
+    assert all(len(splits) == 1 for splits in by_subject.values())
+    assert {r["rel"]: r["reason"] for r in _rows(out / "rejects.csv")} == {
+        "squat/good/IMG_0001.mp4": "檔名不符合 subject_<ID>_<exercise>_<quality>_<view>"
+    }
+
+    first = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+    assert first["pose_backend"] == "fake_sine"
+    assert (first["n_videos"], first["cache_hits"], first["cache_misses"]) == (5, 0, 4)
+    assert [f["rel"] for f in first["failed"]] == ["squat/bad/subject_3_squat_bad_front.mp4"]
+    assert first["failed"][0]["reason"]
+    assert (out / "pose_cache" / "fake_sine").is_dir()
+
+    assert main(argv, settings=settings) == 0
+
+    second = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+    assert (second["cache_hits"], second["cache_misses"]) == (4, 0)
+    assert len(second["failed"]) == 1
+    videos = _rows(out / "videos.csv")
+    assert {r["status"] for r in videos} == {"cache", "failed"}
+    frames = {r["rel"]: r["n_frames"] for r in videos if r["status"] == "cache"}
+    assert frames == {
+        "squat/good/subject_1_squat_good_side.mp4": "10",
+        "squat/bad/subject_1_squat_bad_side.mp4": "11",
+        "squat/good/subject_2_squat_good_side.mp4": "12",
+        "squat/bad/subject_2_squat_bad_side.mp4": "13",
+    }
+    assert second["duplicate_content"] == []
+
+
+def test_identical_files_under_different_names_are_reported(dataset, settings, tmp_path):
+    src = dataset / "squat" / "good" / "subject_1_squat_good_side.mp4"
+    copy = dataset / "squat" / "bad" / "subject_1_squat_bad_front.mp4"  # 同一支片標成壞
+    copy.write_bytes(src.read_bytes())
+    out = tmp_path / "out"
+
+    main(["--root", str(dataset), "--exercises", "squat", "--out", str(out)], settings=settings)
+
+    summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+    assert summary["duplicate_content"] == [
+        ["squat/bad/subject_1_squat_bad_front.mp4", "squat/good/subject_1_squat_good_side.mp4"]
+    ]
+
+
+def test_limit_processes_only_the_first_n_videos(dataset, settings, tmp_path):
+    out = tmp_path / "out"
+
+    main(
+        ["--root", str(dataset), "--exercises", "squat", "--out", str(out), "--limit", "2"],
+        settings=settings,
+    )
+
+    summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+    assert summary["n_videos"] == 2
+    assert len(_rows(out / "manifest.csv")) == 5  # 清單照樣完整
+
+
+@pytest.mark.parametrize(
+    "argv, message",
+    [
+        (["--exercises", "abs"], "不處理"),
+        (["--exercises", "squat", "--root", "/nonexistent/mendeley"], "/nonexistent/mendeley"),
+    ],
+)
+def test_usage_errors_exit_2_with_one_line(argv, message, dataset, settings, tmp_path, capsys):
+    if "--root" not in argv:
+        argv = [*argv, "--root", str(dataset)]
+
+    rc = main([*argv, "--out", str(tmp_path / "out")], settings=settings)
+
+    assert rc == 2
+    assert message in capsys.readouterr().err

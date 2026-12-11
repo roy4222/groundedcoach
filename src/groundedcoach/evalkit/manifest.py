@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from groundedcoach.errors import GCError
 
@@ -120,10 +121,12 @@ def scan(root: Path) -> Manifest:
     return m
 
 
-def summarize(entries: list[VideoEntry]) -> dict:
+def summarize(entries: list[VideoEntry]) -> dict[str, Any]:
     """幾人、幾支；每個動作 × 好壞 × 視角各幾支（只列 entries 裡出現的動作）。"""
     exercises = sorted({e.exercise for e in entries})
-    counts = {ex: {q: dict.fromkeys(VIEWS, 0) for q in ("good", "bad")} for ex in exercises}
+    counts: dict[str, dict[str, dict[str, int]]] = {
+        ex: {q: {v: 0 for v in VIEWS} for q in ("good", "bad")} for ex in exercises
+    }
     for e in entries:
         counts[e.exercise][e.quality][e.view] += 1
     return {
