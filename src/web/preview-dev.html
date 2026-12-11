@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Q 版人偶預覽（開發用）</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #f1f0ec;
+        overflow: hidden;
+      }
+      #preview {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="preview" aria-label="Q 版人偶 3D 預覽"></canvas>
+    <script type="module" src="/src/preview/dev.ts"></script>
+  </body>
+</html>

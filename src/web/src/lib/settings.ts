@@ -1,0 +1,118 @@
+import { z } from 'zod'
+
+/**
+ * 前端設定：存在瀏覽器（localStorage，每個鍵一筆 JSON），不用重新部署就能切。
+ * - 讀到壞值（手改、舊格式）回預設值，不丟錯；寫入不合格的值直接丟錯。
+ * - 改了就通知 subscribe 的人；別的分頁改的也會通知（storage 事件）。
+ * - 瀏覽器不給存時，改記在這個分頁的記憶體裡。
+ */
+const schemas = {
+  /** mock：同源 Worker 回範例資料；live：打真後端；replay：播真後端跑過的紀錄 */
+  mode: z.enum(['mock', 'live', 'replay']),
+  /** live 模式的後端入口；空字串＝同源 */
+  apiBase: z.string(),
+  /** live 模式帶給後端守門用的通行碼 */
+  accessCode: z.string(),
+  /** 介面語言，預設英文 */
+  lang: z.enum(['en', 'zh']),
+  /** 不做登入；空字串＝還沒產生 */
+  userId: z.string(),
+}
+
+export type Settings = { [K in keyof typeof schemas]: z.infer<(typeof schemas)[K]> }
+export type SettingKey = keyof Settings
+
+export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
+  mode: 'mock',
+  apiBase: '',
+  accessCode: '',
+  lang: 'en',
+  userId: '',
+})
+
+export const SETTING_KEYS = Object.keys(schemas) as SettingKey[]
+
+const PREFIX = 'gc.settings.'
+const listeners = new Set<(key: SettingKey) => void>()
+/** 瀏覽器存不進去時的備援；寫進瀏覽器成功或別的分頁改了就清掉。 */
+const fallback = new Map<SettingKey, string>()
+let listeningToOtherTabs = false
+
+function browserStorage(): Storage | undefined {
+  try {
+    return globalThis.localStorage ?? undefined
+  } catch {
+    return undefined // 封鎖 cookie 時，連讀 localStorage 都會丟錯
+  }
+}
+
+function isSettingKey(key: string): key is SettingKey {
+  return Object.hasOwn(schemas, key)
+}
+
+function readRaw(key: SettingKey): string | null {
+  const kept = fallback.get(key)
+  if (kept !== undefined) return kept
+  try {
+    return browserStorage()?.getItem(PREFIX + key) ?? null
+  } catch {
+    return null
+  }
+}
+
+function notify(key: SettingKey) {
+  for (const listener of [...listeners]) listener(key)
+}
+
+export function getSetting<K extends SettingKey>(key: K): Settings[K] {
+  const raw = readRaw(key)
+  if (raw === null) return DEFAULT_SETTINGS[key]
+  let value: unknown
+  try {
+    value = JSON.parse(raw)
+  } catch {
+    return DEFAULT_SETTINGS[key]
+  }
+  const parsed = schemas[key].safeParse(value)
+  return parsed.success ? (parsed.data as Settings[K]) : DEFAULT_SETTINGS[key]
+}
+
+export function setSetting<K extends SettingKey>(key: K, value: Settings[K]): void {
+  const raw = JSON.stringify(schemas[key].parse(value))
+  const storage = browserStorage()
+  try {
+    if (!storage) throw new Error('no localStorage')
+    storage.setItem(PREFIX + key, raw)
+    fallback.delete(key)
+  } catch {
+    fallback.set(key, raw)
+  }
+  notify(key)
+}
+
+function onOtherTab(event: Event) {
+  const { key } = event as StorageEvent
+  if (key === null) {
+    // 別的分頁 clear()：每個鍵都可能變了
+    fallback.clear()
+    SETTING_KEYS.forEach(notify)
+    return
+  }
+  if (!key.startsWith(PREFIX)) return
+  const name = key.slice(PREFIX.length)
+  if (!isSettingKey(name)) return
+  fallback.delete(name)
+  notify(name)
+}
+
+/** 訂閱設定變更，回傳取消訂閱的函式。可直接給 React 的 useSyncExternalStore 用。 */
+export function subscribe(listener: (key: SettingKey) => void): () => void {
+  listeners.add(listener)
+  if (!listeningToOtherTabs && typeof window !== 'undefined') {
+    window.addEventListener('storage', onOtherTab)
+    listeningToOtherTabs = true
+  }
+  return () => {
+    listeners.delete(listener)
+  }
+}
