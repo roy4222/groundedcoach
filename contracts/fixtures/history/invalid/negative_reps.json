@@ -1,0 +1,255 @@
+{
+  "user_id": "demo_injured",
+  "sessions": [
+    {
+      "session_id": "demo-injured-20261209-2",
+      "created_at": "2026-12-09T19:08:00+08:00",
+      "workout_date": "2026-12-09",
+      "exercise": "bicep_curl",
+      "set_index": 2,
+      "reps_counted": 9,
+      "top_errors": [
+        "elbow_flare",
+        "eccentric_fast"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-injured-20261209-1",
+      "created_at": "2026-12-09T19:05:00+08:00",
+      "workout_date": "2026-12-09",
+      "exercise": "bicep_curl",
+      "set_index": 1,
+      "reps_counted": -3,
+      "top_errors": [
+        "elbow_flare"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-injured-20261207-2",
+      "created_at": "2026-12-07T19:08:00+08:00",
+      "workout_date": "2026-12-07",
+      "exercise": "bicep_curl",
+      "set_index": 2,
+      "reps_counted": 9,
+      "top_errors": [
+        "elbow_flare",
+        "eccentric_fast"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-injured-20261207-1",
+      "created_at": "2026-12-07T19:05:00+08:00",
+      "workout_date": "2026-12-07",
+      "exercise": "bicep_curl",
+      "set_index": 1,
+      "reps_counted": 10,
+      "top_errors": [
+        "elbow_flare"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-injured-20261205-2",
+      "created_at": "2026-12-05T19:08:00+08:00",
+      "workout_date": "2026-12-05",
+      "exercise": "bicep_curl",
+      "set_index": 2,
+      "reps_counted": 9,
+      "top_errors": [
+        "elbow_flare",
+        "eccentric_fast"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-injured-20261205-1",
+      "created_at": "2026-12-05T19:05:00+08:00",
+      "workout_date": "2026-12-05",
+      "exercise": "bicep_curl",
+      "set_index": 1,
+      "reps_counted": 10,
+      "top_errors": [
+        "elbow_flare"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-injured-20261203-2",
+      "created_at": "2026-12-03T19:08:00+08:00",
+      "workout_date": "2026-12-03",
+      "exercise": "bicep_curl",
+      "set_index": 2,
+      "reps_counted": 9,
+      "top_errors": [
+        "elbow_flare",
+        "eccentric_fast"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-injured-20261203-1",
+      "created_at": "2026-12-03T19:05:00+08:00",
+      "workout_date": "2026-12-03",
+      "exercise": "bicep_curl",
+      "set_index": 1,
+      "reps_counted": 10,
+      "top_errors": [
+        "elbow_flare"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-injured-20261201-2",
+      "created_at": "2026-12-01T19:08:00+08:00",
+      "workout_date": "2026-12-01",
+      "exercise": "bicep_curl",
+      "set_index": 2,
+      "reps_counted": 9,
+      "top_errors": [
+        "elbow_flare",
+        "eccentric_fast"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-injured-20261201-1",
+      "created_at": "2026-12-01T19:05:00+08:00",
+      "workout_date": "2026-12-01",
+      "exercise": "bicep_curl",
+      "set_index": 1,
+      "reps_counted": 10,
+      "top_errors": [
+        "elbow_flare"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-injured-20261126-2",
+      "created_at": "2026-11-26T19:08:00+08:00",
+      "workout_date": "2026-11-26",
+      "exercise": "bicep_curl",
+      "set_index": 2,
+      "reps_counted": 9,
+      "top_errors": [
+        "elbow_flare",
+        "eccentric_fast"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-injured-20261126-1",
+      "created_at": "2026-11-26T19:05:00+08:00",
+      "workout_date": "2026-11-26",
+      "exercise": "bicep_curl",
+      "set_index": 1,
+      "reps_counted": 10,
+      "top_errors": [
+        "elbow_flare"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-injured-20261123-2",
+      "created_at": "2026-11-23T19:08:00+08:00",
+      "workout_date": "2026-11-23",
+      "exercise": "bicep_curl",
+      "set_index": 2,
+      "reps_counted": 9,
+      "top_errors": [
+        "elbow_flare",
+        "eccentric_fast"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-injured-20261123-1",
+      "created_at": "2026-11-23T19:05:00+08:00",
+      "workout_date": "2026-11-23",
+      "exercise": "bicep_curl",
+      "set_index": 1,
+      "reps_counted": 10,
+      "top_errors": [
+        "elbow_flare"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-injured-20261120-2",
+      "created_at": "2026-11-20T19:08:00+08:00",
+      "workout_date": "2026-11-20",
+      "exercise": "bicep_curl",
+      "set_index": 2,
+      "reps_counted": 9,
+      "top_errors": [
+        "elbow_flare",
+        "eccentric_fast"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-injured-20261120-1",
+      "created_at": "2026-11-20T19:05:00+08:00",
+      "workout_date": "2026-11-20",
+      "exercise": "bicep_curl",
+      "set_index": 1,
+      "reps_counted": 10,
+      "top_errors": [
+        "elbow_flare"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-injured-20261118-2",
+      "created_at": "2026-11-18T19:08:00+08:00",
+      "workout_date": "2026-11-18",
+      "exercise": "bicep_curl",
+      "set_index": 2,
+      "reps_counted": 9,
+      "top_errors": [
+        "elbow_flare",
+        "eccentric_fast"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-injured-20261118-1",
+      "created_at": "2026-11-18T19:05:00+08:00",
+      "workout_date": "2026-11-18",
+      "exercise": "bicep_curl",
+      "set_index": 1,
+      "reps_counted": 10,
+      "top_errors": [
+        "elbow_flare"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-injured-20261116-2",
+      "created_at": "2026-11-16T19:08:00+08:00",
+      "workout_date": "2026-11-16",
+      "exercise": "bicep_curl",
+      "set_index": 2,
+      "reps_counted": 9,
+      "top_errors": [
+        "elbow_flare",
+        "eccentric_fast"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-injured-20261116-1",
+      "created_at": "2026-11-16T19:05:00+08:00",
+      "workout_date": "2026-11-16",
+      "exercise": "bicep_curl",
+      "set_index": 1,
+      "reps_counted": 10,
+      "top_errors": [
+        "elbow_flare"
+      ],
+      "report_available": true
+    }
+  ]
+}
