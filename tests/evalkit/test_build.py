@@ -102,6 +102,8 @@ def test_identical_files_under_different_names_are_reported(dataset, settings, t
     assert excluded["squat/good/subject_1_squat_good_side.mp4"] == "duplicate_content"
     assert excluded["squat/good/subject_2_squat_good_side.mp4"] == ""
     assert summary["n_usable"] == 6 - 1 - 2  # 6 支：1 支壞檔、2 支重複
+    status = {r["rel"]: r["count_status"] for r in _rows(out / "videos.csv")}
+    assert status["squat/bad/subject_1_squat_bad_front.mp4"] == "excluded"
 
 
 def test_videos_csv_reports_mean_keypoint_confidence(dataset, settings, tmp_path):
@@ -164,3 +166,43 @@ def test_summary_lists_filename_typos_accepted_by_folder(dataset, settings, tmp_
     ]
     rejected = {r["rel"] for r in _rows(out / "rejects.csv")}
     assert "squat/good/side/subject_9_sqaut_good_side.mp4" in rejected  # 不在已知筆誤清單
+
+
+def test_build_counts_reps_where_a_plugin_exists_and_writes_a_spotcheck(tmp_path, settings):
+    root = tmp_path / "m"
+    curls = [
+        root / "bicep_curl" / "good" / "side" / f"subject_{s}_bicep_curl_good_side.mp4"
+        for s in (1, 2)
+    ]
+    back = root / "back" / "good" / "side" / "subject_1_back_good_side.mp4"
+    for p, sec in ((curls[0], 13.0), (curls[1], 13.1), (back, 2.0)):
+        p.parent.mkdir(parents=True, exist_ok=True)
+        make_synthetic_video(p, seconds=sec, fps=10)
+    out = tmp_path / "out"
+    argv = ["--root", str(root), "--exercises", "bicep_curl,back", "--out", str(out)]
+
+    assert main(argv, settings=settings) == 0
+
+    videos = {r["rel"]: r for r in _rows(out / "videos.csv")}
+    curl_rel = "bicep_curl/good/side/subject_1_bicep_curl_good_side.mp4"
+    assert (videos[curl_rel]["count_status"], videos[curl_rel]["n_counted"]) == ("counted", "5")
+    back_rel = "back/good/side/subject_1_back_good_side.mp4"
+    assert (videos[back_rel]["count_status"], videos[back_rel]["n_counted"]) == ("no_plugin", "")
+    reps = _rows(out / "reps.csv")
+    assert sum(r["counted"] == "True" for r in reps) == 10
+    assert {r["exercise"] for r in reps} == {"bicep_curl"}
+    summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+    assert summary["rep_counts"] == {"bicep_curl": {"5": 2}}
+
+    review = out / "spotcheck" / "review.csv"
+    rows = _rows(review)
+    assert len(rows) == len(reps)  # 不到 50 下就全拿
+    assert len(list((out / "spotcheck").glob("*.jpg"))) == 3 * len(reps)
+
+    rows[0]["verdict"] = "ok"  # 人填了一筆；重跑不能蓋掉
+    with review.open("w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+    assert main(argv, settings=settings) == 0
+    assert _rows(review)[0]["verdict"] == "ok"
