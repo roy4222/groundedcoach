@@ -117,14 +117,14 @@ describe('單位守門：dropUnknownUnits', () => {
 
 describe('外掛點：只加檔就多一塊', () => {
   it('面板照 order 排；多一個檔就多一塊；id 重複直接丟錯', () => {
-    expect(panels.map((p) => p.id)).toEqual(['header', 'phase', 'rep_chips', 'angle_chart', 'rep_numbers', 'frame_values', 'checklist', 'advice', 'not_visible'])
+    expect(panels.map((p) => p.id)).toEqual(['header', 'phase', 'rep_chips', 'angle_chart', 'track', 'rep_numbers', 'frame_values', 'checklist', 'advice', 'not_visible'])
     const dummy: PanelDef = { id: 'zz', order: 1, Component: () => null }
     const more = collectPanels({ ...Object.fromEntries(panels.map((p) => [`./${p.id}.tsx`, p])), './zz.tsx': dummy })
     expect(more.map((p) => p.id)).toEqual(['zz', ...panels.map((p) => p.id)])
     expect(() => collectPanels({ './a.tsx': dummy, './b.tsx': dummy })).toThrow(/重複/)
   })
-  it('圖層：skeleton、markers 預設開；ghost（標準姿勢，ROY-645）預設關、畫在最底下', () => {
-    expect(layers.map((l) => [l.id, l.defaultOn])).toEqual([['ghost', false], ['skeleton', true], ['markers', true]])
+  it('圖層：skeleton、markers 預設開；ghost（標準姿勢）、wrist_path（手腕軌跡）預設關、畫在骨架底下（ROY-645）', () => {
+    expect(layers.map((l) => [l.id, l.defaultOn])).toEqual([['ghost', false], ['wrist_path', false], ['skeleton', true], ['markers', true]])
     const bad = { id: 'x' } as unknown as LayerDef
     expect(() => collectLayers({ './x.ts': bad })).toThrow(/預設匯出/)
   })
