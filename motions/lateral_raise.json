@@ -28,7 +28,7 @@
     {
       "id": "raise_too_high",
       "rule_id": "raise_too_high",
-      "name": { "en": "Raising above the shoulders", "zh": "舉過肩" },
+      "name": { "en": "Raised too high", "zh": "舉過肩" },
       "highlight": ["left_shoulder", "right_shoulder"],
       "overrides": [
         { "phase": 0, "joints": { "left_shoulder": [0, 0, 8], "right_shoulder": [0, 0, -8] } },

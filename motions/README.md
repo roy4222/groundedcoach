@@ -160,16 +160,17 @@ Common mistake `lean_back` (rule `lean_back`): the torso (`spine`) leans back 30
 
 ## bent_over_row
 
-Source: ACE, *Single-arm Row* (read 2026-12-11): the dumbbell is in the right hand, the back is flat, the upper
-arm is pulled backwards close to the body without rotating the torso. The backend's `bent_over_row` is this
-single-arm row (`docs/standards/bent_over_row.md`). ACE rests the left knee and hand on a bench; the figure has
-no bench, so it stands with the knees slightly bent (the standing variant in the standards doc) and rests its
-left hand on its left thigh. Only the right hand holds a dumbbell (`hands: right`).
+Source: ACE, *Single-arm Row* (read 2026-12-11): the back is flat, the upper arm is pulled backwards close to
+the body without rotating the torso. The backend's `bent_over_row` is this single-arm row
+(`docs/standards/bent_over_row.md`). ACE rests the other knee and hand on a bench; the figure has no bench, so it
+stands with the knees slightly bent (the standing variant in the standards doc) and rests its free hand on its
+thigh. ACE's example rows with the right hand; the figure rows with the **left** (`hands: left`) because the
+default camera sees the figure's left side, so the pull is not hidden behind the body.
 
 | Phase | Pose |
 |---|---|
-| 0 | Hinged forward 70° at the hips (`pelvis 70`; the hips turn back so the legs stay upright), right arm hanging straight down |
-| 0.5 | Right elbow pulled up past the back, forearm hanging down (elbow about 80°) |
+| 0 | Hinged forward 70° at the hips (`pelvis 70`; the hips turn back so the legs stay upright), left arm hanging straight down |
+| 0.5 | Left elbow pulled up past the back, forearm hanging down (elbow about 80°) |
 
 Common mistake `torso_upright` (rule `torso_upright` in `src/groundedcoach/exercises/bent_over_row/rules.json`):
 the hinge is only 30°; the torso (`spine`) is red. `motions_b.test.ts` checks the torso tilt median against the

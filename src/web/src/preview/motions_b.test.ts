@@ -49,7 +49,7 @@ describe('錯誤版的 rule_id 對到 A 區塊的規則檔（先紅後綠）', (
 });
 
 /** 拉的那隻手（動作檔 prop.hands）。 */
-const PULL = 'right' as const;
+const PULL = 'left' as const;
 const sinDeg = (d: number) => Math.sin((d * Math.PI) / 180);
 
 /**
@@ -120,14 +120,14 @@ describe('單手啞鈴划船', () => {
     }
   });
 
-  it('只有右手拿啞鈴（prop.hands right）；左手撐在左大腿上（ACE 是撐在板凳上，人偶沒畫板凳）', () => {
+  it('只有左手拿啞鈴（prop.hands left）；右手撐在右大腿上（ACE 是撐在板凳上，人偶沒畫板凳）', () => {
     const rig = createRig();
     setProp(rig, motion.prop);
-    expect(rig.props.right.every((o) => o.visible)).toBe(true);
-    expect(rig.props.left.some((o) => o.visible)).toBe(false);
+    expect(rig.props.left.every((o) => o.visible)).toBe(true);
+    expect(rig.props.right.some((o) => o.visible)).toBe(false);
     for (const f of [...demo, ...upright]) {
-      const hand = f.rig.joints.left_wrist.localToWorld(new Vector3(0, -0.05, 0));
-      const thigh = new Line3(f.p.left_hip, f.p.left_knee);
+      const hand = f.rig.joints.right_wrist.localToWorld(new Vector3(0, -0.05, 0));
+      const thigh = new Line3(f.p.right_hip, f.p.right_knee);
       const touching = thigh.closestPointToPoint(hand, true, new Vector3()).distanceTo(hand);
       // 手掌半徑 0.075＋大腿半徑 0.072：貼著、不穿進去也不懸空。
       expect(touching, `進度 ${f.phase}`).toBeGreaterThan(0.12);
