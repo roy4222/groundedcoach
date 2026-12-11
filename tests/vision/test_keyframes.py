@@ -13,6 +13,7 @@ import json
 import os
 import subprocess
 import sys
+import tracemalloc
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -44,10 +45,10 @@ def synth_values(reps: int = 5) -> list[tuple[float, float | None]]:
 
 
 def frame_image(idx: int, w: int = 640, h: int = 480) -> np.ndarray:
-    """RGB 影格：左半＝(idx % 64)*4、右半＝(idx // 64)*16，JPEG 之後讀得回 idx。"""
+    """RGB 影格：左半＝(idx % 64)*4、右半＝(idx // 64)*8，JPEG 之後讀得回 idx（最多 2047）。"""
     img = np.zeros((h, w, 3), np.uint8)
     img[:, : w // 2] = (idx % 64) * 4
-    img[:, w // 2 :] = (idx // 64) * 16
+    img[:, w // 2 :] = (idx // 64) * 8
     return img
 
 
@@ -56,7 +57,7 @@ def decode_idx(jpeg: Path) -> int:
     h, w = img.shape
     left = float(img[h // 4 : 3 * h // 4, w // 8 : 3 * w // 8].mean())
     right = float(img[h // 4 : 3 * h // 4, 5 * w // 8 : 7 * w // 8].mean())
-    return round(right / 16) * 64 + round(left / 4)
+    return round(right / 8) * 64 + round(left / 4)
 
 
 def drive(obs, values, *, w: int = 640, h: int = 480, image=frame_image) -> dict:
@@ -448,3 +449,55 @@ def test_gc_analyze_strategies_pass_the_session_contract(video, tmp_path, strate
     errs = contract_errors(bad)
     print("\n".join(errs))
     assert errs and errs[0].startswith("$.keyframes[0].ref")
+
+
+# ---- 慢的一下、記憶體上限、重跑、呼叫順序（code review 補）----
+
+
+def _slow_rep_values(fps: int) -> list[tuple[float, float | None]]:
+    """一下 8 秒（max_rep_sec 的上限），fps 高：上升段約 4 秒、好幾百幀。"""
+    return _curl_sequence()(1, fps, 40.0, 170.0, 8.0)
+
+
+def test_mid_is_right_even_on_a_slow_high_fps_rep(runs):
+    fps = 120  # 上升段約 360 幀；只留最後 96 張的話真正的 mid 早被擠掉
+    seq = _slow_rep_values(fps)
+    kfs = drive(KeyframeObserver("s1", runs), seq)["keyframes"]
+    by_role = {kf["role"]: kf for kf in kfs}
+    vals = [v for _, v in seq]
+    b, t = by_role["bottom"]["frame_idx"], by_role["top"]["frame_idx"]
+    target = (vals[b] + vals[t]) / 2
+    true_mid = min(range(b + 1, t), key=lambda i: (abs(vals[i] - target), i))
+    got = by_role["mid"]["frame_idx"]
+    print(f"bottom={b} top={t} true_mid={true_mid} got={got} span={t - b}")
+    assert abs(got - true_mid) <= (t - b) // 32  # 允許取樣間隔內的誤差
+    assert decode_idx(runs / by_role["mid"]["ref"]) == got
+
+
+def test_buffer_memory_is_bounded_on_a_slow_rep(runs):
+    """1280×720 影格（縮圖 768×432 約 1 MB）、一下 8 秒 60 fps：峰值記憶體不隨幀數長。"""
+    tracemalloc.start()
+    try:
+        obs = KeyframeObserver("s1", runs)
+        drive(obs, _slow_rep_values(60), w=1280, h=720)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    print(f"peak={peak / 2**20:.1f} MiB")
+    assert peak < 72 * 2**20
+
+
+def test_rerun_of_the_same_session_leaves_only_the_new_images(runs):
+    drive(KeyframeObserver("s1", runs), synth_values(5))
+    kfs = drive(KeyframeObserver("s1", runs, "bottom"), synth_values(2))["keyframes"]
+    assert sorted(p.name for p in (runs / "keyframes" / "s1").iterdir()) == sorted(
+        f"{kf['id']}.jpg" for kf in kfs
+    )
+
+
+def test_on_rep_without_the_completing_frame_is_an_error(runs):
+    """核心的約定：同一幀先 on_frame 再 on_rep。順序錯了要大聲失敗，不是默默少圖。"""
+    obs = KeyframeObserver("s1", runs)
+    row = SimpleNamespace(rep=1, counted=True)
+    with pytest.raises(GCError, match="on_frame"):
+        obs.on_rep(None, row)

@@ -20,7 +20,6 @@ import contextlib
 import hashlib
 import os
 import re
-from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -46,7 +45,9 @@ KEYFRAME_DIR = "keyframes"  # 在 GC_RUNS_DIR 底下
 _KEYFRAME_ID = re.compile(r"rep[1-9][0-9]{0,5}_(?:bottom|mid|top)")
 _OUR_FILE = re.compile(r"rep[1-9][0-9]*_(?:bottom|mid|top)\.jpg(\.tmp)?")
 _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
-RING_FRAMES = 96  # bottom 之後最多留幾張縮圖（找 mid 用；30 fps 約 3 秒）
+# 找 mid 用的縮圖緩衝：最多佔這麼多位元組（768×432 約 48 張、1568×882 約 10 張），張數 8–64
+RING_BYTES = 48 * 2**20
+RING_MIN, RING_MAX = 8, 64
 
 
 def parse_strategy(raw: str | None) -> tuple[str, ...]:
@@ -89,6 +90,34 @@ class _Thumb:
     t_sec: float
     value: float | None
     img: np.ndarray  # RGB，已縮到輸出尺寸
+
+
+class _SpanBuffer:
+    """bottom 之後的縮圖（環形緩衝）：張數有上限，但一直涵蓋整段上升。
+
+    滿了就隔張丟一張、之後每隔加倍的幀才收一張，所以慢的一下也不會只剩最後幾秒。
+    wants() 回 False 的幀不用做縮圖。
+    """
+
+    def __init__(self) -> None:
+        self.clear()
+
+    def clear(self) -> None:
+        self.items: list[_Thumb] = []
+        self._stride = 1
+        self._n = 0  # clear 之後看過幾幀
+
+    def wants(self) -> bool:
+        take = self._n % self._stride == 0
+        self._n += 1
+        return take
+
+    def push(self, thumb: _Thumb) -> None:
+        self.items.append(thumb)
+        cap = max(RING_MIN, min(RING_MAX, RING_BYTES // max(1, thumb.img.nbytes))) // 2 * 2
+        if len(self.items) > cap:  # cap 是偶數：留下的幀和之後收的幀間隔一致
+            self.items = self.items[::2]
+            self._stride *= 2
 
 
 def _resize(img: np.ndarray, scale: float) -> np.ndarray:
@@ -165,9 +194,10 @@ class KeyframeObserver:
             raise GCError(f"unknown counter direction: {direction!r} (use one of {DIRECTIONS})")
         self._lower_is_extreme = direction == "down_then_up"
         self._bottom: _Thumb | None = None
-        self._ring: deque[_Thumb] = deque(maxlen=RING_FRAMES)
+        self._ring = _SpanBuffer()
         self._last: _Thumb | None = None
         self._keyframes: list[dict] = []
+        self._folder_ready = False  # 第一次寫檔前清掉這場的舊圖（同一個 session_id 重跑）
 
     def _reset(self) -> None:
         self._bottom = None
@@ -180,28 +210,34 @@ class KeyframeObserver:
         if out.rep is not None:  # 這一幀完成一下：當 top，on_rep 接著用
             self._last = None
             if out.rep.counted:
-                self._last = _Thumb(
-                    out.frame_idx, out.t_sec, out.value, _thumbnail(rgb, self.max_side)
-                )
+                self._last = self._thumb(rgb, out)
             return
         if out.state in ("TOP", "PAUSED"):  # 不在一下裡：不留圖
             self._reset()
             return
         if out.value is None:
             return
-        thumb = _Thumb(out.frame_idx, out.t_sec, out.value, _thumbnail(rgb, self.max_side))
         if self._bottom is None or self._more_extreme(out.value, self._bottom.value):
-            self._bottom = thumb
+            self._bottom = self._thumb(rgb, out)
             self._ring.clear()
-        else:
-            self._ring.append(thumb)
+        elif "mid" in self.roles and self._ring.wants():
+            self._ring.push(self._thumb(rgb, out))
+
+    def _thumb(self, rgb: np.ndarray, out) -> _Thumb:
+        return _Thumb(out.frame_idx, out.t_sec, out.value, _thumbnail(rgb, self.max_side))
 
     def on_rep(self, event, row) -> None:
-        top, bottom, ring = self._last, self._bottom, list(self._ring)
+        """核心的約定：完成這一下的那一幀先 on_frame、再 on_rep（D2a2 FrameProcessor.push）。"""
+        top, bottom, ring = self._last, self._bottom, list(self._ring.items)
         self._last = None
         self._reset()
-        if not row.counted or top is None:
+        if not row.counted:
             return
+        if top is None:
+            raise GCError(
+                f"KeyframeObserver: rep {row.rep} arrived without its completing frame; "
+                "call on_frame(rgb, out) for that frame before on_rep"
+            )
         bottom = bottom or top
         picked = {"bottom": bottom, "top": top, "mid": self._pick_mid(bottom, top, ring)}
         for role in ROLES:
@@ -227,6 +263,9 @@ class KeyframeObserver:
         kf_id = f"rep{rep}_{role}"
         rel = f"{KEYFRAME_DIR}/{self.session_id}/{kf_id}.jpg"
         path = self.runs_dir / rel
+        if not self._folder_ready:
+            purge(self.session_id, self.runs_dir)
+            self._folder_ready = True
         path.parent.mkdir(parents=True, exist_ok=True)
         data, w, h = _encode_jpeg(thumb.img)
         tmp = path.with_suffix(".jpg.tmp")

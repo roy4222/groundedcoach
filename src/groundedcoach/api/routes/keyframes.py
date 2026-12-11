@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
@@ -32,7 +33,8 @@ def _not_found() -> JSONResponse:
 
 
 async def get_keyframe(request: Request) -> Response:
-    path = resolve_keyframe(
+    path = await run_in_threadpool(  # 檔案系統的事不卡 event loop
+        resolve_keyframe,
         request.app.state.settings.runs_dir,
         request.path_params["session_id"],
         request.path_params["keyframe_id"],
@@ -40,7 +42,7 @@ async def get_keyframe(request: Request) -> Response:
     if path is None:
         return _not_found()
     try:
-        data = read_keyframe(path)
+        data = await run_in_threadpool(read_keyframe, path)
     except OSError:  # 剛好被 purge 掉
         return _not_found()
     return Response(data, media_type="image/jpeg", headers=HEADERS)
