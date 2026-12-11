@@ -89,10 +89,13 @@ def timing_gap(ev: dict) -> str | None:
 
 def clock_offset(pings: list[dict]) -> tuple[float, float] | None:
     """Cristian：取來回最短的一次 ping。回 (theta, eps)：後端的 t ≈ 手機時間 + theta，誤差 ±eps（秒）。"""
-    best = None
+    best: tuple[float, float] | None = None
     for p in pings:
-        send, recv, srv = p.get("t_client_send"), p.get("t_client_recv"), p.get("t_server")
-        if not (_num(send) and _num(recv) and _num(srv)) or recv < send:
+        vals = [p.get(k) for k in ("t_client_send", "t_client_recv", "t_server")]
+        if not all(_num(v) for v in vals):
+            continue
+        send, recv, srv = (float(v) for v in vals if v is not None)
+        if recv < send:
             continue
         rtt = recv - send
         if best is None or rtt < best[0]:
