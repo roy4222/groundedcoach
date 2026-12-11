@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import time
 from pathlib import Path
@@ -19,7 +20,13 @@ from fastmcp.exceptions import ToolError
 from groundedcoach.contracts import load_naming_table
 from groundedcoach.errors import GCError
 from groundedcoach.mcp import build_main, list_components
-from groundedcoach.mcp.stubs import STUB_SOURCE, listed_names, names_diff, table_names
+from groundedcoach.mcp.stubs import (
+    STUB_SOURCE,
+    listed_names,
+    names_diff,
+    stubbed_names,
+    table_names,
+)
 
 MINI = Path(__file__).resolve().parent.parent / "fixtures" / "contracts_mini"
 
@@ -37,11 +44,17 @@ def get(user_id: str) -> dict:
 """
 
 
-@pytest.fixture
-def cdir(tmp_path, monkeypatch) -> Path:
+def _mini(tmp_path: Path, monkeypatch) -> Path:
     d = tmp_path / "contracts"
     shutil.copytree(MINI, d)
     monkeypatch.setenv("GC_CONTRACTS_DIR", str(d))
+    return d
+
+
+@pytest.fixture
+def cdir(tmp_path, monkeypatch) -> Path:
+    """迷你合約＋假站打開（蓋掉 tests/mcp/conftest.py 的預設 off）。"""
+    d = _mini(tmp_path, monkeypatch)
     monkeypatch.delenv("GC_MCP_STUBS", raising=False)
     monkeypatch.delenv("GC_MCP_STUB_DELAY_MS", raising=False)
     return d
@@ -69,6 +82,26 @@ def _by_name(components: dict) -> dict[str, dict]:
         out.update({item[field]: item for item in components[key]})
     out.update({item["name"]: item for item in components["prompts"]})
     return out
+
+
+def test_conftest_defaults_stubs_off_and_on_brings_them_back(tmp_path, servers, monkeypatch):
+    """conftest 讓 tests/mcp 預設 GC_MCP_STUBS=off（D1a 的測試比清單用）；打開後假元件就出現。"""
+    _mini(tmp_path, monkeypatch)
+    assert os.environ["GC_MCP_STUBS"] == "off"
+    off = anyio.run(list_components, build_main(servers_dir=servers))
+    assert stubbed_names(off) == []
+    assert listed_names(off) == {
+        "tools": set(),
+        "resources": set(),
+        "templates": set(),
+        "prompts": set(),
+    }
+
+    monkeypatch.setenv("GC_MCP_STUBS", "on")
+    on = anyio.run(list_components, build_main(servers_dir=servers))
+    expected = sorted(name for names in table_names(load_naming_table()).values() for name in names)
+    assert stubbed_names(on) == expected
+    assert len(expected) == 11
 
 
 def test_every_missing_name_is_stubbed(cdir, servers):
