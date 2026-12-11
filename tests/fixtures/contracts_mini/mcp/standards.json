@@ -1,0 +1,30 @@
+{
+  "namespace": "standards",
+  "description": "測試用：一個 resource 模板、一個固定 URI 的 resource，都沒有 schema。",
+  "tools": [],
+  "resources": [
+    {
+      "local_uri": "gc://rules/{exercise}",
+      "mounted_uri": "gc://standards/rules/{exercise}",
+      "template": true,
+      "description": "一個動作的規則。",
+      "returns": null,
+      "example": null,
+      "owner_ticket": "ROY-605",
+      "verified": false,
+      "deferred": false
+    },
+    {
+      "local_uri": "gc://index",
+      "mounted_uri": "gc://standards/index",
+      "template": false,
+      "description": "動作清單。",
+      "returns": null,
+      "example": null,
+      "owner_ticket": "ROY-605",
+      "verified": false,
+      "deferred": false
+    }
+  ],
+  "prompts": []
+}

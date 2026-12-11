@@ -1,0 +1,5 @@
+{
+  "$comment": "壞檔：load_naming_table 不收 invalid/ 底下的檔。",
+  "namespace": "judge",
+  "tools": [{ "local_name": "ask_rep" }]
+}
