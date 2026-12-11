@@ -148,17 +148,24 @@ CALIBRATED_MP = {
             "value": 12,
             "or": [{"feature": "shoulder_shift_norm", "value": 0.14}],
             "value_status": "calibrated",
-            "evidence": "experiments/D2b2_pose_backend_compare/RESULT.md 表 2（測試用）",
+            "evidence": "experiments/001_curl_backend_thresholds/RESULT.md（測試用）",
+            "n": 24,
         },
         "movenet": {
             "value": 10,
             "or": [{"feature": "shoulder_shift_norm", "value": 0.18}],
             "value_status": "calibrated",
             "evidence": "測試用",
+            "n": 20,
         },
     },
     "elbow_flare": {
-        "mediapipe": {"value": 0.30, "value_status": "calibrated", "evidence": "測試用"},
+        "mediapipe": {
+            "value": 0.30,
+            "value_status": "calibrated",
+            "evidence": "測試用",
+            "n": 31,
+        },
         "movenet": {"value": 0.35, "value_status": "proposed", "evidence": None},
     },
 }
@@ -256,6 +263,27 @@ def _trunk(**over) -> dict:
             "evidence is required",
         ),
         (lambda c: c["rules"][2].update(by_backend={"mediapipe": _mp(evidence=3)}), "evidence"),
+        # PM 12/11：分母不到 20 不標 calibrated
+        (
+            lambda c: c["rules"][2].update(
+                by_backend={"mediapipe": _mp(value_status="calibrated", evidence="e", n=8)}
+            ),
+            "n must be an integer >= 20",
+        ),
+        (
+            lambda c: c["rules"][2].update(
+                by_backend={"mediapipe": _mp(value_status="calibrated", evidence="e")}
+            ),
+            "n must be an integer >= 20",
+        ),
+        (
+            lambda c: c["rules"][2].update(
+                by_backend={"mediapipe": _mp(value_status="calibrated", evidence="e", n=20.0)}
+            ),
+            "n must be an integer >= 20",
+        ),
+        (lambda c: c["rules"][2].update(by_backend={"mediapipe": _mp(n=-1)}), "non-negative"),
+        (lambda c: c["rules"][2].update(by_backend={"mediapipe": _mp(n=True)}), "non-negative"),
         (
             lambda c: c["rules"][2].update(
                 by_backend={"mediapipe": {**_mp(), "or": [{"feature": "x", "value": 1}]}}
@@ -286,6 +314,18 @@ def test_bad_records_are_rejected(rules, mutate, needle):
     mutate(cal)
     problems = _problems(cal, rules)
     assert problems and any(needle in p for p in problems), problems
+
+
+def test_small_sample_may_change_the_value_but_stays_proposed(rules):
+    """PM 12/11：只有 8 下，門檻可以改，但狀態維持 proposed（n 可記可不記）。"""
+    cal = _repo_cal()
+    cal["rules"][2]["by_backend"]["mediapipe"] = _mp(value=0.30, n=8, evidence="8 下，樣本不足")
+    assert not _problems(cal, rules)
+    eff = apply_backend(rules, cal, "mediapipe_full")
+    assert (_fc(eff, "elbow_flare")["value"], _fc(eff, "elbow_flare")["value_status"]) == (
+        0.30,
+        "proposed",
+    )
 
 
 def test_source_rule_cannot_be_split_per_backend(rules):

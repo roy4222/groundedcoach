@@ -62,8 +62,9 @@ No hostnames, user names or video files.
    - On a tie, keep the value closest to the `rules.json` value.
    - trunk_swing has two thresholds (main and `or`): search both.
 3. Write the chosen values only into `src/groundedcoach/exercises/bicep_curl/calibration.json` under `by_backend`. `rules.json` is never changed (PM 12/11).
-4. `value_status: calibrated` (with `evidence` = this page, commit, date) only when that rule's denominator for that backend is at least 20.
+4. `value_status: calibrated` (with `evidence` = this page, commit, date, and `n` = the denominator) only when that rule's denominator for that backend is at least 20.
    Below that, a changed value stays `proposed`. This page then says "insufficient sample" and draws no conclusion.
+   PM confirmed this on 2026-12-11 (ROY-714 comment 15b9a351). `counting/calibration.py` rejects `calibrated` with `n` < 20.
 
 **Re-running ROY-670 table 2.**
 

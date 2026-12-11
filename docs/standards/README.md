@@ -110,6 +110,7 @@ PM 12/11：**校正值只寫 `calibration.json`，`rules.json` 不動**（`value
 - `by_backend`（ROY-714，可沒有）：每個姿勢後端自己的門檻，**分析時會換**。
   - 鍵是後端名（`GC_POSE_BACKEND` 的值）。用 session 的 `model.pose` 找：先找完全相同的鍵，再找「鍵_」開頭的（`mediapipe_full` → `mediapipe`）。找不到（例：假後端）就用 `rules.json`。
   - 每筆：`value`、`value_status`（`proposed` 或 `calibrated`）、`evidence`（`calibrated` 時必填：結果頁、commit、日期）。
+  - `calibrated` 時還要有 `n`：對真值算命中的下數，至少 20。不到 20 門檻可以改，但維持 `proposed`（PM 12/11，ROY-714）。
   - 規則有 `or` 條件時，每筆也要有 `or`：`[{"feature": …, "value": …}]`，特徵和順序和 `rules.json` 一樣。
   - 同一條規則 `calibrated` 和 `by_backend` 只能擇一；`rules.json` 的門檻是出處給的（`value_status: source`）就不能分後端。
 - 檢查在 `src/groundedcoach/counting/calibration.py`：版本、規則順序、提案值對不上，或格式不對，分析時就報錯（結束碼 2）。

@@ -24,7 +24,9 @@ PM 12/11：校正值只寫 calibration.json，rules.json 不動（value＝提案
   session.model.pose（例 mediapipe_full）找：先找完全相同的鍵，再找「鍵_」開頭最長的那個。
   找不到（例：假後端）就用 rules.json 的門檻。
 - 每個後端一筆：`value`（主條件門檻）、`value_status`（proposed／calibrated）、
-  `evidence`（calibrated 時必填：結果頁、commit、日期）。rules.json 的規則有 `or` 條件時，
+  `evidence`（calibrated 時必填：結果頁、commit、日期）。calibrated 時還要有 `n`：
+  對真值算命中的下數，至少 MIN_CALIBRATED_N（PM 12/11：分母不到 20 門檻可改，但維持
+  proposed）。rules.json 的規則有 `or` 條件時，
   這筆也要有 `or`：`[{"feature": …, "value": …}]`，特徵和順序都要和 rules.json 一樣。
 - 同一條規則 `by_backend` 和 `calibrated` 只能擇一，免得不知道哪個算數。
 - rules.json 的門檻是出處給的（value_status: source）就不分後端。
@@ -48,6 +50,7 @@ from groundedcoach.errors import GCError
 CALIBRATION_FILE = "calibration.json"
 BACKEND_STATUS = ("proposed", "calibrated")
 BACKEND_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+MIN_CALIBRATED_N = 20  # PM 12/11（ROY-714）：分母不到 20 不標 calibrated
 
 
 def calibration_path(name: str, exercises_dir: Path) -> Path:
@@ -72,6 +75,15 @@ def _check_backend(tag: str, fc: dict, entry: Any) -> list[str]:
         problems.append(f"{tag}.evidence is required when value_status is calibrated")
     elif evidence is not None and not isinstance(evidence, str):
         problems.append(f"{tag}.evidence must be a string or null")
+    n = entry.get("n")
+    n_int = n if isinstance(n, int) and not isinstance(n, bool) else None
+    if status == "calibrated" and not (n_int is not None and n_int >= MIN_CALIBRATED_N):
+        problems.append(
+            f"{tag}.n must be an integer >= {MIN_CALIBRATED_N} when value_status is calibrated "
+            f"(got {n!r}; with fewer labelled reps keep value_status proposed)"
+        )
+    elif n is not None and not (n_int is not None and n_int >= 0):
+        problems.append(f"{tag}.n must be a non-negative integer or absent")
     rule_alts = fc.get("or") or []
     if not all(isinstance(alt, dict) for alt in rule_alts):
         return problems + [f"{tag}: every or-condition in rules.json must be an object"]
