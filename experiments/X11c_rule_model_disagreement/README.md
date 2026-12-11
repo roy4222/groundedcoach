@@ -8,7 +8,9 @@
   排掉內容重複的影片後，彎舉＋深蹲 275 支）。只用影片清單和 good／bad，不用 X0 切的每一下
   （`reps.csv` 抽查 18%，修好前不用）；每一下照這次服務自己的計次。
 - Mendeley 影片解壓在資料磁碟上（`--mendeley-root` 指過去）；期中影片在 `GC_VIDEO_DIR`。
-- 服務照 D1i（`scripts/e2e_real.sh`）的方式開起來：真姿勢模型、真決策模型。開之前先設
+- 服務用 `GC_API_RUNNER=orchestrator GC_API_OPEN=1 uv run python -m groundedcoach.api`（D1e，埠 `GC_API_PORT`，預設 8080；
+  只在本機跑。預設的 runner 是 fixture，回的是範例報告，會被當成假資料擋掉）：
+  真姿勢模型、真決策模型；D1i 的 `scripts/e2e_real.sh` 合併後照它開也可以。開之前先設
   `GC_JUDGE_CACHE_DIR=experiments/X11c_rule_model_disagreement/raw/<run>/judge_cache`
   （和下面 `--run` 同一個名字），決策模型的原始回應就直接存進 raw/（快取本身不存影像、不存金鑰）。
 - 決策模型用 ROY-611 選的主用；還沒結論就用 12/10 的暫定（主用 Gemini Decision 1、備援 Jev）。

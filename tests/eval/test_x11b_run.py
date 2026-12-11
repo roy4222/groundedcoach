@@ -495,3 +495,54 @@ def test_real_system1_station_output_feeds_x11b(tmp_path):
         csv.DictReader((tmp_path / "raw" / RUN_ID / "sentences.csv").open(encoding="utf-8"))
     )
     assert [r["sentence"] for r in rows] == list(SENTS.values())
+
+
+def test_collect_against_the_real_d1e_api(tmp_path, monkeypatch):
+    """ROY-682（D1e）已合併：真的 API（uvicorn 綁真埠，內建的 fixture runner）→ 收資料 → X11b。
+
+    fixture runner 的工具呼叫都標 stub ⇒ 這一場一定被認成假資料，主數字不算。
+    """
+    import sys
+
+    from groundedcoach.api.app import create_app
+    from groundedcoach.api.settings import ApiSettings
+    from groundedcoach.config import EXERCISES_DIR, REPO_ROOT
+    from tests.api import fake_report_store
+    from tests.api.conftest import LiveServer
+    from tests.fixtures.llm.synth_video import write_synth_mp4
+
+    monkeypatch.setenv("GC_API_OPEN", "1")
+    monkeypatch.setenv("GC_DATA_DIR", str(tmp_path / "data"))
+    for name, mod in fake_report_store.modules().items():  # 真的存檔層不在時才裝替身
+        monkeypatch.setitem(sys.modules, name, mod)
+    fake_report_store.calls.clear()
+    settings = ApiSettings(
+        runs_dir=tmp_path / "runs",
+        exercises_dir=EXERCISES_DIR,
+        port=8080,
+        open=True,
+        contracts_dir=REPO_ROOT / "contracts",
+    )
+    videos = tmp_path / "videos"
+    (videos / "bicep_curl").mkdir(parents=True)
+    write_synth_mp4(videos / "bicep_curl" / "clip.mp4", seconds=0.5, fps=10, w=160, h=120)
+    run_dir = tmp_path / "raw" / RUN_ID
+    with LiveServer(create_app(settings)) as srv, httpx.Client(base_url=srv.url) as client:
+        got = col.collect(
+            [col.Sample("bicep_curl/clip.mp4", "bicep_curl", "midterm_cc")],
+            col.ApiRunner(client, poll_s=0.05, timeout_s=15),
+            video_dirs={"*": videos},
+            run_dir=run_dir,
+            compare=True,
+            lang="en",
+            log=lambda m: None,
+        )
+    assert got["failed"] == 0 and len(got["public"]) == 1
+    sid = got["public"][0]
+    if fake_report_store.is_active():  # 報告存在送出工作的使用者底下
+        assert (col.USER_ID, sid) in fake_report_store.calls
+    (rec,) = col.load_records(run_dir)
+    assert rec.session["session_id"] == sid and rec.report["session_id"] == sid
+    assert any(reason.startswith("stub tool") for reason in rec.fake)
+    rc, _ = run(tmp_path, None)
+    assert rc == 0 and results(tmp_path)["excluded_fake"][0].startswith(f"{sid}: stub tool")

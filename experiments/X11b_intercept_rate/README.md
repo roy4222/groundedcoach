@@ -4,7 +4,9 @@
 
 ## 1. 跑影片（要真模型，只能在 Mac mini）
 
-1. 服務照 D1i（`scripts/e2e_real.sh`）的方式開起來：真姿勢模型、真決策模型、真語言模型；
+1. 服務用 `GC_API_RUNNER=orchestrator GC_API_OPEN=1 uv run python -m groundedcoach.api`（D1e，埠 `GC_API_PORT`，預設 8080；
+   只在本機跑。預設的 runner 是 fixture，回的是範例報告，會被當成假資料擋掉）：
+   真姿勢模型、真決策模型、真語言模型；D1i 的 `scripts/e2e_real.sh` 合併後照它開也可以；
    `GC_VIDEO_DIR` 指到期中測試影片的資料夾。金鑰由程式載入，不要印。
 2. 跑：
 
