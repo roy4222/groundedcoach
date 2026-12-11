@@ -160,7 +160,7 @@ export const CheckRow = z
         /**
          * 裁定用的機率：「有這個錯」的機率；不用 confidence。是非題（noul）就是 probabilities["true"]；
          * 單選題（choice、score 題）是題庫標成「有」的選項機率加總（哪些選項算有、算沒有由題庫定；
-         * cannot_tell 兩邊都不算）。
+         * cannot_tell 兩邊都不算）。選項有 large 時只有 large 算「有」（C8），就是 probabilities["large"]。
          */
         probability: Ratio01.nullable(),
         threshold_yes: Ratio01,
@@ -195,6 +195,10 @@ export const CheckRow = z
       checkModelAnswer(m, issue);
       const pTrue = m.probabilities?.true;
       if (pTrue !== undefined && m.probability !== pTrue) issue(["probability"], `probability 要等於 probabilities.true（${pTrue}）`);
+      // C8（PM 12/11）：單選題的選項有 large（none／slight／large／cannot_tell 這一型）時，只有 large 算「有」，slight 算「沒有」
+      const pLarge = pTrue === undefined ? m.probabilities?.large : undefined;
+      if (pLarge !== undefined && m.probability !== pLarge)
+        issue(["probability"], `只有 large 算「有」（slight 算沒有）：probability 要等於 probabilities.large（${pLarge}）`);
       const p = m.probability;
       if (m.judgeable && p !== null && m.verdict !== null) {
         if (pTrue !== undefined) {
