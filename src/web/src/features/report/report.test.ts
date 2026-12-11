@@ -109,7 +109,7 @@ describe('單位守門：dropUnknownUnits', () => {
       set_metrics: { rom: 1 },
     }
     const { session, warnings } = dropUnknownUnits(raw)
-    expect(warnings).toEqual([{ kind: 'unit', key: 'rom', unit: 'cm' }])
+    expect(warnings).toEqual([{ kind: 'unit', key: 'rom', label: expect.any(String), unit: 'cm' }])
     expect(session).toEqual({ metrics_meta: [{ key: 'tempo', unit: 'sec' }], reps: [{ metrics: { tempo: 1.2 } }], set_metrics: {} })
     expect(raw.metrics_meta).toHaveLength(2) // 不改原物件
   })
