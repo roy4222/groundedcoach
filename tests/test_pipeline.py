@@ -163,10 +163,10 @@ def test_new_session_id_unique(monkeypatch):
 
 
 def test_fake_pose_synth_loaded_by_path():
-    """`gc` console script 時 cwd 不在 sys.path；FakeSinePose 用檔案路徑載入 synth.py。"""
+    """合成序列在套件裡（ROY-674 從 tests/ 搬進來），裝成 wheel 後假模型也讀得到。"""
     from groundedcoach.vision import fake_pose
 
-    assert fake_pose.SYNTH_PATH == REPO_ROOT / "tests" / "fixtures" / "counting" / "synth.py"
+    assert fake_pose.SYNTH_PATH == REPO_ROOT / "src" / "groundedcoach" / "vision" / "_synth.py"
     assert fake_pose.SYNTH_PATH.is_file()
 
 

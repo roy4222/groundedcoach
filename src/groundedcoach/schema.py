@@ -36,6 +36,12 @@ class FramePose:
     frame_h: int = 0
     crop_box: tuple[float, float, float, float] | None = None  # (y0, x0, y1, x1) 相對座標
     pose_ms: float = 0.0  # 這一幀 ORT 推論耗時
+    # 以下兩欄由 ROY-674（姿勢後端介面）新增；MoveNet 與 fake 都給 None。
+    # extra_keypoints：17 點以外的點，名稱 → (y, x, score)，座標規則同 keypoints。
+    extra_keypoints: dict[str, tuple[float, float, float]] | None = None
+    # in_frame：shape (17,) bool，這個點有沒有落在畫面內；後端分不出來 ⇒ None。
+    # 可信度高不代表點在畫面內（12/10 MediaPipe 實測），所以另外給這欄，不拿 score 當閘門。
+    in_frame: np.ndarray | None = None
 
 
 # ---- rep table（brief §5）----
