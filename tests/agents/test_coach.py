@@ -1,0 +1,411 @@
+"""D6a 步驟 2（ROY-654）：Coach 經 MCP 取數據、policy、規則、提示詞，語言模型只寫句子。
+
+記憶體內的主 server：build_main() 掃暫存資料夾的子 server——假的 session、profile、standards
+（回合約範例資料）加上真的 coach（src/groundedcoach/mcp/servers/coach.py 原文複製過去）。
+流程用 D1d 的 run_stations，只放 50 站。語言模型用 X16 的 FakeClient，不打網路。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import shutil
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastmcp import Client
+
+from groundedcoach import contracts
+from groundedcoach.agents import JobContext, McpCaller, run_stations
+from groundedcoach.agents.base import ReadOnlyToolError, StationError
+from groundedcoach.agents.coach import LLM_SCHEMA, write_report
+from groundedcoach.agents.orchestrator import load_stations
+from groundedcoach.config import Settings
+from groundedcoach.errors import GCError
+from groundedcoach.llm.client import FakeClient
+from groundedcoach.mcp.main import build_main
+from groundedcoach.mcp.settings import McpSettings
+
+sys.path.insert(0, str(Path(__file__).parent))
+from test_claims import JUDGE_DIR, RULES, d2d_session, load, policy, rest  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+COACH_SERVER = ROOT / "src/groundedcoach/mcp/servers/coach.py"
+COACH_STATION = ROOT / "src/groundedcoach/agents/stations/50_coach.py"
+JOB = "job-d6a-0001"
+USER = "demo_novice"
+HEIGHT, WEIGHT = 173.4, 68.2  # 使用者背景裡的值，不能出現在送給語言模型的訊息裡
+
+FAKE_SERVERS = {
+    "session.py": """
+import json
+from fastmcp import FastMCP
+
+NAMESPACE = "session"
+server = FastMCP("session")
+SESSION = json.loads(open(__SESSION__, encoding="utf-8").read())
+
+
+@server.tool(annotations={"readOnlyHint": True})
+def get_session(session_id: str) -> dict:
+    return SESSION
+""",
+    "profile.py": """
+import json
+from fastmcp import FastMCP
+
+NAMESPACE = "profile"
+server = FastMCP("profile")
+POLICY = json.loads(open(__POLICY__, encoding="utf-8").read())
+PROFILE = {"user_id": "demo_novice", "level": "beginner", "height_cm": __HEIGHT__,
+           "weight_kg": __WEIGHT__, "injuries": []}
+
+
+@server.tool(annotations={"readOnlyHint": True})
+def get(user_id: str) -> dict:
+    return PROFILE
+
+
+@server.tool(annotations={"readOnlyHint": True})
+def get_policy(user_id: str, exercise: str) -> dict:
+    # 假站故意多帶身高體重：Coach 不能把它們送給語言模型
+    return {**POLICY, "height_cm": __HEIGHT__, "weight_kg": __WEIGHT__}
+
+
+@server.tool(annotations={"readOnlyHint": False})
+def save(user_id: str, profile: dict) -> dict:
+    PROFILE.update(profile)
+    return PROFILE
+""",
+    "standards.py": """
+from fastmcp import FastMCP
+
+NAMESPACE = "standards"
+server = FastMCP("standards")
+RULES = open(__RULES__, encoding="utf-8").read()
+
+
+@server.resource("gc://rules/{exercise}", mime_type="application/json")
+def rules(exercise: str) -> str:
+    return RULES
+""",
+}
+
+
+def judge_results() -> list[dict]:
+    return [load(p) for p in sorted(JUDGE_DIR.glob("*.json"))]
+
+
+@pytest.fixture(autouse=True)
+def clean_env(monkeypatch):
+    for name in list(os.environ):
+        if name.startswith(("GC_LLM_", "GC_COACH_")):
+            monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture
+def servers_dir(tmp_path) -> Path:
+    d = tmp_path / "servers"
+    d.mkdir()
+    session = tmp_path / "session.json"
+    session.write_text(json.dumps(d2d_session()), encoding="utf-8")
+    pol = tmp_path / "policy.json"
+    pol.write_text(json.dumps(policy("beginner")), encoding="utf-8")
+    subs = {
+        "__SESSION__": repr(str(session)),
+        "__POLICY__": repr(str(pol)),
+        "__RULES__": repr(str(RULES)),
+        "__HEIGHT__": repr(HEIGHT),
+        "__WEIGHT__": repr(WEIGHT),
+    }
+    for name, src in FAKE_SERVERS.items():
+        for k, v in subs.items():
+            src = src.replace(k, v)
+        (d / name).write_text(src, encoding="utf-8")
+    shutil.copy(COACH_SERVER, d / "coach.py")  # 真的 coach server
+    return d
+
+
+@pytest.fixture
+def stations_dir(tmp_path) -> Path:
+    d = tmp_path / "stations"
+    d.mkdir()
+    shutil.copy(COACH_STATION, d / "50_coach.py")
+    return d
+
+
+def rewrite_all(prefix: str = "Try this:"):
+    """照內建訊息改寫一遍（數字、id、rule_id、下都照抄）：一定過檢查。"""
+
+    def reply(messages: list[dict], model: str) -> dict:
+        p = json.loads(messages[-1]["content"])
+        return {
+            "overview": "Set summary: " + p["overview"]["default_text"],
+            "sentences": [
+                {
+                    "id": s["id"],
+                    "rule_id": s["rule_id"],
+                    "reps": s["reps"],
+                    "text": f"{prefix} {s['default_text']}",
+                }
+                for s in p["sentences"]
+            ],  # fmt: skip
+            "next_set": {
+                "rule_id": p["next_set"]["rule_id"],
+                "text": p["next_set"]["default_text"],
+            },
+        }
+
+    return reply
+
+
+def fake_client(tmp_path: Path, reply: Any) -> FakeClient:
+    return FakeClient(json_reply=reply, settings=Settings(runs_dir=tmp_path / "runs"))
+
+
+async def _run_job(servers_dir: Path, stations_dir: Path, client: Any, data: dict | None = None):
+    main = build_main(servers_dir=servers_dir, settings=McpSettings(servers_dir=servers_dir))
+    station = load_stations(stations_dir)[0].station
+    station.client = client
+    async with Client(main) as c:
+        ctx = JobContext(
+            job_id=JOB,
+            user_id=USER,
+            session_id="demo-bicep-0001",
+            exercise="bicep_curl",
+            lang="en",
+            mcp=McpCaller(c, job_id=JOB),
+            data={"judge_results": judge_results(), "rest_advice": rest()}
+            if data is None
+            else data,
+        )
+        records = await run_stations(ctx, stations_dir=stations_dir, mode="sequential")
+        denied = None
+        try:
+            await ctx.mcp_readonly.call_tool("profile_save", {"user_id": USER, "profile": {}})
+        except ReadOnlyToolError as e:
+            denied = e
+    return ctx, records, denied
+
+
+def run_job(servers_dir, stations_dir, client, data=None):
+    return asyncio.run(_run_job(servers_dir, stations_dir, client, data))
+
+
+def assert_contract(report: dict) -> None:
+    assert contracts.validate("report", report) == []
+
+
+# ---- 10、11：走一次流程，三種元件都有呼叫 ------------------------------------------------------
+
+
+def test_job_with_coach_station_gives_a_contract_report(servers_dir, stations_dir, tmp_path):
+    client = fake_client(tmp_path, rewrite_all())
+    ctx, records, _ = run_job(servers_dir, stations_dir, client)
+    (rec,) = records
+    assert rec.name == "coach" and rec.status == "done", rec.error
+    report = ctx.report
+    assert_contract(report)
+    assert report["meta"] == {
+        "source": "coach", "verified_by": None, "prompt_ref": "coach_report_v1", "llm_fallback": False
+    }  # fmt: skip
+    assert report["policy"] == {"level": "beginner", "max_to_fix": 2}
+    assert report["sections"]["next_set"]["rest_sec"] == 90
+    # 句子是語言模型寫的（照內建訊息改寫）
+    fix = [c for c in report["claims"] if c["section"] == "to_fix"]
+    assert fix and all(c["text"].startswith("Try this:") for c in fix)
+    assert [e for e in report["errors"] if e["code"] == "text_rejected"] == []
+    kinds = {(t.kind, t.name) for t in rec.tool_calls}
+    assert kinds == {
+        ("tool", "session_get_session"),
+        ("tool", "profile_get_policy"),
+        ("resource", "gc://standards/rules/{exercise}"),
+        ("prompt", "coach_report"),
+    }
+    assert all(t.ok for t in rec.tool_calls)
+    assert ctx.data["coach_draft"].session_id == "demo-bicep-0001"
+
+
+# ---- 12：提示詞真的來自 MCP ----------------------------------------------------------------
+
+
+def test_system_message_follows_the_coach_server_prompt(servers_dir, stations_dir, tmp_path):
+    client = fake_client(tmp_path, rewrite_all())
+    run_job(servers_dir, stations_dir, client)
+    before = client.json_calls[0][1][0]
+    assert before["role"] == "system"
+    assert before["content"].startswith("Write the sentences of one workout-set report")
+
+    src = (servers_dir / "coach.py").read_text(encoding="utf-8")
+    changed = src.replace(
+        "Write the sentences of one workout-set report", "PROMPT CHANGED ON THE SERVER: write the"
+    )
+    assert changed != src
+    (servers_dir / "coach.py").write_text(changed, encoding="utf-8")
+    client2 = fake_client(tmp_path, rewrite_all())
+    run_job(servers_dir, stations_dir, client2)
+    after = client2.json_calls[0][1][0]
+    assert after["content"].startswith("PROMPT CHANGED ON THE SERVER")
+
+
+def test_coach_module_has_no_prompt_text():
+    src = (ROOT / "src/groundedcoach/agents/coach.py").read_text(encoding="utf-8")
+    assert "You are" not in src
+
+
+# ---- 13：模型不能改事實（五種已知會被擋的回覆）-----------------------------------------------
+
+
+def _tamper(case: str):
+    base = rewrite_all()
+
+    def reply(messages, model):
+        out = base(messages, model)
+        first = out["sentences"][0]
+        if case == "a_extra_sentence":
+            out["sentences"].append(
+                {"id": "s99", "rule_id": None, "reps": [], "text": "Drop the weight to 5 kg."}
+            )
+        elif case == "b_changed_rule_id":
+            first["rule_id"] = "elbow_flare"
+        elif case == "b_changed_reps":
+            first["reps"] = [1, 2]
+        elif case == "c_invented_number":
+            first["text"] = "Keep your elbow angle between 170 and 180 degrees at the bottom."
+        elif case == "d_code_word":
+            first["text"] = "Rep 5 was flagged as low_confidence, so slow down."
+        elif case == "e_rest_seconds":
+            out["next_set"]["text"] = "Next set: keep your body still. Rest 60 seconds first."
+        return out
+
+    return reply
+
+
+@pytest.mark.parametrize(
+    ("case", "reason"),
+    [
+        ("a_extra_sentence", None),
+        ("b_changed_rule_id", "changed_rule_id"),
+        ("b_changed_reps", "changed_reps"),
+        ("c_invented_number", "number_not_in_facts:170"),
+        ("d_code_word", "code_word:low_confidence"),
+        ("e_rest_seconds", "rest_sec_mismatch:60"),
+    ],
+)
+def test_model_cannot_change_facts(servers_dir, stations_dir, tmp_path, case, reason):
+    ctx, records, _ = run_job(servers_dir, stations_dir, fake_client(tmp_path, _tamper(case)))
+    assert records[0].status == "done", records[0].error
+    report = ctx.report
+    assert_contract(report)
+    draft = ctx.data["coach_draft"]
+    by_id = {c["id"]: c for c in report["claims"]}
+    if reason is None:  # (a) 多出來的句子被丟掉，放在 removed
+        assert [r["text"] for r in report["removed"]] == ["Drop the weight to 5 kg."]
+        assert report["removed"][0]["verifier"]["reason_code"] == "not_in_candidates"
+        assert "s99" not in by_id
+        assert [e for e in report["errors"] if e["code"] == "text_rejected"] == []
+        return
+    rejected = [e for e in report["errors"] if e["code"] == "text_rejected"]
+    assert len(rejected) == 1 and rejected[0]["message"].endswith(reason)
+    sid = rejected[0]["message"].split(":")[0]
+    s = draft.by_id()[sid]
+    assert by_id[sid]["text"] == s.default_text  # 退回內建訊息
+    # 事實以程式的為準
+    assert by_id[sid]["rule_id"] == s.rule_id and by_id[sid]["evidence"] == s.evidence
+    if case == "e_rest_seconds":
+        assert by_id[sid]["section"] == "next_set"
+        assert report["sections"]["next_set"]["rest_sec"] == 90
+    # 其他句子照樣用語言模型寫的
+    others = [c for c in report["claims"] if c["section"] == "to_fix" and c["id"] != sid]
+    assert others and all(c["text"].startswith("Try this:") for c in others)
+    assert report["meta"]["llm_fallback"] is False
+
+
+# ---- 14：只拿得到唯讀工具 ------------------------------------------------------------------
+
+
+def test_coach_caller_cannot_call_profile_save(servers_dir, stations_dir, tmp_path):
+    _, _, denied = run_job(servers_dir, stations_dir, fake_client(tmp_path, rewrite_all()))
+    assert isinstance(denied, ReadOnlyToolError) and denied.tool == "profile_save"
+
+
+def test_write_report_refuses_a_writable_caller(servers_dir):
+    async def main():
+        srv = build_main(servers_dir=servers_dir, settings=McpSettings(servers_dir=servers_dir))
+        async with Client(srv) as c:
+            await write_report(McpCaller(c, job_id=JOB), None, session_id="x", user_id=USER)
+
+    with pytest.raises(StationError) as e:
+        asyncio.run(main())
+    assert e.value.code == "coach_needs_readonly"
+
+
+# ---- 15：語言模型壞掉也有報告 ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize("broken", ["timeout", "bad_json", "off"])
+def test_llm_failure_still_gives_a_report(servers_dir, stations_dir, tmp_path, broken):
+    if broken == "timeout":
+        client = fake_client(tmp_path, GCError("llm call timed out after 20s (fake)"))
+    elif broken == "bad_json":
+        client = fake_client(tmp_path, "not json at all")
+    else:
+        client = None  # GC_COACH_LLM=off
+    ctx, records, _ = run_job(servers_dir, stations_dir, client)
+    assert records[0].status == "done", records[0].error
+    report = ctx.report
+    assert_contract(report)
+    assert report["meta"]["llm_fallback"] is True
+    assert any(e["code"] == "llm_failed" for e in report["errors"])
+    draft = ctx.data["coach_draft"]
+    assert [c["text"] for c in report["claims"]] == [s.default_text for s in draft.sentences()]
+    # X16：逾時＝主用 1 次就換備援；格式不對＝主用再叫 1 次才換備援
+    expected_calls = {"timeout": 2, "bad_json": 3, "off": None}[broken]
+    if client is not None:
+        assert len(client.json_calls) == expected_calls
+
+
+def test_gc_coach_llm_off_means_no_client(monkeypatch):
+    from groundedcoach.agents.coach import load_client
+
+    monkeypatch.setenv("GC_COACH_LLM", "off")
+    assert load_client() is None
+    monkeypatch.setenv("GC_COACH_LLM", "maybe")
+    with pytest.raises(GCError):
+        load_client()
+
+
+# ---- 16：個資不外送 ------------------------------------------------------------------------
+
+
+def test_messages_to_the_model_have_no_personal_data(servers_dir, stations_dir, tmp_path):
+    client = fake_client(tmp_path, rewrite_all())
+    run_job(servers_dir, stations_dir, client)
+    ((_model, messages),) = client.json_calls
+    sent = json.dumps(messages, ensure_ascii=False)
+    # 「weight」這個字本來就會出現（規則訊息 Lower the weight…），所以查欄位名與值
+    for secret in (str(HEIGHT), str(WEIGHT), "height_cm", "weight_kg", USER, "demo-bicep-0001"):
+        assert secret not in sent, secret
+
+
+def test_llm_schema_is_strict():
+    def walk(node):
+        if node.get("type") == "object":
+            assert node["additionalProperties"] is False
+            assert sorted(node["required"]) == sorted(node["properties"])
+            for child in node["properties"].values():
+                walk(child)
+        if node.get("type") == "array":
+            walk(node["items"])
+
+    walk(LLM_SCHEMA)
+
+
+def test_without_rest_advice_or_judge_results(servers_dir, stations_dir, tmp_path):
+    ctx, records, _ = run_job(servers_dir, stations_dir, fake_client(tmp_path, rewrite_all()), {})
+    assert records[0].status == "done", records[0].error
+    assert_contract(ctx.report)
+    assert ctx.report["sections"]["next_set"]["rest_sec"] is None

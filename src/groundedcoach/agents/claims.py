@@ -37,7 +37,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 from groundedcoach.counting.rep_table import OPS
 from groundedcoach.errors import GCError
@@ -181,7 +181,7 @@ class RuleSet:
         return list(self.rules).index(rule_id)
 
 
-def _is_num(x: Any) -> bool:
+def _is_num(x: Any) -> TypeGuard[float]:
     return isinstance(x, int | float) and not isinstance(x, bool) and math.isfinite(x)
 
 
@@ -200,7 +200,7 @@ def _rule(raw: Mapping[str, Any], where: str) -> Rule:
     if not isinstance(rid, str) or not rid:
         raise ClaimsError(f"{where}: rule without id")
     main = _cond(raw, f"{where} {rid}")
-    extra = raw.get("extra") if isinstance(raw.get("extra"), Mapping) else {}
+    extra: Mapping[str, Any] = raw["extra"] if isinstance(raw.get("extra"), Mapping) else {}
     ors = raw.get("or", extra.get("or")) or []
     source = raw.get("source")
     source_url = source.get("url") if isinstance(source, Mapping) else source
@@ -226,6 +226,7 @@ def normalize_rules(rules: Any) -> RuleSet:
     """規則檔、standards resource 內容或 ExerciseRules → RuleSet。"""
     if isinstance(rules, RuleSet):
         return rules
+    raw: Mapping[str, Any]
     if hasattr(rules, "form_checks"):  # counting.rules.ExerciseRules
         raw = {
             "exercise": rules.exercise,
@@ -266,7 +267,7 @@ def normalize_policy(policy: Mapping[str, Any] | None) -> Policy:
     p = dict(policy or {})
     level = p.get("level")
     defaulted = not isinstance(level, str) or not level
-    level = DEFAULT_LEVEL if defaulted else level
+    level = DEFAULT_LEVEL if defaulted else str(level)
     limit = BEGINNER_MAX_TO_FIX if level == "beginner" else MAX_TO_FIX
     raw_max = p.get("max_to_fix")
     max_to_fix = raw_max if isinstance(raw_max, int) and not isinstance(raw_max, bool) else limit
@@ -300,6 +301,12 @@ class Finding:
     value: float | None = None
     cond: Cond | None = None
     reason: str | None = None  # unobservable 的原因代碼
+
+    @property
+    def num(self) -> float:
+        """flagged、ok 一定有值。"""
+        assert self.value is not None, (self.rep, self.rule_id, self.status)
+        return self.value
 
 
 @dataclass
@@ -869,7 +876,7 @@ def _fix_candidate(
     priority = bool(set(rule.joints) & set(pol.escalate_joints))
     severity = _severity(rule, priority)
     cautions = _cautions_for(rule, pol) if priority else []
-    evidence = [{"rep": f.rep, "field": f.field, "value": _plain(f.value)} for f in flagged]
+    evidence = [{"rep": f.rep, "field": f.field, "value": _plain(f.num)} for f in flagged]
     worst = max(flagged, key=lambda f: abs((f.value or 0) - (f.cond.value if f.cond else 0)))
     model = None
     for jr in sorted(judge, key=lambda j: j.get("rep", 0)):
@@ -892,7 +899,7 @@ def _fix_candidate(
             {
                 "measure": _measure(c.feature, lang),
                 "limit": c.show(),
-                "values": [_plain(f.value) for f in flagged if f.cond == c],
+                "values": [_plain(f.num) for f in flagged if f.cond == c],
             }
             for c in sorted(conds, key=lambda c: c.feature)
         ],  # fmt: skip
@@ -969,7 +976,7 @@ def _did_well(
         )
         rule = eligible[0]
         finds = sorted(by_rule[rule.id], key=lambda f: f.rep)
-        values = [f.value for f in finds]
+        values = [f.num for f in finds]
         worst = max(finds, key=lambda f: abs(f.value or 0))
         msg = _message(rule, lang)
         if lang == "en":
@@ -981,7 +988,7 @@ def _did_well(
             section="did_well",
             type="encouragement",
             text=text,
-            evidence=[{"rep": f.rep, "field": f.field, "value": _plain(f.value)} for f in finds],
+            evidence=[{"rep": f.rep, "field": f.field, "value": _plain(f.num)} for f in finds],
             rule_id=rule.id,
             joint=rule.sentence_joint,
             required_view=list(rule.views) or None,
