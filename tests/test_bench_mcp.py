@@ -144,6 +144,13 @@ def test_cli_measures_local_targets_and_marks_remote_not_measured(tmp_path, caps
     printed = capsys.readouterr().out
     assert "| inproc | wait | parallel | 2 |" in printed
     assert "| proxy | — | — | 0 | not measured |" in printed
+    seq = next(r for r in measured if r["mode"] == "sequential")
+    assert "overhead_per_call_p50_ms" in seq and seq["tool_ms_p50"] > 0
+
+
+def test_overhead_per_call_subtracts_tool_time():
+    batch = {"wall_ms": 230.0, "tool_ms": [50.0, 50.0, 50.0, 50.0]}
+    assert bench_mcp.overhead_per_call(batch) == pytest.approx(7.5)
 
 
 def test_bad_targets_is_usage_error(capsys):

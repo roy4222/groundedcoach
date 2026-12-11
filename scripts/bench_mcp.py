@@ -377,19 +377,37 @@ def summarize_table1(samples: list[dict], opts: Options, skipped: dict[str, str]
         for tool in TOOLS:
             p50: dict[str, float] = {}
             for mode in MODES:
-                walls = [
-                    s["wall_ms"]
+                batches = [
+                    s
                     for s in samples
                     if not s["warmup"]
                     and s["target"] == target
                     and s["tool"] == tool
                     and s["mode"] == mode
                 ]
-                stats = describe(walls)
+                stats = describe([b["wall_ms"] for b in batches])
                 p50[mode] = stats["p50_ms"]
-                rows.append({"target": target, "tool": tool, "mode": mode, **stats})
+                row = {
+                    "target": target,
+                    "tool": tool,
+                    "mode": mode,
+                    **stats,
+                    "tool_ms_p50": round(
+                        statistics.median(x for b in batches for x in b["tool_ms"]), 2
+                    ),
+                }
+                if mode == "sequential":
+                    row["overhead_per_call_p50_ms"] = round(
+                        statistics.median(overhead_per_call(b) for b in batches), 2
+                    )
+                rows.append(row)
             rows[-1]["speedup"] = round(p50["sequential"] / p50["parallel"], 2)
     return rows
+
+
+def overhead_per_call(batch: dict) -> float:
+    """依序的一批：整批時間減掉工具自己量到的時間，平均到每個呼叫（連線、協定、稽核的成本）。"""
+    return (batch["wall_ms"] - sum(batch["tool_ms"])) / len(batch["tool_ms"])
 
 
 # ---- 表二：真的流程 ---------------------------------------------------------------------
@@ -491,20 +509,25 @@ def format_table1(rows: list[dict], opts: Options) -> str:
         f"Table 1: {opts.calls} calls per batch, wait={opts.wait_ms:g} ms, cpu={opts.cpu_ms:g} ms "
         f"per call; batch wall time",
         "",
-        "| Target | Tool | Mode | n | p50 (ms) | p95 (ms) | Speed-up (seq p50 / par p50) |",
-        "|---|---|---|---|---|---|---|",
+        "| Target | Tool | Mode | n | p50 (ms) | p95 (ms) | Tool time per call, p50 (ms) "
+        "| Overhead per call, p50 (ms) | Speed-up (seq p50 / par p50) |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     for row in rows:
         if "not_measured" in row:
             lines.append(
-                f"| {row['target']} | — | — | 0 | not measured | not measured | "
-                f"{row['not_measured']} |"
+                f"| {row['target']} | — | — | 0 | not measured | not measured | not measured | "
+                f"not measured | {row['not_measured']} |"
             )
             continue
+        overhead = (
+            f"{row['overhead_per_call_p50_ms']:.1f}" if "overhead_per_call_p50_ms" in row else ""
+        )
         speedup = f"{row['speedup']:.2f}×" if "speedup" in row else ""
         lines.append(
             f"| {row['target']} | {row['tool']} | {row['mode']} | {row['n']} | "
-            f"{row['p50_ms']:.1f} | {row['p95_ms']:.1f} | {speedup} |"
+            f"{row['p50_ms']:.1f} | {row['p95_ms']:.1f} | {row['tool_ms_p50']:.1f} | {overhead} | "
+            f"{speedup} |"
         )
     return "\n".join(lines)
 
