@@ -1,0 +1,62 @@
+{
+  "exercise": "goblet_squat",
+  "rules_version": "0.1.0",
+  "counter": {
+    "mode": "hysteresis",
+    "feature": "knee_angle",
+    "side_policy": "best",
+    "enter_threshold": 130,
+    "exit_threshold": 150,
+    "single_threshold": null,
+    "direction": "down_then_up",
+    "min_frames_in_state": 3,
+    "min_rep_sec": 0.5,
+    "max_rep_sec": 8.0,
+    "conf_min": 0.3,
+    "max_invisible_ratio": 0.3,
+    "pause_sec": 1.5
+  },
+  "form_checks": [
+    {
+      "id": "depth_shallow",
+      "feature": "min_thigh_angle",
+      "op": ">",
+      "value": 15,
+      "message": {"zh": "蹲得不夠深，蹲到大腿約與地面平行", "en": "Squat deeper; lower until your thighs are about parallel to the floor"},
+      "required_joints": ["hip", "knee"],
+      "required_view": ["side", "34"],
+      "applicable_views": ["side", "34"],
+      "source": "https://www.nasm.org/resource-center/exercise-library/goblet-squat",
+      "source_read_at": "2026-12-11",
+      "value_status": "proposed"
+    },
+    {
+      "id": "trunk_lean",
+      "feature": "max_trunk_tilt",
+      "op": ">",
+      "value": 45,
+      "message": {"zh": "上身前傾太多，挺胸、啞鈴貼在胸前", "en": "Your torso leans too far forward; keep your chest up and the weight at your chest"},
+      "required_joints": ["shoulder", "hip"],
+      "required_view": ["side", "34"],
+      "applicable_views": ["side", "34"],
+      "source": "https://www.nasm.org/resource-center/exercise-library/goblet-squat",
+      "source_read_at": "2026-12-11",
+      "value_status": "proposed"
+    },
+    {
+      "id": "hip_rise_first",
+      "feature": "hip_shoulder_rise_ratio",
+      "op": ">",
+      "value": 1.5,
+      "min_duration_sec": 0.2,
+      "message": {"zh": "起身時髖和胸口一起上升，不要臀部先抬", "en": "Rise with hips and chest together; don't lead with your hips"},
+      "required_joints": ["shoulder", "hip"],
+      "required_view": ["side", "34"],
+      "applicable_views": ["side", "34"],
+      "source": "https://www.nasm.org/resource-center/exercise-library/goblet-squat",
+      "source_read_at": "2026-12-11",
+      "value_status": "proposed"
+    }
+  ],
+  "unobservable": ["spine_flexion", "lower_back_rounding", "heel_lift", "toe_alignment", "knee_valgus_from_side", "load_kg", "grip_type"]
+}
