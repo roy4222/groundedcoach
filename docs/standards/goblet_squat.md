@@ -1,0 +1,202 @@
+# 高腳杯深蹲（`goblet_squat`）：規則、題目、出處
+
+動作資料夾：`src/groundedcoach/exercises/goblet_squat/`。格式照 `docs/standards/README.md`（D4），這份只寫內容和理由。
+測試：`uv run pytest tests/exercises/test_goblet_squat.py -q`。
+
+## 出處
+
+2026-12-11 用 `curl` 取回兩頁（都回 HTTP 200），下面是引用的原句。
+
+| 代號 | 網址 | 引用的句子 |
+|---|---|---|
+| ACE | https://www.acefitness.org/resources/everyone/exercise-library/362/goblet-squat/ | "Stand with the feet about shoulder-width apart, and hold a dumbbell in a vertical position directly in front of the chest. Keep the elbows close to the rib cage and the back straight while lowering into a squat. Continue lowering until the hips are below the knees, then push both feet into the floor and to return back to the original standing position." |
+| NASM | https://www.nasm.org/resource-center/exercise-library/goblet-squat | 動作步驟："Descend until your thighs are approximately parallel to the floor or deeper if mobility allows."、"Drive through your heels to stand upright, maintaining upright posture and core engagement."；常見錯誤："Leaning excessively forward"、"Not descending to adequate depth"、"Drooping the chest or allowing the weight to drift away from the body"、"Allowing knees to cave inward (valgus)"；問答："The anterior load in goblet squats requires upright torso positioning" |
+
+## 規則（`rules.json`）
+
+門檻都是提案值（`value_status: proposed`），等 X2（ROY-610）用資料校正。
+
+| 規則 | 量什麼 | 門檻 | 出處 | 為什麼是這個值 |
+|---|---|---|---|---|
+| `depth_shallow` 深度不足 | `min_thigh_angle`：這一下大腿（髖→膝）高於水平的最小角度。站直約 90 度、平行 0 度、髖低於膝是負的 | > 15 度 | NASM「大腿約與地面平行，或更低」；常見錯誤「沒蹲到足夠深度」 | 「約」平行，加上 2D 關鍵點誤差（髖點常偏幾公分）留 15 度 |
+| `trunk_lean` 軀幹前傾過多 | `max_trunk_tilt`：肩-髖連線對垂直的最大角度（引擎算） | > 45 度 | NASM 常見錯誤「過度前傾」；問答「前方負重需要軀幹直立」 | 徒手深蹲用 50 度；啞鈴抱在胸前時軀幹應更直，先收緊 5 度 |
+| `hip_rise_first` 髖先抬 | `hip_shoulder_rise_ratio`：起身段每幀「髖上升速度／肩上升速度」 | > 1.5，連續超過 0.2 秒 | NASM「起身時保持直立」；常見錯誤「胸口下垂」 | 算法和徒手深蹲相同（髖升得比肩快＝胸口往下掉），值先沿用，出處改核對 NASM 這頁 |
+
+### 深度為什麼看大腿、不看膝角
+
+兩個出處講的都是大腿或髖和膝的相對高度（NASM「大腿約平行」、ACE「髖低於膝」），不是膝角。
+膝角還跟小腿前傾有關：抱著啞鈴、軀幹較直時，膝蓋往前多，大腿停在平行上方 25 度，膝角就已經約 70 度，
+徒手深蹲的「膝角 > 100 度算不夠深」會放過（測試 `test_depth_uses_the_thigh_not_the_knee_angle`）。
+
+大腿角在斜拍時：平行還是 0、低於平行還是負的；高於平行會被放大（水平方向被壓扁），所以斜拍只會更嚴，不會放過。
+已知限制：越接近正面，大腿的水平長度越短，角度越不穩；正面不判（`applicable_views` 只有側拍、斜拍）。
+計次照舊看膝角（髖-膝-踝），rep row 的 `min_knee` 照填。
+
+### 和徒手深蹲（`squat`）的差別
+
+| 項目 | `squat`（期中） | `goblet_squat` |
+|---|---|---|
+| 出處 | ACE Bodyweight Squat | ACE、NASM 的 Goblet Squat 頁 |
+| 深度 | `min_knee` > 100 度 | `min_thigh_angle` > 15 度 |
+| 前傾 | `max_trunk_tilt` > 50 度 | > 45 度 |
+| 軀幹與小腿平行 | 有（`trunk_shin_parallel`） | 沒有：兩個高腳杯深蹲頁都沒提 |
+| 膝蓋內夾 | 正面拍才判（`knee_valgus`） | 只提醒、不判定（見下一節） |
+
+## 只提醒、不判定的項目
+
+- **膝蓋內夾**：NASM 列為常見錯誤，但手機要側拍或斜拍才看得到深度和前傾，側面看不出膝蓋有沒有往內夾。
+  所以不寫規則、不出題，列在 `unobservable`（`knee_valgus_from_side`），只在 `catalog.json` 的要領裡提醒「膝蓋對準腳尖」。
+- `unobservable` 其他項目：`spine_flexion`、`lower_back_rounding`（姿勢模型沒有脊椎點）、`heel_lift`、`toe_alignment`
+  （沒有腳跟、腳尖點）、`load_kg`（不知道啞鈴多重）、`grip_type`（握法看不清楚）。
+
+## 題目（`questions.json`）
+
+1 題可見性＋每條規則 1 題判斷（ROY-599：每個動作 1 題可見性＋3–5 題判斷）。
+可見性題是「是非題、不對到規則」（PM 12/11 定）；判斷題都是單選、含 `cannot_tell`，出處和對到的規則相同。
+判斷題的第一個選項都是沒毛病的那個：Form Judge（ROY-606）的假模型沒給腳本時選第一個選項，當成「動作沒毛病」。
+
+| 題號 | 題型 | 對到的規則 | 看哪張關鍵幀 | 選項 |
+|---|---|---|---|---|
+| `lower_body_visible` | 是非 | （可見性） | 全部 | 面向鏡頭那側的肩、髖、膝、踝都看得到 |
+| `depth_shallow` | 單選 | `depth_shallow` | 最低點 | `below_knee`、`level_with_knee`、`above_knee`、`cannot_tell` |
+| `trunk_lean` | 單選 | `trunk_lean` | 最低點 | `upright`、`moderate`、`excessive`、`cannot_tell` |
+| `hip_rise_first` | 單選 | `hip_rise_first` | 最低點和上升中段 | `together`、`hips_first`、`cannot_tell` |
+
+可見性題引用 ACE 頁：它描述的動作就是髖、膝、腳要看得到才判斷得了。
+
+## 動作目錄（`catalog.json`）
+
+格式照 C1c（ROY-650）`catalog` 的一筆，D5c（ROY-689）讀它。
+
+- 鏡頭：側拍或斜拍，頭、髖、腳都要入鏡（蹲到最低也不出鏡）。
+- 要領：站姿（ACE 與肩同寬）、啞鈴直立抱在胸前、手肘靠近肋骨、背打直（ACE）；蹲到大腿約平行、腳跟踩地站起來（NASM）；膝蓋對準腳尖（只提醒）。
+- 常見錯誤：三條規則。
+- 組間休息 90／75／60 秒（初／中／高）：兩個出處都沒寫，先和彎舉（ROY-689）一樣。
+- `motion_id`：3D 示範動作不在這張票（D 區塊），先填 `null`。
+
+## 校正紀錄（`calibration.json`）
+
+每條規則一筆：`{rule_id, proposed_value, calibrated}`，順序和 `rules.json` 的 `form_checks` 一樣。還沒校正時 `calibrated` 是 `null`；本票交出去時 3 筆都是 `null`（這件事只記在這裡，測試不擋，X2 填了也要能過）。
+X2 校正後只在 `calibration.json` 把 `calibrated` 填成物件（至少有數字 `value`）；`rules.json` 不動，門檻還是 `proposed_value`、`value_status` 還是 `proposed`。
+測試 `test_calibration_record_matches_the_rules`、`test_x2_fills_only_calibration_json` 檢查這件事：校正值寫進 `rules.json` 會紅。格式是這張票提的，PM 代 Boss 12/11 同意（ROY-612 留言）。
+
+## 測試影片（驗法 (2)）
+
+PM 代 Boss 12/11 定：不用 YouTube 片（Mac mini、fenris 下載都被 YouTube 要求登入），改用 Mendeley 公開資料集的
+兩支深蹲片（一好一壞），在 fenris 校正，計次和人眼差 ≤ 1 下。下載資料集不登入帳號、不付費。
+
+- 資料集：Mendeley Data "A Multi-View Raw Video Dataset of Seven Fitness Exercises with Good/Bad Form Labels"
+  （解壓後資料夾叫 `Dataset Exercise Quality-wise`），網址 https://data.mendeley.com/datasets/kgbb3yn47p/3 ，DOI `10.17632/kgbb3yn47p.3`。
+  - 作者：Duddela Sai Prashanth, Priya Kamath, Rakshith Bhandary, S Ashlesh Pai, Pratham PN, Advith P, Abhishek Mashetty。
+  - 授權：CC BY 4.0（Creative Commons Attribution 4.0 International），重用要標作者和資料集網址。
+  - 授權怎麼驗：2026-12-11 在 fenris 不登入，`curl https://data.mendeley.com/public-api/datasets/kgbb3yn47p?version=3`，
+    看 `data_licence.short_name`＝"CC BY 4.0"（`data_licence.url` 是 http://creativecommons.org/licenses/by/4.0）；作者是同一份回應的 `contributors`。
+    兩支片的四欄（網址、作者、授權、驗法）也列在 `docs/standards/SOURCES.md`。
+  - 影片不進 repo；測試用 `GC_MENDELEY_DIR` 指到資料集根目錄（底下有 `squat/good/side/…`）。
+- 它是**徒手**深蹲，不是高腳杯：能驗計次和深度。徒手蹲上身前傾本來就比抱啞鈴多，`trunk_lean` 的 45 度門檻不能拿它判對錯（等 X2）。
+- 挑法照 X0 的 `videos.csv`，沒看結果先挑：側面、`mean_kp_conf` ≥ 0.5、沒被排除（X0 RESULT.md 的重複內容 19 組）、編號最小。
+  fenris 那份 `videos.csv` 沒有 `mean_kp_conf` 欄，用 Thunder 從 1 號往上重算，值和 Mac mini 一樣（0.519、0.537）。
+
+| 用途 | 資料集內路徑 | 畫面 | 人眼次數 | 蹲到底約在（秒） |
+|---|---|---|---|---|
+| 做得好 | `squat/good/side/subject_002_squat_good_side.mp4` | 810×1440 直式、15 fps、31.1 秒 | 13（片尾 30 秒那下沒做完，不算） | 1.2、3.5、5.6、7.8、9.8、12.0、14.2、16.6、18.6、21.0、23.0、25.4、27.8 |
+| 做得不好 | `squat/bad/side/subject_001_squat_bad_side.mp4` | 810×1440 直式、15 fps、32.3 秒 | 15（片頭從蹲姿站起的半下不算） | 1.8、3.8、5.8、7.8、9.8、11.8、13.8、16.4、18.6、20.6、22.6、24.6、26.8、29.0、31.0 |
+
+人眼數法：每 0.4 秒抽一格排成縮圖表，數「站 → 蹲到底 → 站」。和 Mac mini 12/11 的人眼數（13、15）一樣。
+
+## 計次校正（fenris，2026-12-11）
+
+姿勢模型：MoveNet Thunder `115T/model_float32.onnx`（25 095 241 bytes，sha256 前 16 碼 `27b253e0606fc955`，和
+`experiments/X4c_pi_pose/RESULT.md` 的表一致）。fenris 原本沒有，從 PINTO model zoo `115_MoveNet/download_thunder_v4.sh`
+的公開壓縮檔取出，放 repo 外（`GC_MODEL_DIR`）。`GC_ORT_THREADS=2`，一次跑一支。
+
+| 跑法 | 做得好（人眼 13） | 做得不好（人眼 15） |
+|---|---|---|
+| 產品路徑：`gc analyze`（crop 追蹤） | 10 | 13 |
+| 同上，Mac mini 12/11 驗收（計次程式同一版） | 11 | 12 |
+| 關掉 crop（每幀全幀推論），計次設定不變 | 12 | 15 |
+
+> 12/11 合進 ROY-670 後，預設姿勢後端改成 MediaPipe full，MoveNet Thunder 變成備援。這一節的「產品路徑」量的都是 **MoveNet＋crop 追蹤**（當時的預設，現在的備援），慢測試也固定用 MoveNet。MediaPipe 在這兩支片的次數還沒量：fenris 沒有 MediaPipe 模型檔。
+
+**偏少的原因是共用的 crop 追蹤器（`vision/tracker.py`），不是計次門檻。**
+
+- 這批片有隱私馬賽克，蹲到底時頭上的馬賽克擋在膝蓋前，膝、踝信心掉到 0.3 以下。
+- 追蹤器只拿「信心夠的點」算下一幀的框：腿沒了，框就縮到上半身，腿被裁在框外，之後也找不回來。
+  做得不好那支 1.5 秒起，框從畫面高的 0.19–0.91 縮到 0.41–0.64，腳踝在 0.78。
+  中間偶爾軀幹四點（兩肩、兩髖）信心平均 ≥ 0.3、中心位移 ≤ 1 個軀幹長，就算「沒丟」，又把框再縮一次；要連續 15 幀丟失才回全幀，到 3.4 秒才回來。
+- 做得不好那支：1.4–3.3 秒整段沒有腿，1.8 秒那下沒資料；回來時人已在 3.8 秒那下的底部，計次停在 PAUSED（要先站直才恢復），這下也沒算。
+- 做得好那支：12.0、14.2、16.6 秒三下底部只有零星幾幀有腿，16.6 秒那下還拿到背景站著的人的直腿（膝角約 175 度），三下都記成 `partial_range`。
+- 兩台次數不同：ONNX Runtime 在 Mac 和 fenris 的數值有些微差，crop 框跟著走不同路。
+
+計次設定掃過（離線重放同一份關鍵點）：計次特徵膝角／大腿角、`side_policy` best／min、膝角進入 120–140 度、離開 145–160 度
+（大腿角進入 30–55 度、離開 60–75 度）。
+
+- crop 追蹤下沒有一組兩支都 ≤ 1 下（最好是大腿角：11、14）。
+- 關掉 crop 時，現在的設定（膝角、best、130／150 度，和 `squat` 一樣）兩支都 ≤ 1 下。
+- 所以**計次設定不改**。大腿角不採用：正面拍時大腿一直接近垂直，正面會一下都數不到。
+- 關掉 crop 後留著的差：做得好那支 5.6 秒那下底部膝角只到 115 度（記 `partial_range`）；做得不好那支片頭半下被算進去，
+  18.6、20.6 秒兩下黏成一下，總數剛好 15。
+
+要讓產品路徑也 ≤ 1 下，要修 crop 追蹤器。它是共用的視覺層、每個動作都會受影響，不在這張票：PM 代 Boss 12/11 決定另開 **ROY-731** 修（同 project、同 parent）。
+慢測試 `test_counts_within_one_rep_end_to_end` 先標 `xfail(strict=True)`：追蹤器修好後會變 XPASS 而失敗，提醒拿掉。
+
+上表產品路徑的次數和下面的規則觸發，12/11 合進 ROY-684（逐幀核心）後在 `d4175d1` 重量過，數字不變。
+
+規則觸發（產品路徑，fenris）：做得不好那支 13 下計入，`depth_shallow` 4 下、`trunk_lean` 1 下；
+做得好那支 10 下計入，`trunk_lean` 10 下、`depth_shallow` 3 下、`hip_rise_first` 1 下（徒手蹲，見上面說明）。
+好動作被標 `depth_shallow`、`trunk_lean` 就照實記，不在這張票調門檻（等 X2）。
+
+### 跑法
+
+```bash
+export GC_MENDELEY_DIR="<資料集根目錄>"   # 底下有 squat/good/side/…
+export GC_MODEL_DIR="<放 115T/ 的那一層>"
+uv run pytest -q tests/exercises/test_goblet_squat_mendeley.py   # fenris：3 passed, 2 xfailed，1–4 分鐘（看負載）
+uv run gc analyze "$GC_MENDELEY_DIR/squat/bad/side/subject_001_squat_bad_side.mp4" --exercise goblet_squat
+```
+
+`gc analyze` 印 `reps_counted`，旁邊的 csv 是每下的數據表。csv 是期中固定的 18 欄，沒有 `min_thigh_angle`、`max_trunk_tilt`；
+觸發哪條看 `flags`（每條規則的數值等 D2d 的 `rule_checks`）。要看每下超過門檻多少，用下面這段
+（和 `analyze_video` 同一條路：同一個姿勢後端、同樣的計次與特徵）：
+
+```bash
+uv run python - "$GC_MENDELEY_DIR/squat/good/side/subject_002_squat_good_side.mp4" <<'EOF'
+
+import sys
+from pathlib import Path
+
+from groundedcoach.config import load_settings
+from groundedcoach.counting.features import counter_feature, frame_features
+from groundedcoach.counting.rep_table import build_rep_row, rep_features
+from groundedcoach.counting.rules import load_exercise
+from groundedcoach.counting.state_machine import RepCounter
+from groundedcoach.pipeline import make_pose_model
+from groundedcoach.vision.video import iter_frames, probe
+from groundedcoach.vision.view import classify_view, shoulder_torso_ratio
+
+video, ex = Path(sys.argv[1]), "goblet_squat"
+s = load_settings()
+rules = load_exercise(ex, s.exercises_dir)
+conf = float(rules.counter["conf_min"])
+pose, counter, events, ratios = make_pose_model(s, probe(video).fps), RepCounter(rules), [], {}
+for i, t, rgb in iter_frames(video):
+    p = pose.process(rgb, i, t)
+    f = frame_features(p, ex, conf)
+    ratios[t] = shoulder_torso_ratio(p.keypoints, p.frame_w, p.frame_h, conf)
+    ev = counter.update(t, *counter_feature(f, rules), f)
+    if ev is not None:
+        events.append(ev)
+pose.close()
+print("rep  t_start  t_end  counted  view  min_thigh_angle  max_trunk_tilt  max_hip_shoulder_ratio  flags")
+for ev in events:
+    r = rep_features(ev, rules, ex)
+    view = classify_view([ratios.get(t) for t, _ in ev.window], pose.view_thresholds)[0]
+    row = build_rep_row(ev, rules, ex, view, None)
+    ratio = max((v for _, v in r["hip_shoulder_rise_ratio"]), default=None)
+    fmt = lambda v: "-" if v is None else f"{v:.1f}"  # noqa: E731
+    print(f"{row.rep}  {row.t_start}  {row.t_end}  {row.counted}  {view}  {fmt(r['min_thigh_angle'])}"
+          f"  {fmt(r['max_trunk_tilt'])}  {fmt(ratio)}  {';'.join(row.flags) or '-'}")
+EOF
+```
+
+`max_hip_shoulder_ratio` 是單幀最大值；`hip_rise_first` 要持續 0.2 秒才算，所以單幀雜訊可能印出 `inf` 卻沒觸發。有沒有觸發看 `flags`。
