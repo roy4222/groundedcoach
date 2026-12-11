@@ -65,7 +65,9 @@ test.describe('每一步花多久（耗時面板）', () => {
     const data = makeData()
     const trace = data.report.trace
     await open(page, data)
-    await expect(page.locator('[data-panel]').last()).toHaveAttribute('data-panel', 'progress')
+    // 排在最後：不算 analysis.spec 同時跑時臨時加的假面板（zz_e2e_*）
+    const ids = await page.locator('[data-panel]').evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.panel ?? ''))
+    expect(ids.filter((id) => !id.startsWith('zz_e2e')).at(-1)).toBe('progress')
     await expect(panel(page).locator('[data-latency-toggle]')).toHaveAttribute('aria-expanded', 'false')
     await expect(panel(page).locator('[data-stage]')).toHaveCount(0)
     await expand(page)
