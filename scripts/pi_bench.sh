@@ -16,7 +16,8 @@
 # 動作順序：--exercise → 上一層資料夾名 → 檔名第一個 _ 前的字（後兩者要
 #   src/groundedcoach/exercises/<名>/rules.json 存在才採用）→ 都推不出用 squat（只量 FPS，stderr 提示）。
 # Python：GC_PYTHON → ./.venv → ../.venv（Pi 的部署版面：app/ 旁邊）→ uv 的 venv → python3。
-#   用 ../.venv 時，快取與暫存照部署腳本指到部署根（不寫 ~/.cache），已設的不蓋。
+#   用 ../.venv 時，快取照部署腳本指到部署根（不寫 ~/.cache），GC_MODEL_DIR 預設 <部署根>/models
+#   （和 deploy/pi/start.sh 相同）；已設的都不蓋。
 # 輸出 $GC_RUNS_DIR/pi_bench/<ts>.csv（欄位見 groundedcoach.eval.pi_probe.BENCH_FIELDS）、
 #   <ts>.vcgencmd.txt（vcgencmd 原始輸出）、<ts>.videos.txt（代稱、sha256、解析度、fps、幀數）、
 #   <ts>.proc.jsonl（每次 analyze 的牆鐘秒數、CPU、記憶體、核心數、當時的 loadavg）。
@@ -88,7 +89,8 @@ elif [ -x ../.venv/bin/python ]; then
   ROOT_ABS="$(cd .. && pwd)"
   export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$ROOT_ABS/.cache}" \
     XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$ROOT_ABS/.config}" \
-    MPLCONFIGDIR="${MPLCONFIGDIR:-$ROOT_ABS/.config/matplotlib}"
+    MPLCONFIGDIR="${MPLCONFIGDIR:-$ROOT_ABS/.config/matplotlib}" \
+    GC_MODEL_DIR="${GC_MODEL_DIR:-$ROOT_ABS/models}"
 elif command -v uv >/dev/null 2>&1; then
   PY="$(uv run --no-sync python -c 'import sys; print(sys.executable)')" || exit 2
 else PY="python3"; fi
