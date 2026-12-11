@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 from groundedcoach.errors import GCError
 from groundedcoach.schema import (
@@ -35,7 +35,7 @@ def _missing(d: dict, keys: tuple[str, ...]) -> list[str]:
     return [k for k in keys if k not in d]
 
 
-def _is_num(x: Any) -> bool:
+def _is_num(x: Any) -> TypeGuard[float]:
     return isinstance(x, int | float) and not isinstance(x, bool)
 
 
