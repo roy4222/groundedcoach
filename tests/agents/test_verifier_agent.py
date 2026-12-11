@@ -165,6 +165,58 @@ def test_verified_report_is_left_as_is(tmp_path):
     assert client.json_calls == [] and out["removed"] == []
 
 
+def _draft_with_copies() -> dict:
+    """合約規定 summary、next_set_tip 照抄概況句、下一組句：草稿照抄（錯的也照抄）。"""
+    report = d6b3.draft()
+    report["claims"][4]["text"] = "Next set: keep your wrists straight."  # C2：彎舉看不到手腕
+    report["summary"] = report["claims"][0]["text"]
+    report["next_set_tip"] = report["claims"][4]["text"]
+    return report
+
+
+def test_summary_and_next_set_tip_follow_rewritten_sentences(tmp_path):
+    """概況句、下一組句改寫成功：summary、next_set_tip 跟著換，不留錯的原句。"""
+    fixed_next = "Next set: keep your torso still."
+    client = d6b3.fake_llm(
+        tmp_path, {d6b3.BAD_COUNT: FIXED_COUNT, "Next set: keep your wrists straight.": fixed_next}
+    )
+    out = _verify(client, _draft_with_copies()).report
+    got = _by_id(out)
+    assert got["s5"]["verifier"]["status"] == "rewritten"
+    assert (out["summary"], out["next_set_tip"]) == (FIXED_COUNT, fixed_next)
+
+
+def test_summary_follows_overview_template_when_undecidable(tmp_path):
+    out = _verify(d6b3.fake_llm(tmp_path), _draft_with_copies()).report
+    assert _by_id(out)["s1"]["verifier"]["status"] == "undecidable"
+    assert out["summary"] == "I couldn't confirm the rep count for this set from the video."
+    assert d6b3.BAD_COUNT not in out["summary"]
+
+
+def test_malformed_evidence_rep_does_not_crash_the_report(tmp_path):
+    """evidence 的 rep 是 list（不能當表的鍵）：C5 擋下、換固定句，整份報告照出。"""
+    report = d6b3.draft()
+    report["claims"][1]["evidence"] = [{"rep": [4, 5], "field": "bogus", "value": 1}]
+    client = d6b3.fake_llm(tmp_path)
+    out = _verify(client, report).report
+    s2 = _by_id(out)["s2"]
+    assert (s2["verifier"]["status"], s2["verifier"]["check"]) == ("undecidable", "evidence")
+    assert d6b3.calls_for(client, d6b3.GOOD_SWING) == 0  # 證據錯，改文字救不了，不叫語言模型
+
+
+def test_unobservable_joint_is_not_sent_to_rewrite(tmp_path):
+    """C2 命中的是 joint 欄（程式填的）：只改文字永遠過不了，不叫語言模型，直接固定句。"""
+    report = d6b3.draft()
+    report["claims"][1]["joint"] = "wrist_flexion"
+    client = d6b3.fake_llm(tmp_path)
+    result = _verify(client, report)
+    s2 = _by_id(result.report)["s2"]
+    assert s2["verifier"]["status"] == "undecidable"
+    assert s2["verifier"]["check"] == "unobservable_topic"
+    assert "not_fixable_by_text" in s2["verifier"]["reason"]
+    assert d6b3.calls_for(client, d6b3.GOOD_SWING) == 0
+
+
 # ---- 60_verify 站（流程總管＋MCP）----
 
 COACH_STATION = """
@@ -389,6 +441,12 @@ def _contract_errors(report: dict) -> list[str]:
             errors.append(f"sections.{section} 指到 {sid}，不在 claims 或段落不同")
     if len(s["to_fix"]) > report["policy"]["max_to_fix"]:
         errors.append("to_fix 超過 policy.max_to_fix")
+    # report.ts：summary、next_set_tip 照抄查核過的概況句、下一組句
+    ov, ns = s["overview"]["sentence_id"], s["next_set"]["sentence_id"]
+    if ov in ids and report["summary"] != ids[ov]["text"]:
+        errors.append("summary 要等於概況句的 text")
+    if ns in ids and report["next_set_tip"] != ids[ns]["text"]:
+        errors.append("next_set_tip 要等於下一組句的 text")
     return errors
 
 

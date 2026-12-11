@@ -91,6 +91,9 @@ def test_facts_hold_summary_rule_and_table_values_of_cited_reps():
         ("Rest 45 seconds, then do 8 more reps.", ["45", "8"]),
         ("Your torso swung -5 degrees.", ["-5"]),
         ("Your shoulders shifted more than 0.1.", []),  # trunk_swing 的「或」條件門檻
+        ("軀幹在第5下擺了25度，共6下。", ["25"]),  # 中文字緊貼數字也要查
+        ("rep7 swung 99 degrees", ["7", "99"]),  # 緊貼英文字母也要查
+        ("Do 3x10 next time.", ["3"]),  # 10 是規則門檻（在事實裡）
     ],
 )
 def test_unknown_numbers(text, bad):
@@ -169,4 +172,24 @@ def test_rewrite_without_prompt_does_not_call_llm(tmp_path):
 
     client = d6b3.fake_llm(tmp_path)
     attempt = asyncio.run(_rewriter(client, Broken())(_claim("s1"), _verdict("s1"), {}))
+    assert (attempt.text, attempt.problem, client.json_calls) == (None, "prompt_unavailable", [])
+
+
+def test_facts_skip_evidence_rep_that_cannot_be_a_table_key():
+    claim = {**_claim("s2"), "evidence": [{"rep": [4, 5], "field": "trunk_swing_deg", "value": 1}]}
+    facts = build_facts(claim, d6b3.session(), d6b3.rules())
+    assert facts["rep_rows"] == []
+
+
+def test_slow_prompt_counts_against_the_rewrite_timeout(tmp_path):
+    """取提示詞卡住也算在逾時裡：不會一直等，不叫語言模型，交給固定句。"""
+
+    class Slow(FakePrompts):
+        async def get_prompt(self, name, arguments=None):
+            await asyncio.sleep(5)
+
+    client = d6b3.fake_llm(tmp_path)
+    attempt = asyncio.run(
+        _rewriter(client, Slow(), timeout_s=0.05)(_claim("s1"), _verdict("s1"), {})
+    )
     assert (attempt.text, attempt.problem, client.json_calls) == (None, "prompt_unavailable", [])

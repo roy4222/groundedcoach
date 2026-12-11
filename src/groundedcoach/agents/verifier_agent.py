@@ -113,6 +113,14 @@ def _verifier_field(o: SentenceOutcome) -> dict[str, Any]:
     }
 
 
+def _fixable_by_text(verdict: ClaimVerdict) -> bool:
+    """改寫只換 text：C2 命中的是 joint 欄（程式填的）時，改文字永遠過不了。
+    C2 先看 joint 再看 text，detail 以命中的欄位開頭（checks/c2_unobservable.py）。"""
+    if verdict.check not in TEXT_FIXABLE_CHECKS:
+        return False
+    return not (verdict.check == "unobservable_topic" and verdict.detail.startswith("joint "))
+
+
 async def _settle(
     claim: dict,
     verdict: ClaimVerdict,
@@ -131,12 +139,13 @@ async def _settle(
     }
     if to_status(verdict).status == "verified":
         return SentenceOutcome(status="verified", final_text=original, **base)
-    facts = build_facts(claim, session, rules)
-    if verdict.check not in TEXT_FIXABLE_CHECKS:
+    facts: dict[str, Any] = {}
+    if not _fixable_by_text(verdict):
         attempt = RewriteAttempt(None, "not_fixable_by_text", 0)
     elif rewriter is None:
         attempt = RewriteAttempt(None, "rewrite_off", 0)
     else:
+        facts = build_facts(claim, session, rules)
         attempt = await rewriter(claim, verdict, facts)
     problem: str | None = attempt.problem
     recheck: ClaimVerdict | None = None
@@ -229,6 +238,15 @@ async def verify_report(
     out["claims"] = kept
     out["removed"] = removed
     out["cannot_judge"] = cannot_judge
+    # 合約（contracts/src/report.ts）：summary、next_set_tip 照抄查核過的概況句、下一組句。
+    # Coach 草稿照抄的是還沒查核的原句，這裡跟著換成最後的句子（改寫後的句子或固定句）。
+    final_text = {c.get("id"): c.get("text") for c in kept}
+    overview_now = (sections.get("overview") or {}).get("sentence_id")
+    if overview_now in final_text:
+        out["summary"] = final_text[overview_now]
+    next_now = (sections.get("next_set") or {}).get("sentence_id")
+    if next_now in final_text:
+        out["next_set_tip"] = final_text[next_now]
     raw_meta = out.get("meta")
     meta: dict[str, Any] = raw_meta if isinstance(raw_meta, dict) else {}
     meta["verified_by"] = VERIFIED_BY

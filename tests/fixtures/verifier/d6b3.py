@@ -217,6 +217,7 @@ def contract_case() -> ContractCase:
     bad_count = fixed_count.replace("6 counted", "8 counted")
     assert bad_count != fixed_count
     claims["s1"]["text"] = bad_count  # (c) 次數寫錯
+    draft["summary"] = bad_count  # 合約：summary 照抄概況句（Coach 草稿照抄的是錯句）
     claims["s2"]["rule_id"] = "elbow_wobble"  # (a) 自編 rule_id
     claims["s4"]["text"] = BAD_PRAISE  # (b) 第 4–6 下有旗標卻說 perfect
     return ContractCase(draft, session_, bad_count, fixed_count)

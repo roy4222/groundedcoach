@@ -35,7 +35,9 @@ REQUEST_HEADER = (
     'Use no number that is not in the facts. Reply as JSON {"text": "..."}.'
 )
 
-_NUM_RE = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?")
+# 前面只排除數字與小數點（不從數字中間起算）；不用 \w：它也吃中日文字與英文字母，
+# 「擺了25度」的 25、「rep7」的 7 會漏掉
+_NUM_RE = re.compile(r"(?<![0-9.])-?\d+(?:\.\d+)?")
 
 
 class PromptSource(Protocol):
@@ -49,7 +51,9 @@ def build_facts(sentence: dict, session: dict, rules: ExerciseRules) -> dict[str
     cited: list[int] = []
     fields: list[str] = []
     for ev in sentence.get("evidence") or []:
-        if not isinstance(ev, dict) or ev.get("rep") not in rows:
+        if not isinstance(ev, dict) or isinstance(ev.get("rep"), list | dict):
+            continue  # rep 不能當表的鍵（list、dict）就不認，和 C5 一樣
+        if ev.get("rep") not in rows:
             continue
         if ev["rep"] not in cited:
             cited.append(ev["rep"])
@@ -151,11 +155,18 @@ class Rewriter:
         if self.prompts is None:
             return RewriteAttempt(None, "prompt_unavailable", 0)
         try:
-            prompt = await self.prompts.get_prompt(
-                REWRITE_PROMPT,
-                {"session_id": self.session_id or "", "claim_text": original, "reason_code": code},
+            prompt = await asyncio.wait_for(
+                self.prompts.get_prompt(
+                    REWRITE_PROMPT,
+                    {
+                        "session_id": self.session_id or "",
+                        "claim_text": original,
+                        "reason_code": code,
+                    },
+                ),
+                timeout=self.timeout_s,
             )
-        except Exception:  # 提示詞拿不到就不改寫（CancelledError 照樣往上丟）
+        except Exception:  # 拿不到或逾時就不改寫（CancelledError 照樣往上丟）
             return RewriteAttempt(None, "prompt_unavailable", 0)
         request = {
             "sentence": original,
