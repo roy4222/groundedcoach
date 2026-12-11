@@ -4,8 +4,8 @@
   （D2d 之前的 session），值取那一下的欄位、triggered_by 用 _legacy_trigger 推。
   有沒有旗標以裁定表讀到的為準，和 cross_check 同一個來源。
 - model：同一下、對到這條規則的題目的 judge_result（ROY-606）；模型沒有結果時是 null。
-  probability 是「是」那個答案的模型回傳選項機率（noul 題就是 probabilities["true"]），
-  不是校準過的機率，也不用 confidence 欄。
+  probability 是「是」那個答案的模型回傳選項機率（noul 題就是 probabilities["true"]，
+  單選題見 _probability_and_verdict），不是校準過的機率，也不用 confidence 欄。
 - cross_check：呼叫 D6b4 的裁定表（verifier/arbitration.py 的 cross_check），這裡不另寫裁定。
 - outcome：裁定不能說 → undecidable；能說時規則有旗標 → fix，沒旗標 → ok。
 - 每下的 status：見 rep_status。
@@ -234,17 +234,42 @@ def _prob(x: Any) -> float | None:
     return p if p is not None and 0.0 <= p <= 1.0 else None
 
 
-def _yes_probability(probs: dict | None) -> float | None:
-    """「是」那個答案的機率：noul 題是 probabilities["true"]；其他題把裁定表當成「有」的選項加起來。"""
-    if not probs:
-        return None
-    if "true" in probs:
-        return _prob(probs["true"])
+def _stance_sum(probs: dict, side: str) -> float | None:
+    """裁定表當成 side（yes／no）的選項，機率加起來；cannot_tell 兩邊都不算。"""
     stance = arbitration.load_table()["choice_stance"]["map"]
-    yes = [_prob(p) for k, p in probs.items() if stance.get(str(k).lower()) == "yes"]
-    if not yes or None in yes:
+    ps = [_prob(p) for k, p in probs.items() if stance.get(str(k).lower()) == side]
+    if not ps or None in ps:
         return None
-    return round(sum(p for p in yes if p is not None), 6)
+    return round(sum(p for p in ps if p is not None), 6)
+
+
+def _probability_and_verdict(
+    probs: dict | None, settings: XCheckSettings
+) -> tuple[float | None, str | None]:
+    """回（probability、verdict），照合約（618 步驟 2b）：
+
+    - 是非題（probabilities 有 "true"）：probability＝"true" 的機率；≥ 高門檻 yes、≤ 低門檻 no、中間 uncertain。
+    - 單選題：probability＝「有」的選項加總；「有」≥ 高門檻 yes，「沒有」加總 ≥ 1 − 低門檻 no，
+      其他 uncertain（例：cannot_tell 很高時「有」很低，但不能說沒有）。題庫還沒標哪些選項算
+      「有」「沒有」，先用裁定表的 choice_stance。
+    - 等級題（score）與讀不出來的：兩個都是 null。
+    """
+    if not probs:
+        return None, None
+    if "true" in probs:
+        p = _prob(probs["true"])
+        if p is None:
+            return None, None
+        return p, "yes" if p >= settings.high else "no" if p <= settings.low else "uncertain"
+    p_yes = _stance_sum(probs, "yes")
+    if p_yes is None:
+        return None, None
+    p_no = _stance_sum(probs, "no")
+    if p_yes >= settings.high:
+        return p_yes, "yes"
+    if p_no is not None and p_no >= settings.threshold_no and p_yes <= settings.low:
+        return p_yes, "no"
+    return p_yes, "uncertain"
 
 
 def _name(x: Any) -> str:
@@ -263,16 +288,10 @@ def _model_part(
         return None
     raw = r.get("probabilities")
     probs = raw if isinstance(raw, dict) and raw else None  # 606 判不了時回 {}，合約要 null
-    p_yes = _yes_probability(probs)
+    p_yes, verdict = _probability_and_verdict(probs, settings)
     judgeable = cc.model.state != "cannot_see" and r.get("judgeable") is not False
     if not judgeable:
         verdict = "not_visible"
-    elif p_yes is None:
-        verdict = None
-    else:  # 和合約的檢查同一個算法：≥ 高門檻 yes、≤ 低門檻 no、中間 uncertain
-        verdict = (
-            "yes" if p_yes >= settings.high else "no" if p_yes <= settings.low else "uncertain"
-        )
     return {
         "provider": _name(r.get("provider")),
         "model": _name(r.get("model")),
@@ -338,6 +357,8 @@ def _unit(fc: dict, feature: str, metric_units: dict[str, str]) -> str:
             return unit
     if parts & {"deg", "angle", "knee", "elbow", "tilt"}:
         return "deg"
+    if parts & {"level", "rise", "shift", "dx", "dy"}:  # 位移都除以軀幹長
+        return "torso_len"
     return "ratio"
 
 

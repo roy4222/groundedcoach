@@ -18,9 +18,9 @@ import json
 import re
 from pathlib import Path
 
-import jsonschema
 import pytest
 
+from groundedcoach import contracts
 from groundedcoach.agents import JobContext, StationError
 from groundedcoach.agents.orchestrator import load_stations
 from groundedcoach.config import EXERCISES_DIR
@@ -34,7 +34,6 @@ CONTRACTS = REPO / "contracts"
 SESSION_EXAMPLE = CONTRACTS / "fixtures" / "session" / "bicep_curl.json"
 JUDGE_EXAMPLES = CONTRACTS / "fixtures" / "judge_result"
 REPORT_EXAMPLES = sorted((CONTRACTS / "fixtures" / "report").glob("*.json"))
-REPORT_SCHEMA = CONTRACTS / "schema" / "report.schema.json"
 CHECK_ID = re.compile(r"^r[1-9]\d*:[a-z0-9_]+$")  # 合約 report.ts 的 CheckId
 
 # D4 題目檔（questions.json）的樣子：每題對到一條規則
@@ -394,7 +393,7 @@ def test_rule_part_label_unit_source_and_keyframes(rules):
     assert row["source"] == {"title": fc["source"], "url": fc["source"], "accessed": "2026-10-29"}
 
 
-@pytest.mark.parametrize("exercise", ["bicep_curl", "squat"])
+@pytest.mark.parametrize("exercise", ["bicep_curl", "squat", "shoulder_press"])
 def test_every_rule_feature_gets_a_contract_unit(exercise):
     """規則檔還沒寫單位：照特徵名推，兩個動作的每條規則都要推得出合理的單位。"""
     want = {
@@ -407,6 +406,10 @@ def test_every_rule_feature_gets_a_contract_unit(exercise):
         "trunk_shin_diff_deg": "deg",
         "hip_shoulder_rise_ratio": "ratio",
         "knee_ankle_ratio_min": "ratio",
+        "max_elbow": "deg",
+        "wrist_level_diff": "torso_len",
+        "lean_back_max_deg": "deg",
+        "drift_forward_deg": "deg",
     }
     fcs = load_exercise(exercise, EXERCISES_DIR).form_checks
     assert {fc["feature"]: _unit(fc, fc["feature"], {}) for fc in fcs} == {
@@ -491,7 +494,7 @@ def _judges_from(report: dict) -> dict[int, list[dict]]:
 @pytest.mark.parametrize("example", SESSION_BASED, ids=lambda p: p.stem)
 def test_session_example_reproduces_the_contract_report_reps(example, rules):
     """session 範例＋範例報告裡的模型說法 → 重算出來的每下色塊、每列裁定都和範例一樣，
-    整份報告換上重算的 reps 仍過合約的 JSON Schema。"""
+    整份報告換上重算的 reps 仍過合約檢查（scripts/contract_check.py 用的 contracts.validate）。"""
     report = _read(example)
     reps = build_rep_checks(
         _read(SESSION_EXAMPLE), rules, _judges_from(report), questions=QUESTIONS
@@ -509,8 +512,116 @@ def test_session_example_reproduces_the_contract_report_reps(example, rules):
     ]
     assert got == want
     report["reps"] = reps
-    jsonschema.validate(report, _read(REPORT_SCHEMA))
+    assert contracts.validate("report", report) == []
     assert len(reps) == report["sections"]["overview"]["reps_counted"]
+
+
+# ---- main 上真的題庫（ROY-608）與 Form Judge 回傳（ROY-606／607）--------------------------
+
+BANK = _read(EXERCISES_DIR / "bicep_curl" / "questions.json")
+
+
+def _service(rep: int, qid: str, probs: dict, **changes) -> dict:
+    """judge_ask_rep 在 main 上回的一題（judge/models.py 的 JudgeResult.to_dict）。"""
+    r = {
+        "rep": rep,
+        "question_id": qid,
+        "kind": "form",
+        "choice": max(probs, key=probs.get),
+        "probabilities": probs,
+        "confidence": max(probs.values()),
+        "verdict": None,
+        "judgeable": True,
+        "reason": None,
+        "used_frames": [f"rep{rep}_{role}" for role in ("bottom", "mid", "top")],
+        "latency_ms": 1500.0,
+        "model": "google/gemini-decision-1",
+    }
+    r.update(changes)
+    return r
+
+
+def _choice(none: float, slight: float, large: float, cannot_tell: float) -> dict:
+    return {"none": none, "slight": slight, "large": large, "cannot_tell": cannot_tell}
+
+
+def _bank_judges() -> dict[int, list[dict]]:
+    seen = {"true": 0.97, "false": 0.03}
+    return {
+        # 第 1 下：身體晃動「沒有」只有 0.5、看不出來 0.35 → 模型沒把握（不是 no）
+        1: [
+            _service(1, "arm_visible", seen, kind="visibility"),
+            _service(1, "upper_arm_swing", _choice(0.9, 0.06, 0.02, 0.02)),
+            _service(1, "torso_swing", _choice(0.5, 0.1, 0.05, 0.35)),
+        ],
+        # 第 2 下：12/10 的案例，規則有旗標、模型 0.85 說沒有
+        2: [
+            _service(2, "arm_visible", seen, kind="visibility"),
+            _service(2, "upper_arm_swing", _choice(0.88, 0.08, 0.02, 0.02)),
+            _service(2, "torso_swing", _choice(0.85, 0.1, 0.03, 0.02)),
+        ],
+        # 第 3 下：上臂晃動規則有旗標、模型 0.8 說大幅晃動；身體看不出來
+        3: [
+            _service(3, "arm_visible", seen, kind="visibility"),
+            _service(3, "upper_arm_swing", _choice(0.05, 0.13, 0.8, 0.02)),
+            _service(3, "torso_swing", _choice(0.02, 0.01, 0.02, 0.95)),
+        ],
+    }
+
+
+def _check_row_problems(row: dict) -> list[str]:
+    """用合約檢查驗單獨一列：放進一份最小的報告形狀太麻煩，直接驗 report schema 的 check_row。"""
+    report = _read(CONTRACTS / "fixtures" / "report" / "all_verified.json")
+    report["reps"] = [{"rep": row["rep"], "status": "ok", "n_issues": 0, "checks": [row]}]
+    return [p for p in contracts.validate("report", report) if p.startswith("$.reps")]
+
+
+def test_real_question_bank_and_judge_output():
+    reps = _build(questions=BANK, judges=_bank_judges())
+
+    row = _row(reps, "r2:trunk_swing")  # 12/10：規則有旗標、模型說沒有
+    assert (row["cross_check"]["status"], row["outcome"]) == ("disagree", "undecidable")
+    assert row["model"]["question_id"] == "torso_swing"
+    assert row["model"]["question_text"].startswith("Watch the torso")
+    assert (row["model"]["probability"], row["model"]["verdict"]) == (0.03, "no")
+    assert row["model"]["model"] == "google/gemini-decision-1"
+
+    row = _row(reps, "r1:trunk_swing")  # 單選題：「有」只有 0.05，但「沒有」也不到 0.7
+    assert (row["model"]["probability"], row["model"]["verdict"]) == (0.05, "uncertain")
+    assert (row["cross_check"]["status"], row["outcome"]) == ("rule_only", "undecidable")
+
+    row = _row(reps, "r3:upper_arm_swing")
+    assert (row["model"]["probability"], row["model"]["verdict"]) == (0.8, "yes")
+    assert (row["cross_check"]["status"], row["outcome"]) == ("agree", "fix")
+
+    row = _row(reps, "r3:trunk_swing")  # 選了看不出來
+    assert (row["model"]["judgeable"], row["model"]["verdict"]) == (False, "not_visible")
+    assert (row["cross_check"]["status"], row["outcome"]) == ("not_visible", "undecidable")
+
+    assert [(r["status"], r["n_issues"]) for r in reps] == [
+        ("undecidable", 0),
+        ("undecidable", 0),
+        ("fix", 1),
+    ]
+
+
+def test_arm_not_visible_makes_every_model_row_not_visible():
+    judges = _bank_judges()
+    judges[2][0] = _service(2, "arm_visible", {"true": 0.1, "false": 0.9}, kind="visibility")
+    reps = _build(questions=BANK, judges=judges)
+    for rule_id in ("upper_arm_swing", "trunk_swing"):
+        row = _row(reps, f"r2:{rule_id}")
+        assert row["model"]["verdict"] == "not_visible"
+        assert (row["cross_check"]["status"], row["cross_check"]["reason_code"]) == (
+            "not_visible",
+            "model_cannot_see",
+        )
+
+
+def test_rows_from_the_real_bank_pass_the_contract_check():
+    reps = _build(questions=BANK, judges=_bank_judges())
+    problems = [p for r in reps for c in r["checks"] for p in _check_row_problems(c)]
+    assert problems == []
 
 
 # ---- 62 站 -------------------------------------------------------------------------------
