@@ -619,6 +619,16 @@ def test_choice_question_probability_is_the_large_option_only():
         assert m["verdict"] != "no" or m["probability"] <= m["threshold_no"]
 
 
+def test_choice_probability_keeps_every_digit_of_the_model_answer():
+    # 真模型（OpenRouter）回的機率位數很長；合約用 === 比 probabilities.large，不能四捨五入
+    long = _choice(0.7341864482718474, 0.0729779997381724, 0.15853555188993046, 0.0343)
+    judges = _bank_judges()
+    judges[1][2] = _service(1, "torso_swing", long)
+    reps = _build(questions=BANK, judges=judges)
+    m = _row(reps, "r1:trunk_swing")["model"]
+    assert m["probability"] == 0.15853555188993046
+
+
 def _row_session(tilt: float) -> dict:
     """划船的合成 session（1 下）：只有 torso_upright 一條有值，其他規則都 ok。"""
     rules = load_exercise("bent_over_row", EXERCISES_DIR)

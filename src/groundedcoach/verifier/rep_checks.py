@@ -239,11 +239,16 @@ def _prob(x: Any) -> float | None:
 def _stance_sum(
     probs: dict, side: str, qid: str, bank: arbitration.QuestionBank | None
 ) -> float | None:
-    """裁定表當成 side（yes／no）的選項，機率加起來；cannot_tell、剛好在門檻上的選項兩邊都不算。"""
+    """裁定表當成 side（yes／no）的選項，機率加起來；cannot_tell、剛好在門檻上的選項兩邊都不算。
+
+    只有一個選項時照抄模型的原值：合約用 === 比 probabilities.large（真模型的位數很長）。
+    多個選項才四捨五入，避免浮點加總多出 1e-17 這種尾巴、超過 1。
+    """
     ps = [_prob(p) for k, p in probs.items() if _stance(bank, qid, k) == side]
     if not ps or None in ps:
         return None
-    return round(sum(p for p in ps if p is not None), 6)
+    vals = [p for p in ps if p is not None]
+    return vals[0] if len(vals) == 1 else round(sum(vals), 6)
 
 
 def _stance(bank: arbitration.QuestionBank | None, qid: str, option: Any) -> str | None:
