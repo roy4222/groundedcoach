@@ -255,18 +255,27 @@ def test_session_file_owner_wins(dirs):
 def test_resave_replaces_report_without_a_second_index_row(dirs):
     v1 = sample_report("demo_novice", "s1")
     v2 = {**v1, "summary": "second version"}
-    _calls(
+    (first,) = _calls(
         build_main(),
         ("session_save_report", {"user_id": "demo_novice", "session_id": "s1", "report": v1}),
-        ("session_save_report", {"user_id": "demo_novice", "session_id": "s1", "report": v2}),
     )
-    got, listed = _calls(
+    assert not first.is_error
+    owner_file = dirs.data / "session_owners" / "s1.json"
+    earlier = "2026-12-01T08:00:00+00:00"  # 假裝第一次是更早存的
+    owner_file.write_text(
+        json.dumps({**json.loads(owner_file.read_text(encoding="utf-8")), "claimed_at": earlier}),
+        encoding="utf-8",
+    )
+    _, got, listed = _calls(
         build_main(),
+        ("session_save_report", {"user_id": "demo_novice", "session_id": "s1", "report": v2}),
         ("session_get_report", {"session_id": "s1"}),
         ("session_list", {"user_id": "demo_novice"}),
     )
     assert _json(got)["summary"] == "second version"
-    assert [r["session_id"] for r in _json(listed)["sessions"]] == ["s1"]
+    rows = _json(listed)["sessions"]
+    assert [r["session_id"] for r in rows] == ["s1"]
+    assert rows[0]["created_at"] == earlier  # 沒有 session 檔：用第一次存的時間，重存不跳到最新
 
 
 def _session_file(runs: Path, sid: str, created_at: str, exercise: str = "bicep_curl") -> None:
@@ -369,3 +378,22 @@ def test_session_components_through_list_components(dirs):
         assert tools[name]["annotations"]["readOnlyHint"] is read_only
     assert tools["session_weekly_stats"]["annotations"]["readOnlyHint"] is True  # ROY-667 的真工具
     assert "session_rest_advice" not in tools  # 假站關著（tests/mcp/conftest.py）：缺的就是缺
+
+
+# ---- 公開介面（D1e 的 ReportStore 這樣呼叫） ---------------------------------------------
+
+
+def test_public_functions_used_by_d1e(dirs):
+    """D1e：save_report(user_id, session_id, report)；get_report 找不到要是 LookupError（→ 404）。"""
+    from groundedcoach.store.sessions import NotFound, get_report, save_report
+
+    report = sample_report("demo", "job-s1")
+    assert save_report("demo", "job-s1", report) == report
+    assert get_report("job-s1") == report
+    for missing in ("nope", "../x", "a.b"):
+        with pytest.raises(LookupError):
+            get_report(missing)
+    with pytest.raises(NotFound, match="session not found: nope"):
+        get_report("nope")
+    with pytest.raises(GCError, match="invalid session_id"):  # 寫入時格式不對是錯誤，不是找不到
+        save_report("demo", "../x", report)

@@ -134,8 +134,9 @@ async def create_job(request: Request):
     task = asyncio.create_task(execute(req, store, st.runner))
     st.tasks.add(task)
     task.add_done_callback(st.tasks.discard)
+    # 合約 JobCreated：只有 job_id；進度用 GET /api/jobs/{job_id} 查
     return JSONResponse(
-        store.get(job_id), status_code=202, headers={"Location": f"/api/jobs/{job_id}"}
+        {"job_id": job_id}, status_code=202, headers={"Location": f"/api/jobs/{job_id}"}
     )
 
 

@@ -11,6 +11,7 @@ from groundedcoach.schema.profile import (
     DEFAULT_PROFILE_VALUES,
     DEMO_USER_IDS,
     LEVELS,
+    SERVER_FIELDS,
     USER_ID_PATTERN,
     USER_PROFILE_FIELDS,
 )
@@ -98,7 +99,7 @@ def test_server_owned_fields_come_from_the_server(store, cdir):
     assert saved["is_demo"] is False  # demo 不是 3 位示範使用者之一
     assert tuple(saved) == USER_PROFILE_FIELDS
     changed = {k for k in USER_PROFILE_FIELDS if saved[k] != example[k]}
-    assert changed <= {"user_id", "updated_at", "is_default", "is_demo"}
+    assert changed <= set(SERVER_FIELDS)
 
 
 def test_two_users_do_not_overwrite_each_other(store, cdir):

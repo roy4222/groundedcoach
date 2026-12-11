@@ -71,8 +71,3 @@ def servers_dir(tmp_path) -> Path:
 def make_server():
     """用法：make_server(servers_dir, "alpha.py", "alpha")。"""
     return write_server
-
-
-@pytest.fixture(autouse=True)
-def _stubs_off_by_default(monkeypatch):
-    monkeypatch.setenv("GC_MCP_STUBS", "off")

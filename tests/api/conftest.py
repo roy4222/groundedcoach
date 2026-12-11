@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import signal
 import socket
 import subprocess
@@ -25,35 +26,55 @@ from referencing.jsonschema import DRAFT202012
 
 from groundedcoach.api.settings import ApiSettings
 from groundedcoach.config import EXERCISES_DIR, REPO_ROOT
+from tests.api import fake_report_store
 from tests.fixtures.llm.synth_video import write_synth_mp4
 
-# C1（ROY-618）合併前 contracts/ 不存在，先用臨時合約；合併後刪掉 _provisional_contract。
-_REAL_CONTRACTS = REPO_ROOT / "contracts"
-CONTRACTS_DIR = (
-    _REAL_CONTRACTS
-    if (_REAL_CONTRACTS / "schema" / "job.schema.json").is_file()
-    else Path(__file__).parent / "_provisional_contract"
+# 子程序的入口：先裝假的報告存檔層（ROY-675 合併前），再跑 python -m groundedcoach.api 同一個 main
+LAUNCH = (
+    "import sys; from tests.api.fake_report_store import install; install(); "
+    "from groundedcoach.api.__main__ import main; sys.exit(main())"
 )
-# --schema 名 → (匯出檔, 檔裡的 schema)，照 C1 的對照表
+
+# 合約正本在 contracts/；還沒合併的（C1 步驟 2 的 Report）用 _provisional_contract，合併後刪掉。
+REAL_CONTRACTS = REPO_ROOT / "contracts"
+PROVISIONAL = Path(__file__).parent / "_provisional_contract"
+# --schema 名 → (匯出檔, 檔裡的 schema)，照 contracts/README.md 的對照表
 SCHEMAS = {
     "job_status": ("job.schema.json", "JobStatus"),
     "event": ("job.schema.json", "ProgressEvent"),
+    "event_list": ("job.schema.json", "ProgressEventList"),
+    "job_created": ("job.schema.json", "JobCreated"),
+    "error": ("job.schema.json", "ErrorResponse"),
     "report": ("report.schema.json", "Report"),
 }
 
 
+def schema_path(fname: str) -> Path:
+    real = REAL_CONTRACTS / "schema" / fname
+    return real if real.is_file() else PROVISIONAL / "schema" / fname
+
+
 def _registry() -> Registry:
-    resources = []
-    for p in sorted((CONTRACTS_DIR / "schema").glob("*.schema.json")):
-        doc = json.loads(p.read_text(encoding="utf-8"))
-        resources.append((p.name, Resource.from_contents(doc, default_specification=DRAFT202012)))
-    return Registry().with_resources(resources)
+    names = {p.name for d in (REAL_CONTRACTS, PROVISIONAL) for p in (d / "schema").glob("*.json")}
+    pairs = []
+    for name in sorted(names):
+        res = Resource.from_contents(
+            json.loads(schema_path(name).read_text(encoding="utf-8")),
+            default_specification=DRAFT202012,
+        )
+        pairs.append((name, res))
+        if res.id():  # 正本帶 $id，檔內的 #/$defs/… 照 $id 解析
+            pairs.append((res.id(), res))
+    return Registry().with_resources(pairs)
 
 
 def contract_errors(name: str, obj) -> list[str]:
-    """回不合約的地方（空＝合法）。D1c 的 scripts/contract_check.py 合併前用 jsonschema 直接驗。"""
+    """回不合約的地方（空＝合法）。只驗 JSON Schema（形狀）；跨欄位規則要用 npm validate。
+
+    D1c 的 scripts/contract_check.py 合併前用 jsonschema 直接驗同一份匯出檔。
+    """
     fname, defname = SCHEMAS[name]
-    doc = json.loads((CONTRACTS_DIR / "schema" / fname).read_text(encoding="utf-8"))
+    doc = json.loads(schema_path(fname).read_text(encoding="utf-8"))
     ref = f"{fname}#/$defs/{defname}" if defname in doc.get("$defs", {}) else fname
     validator = Draft202012Validator({"$ref": ref}, registry=_registry())
     return [
@@ -62,19 +83,68 @@ def contract_errors(name: str, obj) -> list[str]:
     ]
 
 
+# Zod 驗證（含 JSON Schema 驗不到的跨欄位規則）：需要 node 和 npm --prefix contracts ci
+needs_zod = pytest.mark.skipif(
+    shutil.which("node") is None or not (REAL_CONTRACTS / "node_modules" / "zod").is_dir(),
+    reason="需要 node 與 `npm --prefix contracts ci`（Zod 的跨欄位規則）",
+)
+
+
+def zod_errors(name: str, obj, tmp_dir: Path) -> list[str]:
+    """用 contracts/scripts/validate.ts 驗（跟 npm run validate 同一支）；回 FAIL 的原因行。"""
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    f = tmp_dir / f"zod_{name}_{len(list(tmp_dir.iterdir()))}.json"
+    f.write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8")
+    p = subprocess.run(
+        ["node", "scripts/validate.ts", name, str(f)],
+        cwd=REAL_CONTRACTS,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if p.returncode == 0:
+        return []
+    lines = [ln.strip() for ln in (p.stdout + p.stderr).splitlines() if ln.strip()]
+    return lines or [f"validate rc={p.returncode}"]
+
+
+@pytest.fixture(scope="session")
+def contracts_dir(tmp_path_factory) -> Path:
+    """fixture runner 讀的範例檔：真的 session 範例＋臨時的 report 範例（C1 步驟 2 前）。"""
+    d = tmp_path_factory.mktemp("contracts")
+    for src in (REAL_CONTRACTS / "fixtures", PROVISIONAL / "fixtures"):
+        for f in src.glob("*/*.json"):
+            dest = d / "fixtures" / f.parent.name / f.name
+            if not dest.exists():
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(f, dest)
+    return d
+
+
 @pytest.fixture(autouse=True)
 def _api_open(monkeypatch):
     monkeypatch.setenv("GC_API_OPEN", "1")
 
 
+@pytest.fixture(autouse=True)
+def report_store(monkeypatch, tmp_path):
+    """報告存檔層（ROY-675）合併前用落檔的假模組；回 GC_DATA_DIR。"""
+    data = tmp_path / "data"
+    monkeypatch.setenv("GC_DATA_DIR", str(data))
+    for name, mod in fake_report_store.modules().items():
+        monkeypatch.setitem(sys.modules, name, mod)
+    fake_report_store.calls.clear()
+    return data
+
+
 @pytest.fixture
-def api_settings(tmp_path) -> ApiSettings:
+def api_settings(tmp_path, contracts_dir) -> ApiSettings:
     return ApiSettings(
         runs_dir=tmp_path / "runs",
         exercises_dir=EXERCISES_DIR,
         port=8080,
         open=True,
-        contracts_dir=CONTRACTS_DIR,
+        contracts_dir=contracts_dir,
     )
 
 
@@ -115,7 +185,7 @@ def free_port() -> int:
 
 
 class ApiProcess:
-    """`python -m groundedcoach.api` 子程序；只停自己開的這個 PID。"""
+    """跑 groundedcoach.api 的 main() 的子程序（先裝假的報告存檔層）；只停自己開的這個 PID。"""
 
     def __init__(self, runs_dir: Path, log_path: Path, **env: str):
         self.port = free_port()
@@ -124,8 +194,8 @@ class ApiProcess:
         self.env = {
             **os.environ,
             "GC_RUNS_DIR": str(runs_dir),
+            "GC_DATA_DIR": str(runs_dir.parent / "data"),
             "GC_API_PORT": str(self.port),
-            "GC_CONTRACTS_DIR": str(CONTRACTS_DIR),
             "GC_API_LOG_LEVEL": "warning",
             "GC_ENV_FILE": os.devnull,
             **env,
@@ -135,7 +205,7 @@ class ApiProcess:
     def start(self, wait: bool = True) -> ApiProcess:
         log = open(self.log_path, "a", encoding="utf-8")  # noqa: SIM115
         self.proc = subprocess.Popen(
-            [sys.executable, "-m", "groundedcoach.api"],
+            [sys.executable, "-c", LAUNCH],
             env=self.env,
             stdout=log,
             stderr=subprocess.STDOUT,

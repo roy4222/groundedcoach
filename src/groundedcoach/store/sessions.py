@@ -5,7 +5,7 @@
     from groundedcoach.store.sessions import get_report, save_report
 
     save_report(user_id, session_id, report) -> dict   原子寫入＋更新索引，回存下的報告
-    get_report(session_id) -> dict                     找不到丟 NotFound（GCError 的子類）
+    get_report(session_id) -> dict                     找不到丟 NotFound（GCError、LookupError 的子類）
 
   兩個都可加 settings=StoreSettings(...)（測試用）；沒給就讀 GC_DATA_DIR、GC_RUNS_DIR。
   save_report 擋下時丟 GCError、不寫任何檔：user_id 不合 ^[a-z0-9_-]{3,64}$、session_id
@@ -48,8 +48,8 @@ HISTORY_ROW_FIELDS = (
 )  # fmt: skip
 
 
-class NotFound(GCError):
-    """session 或報告不存在。"""
+class NotFound(GCError, LookupError):
+    """session 或報告不存在。也是 LookupError：D1e 的 ReportStore 靠它把「找不到」轉成 404。"""
 
 
 def check_user_id(user_id: Any) -> str:
@@ -107,9 +107,15 @@ class SessionStore:
         # runs/sessions 是 Vision 的資料夾，這裡只讀：不建資料夾、不加鎖
         return JsonStore(self.settings.sessions_dir).read(check_session_id(session_id))
 
+    def _found_id(self, session_id: Any) -> str:
+        """讀取用：格式不對的 session_id 不可能存在，照期中的做法回 session not found。"""
+        if not isinstance(session_id, str) or not SESSION_ID_RE.match(session_id):
+            raise NotFound(f"session not found: {session_id}（session_id 只收英數、底線、連字號）")
+        return session_id
+
     def get_session(self, session_id: str) -> dict:
         """整份 session JSON；含影像就擋（counting.session.assert_no_image）。"""
-        session = self._read_session(session_id)
+        session = self._read_session(self._found_id(session_id))
         if session is None:
             raise NotFound(f"session not found: {session_id}")
         assert_no_image(session)
@@ -147,14 +153,16 @@ class SessionStore:
                 raise GCError(f"session {session_id} 屬於別的使用者，不能存在 {user_id} 底下")
             return row if isinstance(row, dict) else {"user_id": user_id, "claimed_at": now_iso()}
 
-        self._owners.update(session_id, claim)
+        owner = self._owners.update(session_id, claim)
         self._user(user_id, "reports").write(session_id, report)
-        self._user(user_id).append_index(
-            INDEX_KEY, self._index_row(session_id, report, session), unique_by="session_id"
-        )
+        row = self._index_row(session_id, report, session, first_saved=owner["claimed_at"])
+        self._user(user_id).append_index(INDEX_KEY, row, unique_by="session_id")
         return report
 
-    def _index_row(self, session_id: str, report: dict, session: dict | None) -> dict:
+    def _index_row(
+        self, session_id: str, report: dict, session: dict | None, *, first_saved: str
+    ) -> dict:
+        """created_at 取 session 的；沒有 session 檔就用第一次存報告的時間（重存不會跳到最新）。"""
         session = session or {}
         raw_summary = session.get("summary")
         summary: dict = raw_summary if isinstance(raw_summary, dict) else {}
@@ -165,7 +173,7 @@ class SessionStore:
         created_at = session.get("created_at")
         return {
             "session_id": session_id,
-            "created_at": created_at if isinstance(created_at, str) else now_iso(),
+            "created_at": created_at if isinstance(created_at, str) else first_saved,
             "exercise": report.get("exercise") or session.get("exercise"),
             "reps_counted": reps_counted,
             "top_errors": _top_errors(report),
@@ -173,7 +181,7 @@ class SessionStore:
         }
 
     def get_report(self, session_id: str) -> dict:
-        check_session_id(session_id)
+        self._found_id(session_id)
         user_id = self.owner(session_id)
         report = self._user(user_id, "reports").read(session_id) if user_id else None
         if report is not None:
