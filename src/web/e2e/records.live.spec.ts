@@ -78,12 +78,15 @@ test('每週頁：長條、錯誤排名、節奏點的數字等於 API 回的', 
 })
 
 test('紀錄頁：筆數等於 API 回的', async ({ page, request }, testInfo) => {
-  // ROY-678（D8c1 紀錄頁）合併後，把下面的 locator 換成它的每一筆，再拿掉 fixme。
-  test.fixme(true, '等 ROY-678 紀錄頁合併：還不知道每一筆的 data-testid')
+  // 紀錄頁（ROY-678）每一組一列：data-testid="history-set"、data-session-id
   const { sessions } = await getJson<{ sessions: HistoryItem[] }>(request, `/api/users/${USER}/sessions`)
-  expect(sessions.length).toBeGreaterThan(0)
+  expect(sessions.length, '後端沒有示範歷史：先跑 D5b1 的產生器').toBeGreaterThan(0)
   await page.goto('/history')
-  await expect(page.getByTestId('history-item')).toHaveCount(sessions.length)
+  const rows = page.getByTestId('history-set')
+  await expect(rows).toHaveCount(sessions.length)
+  expect((await rows.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.sessionId))).sort()).toEqual(
+    sessions.map((s) => s.session_id).sort(),
+  )
   await page.screenshot({ path: testInfo.outputPath('history-live.png'), fullPage: true })
 })
 
