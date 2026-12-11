@@ -22,13 +22,13 @@ from groundedcoach.api.jobs import (
 )
 from groundedcoach.api.run_log import EventRejected, RunLog
 from tests.agents.conftest import ServerProbe, make_server, station_source
-from tests.api import fake_report_store
 from tests.api.conftest import (
     LiveServer,
     contract_errors,
     needs_zod,
     poll_job,
     post_job,
+    stored_report,
     zod_errors,
 )
 
@@ -117,7 +117,7 @@ def test_run_log_file_matches_api_and_has_no_images(api_settings, tiny_mp4):
 # ---- 9：步驟清單的欄位、報告的 trace 和步驟清單一致 ----
 
 
-def test_stage_snapshot_and_report_trace(api_settings, tiny_mp4):
+def test_stage_snapshot_and_report_trace(api_settings, tiny_mp4, report_store):
     with LiveServer(create_app(api_settings)) as srv:
         job_id = post_job(srv.url, tiny_mp4).json()["job_id"]
         final = poll_job(srv.url, job_id)[-1]
@@ -142,6 +142,8 @@ def test_stage_snapshot_and_report_trace(api_settings, tiny_mp4):
     # 只比 D1e 負責的鍵；別的模組往 trace 加鍵不算錯
     assert (trace["job_id"], trace["total_ms"]) == (job_id, final["total_ms"])
     assert trace["stages"] == stages
+    # 存檔層的正本帶的是同一份 trace（HTTP 回的就是正本）
+    assert stored_report(report_store, "demo", final["session_id"])["trace"] == trace
 
 
 # ---- 10：事件乾淨（先紅後綠）----
@@ -531,7 +533,9 @@ def test_end_event_with_image_is_dropped_but_done_job_passes_zod(
     assert "data:image" not in log
 
 
-def test_saved_report_user_id_is_the_uploader(api_settings, tiny_mp4, stations, tmp_path):
+def test_saved_report_user_id_is_the_uploader(
+    api_settings, tiny_mp4, stations, tmp_path, report_store
+):
     """站回的報告帶別人的 user_id（例：合約範例的 demo-user）：存下來的要換成上傳的人。"""
     report = json.loads(
         (api_settings.contracts_dir / "fixtures/report/all_verified.json").read_text("utf-8")
@@ -546,5 +550,5 @@ def test_saved_report_user_id_is_the_uploader(api_settings, tiny_mp4, stations, 
         rep = httpx.get(f"{srv.url}/api/sessions/{final['session_id']}/report")
     assert final["state"] == "done", final["error"]
     assert rep.status_code == 200 and rep.json()["user_id"] == "demo"
-    if fake_report_store.is_active():  # 替身看得到存檔呼叫：參數和內容都是上傳的人
-        assert fake_report_store.calls == [("demo", final["session_id"])]
+    # 真的存檔層：存在上傳的人底下（users/demo），內容也是上傳的人
+    assert stored_report(report_store, "demo", final["session_id"])["user_id"] == "demo"
