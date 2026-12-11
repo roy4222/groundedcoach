@@ -116,6 +116,8 @@ PM 代 Boss 12/11 定：不用 YouTube 片（Mac mini、fenris 下載都被 YouT
 | 同上，Mac mini 12/11 驗收（計次程式同一版） | 11 | 12 |
 | 關掉 crop（每幀全幀推論），計次設定不變 | 12 | 15 |
 
+> 12/11 合進 ROY-670 後，預設姿勢後端改成 MediaPipe full，MoveNet Thunder 變成備援。這一節的「產品路徑」量的都是 **MoveNet＋crop 追蹤**（當時的預設，現在的備援），慢測試也固定用 MoveNet。MediaPipe 在這兩支片的次數還沒量：fenris 沒有 MediaPipe 模型檔。
+
 **偏少的原因是共用的 crop 追蹤器（`vision/tracker.py`），不是計次門檻。**
 
 - 這批片有隱私馬賽克，蹲到底時頭上的馬賽克擋在膝蓋前，膝、踝信心掉到 0.3 以下。
