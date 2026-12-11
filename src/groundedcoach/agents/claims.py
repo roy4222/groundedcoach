@@ -364,6 +364,13 @@ def _evidence(
     return Finding(rep, rule.id, "bad")
 
 
+def _rc_primary_value(rule: Rule, rc: Mapping[str, Any]) -> Any:
+    """rule_checks 這筆的 value 是不是主條件的值：看它記的 feature。D2d（PM 12/11）flagged 那筆
+    記「觸發的那個條件」，或條件觸發時 value 是或條件的值，不能當主條件值 ⇒ None。"""
+    pv = rc.get("value")
+    return pv if rc.get("feature", rule.feature) == rule.feature and _is_num(pv) else None
+
+
 def _rule_check_evidence(
     ctx: _Ctx, row: Mapping[str, Any], rule: Rule, cond: Cond, rc: Mapping[str, Any]
 ) -> Finding:
@@ -378,8 +385,11 @@ def _rule_check_evidence(
     rep = int(row["rep"])
     has, _ = _row_scalar(row, cond.feature)
     if has:
-        return _evidence(ctx, row, rule, [cond], rc.get("value"))
-    pv = rc.get("value")
+        return _evidence(ctx, row, rule, [cond], _rc_primary_value(rule, rc))
+    pv = _rc_primary_value(rule, rc)
+    if pv is None:  # 或條件觸發：rule_checks 記的是那個條件，主條件值改從數據列頂層拿
+        has_p, pv = _row_scalar(row, rule.feature)
+        pv = pv if has_p else None
     primary = float(pv) if _is_num(pv) else None
     trigger = "primary" if cond == rule.primary else f"or:{cond.feature}"
     if rule.id not in (row.get("flags") or []):
