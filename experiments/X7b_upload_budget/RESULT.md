@@ -124,8 +124,8 @@ Each of these must be merged and deployed on the Pi before a run can be non-FAKE
 - ROY-681 D1i: every station on the main path is real (pose, decision model, report model, verifier).
 - ROY-670 D2b: MediaPipe backend; ROY-668 X4c step 2: heavy vs full on the Pi.
 - ROY-617 D7a5: public URL reaches the Pi.
-- Report model name: the report contract has no field for it yet; the script reads `report.meta.model`
-  and prints `unknown` until that field exists (question raised on ROY-646).
+- ROY-727 (contract change): `report.meta.model`, the model that wrote the report (null on fallback),
+  filled by D6a. Until it lands the script prints `unknown` in the report-model column.
 
 ## Conclusion
 

@@ -287,6 +287,15 @@ def test_models_used_reads_report_and_session() -> None:
     }
 
 
+def test_report_model_null_on_fallback() -> None:
+    fallback = copy.deepcopy(REPORT)
+    fallback["meta"].update(model=None, llm_fallback=True)  # ROY-727：備援時 null
+    assert bench_e2e.models_used(fallback, SESSION)["report"] == "none (llm_fallback)"
+    odd = copy.deepcopy(REPORT)
+    odd["meta"].update(model=None, llm_fallback=False)
+    assert bench_e2e.models_used(odd, SESSION)["report"] == "unknown"
+
+
 def test_real_run_has_no_fake_reasons() -> None:
     assert bench_e2e.fake_reasons(DONE, REPORT, SESSION, {"runner": "orchestrator"}) == []
 

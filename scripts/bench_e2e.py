@@ -270,13 +270,17 @@ def judge_models(report: dict[str, Any]) -> list[str]:
 
 
 def models_used(report: dict[str, Any] | None, session: dict[str, Any] | None) -> dict[str, str]:
-    """姿勢後端與大小（session.model.pose）、決策模型、報告模型（report.meta.model，沒有就 unknown）。"""
+    """姿勢後端與大小（session.model.pose）、決策模型、報告模型。
+
+    報告模型讀 report.meta.model（ROY-727，PM 12/11 定：備援時 null）：
+    有值 → 模型 id；null 且 llm_fallback → none (llm_fallback)；沒有這個鍵或對不上 → unknown。
+    """
     pose = ((session or {}).get("model") or {}).get("pose") or "unknown"
     if report is None:
         return {"pose": pose, "judge": "unknown", "report": "unknown"}
     judge = " + ".join(judge_models(report)) or "none"
     meta = report.get("meta") or {}
-    writer = meta.get("model") or meta.get("llm_model")
+    writer = meta.get("model")
     if not writer:
         writer = "none (llm_fallback)" if meta.get("llm_fallback") else "unknown"
     return {"pose": str(pose), "judge": judge, "report": str(writer)}
