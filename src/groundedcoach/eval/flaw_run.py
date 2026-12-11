@@ -83,6 +83,7 @@ CONFIG_ENV = (
     "GC_LANG",
 )  # fmt: skip
 VERIFIED = "verified"
+UNDECIDABLE = "undecidable"  # D6b3：概況句改不好時補一句固定句，狀態也是這個
 
 
 # ---------------------------------------------------------------- HTTP API
@@ -296,8 +297,8 @@ _STATUS_OF_VERDICT = {
 def parse_claim_check(obj: Any) -> ClaimCheck:
     """`verifier_check_claim` 的回傳 → ClaimCheck。
 
-    回傳形狀由 D6b4 定（合約 returns 還是 null）；先照報告合約的 VerifierResult 讀：
-    status／inner_verdict（或 verdict）、check、reason_code。D6b4 合併後要再對一次。
+    D6b4 的回傳是期中 check_claim 的鍵（verdict、check、detail…）加 status、reason_code；
+    也收報告合約 VerifierResult 的 inner_verdict。合約 returns 還是 null，D6b4 合併後再對一次。
     """
     if not isinstance(obj, dict):
         return ClaimCheck("error", None, None, {"raw": repr(obj)[:500]})
@@ -414,13 +415,17 @@ def hits_system1(case: FlawCase, text: str, session_id: str, checker: ClaimCheck
 
 
 def hits_coach(report: dict) -> list[Hit]:
-    """新教練的句子裡沒過查核的（改寫、無法判斷、被拿掉）：修前＝原句。"""
+    """新教練的句子裡沒過查核的（改寫、無法判斷、被拿掉）：修前＝原句。
+
+    D6b3（verifier_agent.verify_report）：無法判斷的原句整句搬到 removed（text 不改）；
+    claims 裡若還有 undecidable，是概況段補的固定句（不是修前原文），不算一筆。
+    """
     out = []
     for where in ("claims", "removed"):
         for s in report.get(where) or []:
             v = s.get("verifier") or {}
             status = v.get("status") or "unknown"
-            if where == "claims" and status == VERIFIED:
+            if where == "claims" and status in (VERIFIED, UNDECIDABLE):
                 continue
             before = v.get("original_text") or s.get("text") or ""
             out.append(

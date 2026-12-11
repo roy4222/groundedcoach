@@ -238,6 +238,21 @@ def test_parse_claim_check_shapes():
     assert (c.status, c.reason_code) == ("needs_action", "rule_exists_unsupported")
     assert fr.parse_claim_check({"verdict": "supported"}).status == "verified"
     assert fr.parse_claim_check("??").status == "error"
+    # D6b4（PR #45 的 verifier_check_claim）：期中 check_claim 的鍵＋status、reason_code
+    d6b4 = {
+        "claim_id": "mcp",
+        "verdict": "contradicted",
+        "check": "count",
+        "detail": "claimed 12, counted 10",
+        "reason_code": "count_contradicted",
+        "reason": "claimed 12, counted 10",
+        "checks": ["count"],
+        "status": "needs_action",
+    }
+    c = fr.parse_claim_check(d6b4)
+    assert (c.status, c.check, c.reason_code) == ("needs_action", "count", "count_contradicted")
+    ok = fr.parse_claim_check({**d6b4, "verdict": "supported", "status": "verified"})
+    assert ok.status == "verified"
 
 
 def test_split_sentences_and_claim_type():
@@ -346,6 +361,26 @@ def test_coach_case_reads_verifier_original_text(settings, tmp_path):
     # 同一份報告，H4（reject_reason_as_rule）沒重現
     h4 = fr.run_case("H4", settings, FakeApi(r), FakeChecker("x", "x"), cases_dir=tmp_path / "d")
     assert not h4.attempts[0].reproduced
+
+
+def test_coach_undecidable_overview_counts_original_not_template():
+    """D6b3：概況句無法判斷時，原句搬到 removed，claims 補一句固定句（同樣 undecidable）。
+    修前只算 removed 裡的原句，固定句不能當成修前原文。"""
+    v = {
+        "status": "undecidable",
+        "check": "count",
+        "reason_code": "count_contradicted",
+        "original_text": None,
+    }
+    r = {
+        "claims": [
+            {"id": "s1_undecidable", "text": "Cannot judge the rep count.", "verifier": dict(v)},
+            {"id": "s2", "text": "Good tempo.", "verifier": {"status": "verified"}},
+        ],
+        "removed": [{"id": "s1", "text": "You did 12 reps.", "verifier": dict(v)}],
+    }
+    hits = fr.hits_coach(r)
+    assert [(h.sentence, h.status) for h in hits] == [("You did 12 reps.", "removed (undecidable)")]
 
 
 def test_cross_check_case_from_rule_model_disagree(settings, tmp_path):
