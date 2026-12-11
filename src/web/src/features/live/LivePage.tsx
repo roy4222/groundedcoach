@@ -11,8 +11,9 @@ import { pickTransport, transports, type TransportStats } from './transports'
 import { useLiveSession, type LiveSnapshot } from './useLiveSession'
 
 /**
- * 相機：不收音（即時只送影像）；用前鏡頭，人面對螢幕才看得到次數和提示。
- * D8a6 的 `useCamera` 合併後改用它（ROY-628），這裡只留條件。
+ * 相機：不收音（即時只送影像）；預設前鏡頭，人面對螢幕才看得到次數和提示（錄影維持後鏡頭）。
+ * PM 12/11 定（ROY-632）：useCamera 若本來就能切鏡頭，即時模式保留切換；不另加切換功能。
+ * D8a6 的 `useCamera` 合併後改用它（ROY-628），這裡只留條件；它預設後鏡頭，要傳前鏡頭。
  */
 const LIVE_CAMERA = {
   audio: false,
