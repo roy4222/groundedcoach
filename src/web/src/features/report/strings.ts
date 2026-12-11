@@ -1,0 +1,43 @@
+import { defineStrings } from '@/lib/i18n'
+
+/** 分析畫面外框與影片區的字串（面板的字串在 panels/*.strings.ts）。 */
+export default defineStrings({
+  en: {
+    loading: 'Loading the analysis…',
+    loadFailed: "Couldn't load this analysis.",
+    noVideo: "This video isn't on this device. Showing the skeleton and keyframes instead.",
+    videoFailed: "The video couldn't be played. Showing the skeleton and keyframes instead.",
+    noSeries: 'No frame-by-frame data for this set, so there is no overlay.',
+    play: 'Play',
+    pause: 'Pause',
+    seek: 'Seek',
+    prevRep: 'Previous rep',
+    nextRep: 'Next rep',
+    speed: 'Speed',
+    layers: 'Overlay',
+    keyframes: 'Keyframes for this rep',
+    keyframe_bottom: 'Bottom',
+    keyframe_mid: 'Middle',
+    keyframe_top: 'Top',
+    panels: 'Analysis details',
+  },
+  zh: {
+    loading: '正在讀取分析…',
+    loadFailed: '讀不到這次的分析。',
+    noVideo: '影片不在這台裝置上，改顯示骨架動畫與關鍵幀。',
+    videoFailed: '影片播不出來，改顯示骨架動畫與關鍵幀。',
+    noSeries: '這一組沒有逐幀資料，所以沒有疊圖。',
+    play: '播放',
+    pause: '暫停',
+    seek: '拖曳',
+    prevRep: '上一下',
+    nextRep: '下一下',
+    speed: '速度',
+    layers: '疊圖',
+    keyframes: '這一下的關鍵幀',
+    keyframe_bottom: '底部',
+    keyframe_mid: '中段',
+    keyframe_top: '頂點',
+    panels: '分析細節',
+  },
+})

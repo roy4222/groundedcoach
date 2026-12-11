@@ -1,0 +1,97 @@
+import type { Series } from './useAnalysisData'
+
+/** 骨架點的信心低於這個就不畫、也當作「看不到」。 */
+export const MIN_SCORE = 0.3
+
+type Frame = Series['frames'][number]
+type Point = Frame['kp'][number]
+
+/** 給圖層畫的那一刻：關鍵點兩筆之間線性內插（序列可能只有每秒 15 筆）；角度用最近的那一幀。 */
+export type OverlayFrame = {
+  t_sec: number
+  /** (y, x, score)，y／x 是畫面相對座標 0–1 */
+  kp: Point[]
+  angles: Frame['angles']
+  angle_meta: Series['angle_meta']
+  keypoint_names: Series['keypoint_names']
+}
+
+/** 最後一個 t_sec ≤ t 的幀的索引（t 在第一幀之前回 0）。 */
+function indexAt(frames: Frame[], t: number): number {
+  let lo = 0
+  let hi = frames.length - 1
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1
+    if (frames[mid]!.t_sec <= t) lo = mid
+    else hi = mid - 1
+  }
+  return lo
+}
+
+/** 範例檔裡離 t 最近的那一幀（游標那一幀的數值用它，不內插）。 */
+export function nearestFrame(series: Series, t: number): Frame | null {
+  const { frames } = series
+  if (frames.length === 0) return null
+  const i = indexAt(frames, t)
+  const a = frames[i]!
+  const b = frames[i + 1]
+  return b && Math.abs(b.t_sec - t) < Math.abs(a.t_sec - t) ? b : a
+}
+
+export function frameAt(series: Series, t: number): OverlayFrame | null {
+  const { frames } = series
+  if (frames.length === 0) return null
+  const i = indexAt(frames, t)
+  const a = frames[i]!
+  const b = frames[i + 1]
+  const base = { angle_meta: series.angle_meta, keypoint_names: series.keypoint_names }
+  const near = nearestFrame(series, t)!
+  if (!b || t <= a.t_sec) return { ...base, t_sec: t, kp: a.kp, angles: near.angles }
+  const w = Math.min(1, (t - a.t_sec) / (b.t_sec - a.t_sec))
+  const kp = a.kp.map((p, k) => {
+    const q = b.kp[k]!
+    return [p[0] + (q[0] - p[0]) * w, p[1] + (q[1] - p[1]) * w, Math.min(p[2], q[2])] as Point
+  })
+  return { ...base, t_sec: t, kp, angles: near.angles }
+}
+
+/** 這個關節在這一幀看不看得到（信心夠、在畫面內）。 */
+export function jointVisible(frame: Frame | OverlayFrame, index: number): boolean {
+  const p = frame.kp[index]
+  if (!p || p[2] < MIN_SCORE) return false
+  const inFrame = 'in_frame' in frame ? frame.in_frame?.[index] : undefined
+  return inFrame !== false
+}
+
+type Span = { rep: number; t_start: number; t_end: number }
+const EPS = 0.02
+
+/** t 落在哪一下：最後一個已經開始的那一下；還沒開始就是第一下。 */
+export function repAt<T extends Span>(reps: readonly T[], t: number): T | null {
+  let found: T | null = null
+  for (const r of reps) if (r.t_start - EPS <= t && (!found || r.t_start >= found.t_start)) found = r
+  return found ?? reps[0] ?? null
+}
+
+/** t 落在哪個階段（上升／頂點／下放／底部）；不在任何一下裡時回 null。 */
+export function phaseAt(series: Series, t: number): Series['reps'][number]['phases'][number]['name'] | null {
+  for (const r of series.reps) {
+    if (t < r.t_start - EPS || t > r.t_end + EPS) continue
+    for (const p of r.phases) if (t >= p.t_start - EPS && t <= p.t_end + EPS) return p.name
+  }
+  return null
+}
+
+/** 影片實際顯示的範圍（扣掉上下或左右的留白），單位是 CSS px。 */
+export type Viewport = { x: number; y: number; w: number; h: number }
+
+/** 0–1 的相對座標 → 畫布上的 CSS px。 */
+export const toCanvas = (vp: Viewport, y: number, x: number) => ({ x: vp.x + x * vp.w, y: vp.y + y * vp.h })
+
+/** 影片在框裡 object-fit: contain 時，實際顯示的範圍（扣掉留白）。 */
+export function containRect(boxW: number, boxH: number, mediaW: number, mediaH: number): Viewport {
+  const scale = Math.min(boxW / mediaW, boxH / mediaH)
+  const w = mediaW * scale
+  const h = mediaH * scale
+  return { x: (boxW - w) / 2, y: (boxH - h) / 2, w, h }
+}
