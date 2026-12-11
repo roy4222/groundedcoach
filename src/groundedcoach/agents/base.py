@@ -7,6 +7,10 @@
   store、vision（tests/agents 會檢查）。Coach 與 Verifier 只拿 `ctx.mcp_readonly`。
 - 每次 MCP 呼叫自動記 kind、名稱、毫秒、成功與否，記進該站的 StageRecord 並發一則 mcp_call 事件；
   參數值不進紀錄也不進事件。job_id 放在 MCP request 的 meta 帶給 server。
+  例外：站的 end 發出之後（逾時或取消後還沒停的站）才回來的呼叫，不記也不發。
+- 呼叫要設逾時，一律用 `call_tool(..., timeout=秒)`：逾時記 failed＋error.code＝timeout。
+  站自己用 asyncio.wait_for／asyncio.timeout 包的話，呼叫器只看得到取消，會記成 cancelled。
+- 站不要吞掉 CancelledError：總管取消後最多等 CANCEL_GRACE_S 秒，之後這站的事件一律丟掉。
 - 「現在是哪一站」放在 contextvar：parallel 模式同時跑好幾站，共用同一個 ctx，
   ctx.progress()、ctx.substep() 與 MCP 呼叫都靠它歸到正確的站。
 """
@@ -24,7 +28,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from fastmcp.exceptions import ToolError
 from mcp import MCPError
-from mcp_types import REQUEST_TIMEOUT
+from mcp.types import REQUEST_TIMEOUT
 
 from groundedcoach.agents.events import EventLog, Kind, State, make_error, ms_since, one_line
 from groundedcoach.errors import GCError
@@ -82,12 +86,19 @@ class StageRecord:
         return asdict(self)
 
 
+CancelCode = Literal["timeout", "cancelled"]
+
+
 @dataclass
 class ScopeGate:
-    """一站（含它的 substep）共用：總管取消這站時記原因；這站的 end 發出後關上，之後的事件一律丟掉。"""
+    """一站（含它的 substep）共用：總管取消這站時記原因；這站的 end 發出前關上，之後的事件一律丟掉。"""
 
-    cancel_code: str | None = None  # timeout｜cancelled
+    cancel_code: CancelCode | None = None
     closed: bool = False
+    open_substeps: list[_Substep] = field(default_factory=list)
+
+    def cancel(self, reason: CancelCode) -> None:
+        self.cancel_code = reason
 
 
 @dataclass
@@ -100,13 +111,20 @@ class StepScope:
     step_name: str
     gate: ScopeGate = field(default_factory=ScopeGate)
 
-    def _dropped(self, what: str) -> bool:
+    def reject_if_closed(self, what: str) -> bool:
+        """這站已經結束：記一行 log、回 True，呼叫端就不發事件也不改紀錄。"""
         if self.gate.closed:
-            logger.warning("站 %s 已結束（逾時或取消），丟掉晚到的 %s 事件", self.record.name, what)
+            logger.warning("站 %s 已結束（逾時或取消），丟掉晚到的 %s", self.record.name, what)
         return self.gate.closed
 
+    def shut(self) -> None:
+        """總管發這站的 end 之前呼叫：還開著的 substep 補 end（failed＋取消原因），然後關上閘門。"""
+        for sub in reversed(list(self.gate.open_substeps)):
+            sub.force_end(self.gate.cancel_code or "cancelled")
+        self.gate.closed = True
+
     def progress(self, current: float, total: float, note: str | None = None) -> None:
-        if self._dropped("progress"):
+        if self.reject_if_closed("progress 事件"):
             return
         event = self.events.emit(
             step_id=self.step_id,
@@ -121,7 +139,7 @@ class StepScope:
     def mcp_call(
         self, kind: Kind, name: str, ms: int, ok: bool, error: dict[str, str] | None
     ) -> None:
-        if self._dropped("mcp_call"):
+        if self.reject_if_closed("mcp_call 事件"):
             return
         self.record.tool_calls.append(ToolCall(kind=kind, name=name, ms=ms, ok=ok))
         self.events.emit(
@@ -301,13 +319,28 @@ class McpCaller:
         )
 
 
+def _progress_counts(progress: float, total: float | None) -> tuple[int, int] | None:
+    """MCP 進度通知轉成合約的 {current, total}（非負整數、current ≤ total）。
+
+    沒有 total 或 total ≤ 0 就不轉；不是整數（例 0.37／1.0）就換成百分比。
+    """
+    if total is None or total <= 0:
+        return None
+    if float(progress).is_integer() and float(total).is_integer():
+        cur, tot = int(progress), int(total)
+    else:
+        cur, tot = round(progress / total * 100), 100
+    return min(max(cur, 0), tot), tot
+
+
 def _forward_progress(scope: StepScope | None) -> ProgressHandler | None:
     if scope is None:
         return None
 
     async def handler(progress: float, total: float | None, message: str | None) -> None:
-        if total is not None:
-            scope.progress(progress, total, message)
+        counts = _progress_counts(progress, total)
+        if counts is not None:
+            scope.progress(*counts, message)
 
     return handler
 
@@ -411,6 +444,7 @@ class _Substep:
         self._scope = StepScope(
             parent.events, parent.record, self.step_id, self.display_name, gate=parent.gate
         )
+        self._ended = False
         self._entry: dict[str, Any] = {
             "step_id": self.step_id,
             "name": self.display_name,
@@ -418,27 +452,29 @@ class _Substep:
             "ms": None,
             "error_code": None,
         }
+        self._token = bind_scope(self._scope)
+        self._t0 = time.perf_counter()
+        if parent.reject_if_closed("substep"):
+            self._ended = True  # 站已經結束：不開新的顯示步驟，什麼都不發
+            return self
         parent.record.substeps.append(self._entry)
         parent.events.emit(
             step_id=self.step_id, step_name=self.display_name, phase="start", state="running"
         )
-        self._token = bind_scope(self._scope)
-        self._t0 = time.perf_counter()
+        self.gate.open_substeps.append(self)
         return self
 
-    def __exit__(self, exc_type: Any, exc: BaseException | None, tb: Any) -> bool:
-        _SCOPE.reset(self._token)
+    @property
+    def gate(self) -> ScopeGate:
+        return self._scope.gate
+
+    def _end(self, error: dict[str, str] | None) -> None:
+        self._ended = True
+        if self in self.gate.open_substeps:
+            self.gate.open_substeps.remove(self)
         ms = ms_since(self._t0)
-        if exc is None:
-            error = None
-        elif isinstance(exc, asyncio.CancelledError):
-            error = _error_for(exc, self._scope)  # 照總管的取消原因：timeout 或 cancelled
-        else:
-            error = station_error(exc)
         state = "done" if error is None else "failed"
         self._entry.update(status=state, ms=ms, error_code=error and error["code"])
-        if self._scope._dropped("substep end"):
-            return False
         self._scope.events.emit(
             step_id=self.step_id,
             step_name=self.display_name,
@@ -447,6 +483,20 @@ class _Substep:
             ms=ms,
             error=error,
         )
+
+    def force_end(self, code: str) -> None:
+        """站要結束了這個 substep 還開著（站吞掉取消、拖過寬限）：由總管補 end。"""
+        if not self._ended:
+            self._end(make_error(code, "station ended before this step finished"))
+
+    def __exit__(self, exc_type: Any, exc: BaseException | None, tb: Any) -> bool:
+        _SCOPE.reset(self._token)
+        # 先看閘門：已由總管補過 end、或站已結束，就不動紀錄也不發事件
+        if self._ended or self._scope.reject_if_closed("substep end 事件"):
+            if self in self.gate.open_substeps:
+                self.gate.open_substeps.remove(self)
+            return False
+        self._end(None if exc is None else station_error(exc, self._scope))
         return False
 
     async def __aenter__(self) -> _Substep:
@@ -456,17 +506,18 @@ class _Substep:
         return self.__exit__(exc_type, exc, tb)
 
 
-def station_error(exc: BaseException) -> dict[str, str]:
+def station_error(exc: BaseException, scope: StepScope | None = None) -> dict[str, str]:
     """站（或 substep）失敗時 end 事件的 error：StationError 用它的代碼與一行訊息。
 
     站沒接住的 MCP 錯誤（ToolError、MCPError）和 mcp_call 事件一樣只放代碼與例外類別：
     server 回的訊息可能帶參數值（驗證錯誤的 input_value、`not found: <id>`、resource 的 URI）。
-    站自己丟 StationError 時，message 也不要放參數值。
+    逾時（MCP 的 -32001、TimeoutError）一律 code＝timeout；被總管取消時照 scope 記的原因
+    （timeout 或 cancelled）。站自己丟 StationError 時，message 也不要放參數值。
     """
     if isinstance(exc, StationError):
         return make_error(exc.code, exc.message)
     if isinstance(exc, (asyncio.CancelledError, ToolError, MCPError)) or _is_timeout(exc):
-        return _error_for(exc)
+        return _error_for(exc, scope)
     return make_error("unexpected_error", f"{type(exc).__name__}: {one_line(exc)}")
 
 

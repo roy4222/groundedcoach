@@ -211,6 +211,19 @@ def test_mcp_progress_notifications_become_progress_events(write_station, run_jo
     ]
 
 
+def test_fractional_mcp_progress_becomes_percent(write_station, run_job):
+    """合約的 progress 是非負整數、current ≤ total：小數進度換成百分比，超過的夾到 total。"""
+    write_station("30_skeleton.py", 'await ctx.mcp.call_tool("frac_job", {})')
+    run = run_job(mode="parallel")
+    assert run.records[0].status == "done"
+    progress = [e["progress"] for e in run.events if e["phase"] == "progress"]
+    assert progress == [
+        {"current": 25, "total": 100},
+        {"current": 50, "total": 100},
+        {"current": 100, "total": 100},
+    ]
+
+
 def test_substep_emits_its_own_start_and_end(write_station, run_job):
     write_station(
         "30_skeleton.py",
@@ -367,9 +380,10 @@ def test_required_station_failure_fails_the_job(mode, write_station, run_job, pr
     assert rec["standards"].error == "ValueError: rules file is broken"
     for later in ("skeleton", "coach"):
         assert rec[later].status == "skipped"
-        assert rec[later].error_code == "upstream_failed"
+        assert rec[later].error_code == "upstream_failed"  # 原因留在紀錄（給 log）
         end = _by_step(run.events, later, "end")[0]
-        assert end["state"] == "skipped" and end["error"]["code"] == "upstream_failed"
+        # 合約 C1：state 是 failed／timeout 才有 error，skipped 填 null（PR #17 審查必修 3）
+        assert end["state"] == "skipped" and end["error"] is None
         assert _by_step(run.events, later, "start") == []
     assert probe.calls["slow_read"] == 1  # 後面的站沒有呼叫 MCP
     assert job_state(run.records) == "failed"
@@ -728,7 +742,7 @@ def test_resource_events_use_the_mounted_template_name():
     assert LEAK not in json.dumps(events)
 
 
-# ── 合約 C1 審查 Q3（主腦轉述）：(c) mcp_call 逾時、(d) 工作結束時不能還有 running 的站 ──────
+# ── 合約 C1 審查 Q3：(c) mcp_call 逾時、(d) 工作結束時不能還有 running 的站 ──────
 
 
 def _unfinished(events: list[dict]) -> list[str]:
@@ -781,6 +795,7 @@ def test_cancelled_job_leaves_no_running_station(write_station, run_job):
     write_station("30_gamma.py", CALL_SLOW.format(tag="gamma"))
     run = run_job(mode="parallel", cancel_after_s=0.1)
 
+    assert run.cancelled  # run_stations 有把取消往外丟
     assert _unfinished(run.events) == []
     for step in ("alpha", "fetch", "beta"):
         end = _by_step(run.events, step, "end")[0]
@@ -815,3 +830,72 @@ def test_station_ignoring_cancel_cannot_emit_after_its_end(monkeypatch, write_st
     assert [e for e in all_events if e["seq"] > end_seq] == []
     assert run.records[0].status == "timeout"
     assert run.records[0].tool_calls == []
+
+
+# ── PR #17 審查 r1 必修 1、2：取消不只一次、substep 裡吞掉取消 ─────────────────────────
+
+SLOWPOKE = """
+import asyncio
+try:
+    await asyncio.sleep(5)
+except asyncio.CancelledError:
+    await asyncio.sleep(0.2)  # 正常收尾，只是要一點時間（遠小於寬限）
+    raise
+"""
+
+
+@pytest.mark.parametrize("mode", ["sequential", "parallel"])
+@pytest.mark.parametrize("how", ["double_cancel", "anyio_scope"])
+def test_cancel_during_cleanup_still_ends_every_step(how, mode, write_station, run_job):
+    """收尾時又被取消（或 anyio 在每個 await 都重新取消），站還是要有 end。"""
+    write_station("10_slowpoke.py", SLOWPOKE)
+    write_station("30_after.py", CALL_SLOW.format(tag="after"))  # 取消時還沒開始
+    if how == "double_cancel":
+        run = run_job(mode=mode, cancel_after_s=0.1, cancel_times=2)
+    else:
+        run = run_job(mode=mode, anyio_deadline_s=0.1)
+
+    assert run.cancelled
+    all_events = run.ctx.events.events
+    assert _unfinished(all_events) == []
+    end = _by_step(all_events, "slowpoke", "end")[0]
+    assert end["state"] == "failed" and end["error"]["code"] == "cancelled"
+    assert _by_step(all_events, "after") == []
+    # 審查 S5：被取消那一段的紀錄也接進 ctx.stages，D1e 才對得起來
+    stages = {r.name: r for r in run.ctx.stages}
+    assert stages["slowpoke"].status == "failed"
+    assert stages["slowpoke"].error_code == "cancelled"
+
+
+def test_substep_left_open_by_a_zombie_station_gets_an_end(monkeypatch, write_station, run_job):
+    """站在 substep 裡吞掉取消、拖過寬限：substep 要補 end，紀錄不能在站結束後被改成 done。"""
+    from groundedcoach.agents import orchestrator
+
+    monkeypatch.setattr(orchestrator, "CANCEL_GRACE_S", 0.05)
+    monkeypatch.setenv("GC_ORCH_STATION_TIMEOUT", "0.1")
+    write_station(
+        "30_zombie.py",
+        """
+        import asyncio
+        with ctx.substep("pose", "Pose"):
+            try:
+                await asyncio.sleep(5)
+            except asyncio.CancelledError:
+                await asyncio.sleep(0.3)  # 吞掉取消，拖過寬限
+        """,
+        required=False,
+    )
+    run = run_job(mode="parallel", linger_s=0.8)
+
+    all_events = run.ctx.events.events
+    assert _unfinished(all_events) == []
+    pose_end = _by_step(all_events, "pose", "end")[0]
+    assert pose_end["state"] == "failed" and pose_end["error"]["code"] == "timeout"
+    station_end = _by_step(all_events, "zombie", "end")[0]
+    assert pose_end["seq"] < station_end["seq"]
+    assert [e for e in all_events if e["seq"] > station_end["seq"]] == []
+    rec = run.records[0]
+    assert rec.status == "timeout"
+    assert [(s["step_id"], s["status"], s["error_code"]) for s in rec.substeps] == [
+        ("pose", "failed", "timeout")
+    ]
