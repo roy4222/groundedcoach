@@ -337,7 +337,10 @@ def test_auth_is_passed_to_main(servers_dir):
 
     auth = StaticTokenVerifier(tokens={})
     assert build_main(servers_dir=servers_dir, auth=auth).auth is auth
-    assert build_main(servers_dir=servers_dir).auth is None
+    # ROY-642：transport 未知（None）時 remote.install 會裝誰都不認的驗證（見 test_http_auth.py），
+    # 所以「沒給 auth 就沒有 auth」只在 stdio 成立
+    stdio = McpSettings(servers_dir=servers_dir, transport="stdio")
+    assert build_main(settings=stdio).auth is None
 
 
 # ---- 驗收 4：python -m groundedcoach.mcp --list / --transport stdio|http ----------
@@ -417,13 +420,14 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-def test_http_transport_serves_mounted_tools(servers_dir, make_server):
+def test_http_transport_serves_mounted_tools(servers_dir, make_server, d1g):
     make_server(servers_dir, "demo.py", "demo")
     port = _free_port()
+    token = d1g.new_token()  # ROY-642：HTTP 一定要 token
     proc = subprocess.Popen(
         [sys.executable, "-m", "groundedcoach.mcp", "--transport", "http", "--port", str(port)],
         cwd=REPO,
-        env=_env(servers_dir),
+        env={**_env(servers_dir), "GC_MCP_TOKEN": token},
         stdout=subprocess.DEVNULL,
         stderr=subprocess.PIPE,
     )
@@ -433,7 +437,7 @@ def test_http_transport_serves_mounted_tools(servers_dir, make_server):
             deadline = time.monotonic() + 30
             while True:
                 try:
-                    async with Client(f"http://127.0.0.1:{port}/mcp") as c:
+                    async with Client(f"http://127.0.0.1:{port}/mcp", auth=token) as c:
                         return [t.name for t in await c.list_tools()]
                 except Exception:  # noqa: BLE001 - 還沒起來就重試，逾時才報
                     if time.monotonic() > deadline or proc.poll() is not None:
@@ -457,8 +461,9 @@ def test_http_without_auth_refuses_non_loopback_host(servers_dir, monkeypatch, c
     rc = cli_main(["--transport", "http", "--host", "0.0.0.0", "--port", str(_free_port())])
     err = capsys.readouterr().err
     print(err)
-    assert rc == 2
-    assert "0.0.0.0" in err and "127.0.0.1" in err
+    # ROY-642：沒有 GC_MCP_TOKEN 時 remote.install 先擋（不管綁哪裡），輪不到綁本機的檢查
+    assert rc == 1
+    assert "GC_MCP_TOKEN" in err
 
 
 # ---- 驗收 5：套件名 mcp 不蓋掉官方 SDK --------------------------------------------

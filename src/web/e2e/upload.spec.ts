@@ -249,19 +249,18 @@ test('上傳中離開這頁：中止上傳，不會被轉到分析中畫面', as
   page.on('requestfailed', (r) => {
     if (r.method() === 'POST' && isUpload(new URL(r.url()))) aborted.push(r.failure()?.errorText ?? '')
   })
-  // 伺服器晚 3 秒才回：上傳還沒結束就離開
+  // 伺服器晚 3 秒才回：上傳還沒結束就點導覽列去別頁。
+  // 去設定頁：它照設計不跳第一次進站的背景表單（首頁、動作說明頁會跳，跳了導覽列就點不到）。
   await withMockQuery(page, isUpload, { delay: '3000' })
-  await page.goto('/')
-  await page.getByRole('link', { name: 'Upload', exact: true }).first().click()
-  await expect(page).toHaveURL(/\/upload$/)
+  await page.goto('/upload')
   await page.locator('input[type=file]').setInputFiles(assets.ok)
   await consent(page).check()
   await submit(page)
   await expect(page.getByTestId('upload-progress')).toBeVisible()
-  await page.goBack()
-  await expect(page).toHaveURL(/\/$/)
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Settings', exact: true }).click()
+  await expect(page).toHaveURL(/\/settings$/)
   await page.waitForTimeout(4000)
   console.log(`[離開] 4 秒後網址：${new URL(page.url()).pathname}；被中止的 POST：${aborted.join('、') || '無'}`)
-  await expect(page).toHaveURL(/\/$/)
+  await expect(page).toHaveURL(/\/settings$/)
   expect(aborted).toHaveLength(1)
 })

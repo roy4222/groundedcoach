@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import allVerified from '../../../../../contracts/fixtures/report/all_verified.json'
 import { Report as ReportSchema } from '@contracts/report'
-import { reasonText } from './CheckRow'
+import { orTriggerOf, reasonText } from './CheckRow'
 import { checkSections, collectCheckSections, sectionsFor, type CheckSectionDef, type Sentence } from './check-sections'
 import { groundingOf, sentenceIds } from './panels/advice'
 import checklistStrings from './panels/checklist.strings'
@@ -49,6 +49,17 @@ describe('reasonText：原因代號不留空', () => {
     expect(reasonText(t, 'rule_model_disagree')).toMatch(/rule flagged it but the model said no/)
     expect(reasonText(t, 'brand_new_code')).toBe('Reason code: brand_new_code')
     expect(reasonText(t, null)).toBeNull()
+  })
+})
+
+describe('orTriggerOf：被「或」條件觸發的列', () => {
+  it('範例檔 r6:trunk_swing 的值沒過門檻、但被 shoulder_shift_norm 觸發 → 回那個特徵；主條件觸發或沒觸發 → null', () => {
+    const checks = report().reps.flatMap((r) => r.checks)
+    const row = (id: string) => checks.find((c) => c.check_id === id)!
+    expect(row('r6:trunk_swing').rule.value).toBeLessThan(row('r6:trunk_swing').rule.threshold)
+    expect(orTriggerOf(row('r6:trunk_swing'))).toBe('shoulder_shift_norm')
+    expect(orTriggerOf(row('r4:trunk_swing'))).toBeNull()
+    expect(checks.filter((c) => c.rule.triggered_by === null).map(orTriggerOf)).toEqual(checks.filter((c) => c.rule.triggered_by === null).map(() => null))
   })
 })
 

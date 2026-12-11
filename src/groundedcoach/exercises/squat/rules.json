@@ -1,10 +1,11 @@
 {
   "exercise": "squat",
-  "rules_version": "0.1.0",
+  "rules_version": "0.2.0",
   "counter": {
     "mode": "hysteresis",
     "feature": "knee_angle",
-    "side_policy": "best",
+    "side_policy": "deepest",
+    "side_conf_margin": 0.1,
     "enter_threshold": 130,
     "exit_threshold": 150,
     "single_threshold": null,

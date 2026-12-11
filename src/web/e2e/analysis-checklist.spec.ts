@@ -55,6 +55,10 @@ async function expectRow(page: Page, c: any) {
   await expect(r.locator('[data-threshold]')).toContainText(`${c.rule.op} `)
   await expect(r.locator('[data-threshold]')).toContainText(num(c.rule.threshold))
   if (c.rule.value_status === 'proposed') await expect(r.locator('[data-value-status="proposed"]')).toHaveText(/proposed|提案值/)
+  // 被「或」條件觸發：列上是主條件的值（沒過門檻也是要改），要寫是哪個條件觸發的
+  const or = /^or:(.+)$/.exec(c.rule.triggered_by ?? '')
+  if (or) await expect(r.locator('[data-or-trigger]')).toContainText(or[1]!)
+  else await expect(r.locator('[data-or-trigger]')).toHaveCount(0)
   const model = r.locator('[data-model]')
   await expect(model).not.toBeEmpty()
   if (c.model?.probability != null) {

@@ -11,6 +11,16 @@ JOINTS = ("shoulder", "elbow", "wrist", "hip")
 COUNTER_JOINTS = ("shoulder", "elbow", "wrist")
 CONCENTRIC = "decreasing"  # 彎起時肘角變小
 
+# 選填（ROY-662 逐幀序列的 angle_meta）：每幀要存的角度；marker＝影片上的編號，anchor＝標在哪個關節，
+# label 是英文（中文由前端照 key 對）。左右同一種角度用同一個編號。
+ANGLES_META = {
+    "elbow_angle_left": {"marker": "①", "anchor": "left_elbow", "label": "Left elbow angle"},
+    "elbow_angle_right": {"marker": "①", "anchor": "right_elbow", "label": "Right elbow angle"},
+    "upper_arm_angle_left": {"marker": "②", "anchor": "left_shoulder", "label": "Left upper arm angle"},
+    "upper_arm_angle_right": {"marker": "②", "anchor": "right_shoulder", "label": "Right upper arm angle"},
+    "trunk_tilt": {"marker": "③", "anchor": "right_hip", "label": "Torso lean"},
+}  # fmt: skip
+
 
 def frame_features(kp, px, h) -> dict:
     f: dict = {}
