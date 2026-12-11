@@ -1,0 +1,385 @@
+"""run.py 的離線測試：合成的 X0 輸出（manifest.csv＋關鍵點快取），不需要資料集、影片、姿勢模型。
+
+跑法：uv run pytest experiments/X2_rule_baseline -q
+"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import importlib.util
+import json
+import math
+import shutil
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from groundedcoach.config import load_settings
+from groundedcoach.counting.features import frame_features
+from groundedcoach.counting.rep_table import check_triggered, rep_features
+from groundedcoach.counting.rules import load_exercise
+from groundedcoach.counting.state_machine import RepEvent
+from groundedcoach.schema import KP, FramePose
+from groundedcoach.vision.fake_pose import curl_keypoints
+
+_spec = importlib.util.spec_from_file_location("x2_run", Path(__file__).with_name("run.py"))
+run = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = run  # dataclass 要從 sys.modules 找得到模組
+_spec.loader.exec_module(run)
+
+BACKEND = "movenet_thunder"
+FPS = 15.0
+HALF_SHOULDER = {"front": 0.08, "diagonal": 0.05, "side": 0.025}  # 肩寬／軀幹長 0.8／0.5／0.25
+UPPER = ("nose", "left_eye", "right_eye", "left_ear", "right_ear",
+         "left_shoulder", "right_shoulder", "left_elbow", "right_elbow",
+         "left_wrist", "right_wrist")  # fmt: skip
+
+
+def _pose(deg: float, view: str, sway: float) -> np.ndarray:
+    """彎舉姿勢；肩寬依視角調；sway＝上半身整個水平平移（壞動作：身體晃）。"""
+    kp = curl_keypoints(deg).copy()
+    for side, sign in (("left", 1), ("right", -1)):
+        dx = 0.5 + sign * HALF_SHOULDER[view] - float(kp[KP[f"{side}_shoulder"], 1])
+        for j in ("shoulder", "elbow", "wrist"):
+            kp[KP[f"{side}_{j}"], 1] += dx
+    for n in UPPER:
+        kp[KP[n], 1] += sway
+    return kp
+
+
+def _track(subject: int, quality: str, view: str, reps: int = 5) -> np.ndarray:
+    """1 秒停在上方 → reps 下（每下 2 秒，肘角 170→40→170）→ 1 秒停在上方。"""
+    amp = (0.004 + 0.001 * subject) if quality == "good" else (0.03 + 0.002 * subject)
+    n_rep, lead = round(2 * FPS), round(FPS)
+    out = []
+    for i in range(lead + reps * n_rep + lead):
+        k = i - lead
+        inside = 0 <= k < reps * n_rep
+        deg = 105 + 65 * math.cos(2 * math.pi * k / n_rep) if inside else 170.0
+        sway = amp * math.sin(2 * math.pi * k / n_rep) if inside else 0.0
+        out.append(_pose(deg, view, sway))
+    return np.stack(out).astype(np.float32)
+
+
+def _write_npz(cache: Path, name: str, sha: str, kps: np.ndarray) -> Path:
+    n = len(kps)
+    meta = {
+        "key": {"format": 1, "backend": BACKEND, "video_sha256": sha, "max_fps": None},
+        "compute_sec": 0.0,
+        "video_name": name,
+        "frame_w": 100,
+        "frame_h": 100,
+        "fps": FPS,
+    }
+    path = cache / BACKEND / f"{sha[:24]}_fps-all.npz"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(
+        path,
+        keypoints=kps,
+        frame_idx=np.arange(n, dtype=np.int32),
+        t_sec=np.arange(n, dtype=np.float64) / FPS,
+        pose_ms=np.zeros(n, dtype=np.float32),
+        meta=np.array(json.dumps(meta)),
+    )
+    return path
+
+
+def make_x0(tmp: Path, n_subjects: int = 12, n_train: int = 7, tracks=None) -> Path:
+    """合成的 X0 輸出：manifest.csv、summary.json、pose_cache/、假影片（內容＝rel，給 --root 用）。"""
+    x0 = tmp / "x0"
+    rows = []
+    for s in range(1, n_subjects + 1):
+        for q in ("good", "bad"):
+            for view in run.VIEWS:
+                name = f"subject_{s:03d}_bicep_curl_{q}_{view}.mp4"
+                rel = f"bicep_curl/{q}/{view}/{name}"
+                split = "train" if s <= n_train else "test"
+                rows.append(dict(subject=str(s), exercise="bicep_curl", quality=q, view=view,
+                                 split=split, rel=rel))  # fmt: skip
+                video = tmp / "dataset" / rel
+                video.parent.mkdir(parents=True, exist_ok=True)
+                video.write_bytes(rel.encode())
+                sha = hashlib.sha256(rel.encode()).hexdigest()
+                kps = (tracks or _track)(s, q, view)
+                _write_npz(x0 / "pose_cache", name, sha, kps)
+    x0.mkdir(parents=True, exist_ok=True)
+    with (x0 / "manifest.csv").open("w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=run.MANIFEST_FIELDS)
+        w.writeheader()
+        w.writerows(rows)
+    summary = {"pose_backend": BACKEND, "max_fps": None}
+    (x0 / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
+    return x0
+
+
+def _exercises_dir(tmp: Path) -> Path:
+    """動作外掛複製一份到暫存，calibration.json 不寫進 src。"""
+    src = load_settings().exercises_dir
+    dst = tmp / "exercises"
+    for name in ("bicep_curl", "squat"):
+        shutil.copytree(src / name, dst / name)
+    return dst
+
+
+def run_x2(tmp: Path, x0: Path, *extra: str, out: str = "out") -> tuple[int, Path]:
+    o = tmp / out
+    o.mkdir(parents=True, exist_ok=True)
+    ex_dir = tmp / "exercises"
+    if not ex_dir.exists():
+        _exercises_dir(tmp)
+    result_md = o / "RESULT.md"
+    if not result_md.exists():
+        shutil.copy(Path(__file__).with_name("RESULT.md"), result_md)
+    rc = run.main([
+        "--x0", str(x0), "--exercises-dir", str(ex_dir),
+        "--results", str(o / "results.json"), "--result-md", str(result_md), *extra,
+    ])  # fmt: skip
+    return rc, o
+
+
+def _results(o: Path) -> dict:
+    return json.loads((o / "results.json").read_text(encoding="utf-8"))
+
+
+@pytest.fixture(scope="module")
+def x0(tmp_path_factory) -> Path:
+    return make_x0(tmp_path_factory.mktemp("x2"))
+
+
+def test_end_to_end(tmp_path, x0, capsys):
+    rc, o = run_x2(tmp_path, x0, "--exercises", "bicep_curl,shoulder")
+    assert rc == 0
+    res = _results(o)
+    assert res["split"] == {"train": [str(s) for s in range(1, 8)],
+                            "test": [str(s) for s in range(8, 13)]}  # fmt: skip
+    bc = res["exercises"]["bicep_curl"]
+    assert bc["status"] == "ok"
+    assert bc["coverage"]["test"] == {
+        "manifest": 30, "cached": 30, "no_cache": 0, "no_reps": 0, "reps": 150,
+    }  # fmt: skip
+    cells = bc["test"]["after"]["cells"]
+    assert set(cells) == {"front", "side", "diagonal", "all"}
+    assert all(
+        not c["tbd"] and c["n_good"] == c["n_bad"] == 5 for v, c in cells.items() if v != "all"
+    )
+    assert cells["all"]["n_good"] == cells["all"]["n_bad"] == 15
+    assert cells["all"]["f1_all_bad"] == 0.6667  # 好壞各半時「全部判壞」的基準線
+    # 校正在 train 上不會變差（座標上升只接受更好的）
+    cal = bc["calibration"]
+    assert cal["train_f1_after"] >= cal["train_f1_before"]
+    # 身體晃的壞影片：側面、斜角靠 trunk_swing 抓得到
+    for view in ("side", "diagonal"):
+        assert cells[view]["recall"] == 1.0
+    assert res["exercises"]["shoulder"] == {"status": "pending", "reason": run.PENDING["shoulder"]}
+
+    md = (o / "RESULT.md").read_text(encoding="utf-8")
+    block = md[md.index(run.BEGIN) : md.index(run.END)]
+    assert "### bicep_curl" in block and "TBD：等 D12b" in block
+    digest = hashlib.sha256((o / "results.json").read_bytes()).hexdigest()
+    assert f"`{digest}`" in block
+    assert "## 「身體晃動」疑點" in md  # 標記外的手寫內容不動
+
+    doc = json.loads((tmp_path / "exercises/bicep_curl/calibration.json").read_text("utf-8"))
+    assert doc["train_subjects"] == res["split"]["train"]
+    by_id = {c["id"]: c for c in doc["checks"]}
+    assert set(by_id) == {"upper_arm_swing", "trunk_swing", "elbow_flare", "eccentric_fast"}
+    for knob in cal["knobs"]:
+        if knob["calibrated"] and "." not in knob["key"]:
+            assert by_id[knob["key"]]["value_status"] == "calibrated"
+            assert by_id[knob["key"]]["value"] == knob["after"]
+    assert by_id["trunk_swing"]["or"][0]["feature"] == "shoulder_shift_norm"
+    assert not (tmp_path / "exercises/squat/calibration.json").exists()  # 沒跑深蹲就不寫
+    out = capsys.readouterr().out
+    assert "x2: shoulder TBD" in out and "x2: digest=" in out
+
+
+def test_rerun_is_identical(tmp_path, x0):
+    files = ("results.json", "RESULT.md")
+    rc1, o1 = run_x2(tmp_path, x0, "--exercises", "bicep_curl", out="a")
+    cal = tmp_path / "exercises/bicep_curl/calibration.json"
+    first = [(o1 / f).read_bytes() for f in files] + [cal.read_bytes()]
+    rc2, o2 = run_x2(tmp_path, x0, "--exercises", "bicep_curl", out="a")
+    assert rc1 == rc2 == 0
+    assert [(o2 / f).read_bytes() for f in files] + [cal.read_bytes()] == first
+
+
+def test_test_split_does_not_change_calibration(tmp_path, x0):
+    """只改 test 受試者的資料（壞影片全改成不晃）：校正結果一個位元都不變，test 的數字會變。"""
+    rc, o = run_x2(tmp_path / "a", x0, "--exercises", "bicep_curl")
+    assert rc == 0
+    cal_a = (tmp_path / "a/exercises/bicep_curl/calibration.json").read_bytes()
+
+    def flat_test(s, q, view):
+        return _track(s, "good" if s > 7 else q, view)
+
+    x0b = make_x0(tmp_path / "b_data", tracks=flat_test)
+    rc, ob = run_x2(tmp_path / "b", x0b, "--exercises", "bicep_curl")
+    assert rc == 0
+    assert (tmp_path / "b/exercises/bicep_curl/calibration.json").read_bytes() == cal_a
+    a = _results(o)["exercises"]["bicep_curl"]["test"]["after"]["cells"]["all"]
+    b = _results(ob)["exercises"]["bicep_curl"]["test"]["after"]["cells"]["all"]
+    assert a != b
+
+
+def test_small_cells_are_tbd(tmp_path):
+    x0 = make_x0(tmp_path / "data", n_subjects=9, n_train=6)  # test 只有 3 人
+    rc, o = run_x2(tmp_path, x0, "--exercises", "bicep_curl")
+    assert rc == 0
+    cells = _results(o)["exercises"]["bicep_curl"]["test"]["before"]["cells"]
+    assert all(c["tbd"] for v, c in cells.items() if v != "all")  # 每個視角好、壞各 3 支
+    assert not cells["all"]["tbd"]  # 合起來 9／9
+    assert "TBD | TBD | TBD" in (o / "RESULT.md").read_text(encoding="utf-8")
+
+
+def test_missing_cache_is_not_recomputed(tmp_path, x0):
+    """快取少一支、壞一支：都記成沒有快取、不計入；不會去找姿勢模型。"""
+    x0b = tmp_path / "x0"
+    shutil.copytree(x0, x0b)
+    victim = next(iter(sorted((x0b / "pose_cache" / BACKEND).glob("*.npz"))))
+    meta = run._meta(victim)
+    victim.unlink()
+    with np.load(broken := sorted(victim.parent.glob("*.npz"))[-1]) as z:  # 骨架資料壞掉
+        data = {k: z[k] for k in z.files if k != "keypoints"}
+    np.savez_compressed(broken, **data)
+    meta_b = run._meta(broken)
+    rc, o = run_x2(tmp_path, x0b, "--exercises", "bicep_curl")
+    assert rc == 0
+    cov = _results(o)["exercises"]["bicep_curl"]["coverage"]
+    for m in (meta, meta_b):
+        split = "train" if int(m["video_name"].split("_")[1]) <= 7 else "test"
+        cov[split]["no_cache"] -= 1
+    assert cov["train"]["no_cache"] == cov["test"]["no_cache"] == 0
+
+
+def test_sha_fallback_with_root(tmp_path, x0):
+    """快取的 video_name 對不上檔名（例：內容重複的影片）：給 --root 就改用 sha256 找到。"""
+    x0b = tmp_path / "x0"
+    shutil.copytree(x0, x0b)
+    for p in sorted((x0b / "pose_cache" / BACKEND).glob("*.npz"))[:3]:
+        with np.load(p) as z:
+            data = {k: z[k] for k in z.files}
+        meta = json.loads(str(data["meta"]))
+        meta["video_name"] = "renamed.mp4"
+        data["meta"] = np.array(json.dumps(meta))
+        np.savez_compressed(p, **data)
+    rc, o = run_x2(tmp_path, x0b, "--exercises", "bicep_curl", out="no_root")
+    cov = _results(o)["exercises"]["bicep_curl"]["coverage"]
+    assert rc == 0 and cov["train"]["no_cache"] + cov["test"]["no_cache"] == 3
+    rc, o = run_x2(tmp_path, x0b, "--exercises", "bicep_curl", "--root",
+                   str(x0.parent / "dataset"), out="root")  # fmt: skip
+    cov = _results(o)["exercises"]["bicep_curl"]["coverage"]
+    assert rc == 0 and cov["train"]["no_cache"] + cov["test"]["no_cache"] == 0
+
+
+def test_subject_in_both_splits_is_rejected(tmp_path, x0, capsys):
+    x0b = tmp_path / "x0"
+    shutil.copytree(x0, x0b)
+    text = (x0b / "manifest.csv").read_text(encoding="utf-8").splitlines()
+    head, first = text[0], text[1].replace(",train,", ",test,")
+    (x0b / "manifest.csv").write_text("\n".join([head, first, *text[2:]]) + "\n", "utf-8")
+    rc, _ = run_x2(tmp_path, x0b)
+    assert rc == 2
+    assert "同時在 train 和 test" in capsys.readouterr().err
+
+
+def test_usage_errors(tmp_path, x0, capsys):
+    assert run_x2(tmp_path, tmp_path / "nowhere")[0] == 2
+    assert "找不到 X0 的清單" in capsys.readouterr().err
+    assert run_x2(tmp_path, x0, "--exercises", "abs")[0] == 2
+    rc = run.main(["--x0", str(x0), "--exercises-dir", str(tmp_path / "empty"),
+                   "--result-md", str(tmp_path / "out" / "RESULT.md")])  # fmt: skip
+    assert rc == 2 and "bicep_curl" in capsys.readouterr().err  # 外掛不在：先停，不是算到一半當掉
+    (tmp_path / "out" / "RESULT.md").write_text("沒有標記\n", encoding="utf-8")
+    assert run_x2(tmp_path, x0, "--exercises", "bicep_curl")[0] == 2
+    assert "標記" in capsys.readouterr().err
+
+
+def test_calibration_values_flatten_series():
+    """序列特徵（深蹲 hip_shoulder_rise_ratio）攤平取候選值；inf 不進候選。"""
+    rules = load_exercise("squat", load_settings().exercises_dir)
+    knob = next(k for k in run.knobs(rules) if k.check == "hip_rise_first")
+    check = next(c for c in rules.form_checks if c["id"] == "hip_rise_first")
+    reps = [
+        run.Rep("side", {knob.feature: [(0.1, 1.0), (0.2, math.inf)]}, {}),
+        run.Rep("front", {knob.feature: [(0.1, 9.0)]}, {}),  # 視角不適用
+        run.Rep("34", {knob.feature: []}, {}),
+    ]
+    assert run._values(knob, check, reps) == (1, [1.0])
+
+
+# ---- 「身體晃動」疑點：身體完全不動，或條件照樣觸發（RESULT.md 的表）----
+def _still_rep(mutate) -> dict:
+    rules = load_exercise("bicep_curl", load_settings().exercises_dir)
+    window = []
+    for i in range(30):
+        kp = curl_keypoints(105 + 65 * math.cos(2 * math.pi * i / 30)).copy()
+        mutate(kp, i)
+        pose = FramePose(i, i / FPS, kp, 100, 100)
+        window.append((i / FPS, frame_features(pose, "bicep_curl", 0.3)))
+    ev = RepEvent(1, 0.0, 2.0, True, None, "right", window)
+    feats = rep_features(ev, rules, "bicep_curl")
+    check = next(c for c in rules.form_checks if c["id"] == "trunk_swing")
+    main_only = {k: v for k, v in check.items() if k != "or"}
+    return {
+        "feats": feats,
+        "fires": check_triggered(check, feats),
+        "main": check_triggered(main_only, feats),
+        "diag": run._diag(window, 0.3),
+    }
+
+
+def test_trunk_swing_quiet_when_body_still():
+    r = _still_rep(lambda kp, i: None)
+    assert r["feats"]["trunk_swing_deg"] < 0.01 and r["feats"]["shoulder_shift_norm"] < 0.01
+    assert not r["fires"]
+
+
+def test_trunk_swing_or_fires_on_still_body_shoulder_toggle():
+    """遠側肩膀信心在 0.3 上下跳：肩中點換成單側肩膀，跳四分之一個軀幹長。"""
+
+    def toggle(kp, i):
+        if i % 6 < 3:
+            kp[KP["right_shoulder"], 2] = 0.2
+
+    r = _still_rep(toggle)
+    assert r["feats"]["trunk_swing_deg"] < 10  # 角度沒過門檻
+    assert r["feats"]["shoulder_shift_norm"] == pytest.approx(0.247, abs=0.01)
+    assert r["fires"] and not r["main"]
+    assert r["diag"]["shoulder_toggle"]
+
+
+def test_trunk_swing_or_fires_on_still_body_torso_jitter():
+    """髖上下抖 ±4%：肩膀位置沒變，但「肩中點 x ÷ 軀幹長」變了；改用像素位移就不會過。"""
+
+    def jitter(kp, i):
+        for n in ("left_hip", "right_hip"):
+            kp[KP[n], 0] += 0.2 * 0.04 * math.sin(2 * math.pi * i / 7)
+
+    r = _still_rep(jitter)
+    assert r["feats"]["trunk_swing_deg"] < 0.01
+    assert r["feats"]["shoulder_shift_norm"] == pytest.approx(0.195, abs=0.01)
+    assert r["fires"] and not r["main"]
+    assert not r["diag"]["shoulder_toggle"] and r["diag"]["shift_raw"] < 0.01
+
+
+def test_calibrate_skips_thresholds_the_data_says_nothing_about():
+    """train 每支影片 1 下；身體晃的特徵分得開好壞，上臂特徵全部一樣、正面規則沒有適用的下。"""
+    rules = load_exercise("bicep_curl", load_settings().exercises_dir)
+    reps = [
+        run.Rep("side", {"trunk_swing_deg": 20.0 if bad else 0.0, "upper_arm_range_deg": 5.0}, {})
+        for bad in [False] * 10 + [True] * 10
+    ]
+    videos = [run.Replayed(run.Video(str(i), "bicep_curl", "", "side", "train", ""), "ok", [r])
+              for i, r in enumerate(reps)]  # fmt: skip
+    batch = run.Batch(videos, reps, np.arange(20), np.array([False] * 10 + [True] * 10))
+    th, report = run.calibrate(rules, batch)
+    by_key = {k["key"]: k for k in report}
+    assert by_key["trunk_swing"]["calibrated"] and th["trunk_swing"] == 10  # 同分取原值
+    flat = by_key["upper_arm_swing"]
+    assert not flat["calibrated"] and flat["after"] == 35
+    assert flat["skipped"] == "train 上怎麼調 F1 都一樣"
+    assert by_key["elbow_flare"]["skipped"].startswith("train 只有 0 下")  # 只判正面
+    assert not by_key["trunk_swing.or[0]"]["calibrated"]
