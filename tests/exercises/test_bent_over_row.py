@@ -1,7 +1,7 @@
 """ROY-614 啞鈴划船：外掛、規則、題庫、目錄、校正紀錄，以及合成關鍵點走完整條分析。
 
-這裡只用合成關鍵點（這台沒有影片和姿勢模型）。真影片的驗收（Mendeley `back` 的好、壞側拍各一支、
-一支正面）照 docs/standards/bent_over_row.md 的「真影片驗收」在有資料的機器跑。
+大部分只用合成關鍵點（不算驗收證據）。檔尾的 slow 測試跑 Mendeley 公開資料集的真影片（驗收 (2)、(4)），
+要設 GC_MENDELEY_DIR 和姿勢模型，沒有就 skip；挑片和人眼計次見 docs/standards/bent_over_row.md「真影片抽查與驗收」。
 
 合成模型：3D 的人（X 往人的左、Y 往下、Z 往前），軀幹對垂直前傾 tau、左手是拉的那隻手
 （肩關節從垂直往後抬 beta，前臂垂直向下）、右手垂著不動。再依鏡頭轉角 yaw 正交投影：
@@ -10,8 +10,10 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import math
+import os
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +24,7 @@ import pytest
 from fastmcp import Client
 from mcp.types import TextResourceContents
 
-from groundedcoach.config import EXERCISES_DIR, REPO_ROOT, Settings
+from groundedcoach.config import EXERCISES_DIR, REPO_ROOT, Settings, load_settings
 from groundedcoach.counting.features import counter_feature, frame_features
 from groundedcoach.counting.geometry import angle
 from groundedcoach.counting.rep_table import build_rep_row, rep_features
@@ -36,6 +38,7 @@ from groundedcoach.schema import KP, FramePose
 from groundedcoach.standards.loader import load_standards, validate_all
 from groundedcoach.verifier.outcome import to_status
 from groundedcoach.verifier.rules_verifier import verify_claim
+from groundedcoach.vision.settings import load_pose_settings
 from groundedcoach.vision.smoothing import KeypointSmoother
 from groundedcoach.vision.tracker import PrimaryPersonTracker, TrackerConfig
 from groundedcoach.vision.view import DEFAULT_VIEW_THRESHOLDS, classify_view, shoulder_torso_ratio
@@ -111,6 +114,7 @@ def pose_sequence(
     *,
     tau0: float = 70.0,
     beta_top: float = 100.0,
+    beta_rest: float = 0.0,
     swing: float = 0.0,
     shrug: float = 0.0,
     reps: int = 3,
@@ -119,14 +123,20 @@ def pose_sequence(
     lead: float = 1.0,
     **kw,
 ) -> list[tuple[float, np.ndarray]]:
-    """[(t, keypoints)]：前後各垂手 lead 秒，中間 reps 下。拉到頂時軀幹抬 swing 度、耳-肩少 shrug。"""
+    """[(t, keypoints)]：前後各垂手 lead 秒，中間 reps 下。拉到頂時軀幹抬 swing 度、耳-肩少 shrug。
+
+    聳肩只發生在拉的後半段（拉到一半以前耳-肩距離不變）。
+    beta_rest：放下時上臂仍往後抬幾度（手臂沒完全打直，肘角＝180－beta_rest）。
+    """
     out = []
     for k in range(round((2 * lead + reps * rep_sec) * fps)):
         t = k / fps
         tr = t - lead
         u = (tr % rep_sec) / rep_sec if 0 <= tr < reps * rep_sec else 0.0
         q = _smooth(u / 0.5) if u <= 0.5 else 1 - _smooth((u - 0.5) / 0.5)
-        kp = row_keypoints(tau0 - q * swing, q * beta_top, GAP0 - q * shrug, **kw)
+        beta = beta_rest + q * (beta_top - beta_rest)
+        hike = _smooth((q - 0.5) / 0.5)
+        kp = row_keypoints(tau0 - q * swing, beta, GAP0 - hike * shrug, **kw)
         out.append((t, kp))
     return out
 
@@ -167,7 +177,7 @@ def test_plugin_is_just_its_folder():
         "down_then_up",
         "min",
     )
-    assert (c["enter_threshold"], c["exit_threshold"]) == (120, 150)
+    assert (c["enter_threshold"], c["exit_threshold"], c["min_frames_in_state"]) == (120, 140, 2)
 
 
 def test_rules_have_a_source_and_start_as_proposed():
@@ -181,9 +191,9 @@ def test_rules_have_a_source_and_start_as_proposed():
     got = {r.rule_id: (r.feature, r.op, r.value) for r in std.rules}
     assert got == {
         "torso_upright": ("trunk_tilt_median", "<", 45),
-        "trunk_swing": ("trunk_swing_deg", ">", 15),
+        "trunk_swing": ("trunk_swing_deg", ">", 20),
         "short_pull": ("max_elbow_lift", "<", 0),
-        "shrug": ("shrug_norm", ">", 0.08),
+        "shrug": ("shrug_norm", ">", 0.25),
     }
     assert {r.source.url for r in std.rules} == {NFPT, ACE_SINGLE_ARM}  # 兩個機構，不是單一來源
 
@@ -344,9 +354,12 @@ def test_good_reps_count_and_raise_nothing():
     ("kw", "flag"),
     [
         ({"tau0": 30.0}, "torso_upright"),  # 上身只前傾 30 度
-        ({"swing": 20.0}, "trunk_swing"),  # 拉起時上身抬 20 度借力
+        (
+            {"tau0": 85.0, "swing": 40.0},
+            "trunk_swing",
+        ),  # 拉起時上身抬 40 度借力（每下量到約 25 度）
         ({"beta_top": 65.0}, "short_pull"),  # 手肘停在背的下方（肘角 115，還數得到）
-        ({"shrug": 0.15}, "shrug"),  # 拉起時肩膀往耳朵靠 0.15 個軀幹長
+        ({"shrug": 0.28}, "shrug"),  # 拉起時肩膀往耳朵靠 0.28 個軀幹長（門檻高，見 doc）
     ],
 )
 def test_each_error_raises_only_its_rule(kw, flag):
@@ -356,10 +369,29 @@ def test_each_error_raises_only_its_rule(kw, flag):
 
 
 def test_half_pull_is_partial_range_and_short_pull():
-    """只拉到一半（肘角 130 度，沒低於 120）：不計入（partial_range），規則照跑，標 short_pull。"""
-    rows, _ = count(pose_sequence(beta_top=50.0))
+    """只拉到一半（肘角 125 度，沒低於 120）：不計入（partial_range），規則照跑，標 short_pull。"""
+    rows, _ = count(pose_sequence(beta_top=55.0))
     assert [r.counted for r in rows] == [False, False, False]
     assert [r.flags for r in rows] == [["partial_range", "short_pull"]] * 3
+
+
+def test_hanging_arm_that_reads_148_degrees_still_counts():
+    """真影片上垂著的手 2D 量起來只有 150–165 度（Mendeley）：放下那端門檻 140，148 度也算放下。"""
+    seq = pose_sequence(beta_rest=32.0)
+    rest = frame_features(FramePose(0, 0.0, seq[0][1], frame_w=480, frame_h=480), EX, 0.3)
+    assert rest["elbow_angle_left"] == pytest.approx(148.0, abs=0.5)
+    rows, _ = count(seq)
+    assert [r.counted for r in rows] == [True, True, True]
+    assert [r.flags for r in rows] == [[], [], []]
+
+
+def test_quick_pull_at_15_fps_still_counts():
+    """拉得快（約 1 秒一下）：15 fps 下肘角低於 130 度只有 4 幀，也要數到（min_frames_in_state 2；
+    3 的話 TOP→ATTEMPT、ATTEMPT→BOTTOM 各要 3 幀，會判成 partial_range）。"""
+    betas = [0.0] * 6 + [20.0, 40.0, 55.0, 95.0, 95.0, 95.0, 55.0, 40.0, 20.0]
+    seq = [(k / 15, row_keypoints(70.0, b)) for k, b in enumerate(betas * 3 + [0.0] * 6)]
+    rows, _ = count(seq)
+    assert [r.counted for r in rows] == [True, True, True]
 
 
 def test_pulling_arm_with_lower_confidence_still_counts():
@@ -374,13 +406,28 @@ def test_pulling_arm_with_lower_confidence_still_counts():
     assert {r.side for r in rows} == {"left"} and [r.flags for r in rows] == [[], [], []]
 
 
+def test_confidence_dip_at_the_top_does_not_split_a_rep():
+    """拉到頂時拉的手信心掉 2 幀（被身體擋）：不會讀到直的那隻手、把一下拆成兩下。
+    `best` 加上 min_frames_in_state 2 會：信心一低就換讀直的手（約 180 度），2 幀就算放下。"""
+    seq = [(t, kp.copy()) for t, kp in pose_sequence()]
+    px = lambda kp, n: kp[KP[n], 1::-1]  # noqa: E731 — (y, x) → (x, y)
+    for k, (_, kp) in enumerate(seq):
+        kp[[KP["right_shoulder"], KP["right_elbow"], KP["right_wrist"]], 2] = 0.6
+        elbow = angle(px(kp, "left_shoulder"), px(kp, "left_elbow"), px(kp, "left_wrist"))
+        prev = angle(*(px(seq[k - 1][1], f"left_{j}") for j in ("shoulder", "elbow", "wrist")))
+        if elbow < 85 or (k and prev < 85 and elbow < 90):  # 拉到頂那 2–3 幀
+            kp[[KP["left_shoulder"], KP["left_elbow"], KP["left_wrist"]], 2] = 0.5
+    rows, _ = count(seq)
+    assert [r.counted for r in rows] == [True, True, True]
+
+
 def test_shrug_is_not_judged_without_a_baseline():
     """這一下開頭看不到耳朵：聳肩不判（None），不拿後面已經聳起來的位置當基準、算成沒聳肩。"""
     seq = [(t, kp.copy()) for t, kp in pose_sequence(shrug=0.15)]
     px = lambda kp, n: kp[KP[n], 1::-1]  # noqa: E731 — (y, x) → (x, y)
     for _, kp in seq:
         elbow = angle(px(kp, "left_shoulder"), px(kp, "left_elbow"), px(kp, "left_wrist"))
-        if elbow > 120:  # 拉到一半以前耳朵都被頭髮擋住；之後已經聳起 0.09 了
+        if elbow > 100:  # 拉到肘角 100 度以前耳朵都被頭髮擋住；之後已經聳起約 0.1 了
             kp[[KP["left_ear"], KP["right_ear"]], 2] = 0.1
     rows, feats = count(seq)
     assert [r.counted for r in rows] == [True, True, True]
@@ -479,13 +526,13 @@ def _analyze(tmp_path: Path, seq, name: str):
 
 
 def test_analyze_video_with_bent_over_row(tmp_path):
-    """驗收 (2) 的合成版：2 下好、1 下聳肩 ⇒ 數到 3 下，只有第 3 下標 shrug。"""
+    """驗收 (2) 的合成版：2 下好、1 下拉不夠高 ⇒ 數到 3 下，只有第 3 下標 short_pull。"""
     seq = pose_sequence(reps=2)
     t_end = seq[-1][0]
-    seq += [(t_end + t, kp) for t, kp in pose_sequence(reps=1, shrug=0.15)]
+    seq += [(t_end + t, kp) for t, kp in pose_sequence(reps=1, beta_top=65.0)]
     s = _analyze(tmp_path, seq, "row_side").session
     assert s["exercise"] == EX and s["summary"]["reps_counted"] == 3
-    assert [r["flags"] for r in s["reps"]] == [[], [], ["shrug"]]
+    assert [r["flags"] for r in s["reps"]] == [[], [], ["short_pull"]]
     assert {r["view"] for r in s["reps"]} == {"side"}
 
 
@@ -566,3 +613,121 @@ def test_form_judge_skips_judgement_questions_on_a_front_rep(monkeypatch, tmp_pa
     for rule_id in RULE_IDS:
         r = by_q[rule_id]
         assert (r["judgeable"], r["reason"], r["choice"]) == (False, "view_not_supported", None)
+
+
+# ---- 真影片（Mendeley 公開資料集，只讀；沒資料就 skip） ----
+# 挑片：X0 清單裡 mean_kp_conf ≥ 0.5、沒被排除、人眼數得出來、編號最小（見 doc）。人眼計次是看縮圖數的。
+
+MENDELEY_GOOD_SIDE = "back/good/side/subject_003_back_good_side.mp4"  # 人眼約 19 下
+MENDELEY_BAD_SIDE = (
+    "back/bad/side/subject_003_back_bad_side.mp4"  # 人眼 26 下完整（片尾第 27 下沒放下）
+)
+MENDELEY_GOOD_FRONT = (
+    "back/good/front/subject_001_back_good_front.mp4"  # 人眼 16 下（另有開頭拿啞鈴）
+)
+
+
+def _mendeley_video(rel: str) -> Path:
+    """GC_MENDELEY_DIR＝含 back/ 的資料夾（也接受它的上一層 extracted/）；沒設或沒檔就 skip。"""
+    root = os.environ.get("GC_MENDELEY_DIR")
+    if not root:
+        pytest.skip("GC_MENDELEY_DIR 沒設（Mendeley 資料集含 back/ 的資料夾）")
+    base = Path(root).expanduser()
+    if not (base / "back").is_dir() and (base / "Dataset Exercise Quality-wise" / "back").is_dir():
+        base = base / "Dataset Exercise Quality-wise"
+    path = base / rel
+    if not path.is_file():
+        pytest.skip(f"Mendeley 影片不存在：{path}")
+    return path
+
+
+def _pose_skip_reason(s: Settings) -> str | None:
+    """同 tests/test_pipeline.py：真影片要 movenet 後端和它的 onnx。"""
+    ps = load_pose_settings(s)
+    if ps.backend != "movenet":
+        return f"真影片要 movenet 後端，現在是 {ps.backend}"
+    onnx = dataclasses.replace(s, pose_model=ps.movenet_variant).resolved_pose_onnx
+    if not onnx.is_file():
+        return f"pose onnx not found: {onnx}（設 GC_DATA_DIR／GC_MODEL_DIR 指到資料）"
+    return None
+
+
+class _RepFeatures:
+    """觀察者：每完成一下記下 rep row 和外掛算的每下特徵（規則看的就是這些值）。"""
+
+    def __init__(self) -> None:
+        self.rules = load_exercise(EX, EXERCISES_DIR)
+        self.rows: list[tuple[Any, dict[str, Any]]] = []
+
+    def on_frame(self, rgb, out) -> None:
+        """每幀不用做事。"""
+
+    def on_rep(self, event, row) -> None:
+        self.rows.append((row, rep_features(event, self.rules, EX)))
+
+    def finish(self) -> dict:
+        return {}
+
+
+def _run_mendeley(rel: str, tmp_path: Path) -> tuple[dict, str]:
+    video = _mendeley_video(rel)
+    s = dataclasses.replace(load_settings(), runs_dir=tmp_path / "runs")
+    reason = _pose_skip_reason(s)
+    if reason:
+        pytest.skip(reason)
+    feats = _RepFeatures()
+    # 只換觀察者（它們只加 session 的附加鍵，不影響計次和旗標）；把關（rep_gates）照預設，和 gc analyze 一樣。
+    session = analyze_video(video, EX, settings=s, observers=[feats]).session
+    keys = ("trunk_tilt_median", "trunk_swing_deg", "max_elbow_lift", "shrug_norm")
+    lines = [
+        f"{rel}: counted={session['summary']['reps_counted']} "
+        f"view={session['summary']['dominant_view']}",
+        "rep t_start-t_end counted reject min_elbow " + " ".join(keys) + " flags",
+    ]
+    for row, f in feats.rows:
+        vals = " ".join("-" if f.get(k) is None else f"{f[k]:.2f}" for k in keys)
+        lines.append(
+            f"{row.rep} {row.t_start:.2f}-{row.t_end:.2f} {row.counted} "
+            f"{row.reject_reason or '-'} {row.min_elbow} {vals} {';'.join(row.flags) or '-'}"
+        )
+    table = "\n".join(lines)
+    print(table)  # pytest -s 看得到；失敗時也附在輸出裡
+    return session, table
+
+
+@pytest.mark.slow
+def test_mendeley_good_side_counts_like_a_human(tmp_path):
+    """驗收 (2) 好的側拍：程式和人眼（約 19 下）差 3 下以內。"""
+    session, table = _run_mendeley(MENDELEY_GOOD_SIDE, tmp_path)
+    assert session["summary"]["dominant_view"] == "side", table
+    assert abs(session["summary"]["reps_counted"] - 19) <= 3, table
+
+
+@pytest.mark.slow
+def test_mendeley_bad_side_counts_and_raises_a_rule(tmp_path):
+    """驗收 (2) 壞的側拍：候選下數和人眼（26 下）差 3 下以內、至少七成計入；計入的下至少一下觸發規則。
+
+    沒計入的幾下是資料集的臉部馬賽克蓋到手臂（partial_range、low_confidence），見 doc。
+    """
+    session, table = _run_mendeley(MENDELEY_BAD_SIDE, tmp_path)
+    reps = session["reps"]
+    assert session["summary"]["dominant_view"] == "side", table
+    assert abs(len(reps) - 26) <= 3, table
+    assert 18 <= session["summary"]["reps_counted"] <= 26, table
+    assert any(set(r["flags"]) & set(RULE_IDS) for r in reps if r["counted"]), table
+
+
+@pytest.mark.slow
+def test_mendeley_front_says_this_angle_cannot_be_judged(tmp_path):
+    """驗收 (4) 正面：主要視角 front、每下沒有旗標、Verifier 對每條規則回 view_unobservable；
+    計次照數（人眼 16 下，加上開頭拿啞鈴的一下）。"""
+    session, table = _run_mendeley(MENDELEY_GOOD_FRONT, tmp_path)
+    assert session["summary"]["dominant_view"] == "front", table
+    assert all(r["flags"] == [] for r in session["reps"]), table
+    assert abs(session["summary"]["reps_counted"] - 17) <= 2, table
+    rules = load_exercise(EX, EXERCISES_DIR)
+    for rule_id in RULE_IDS:
+        claim = {"id": rule_id, "type": "form", "rule_id": rule_id, "text": "x", "evidence": []}
+        v = verify_claim(claim, session, rules)
+        print(rule_id, v.verdict, v.detail, to_status(v).reason_code)
+        assert to_status(v).reason_code == "view_unobservable", rule_id

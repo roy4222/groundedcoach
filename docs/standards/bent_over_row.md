@@ -10,9 +10,10 @@
 從髖往前彎到上身接近水平，手臂從垂直往上拉到手肘比背高，再慢慢放下。
 
 測試影片用 Mendeley 七動作資料集的 `back` 資料夾。ROY-609 已確認它就是划船
-（`experiments/X0_mendeley/RESULT.md`「動作對照」：資料集說明原文 "bent-over dumbbell row (back)"；
-抽 subject_001 good/side 四幀目視：彎腰、單手往上拉）。授權 CC BY 4.0，DOI `10.17632/kgbb3yn47p.3`；
-影片不進 repo。
+（`experiments/X0_mendeley/RESULT.md`「動作對照」，在 ROY-609 的分支 `roy-609-x0-mendeley-eval`，還沒合併進 main：
+資料集說明原文 "bent-over dumbbell row (back)"）。授權 CC BY 4.0，DOI `10.17632/kgbb3yn47p.3`；影片不進 repo。
+這次看過的幾支（subject_003 好、壞的側拍）是**站姿、兩手各拿一個啞鈴一起拉**，和出處的單手划船不同；
+兩手都彎時計次取比較彎的那隻（見「計次」），四條規則一樣適用。
 
 ## 出處
 
@@ -56,19 +57,23 @@
 | 設定 | 值 | 為什麼 |
 |---|---|---|
 | `enter_threshold` | 120 度 | 拉到頂那端。前臂垂直時肘角＝180－上臂往後抬的角度；上身前傾 70 度時，手肘和背齊平是 110 度。拉得不夠高（手肘在背下方幾度）也還數得到，交給 `short_pull` 判 |
-| `exit_threshold` | 150 度 | 放下那端：手臂垂直約 170 度，留 20 度給關鍵點誤差 |
-| `side_policy` | `min` | 和彎舉一樣：撐著或垂著的那隻手是直的，兩側都看得到時取彎的那隻＝拉的手。不用 `best`（信心高的那側）：拉的手在動、會被身體擋，信心常比不動的那隻低，會讀到直的手而一下都數不到 |
+| `exit_threshold` | 140 度 | 放下那端。手臂垂直約 170 度，但真影片 2D 量起來垂下時只有 150–165 度；原本 150 會讓幾下黏成一下（測試 `test_hanging_arm_that_reads_148_degrees_still_counts`） |
+| `side_policy` | `min` | 和彎舉一樣：撐著或垂著的那隻手是直的，兩側都看得到時取彎的那隻＝拉的手。不用 `best`（信心高的那側）：拉的手在動、會被身體擋，信心常比不動的那隻低，會讀到直的手而數不到；拉到頂時信心掉 2 幀還會換讀直的手、把一下拆成兩下（測試 `test_pulling_arm_with_lower_confidence_still_counts`、`test_confidence_dip_at_the_top_does_not_split_a_rep`） |
+| `min_frames_in_state` | 2 | 拉得快的人（約 1 秒一下）15 fps 下肘角低於 130 度只有 4–5 幀；3 的話 TOP→ATTEMPT、ATTEMPT→BOTTOM 各要 3 幀，會判成 `partial_range`（測試 `test_quick_pull_at_15_fps_still_counts`） |
 
-其他（`min_frames_in_state` 3、`min_rep_sec` 0.5、`max_rep_sec` 8、`conf_min` 0.3…）和彎舉、深蹲一樣。
-門檻是照幾何推的，**沒有**用真影片調過；真影片數不對時，先回報再改，不能為了湊次數改門檻。
+其他（`min_rep_sec` 0.5、`max_rep_sec` 8、`conf_min` 0.3…）和彎舉、深蹲一樣。
+`exit_threshold`、`min_frames_in_state` 是 12/11 照 Mendeley 真影片改的（Mac mini 驗收少算之後），每一項都有量得到的原因和
+對應的合成測試，數字見「真影片抽查」；只看數得對不對，不看資料集的好壞標籤。`side_policy` 也試過 `best`：
+40 支片裡 29 支數得和 `min` 一樣，其他 11 支差 1–4 下、兩邊各有多有少；`best` 又有上面說的拆成兩下的風險，所以維持 `min`。
 
 已知限制：
 
 - **拿啞鈴的手要靠近手機**。拉的手在遠側被身體擋住（信心低於 0.3）時，只看得到撐著或垂著的那隻手，一下都數不到
   （不會亂數；測試 `test_far_working_arm_counts_nothing_rather_than_guessing`）。目錄的拍攝提醒有寫。
-- 撐著的那隻手如果一直彎在 150 度以下（例：手肘彎著撐在膝蓋上），`min` 會讀到它，放下時回不到 150 度，
-  幾下會黏成一下（少數）。真影片驗收時要看這點。
-- 只拉到一半（肘角沒低於 120 度）的那一下記成 `partial_range`、不計入；規則照樣對它跑，
+- 撐著的那隻手如果一直彎在 140 度以下（例：手肘彎著撐在膝蓋上），`min` 會讀到它，放下時回不到 140 度，
+  幾下會黏成一下。兩手一起拉（Mendeley）時遠側的手被擋、偶爾讀成 140 度上下，也是這個原因少算一兩下。
+- 資料集的臉部馬賽克蓋到手臂的那幾下，肘角讀不準，會變成 `partial_range` 或 `low_confidence`（壞的側拍有 5 下）。
+- 只拉到一半（肘角低於 130 度、但沒低於 120 度）的那一下記成 `partial_range`、不計入；規則照樣對它跑，
   所以 `flags` 是 `partial_range` 加 `short_pull`（測試 `test_half_pull_is_partial_range_and_short_pull`）。
 
 ## 規則（`rules.json`）
@@ -76,9 +81,9 @@
 | 規則 | 量什麼（`features.py`） | 門檻 | 出處（另見） | 為什麼是這個值 |
 |---|---|---|---|---|
 | `torso_upright` 上身太直 | `trunk_tilt_median`：這一下肩-髖連線對垂直的角度（引擎的 `trunk_tilt`）取中位數 | < 45 度 | NFPT「上身略高於與地面平行」（ACE 12「從髖往前彎」） | 出處要接近水平（約 70 度以上）；取一半，留 2D 誤差和斜拍的空間：斜拍時軀幹的水平分量被壓扁，看起來更直，只會更嚴 |
-| `trunk_swing` 擺動身體借力 | `trunk_swing_deg`：這一下軀幹角度的最大減最小（引擎算） | > 15 度 | NFPT「身體保持不動，不要用慣性」、常見錯誤「借力」（ACE 126「不要轉身或改變脊椎位置」） | 彎舉用 10 度；划船拉到頂時肩膀會往背收，肩點會動幾度，多留 5 度 |
+| `trunk_swing` 擺動身體借力 | `trunk_swing_deg`：這一下軀幹角度的最大減最小（引擎算） | > 20 度 | NFPT「身體保持不動，不要用慣性」、常見錯誤「借力」（ACE 126「不要轉身或改變脊椎位置」） | 原本 15（彎舉 10，加上拉到頂時肩點會動）。Mendeley 抽查（train 組）：上身不動的 13 支（每支中位數 4–11.5 度）有 11 支的 p90 在 14 度以內，其他 2 支 16–18 度；有起伏的片中位數 13.5–63 度。15 落在雜訊裡，改 20。計次視窗從肘角最後一次高於 140 度那幀開始，量不到拉之前的起伏；門檻和雜訊是用同一個視窗量的。合成資料的上身從拉的一開始就抬，視窗只量到約六成，所以合成測試用 40 度 |
 | `short_pull` 拉得不夠高 | `max_elbow_lift`：這一下手肘高出軀幹線（肩-髖連線）最多多少，以軀幹長為單位；正＝在背那側 | < 0 | NFPT「拉到啞鈴碰到胸側或肋骨，手肘會比軀幹高」、常見錯誤「幅度不完整」（ACE 126「拉到不轉身就拉不上去為止」） | 肩、髖點在身體厚度的中間，背面比這條線高；手肘連這條線都沒過，一定沒拉到「比軀幹高」 |
-| `shrug` 聳肩 | `shrug_norm`：耳-肩沿軀幹方向的距離，比這一下開頭（前 3 幀中看得到的取中位數；都看不到就不判）少了多少，以軀幹長為單位 | > 0.08 | ACE 126「肩膀往下往後收，整組保持」（NFPT「肩膀往下往後、遠離耳朵」） | 出處沒有數字，這是估計：成人肩關節到耳約 0.25–0.35 個軀幹長，明顯聳肩會少掉約 1/4（約 0.08）。只取沿軀幹的分量：拉到頂時肩膀往背收（和軀幹垂直）不算聳肩 |
+| `shrug` 聳肩 | `shrug_norm`：耳-肩沿軀幹方向的距離，比這一下開頭（前 3 幀中看得到的取中位數；都看不到就不判）少了多少，以軀幹長為單位 | > 0.25 | ACE 126「肩膀往下往後收，整組保持」（NFPT「肩膀往下往後、遠離耳朵」） | 出處沒有數字。原本估 0.08（肩到耳約 0.25–0.35 個軀幹長，明顯聳肩少約 1/4）。Mendeley 抽查量不出聳肩：好片每下中位數 0.13、壞片 0.10（好的還比較高），資料集的臉打了馬賽克、耳朵點是猜的。先提高到好片的 p90（0.22）和 p95（0.28）之間（0.25），只抓極端的：**中等的聳肩（0.10–0.15）抓不到**，好片上還被標的幾下也是雜訊。X2 用沒打馬賽克的資料再定門檻，或改成只提醒（已問 PM）。只取沿軀幹的分量：拉到頂時肩膀往背收（和軀幹垂直）不算聳肩 |
 
 「背在哪一側」：俯身時背朝上，所以取軀幹線兩個法向量中影像上朝上的那一個，人面向左或右都一樣
 （測試 `test_elbow_lift_sign_follows_the_back`）。上身對垂直不到 20 度時分不出上下，`max_elbow_lift` 是 `null`，
@@ -118,7 +123,7 @@
 第一個選項是「沒毛病」。
 
 關鍵幀的角色照 D2a3（ROY-656）：`bottom` 是計次值最小的那一幀，划船是**手肘最彎、拉到頂**的那一刻；
-`top` 是這一下結束、手臂垂下；`mid` 在兩者之間（放下途中）。題目文字直接寫清楚是哪一刻，不只寫角色名。
+`top` 是這一下結束、手臂垂下；`mid` 是出力那一段（往上拉）的中點，在 `bottom` 之前（拉起途中）。題目文字直接寫清楚是哪一刻，不只寫角色名。
 
 | 題號 | 題型 | 對到的規則 | 看哪張關鍵幀 | 選項 |
 |---|---|---|---|---|
@@ -147,47 +152,74 @@
 `rules.json` 的門檻等於 `proposed_value`。X2 校正後把 `calibrated` 填成物件（至少有 `value`），
 同時把 `rules.json` 的 `value` 改成它、`value_status` 改成 `calibrated`。測試 `test_calibration_record_matches_the_rules` 檢查兩邊一致。
 
-## 真影片驗收（還沒做：要在有 Mendeley 資料和姿勢模型的機器跑）
+12/11 照下面的 Mendeley 抽查改了兩條的提案值：`trunk_swing` 15 → 20、`shrug` 0.08 → 0.25（`rules_version` 0.1.0 → 0.2.0）。
+照肩推 0.2.0 的做法（PM 12/11 同意）：真片驗收失敗後用資料定的新門檻寫進 `rules.json` 當新的提案值，仍是 `proposed`、
+`calibrated` 仍是 `null`，正式校正還是 X2（ROY-610）。
 
-寫程式的 fenris-isaac 沒有影片和姿勢模型，這張票的測試只用合成關鍵點。合成的不算驗收證據；
-下面要在桌機（Mendeley 在 `~/gc-mendeley/extracted/`）或 Mac mini 跑。
+## 真影片抽查與驗收（2026-12-11，fenris-isaac）
 
-挑影片：`back/good/side`、`back/bad/side` 各一支，`back/good/front` 一支。避開 X0 列的低信心片
-（`subject_001_back_good_side` 0.266、`subject_007_back_bad_side` 0.283）和內容重複的片（subject_019／020／023 的 `back`）；
-其他人的 `mean_kp_conf` 看 X0 的 `videos.csv`，挑 ≥ 0.5 的。
+Mac mini 先照舊設定驗過（PR #39 @ `74b7bbe`，結果在 PR 和 ROY-614）：好的側拍數 12、人眼約 19；壞的側拍 0 下；
+好片每下都標 `trunk_swing`；正面四條都回 `view_unobservable`、計次 16／16。之後在 fenris 改了三個計次設定和兩條門檻，再驗一次。
+
+### 抽查：資料和原則
+
+- Mendeley `back` 的側拍，subject 001–022 的好、壞各一支（007、013 沒跑），共 40 支。姿勢模型 MoveNet Thunder（`115T`），
+  每支跑一次存關鍵點，改設定時用同一份 `frame_features`、`RepCounter`、`rep_features` 離線重算。
+- 定門檻只看 X0 `videos.csv` 的 train 組（有計入的：15 支好片 194 下、15 支壞片 170 下）；驗收片（subject_003）在 test 組。
+- **只照量測雜訊改門檻，不照資料集的好壞標籤改標準。** Mendeley 的「好」不等於出處的標準：subject_004 好的側拍上身幾乎直立
+  （每下中位數約 16 度），照 NFPT 是上身太直；subject_003 好的側拍每拉一下上身抬起約 30 度（縮圖貼在 ROY-614），
+  照 NFPT 是借力。
+
+| 規則 | 門檻（舊 → 新） | 好片被標的下（舊 → 新） | 壞片被標的下（舊 → 新） | 說明 |
+|---|---|---|---|---|
+| `trunk_swing` | 15 → 20 | 35% → 23% | 55% → 43% | 上身不動的 13 支有 11 支 p90 在 14 度以內，15 是雜訊；有起伏的片中位數 13.5–63 度 |
+| `shrug` | 0.08 → 0.25 | 78% → 8% | 63% → 2% | 好片比壞片高，量不出聳肩（耳朵被馬賽克蓋住）；只留極端值 |
+| `torso_upright` | 45（不變） | 52% | 55% | 好壞差不多：資料集的好壞不是看上身角度。門檻照出處 |
+| `short_pull` | 0（不變） | 13% | 29% | 分得開，不改 |
+
+### 驗收片
+
+挑法：X0 清單裡 `mean_kp_conf` ≥ 0.5、沒被排除（低信心、內容重複）、**人眼數得出來**、編號最小。
+
+- 好的側拍：`back/good/side/subject_003_back_good_side.mp4`（0.599，和 Mac mini 同一支）。
+  （`mean_kp_conf` 是 fenris 跑出來的值，和 Mac mini 用的 X0 數字相同。）
+- 壞的側拍：`subject_001_back_bad_side`（0.541）整段被臉部馬賽克蓋住手臂、人眼數不出（Mac mini 和這裡都看過）；
+  `subject_002` 0.458 不到 0.5；所以用 `back/bad/side/subject_003_back_bad_side.mp4`（0.576）。
+- 正面：`back/good/front/subject_001_back_good_front.mp4`（0.709，和 Mac mini 同一支）。
+
+人眼計次：裁到人、每秒 5 格排縮圖，數「啞鈴拉到身體旁」幾次。
+
+| 片 | 程式計入 | 沒計入 | 人眼 | 規則 |
+|---|---|---|---|---|
+| 好、側 | 17 | `partial_range` 2、`low_confidence` 1 | 約 19 | 17 下都有 `trunk_swing`（每下 24–44 度，上身真的有起伏：手臂垂下時對垂直 74–90 度、拉到頂 49–55 度，縮圖在 ROY-614）、2 下 `shrug` |
+| 壞、側 | 21 | `partial_range` 3（3–6 秒）、`low_confidence` 2（12、15 秒）：都在馬賽克蓋到手臂的時段 | 26 下完整（片尾 30.7 秒的第 27 下沒放下片就結束） | 21 下裡 20 下有規則：`trunk_swing` 20、`short_pull` 3、`shrug` 1 |
+| 好、正 | 17 | 0 | 16，加上開頭拿啞鈴那一下＝17 | 每下 `flags` 空；Verifier 四條都回 `view_unobservable` |
+
+正面那支每下的 `trunk_tilt_median` 只有 2–6 度（俯身的上身朝著鏡頭、被壓短）：硬判就會每下都說「上身太直」，所以正面不評。
+
+好的側拍在舊規則（0.1.0）：Mac mini 數到 12 下，fenris 用同一份舊規則跑 `gc analyze` 是 15 下（另 1 下 `partial_range`）。
+程式和規則一樣，差在兩台的姿勢模型輸出。新設定請 Mac mini 也跑一次下面的 slow 測試。
+
+### 怎麼重跑
 
 ```bash
-D="$HOME/gc-mendeley/extracted/Dataset Exercise Quality-wise/back"
-GOOD="$D/good/side/subject_<編號>_back_good_side.mp4"
-BAD="$D/bad/side/subject_<編號>_back_bad_side.mp4"
-FRONT="$D/good/front/subject_<編號>_back_good_front.mp4"
-for v in "$GOOD" "$BAD" "$FRONT"; do uv run gc analyze "$v" --exercise bent_over_row; done
-# 人工數：每 0.5 秒抽一格排成縮圖表，數「手臂垂下 → 拉起 → 垂下」幾次
-for v in "$GOOD" "$BAD" "$FRONT"; do
-  ffmpeg -loglevel error -i "$v" -vf "fps=2,scale=160:-1,tile=8x8" -frames:v 1 "/tmp/$(basename "$v" .mp4)_sheet.png"
+export GC_MENDELEY_DIR="<含 back/ 的資料夾>"   # 例：~/gc-public-data/mendeley/extracted/Dataset Exercise Quality-wise
+export GC_POSE_BACKEND=movenet GC_MOVENET_VARIANT=thunder GC_MODEL_DIR="<放 115T/ 的資料夾>"
+uv run pytest tests/exercises/test_bent_over_row.py -q -s -k mendeley
+```
+
+三支一支一支跑（fenris 約 70 秒）。`-s` 會印每下的 `rep_features`（四條規則看的值）和正面那支的 Verifier 輸出。
+沒設 `GC_MENDELEY_DIR`、找不到片、或沒有姿勢模型就 skip。資料集只讀，不改、不進 repo。
+
+要自己看 session 或排縮圖：
+
+```bash
+D="${GC_MENDELEY_DIR:-$HOME/gc-mendeley/extracted/Dataset Exercise Quality-wise}/back"
+for v in good/side/subject_003_back_good_side bad/side/subject_003_back_bad_side good/front/subject_001_back_good_front; do
+  uv run gc analyze "$D/$v.mp4" --exercise bent_over_row
+  ffmpeg -loglevel error -i "$D/$v.mp4" -vf "fps=2,scale=160:-1,tile=8x8" -frames:v 1 "/tmp/$(basename "$v")_sheet.png"
 done
 ```
 
-每支要記：`reps_counted`（`gc analyze` 第一行印的；同一行有 `view=`）、看縮圖數到幾下、旁邊 csv 的每下 `min_elbow`、`trunk_swing_deg`、`view`、`flags`。
-做得不好的那支至少要有一下的 `flags` 有規則 id。正面那支要附「無法判斷」的輸出原文：
-`dominant_view` 是 `front`、每下 `flags` 是空的，再對那支的 session 跑：
-
-```bash
-uv run python - "<正面那支的 session json 路徑>" <<'PY'
-import json, sys
-from groundedcoach.config import EXERCISES_DIR
-from groundedcoach.counting.rules import load_exercise
-from groundedcoach.verifier.outcome import REASON_CODES, to_status
-from groundedcoach.verifier.rules_verifier import verify_claim
-s = json.load(open(sys.argv[1], encoding="utf-8"))
-rules = load_exercise("bent_over_row", EXERCISES_DIR)
-for fc in rules.form_checks:
-    v = verify_claim({"id": fc["id"], "type": "form", "rule_id": fc["id"], "text": fc["message"]["zh"]}, s, rules)
-    code = to_status(v).reason_code
-    print(fc["id"], v.verdict, v.detail, code, REASON_CODES.get(code))
-PY
-```
-
-每條都要印 `unobservable … required side/34, got front view_unobservable 規則要求的視角不含這一場的視角`。
-D6a（ROY-654）合併後，再用它產生的報告句子當原文附上（它的樣板是「{topic}要{views}視角，這支影片是{view}。」）。
-真影片數不對、或壞的那支一條都沒觸發：照實記下，不改門檻湊數字，回報到 ROY-614。
+D6a（ROY-654）合併後，再用它產生的報告句子當正面「無法判斷」的原文附上（它的樣板是「{topic}要{views}視角，這支影片是{view}。」）。
+真影片數不對、或壞的那支一條都沒觸發：照實記下，回報到 ROY-614。
