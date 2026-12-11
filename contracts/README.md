@@ -38,6 +38,20 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 
 `validate` 也認 schema 名本身（例：`ProgressEventList`、`JobCreated`、`ErrorResponse`）。`$defs` 另外放了給別處單獨引用的子定義：`rep_row`、`keyframe`（session）、`sentence`、`check_row`（report）。
 
+## 後端（Python）怎麼用
+
+- `schema/fixtures.manifest.json`：每份範例檔用哪個匯出檔（`schema_file`）的哪個 `$defs`（`def`）驗、是合法範例還是壞檔（`valid`）。壞檔另有 `expect`（擋下原因一定會出現的字）和 `json_schema_blocks`。`contract_check --all-fixtures` 讀這份，不用讀 TS。
+- `json_schema_blocks: false` 的壞檔，只有下面「JSON Schema 驗不到的規則」擋得住；只讀 JSON Schema 的驗證會放過它。要連這些一起驗，呼叫 `npm --prefix contracts run validate -- <名字> <檔案>`。
+- 清單由 `export` 產生，`check` 會確認它是最新的。
+
+### JSON Schema 驗不到的規則（只有 Zod refine，`validate` 才驗得到）
+
+- **Session**：`reps[].rep` 不重複；`summary` 的次數和 `reps[].counted` 對得上；關鍵幀 id 不重複、同一下同一角色只有一張、`rep` 要在 `reps` 裡；`metrics_meta` 的 key 不重複，`reps[].metrics`、`set_metrics` 的鍵都要在裡面；`t_start ≤ t_end`；`rule_checks` 的 unobservable ⇔ 有 `reason`、flagged ⇔ 有 `triggered_by`。
+- **JobStatus**：站的 `ms`、`started_at`、`error` 和 `state` 對得上；job 的 `total_ms`、`session_id`、`error` 和 `state` 對得上；queued 時每站 pending、done 時每站 done 或 skipped、failed 時沒有 running；`progress.current ≤ total`。
+- **ProgressEvent**：`ms` 只有 end、mcp_call 有；start、progress 的 `state` 是 running；progress 事件要有 `progress`；`kind`、`name`、`ok` 只有 mcp_call 有，成功 done、失敗 failed；failed／timeout ⇔ 有 `error`。清單：`seq` 連續、同一個 job。
+- **JudgeResult**：機率至少兩個選項、加總 1 ± 0.02；`status` 和 `choice`、`probabilities`、`verdict`、`judgeable` 對得上；`choice` 是選項之一；不可判 ⇔ not_visible；題型和形狀對得上（noul 的鍵是 true／false，score 的 choice 是數字）；verdict 和 true 的機率同方向。
+- **Report**：`basis.kind` 和 `rule`、`model` 對得上；form 類句子要有根據；不是 verified 要有 `reason_code`、rewritten ⇔ 有原句；檢查列的 `check_id` 和 `rep`、`rule_id` 對得上，`probability`＝`probabilities.true`、`verdict` 照門檻，`cross_check` 和 `model` 有無對得上；每一下 `n_issues`＝fix 列數、有 fix 才是 fix；`system1.text` 是 null 要有 `error`；句子 id 不重複（含 `removed`）；四段指到的句子存在、`section` 一致；`to_fix` 不重複、不超過 `policy.max_to_fix`；`reps` 筆數＝`reps_counted`、`rep` 不重複；`check_id` 不重複；`claims`、`removed`、`omitted` 的 `check_ids` 指得到。
+
 ## 規則
 
 - **不適用填 null，不省略 key**（期中 `src/groundedcoach/schema/__init__.py:1` 的慣例）。例外只有合約明寫「選填」的鍵：stage 的 `name.zh`、session 的 `perf.pose_ms_total`、`perf.count_ms_total`。

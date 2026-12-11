@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { JudgeResult } from "../src/judge.ts";
 import { Report, Sentence } from "../src/report.ts";
-import { parse } from "../scripts/lib.ts";
+import { loadConcepts, parse } from "../scripts/lib.ts";
 
 const FIX = join(import.meta.dirname, "..", "fixtures");
 const load = (rel: string): any => JSON.parse(readFileSync(join(FIX, rel), "utf8"));
@@ -49,6 +49,18 @@ test("五份報告範例各有它該有的樣子", () => {
   assert.ok(rows.length >= 3 && rows.every((c: any) => c.rule.flagged === true));
   assert.ok(rows.every((c: any) => c.model.verdict === "no" && c.cross_check.status === "disagree"));
   assert.ok(rows.every((c: any) => c.outcome === "undecidable"));
+});
+
+test("範例清單：每份範例都在，壞檔都標了 JSON Schema 擋不擋得住", async () => {
+  const man = JSON.parse(readFileSync(join(FIX, "..", "schema", "fixtures.manifest.json"), "utf8"));
+  const listed = new Set(man.fixtures.map((e: any) => e.fixture));
+  for (const c of await loadConcepts())
+    for (const f of Object.keys(c.fixtures)) assert.ok(listed.has(`fixtures/${c.name}/${f}`), `${c.name}/${f} 不在清單裡`);
+  for (const e of man.fixtures.filter((x: any) => !x.valid)) assert.equal(typeof e.json_schema_blocks, "boolean", e.fixture);
+  // 獨立對照：這兩份的擋下原因只有跨欄位規則（seq 連續、done 要有 session_id），JSON Schema 擋不住
+  const get = (f: string) => man.fixtures.find((e: any) => e.fixture === f);
+  assert.equal(get("fixtures/job/invalid/events_seq_gap.json").json_schema_blocks, false);
+  assert.equal(get("fixtures/report/invalid/total_score_field.json").json_schema_blocks, true);
 });
 
 test("決策模型結果範例：ok 的三種題型與逾時都過", () => {
