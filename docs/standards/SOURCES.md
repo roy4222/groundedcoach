@@ -29,6 +29,10 @@ Downloaded 2026-10-29 with yt-dlp 2026.10.26, <=720p; AV1 sources re-encoded to 
 | tabata/tabata_front_20min_fullbody_natifit_single_person_yt--AwQY9ACscw.mp4 | tabata | front | 1230.2 s | 1280x720 | https://www.youtube.com/watch?v=-AwQY9ACscw | NATIFIT (https://www.youtube.com/channel/UCU_LkOI6EqTEvznfAE6McKA) | CC BY (YouTube Creative Commons Attribution) | 20 MIN TABATA HIIT Workout | Full Body | No Repeat | No Equipment; single person, 20 min no-repeat Tabata, timer overlay |
 | tabata/tabata_front_6min_fullbody_hiitthebeat_group_yt-p9g7FmFSDxs.mp4 | tabata | front | 389.3 s | 1280x720 | https://www.youtube.com/watch?v=p9g7FmFSDxs | HIIT the Beat (https://www.youtube.com/channel/UCIWVvtXc_Q1GKC5u0aFHSBw) | CC BY (YouTube Creative Commons Attribution) | 6 Minute TABATA Home Workout #3 – Full Body, No Equipment | Can You Survive All Rounds?; 5 people on screen, 3 difficulty levels, music + overlays |
 
+## Goblet squat (goblet_squat/, ROY-612)
+
+No YouTube clips (PM for Boss, 2026-12-11: YouTube asked to sign in on both Mac mini and fenris). Real-video checks use the Mendeley "Dataset Exercise Quality-wise" (CC BY 4.0, DOI `10.17632/kgbb3yn47p.3`, see ROY-609), not copied into `GC_VIDEO_DIR`: `squat/good/side/subject_002_squat_good_side.mp4` and `squat/bad/side/subject_001_squat_bad_side.mp4` (810x1440, 15 fps). Bodyweight squats, not goblet. Picks, human counts and calibration: `docs/standards/goblet_squat.md`.
+
 ## InfiniteRep sample (infiniterep/)
 
 Source: https://huggingface.co/datasets/FatimahEmadEldin/infiniterep-physiotherapy (archival mirror of Infinity AI's synthetic InfiniteRep dataset).
