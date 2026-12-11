@@ -660,6 +660,12 @@ def main(argv: list[str] | None = None) -> int:
         if not args.from_cache:
             if args.only:
                 raise GCError("--only is for --verify-cache; a full run writes all 9 videos")
+            missing = [rel for rel, _, _ in selected if not (videos_dir / rel).is_file()]
+            if missing:  # 先擋，再清 raw/：影片資料夾設錯時不會把快取清掉
+                raise GCError(
+                    f"test video not found: {videos_dir / missing[0]} "
+                    f"({len(missing)} missing; set --videos or GC_VIDEO_DIR)"
+                )
             if RAW.exists():
                 shutil.rmtree(RAW)
             meta = run_all(videos_dir, base, selected)

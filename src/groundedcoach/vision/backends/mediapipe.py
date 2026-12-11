@@ -140,10 +140,12 @@ class MediaPipeBackend:
         result = self._landmarker.detect_for_video(image, self._timestamp_ms(t_sec))
         pose_ms = (time.perf_counter() - t0) * 1000.0
         if result.pose_landmarks:
-            # 沒抓到人的幀不進平滑緩衝（同 12/10 探針），免得 0 被拿去算中位數
             lm = self._smoother.push(landmarks_to_array(result.pose_landmarks[0]))
             adapted = adapt_landmarks(lm)
         else:
+            # 沒抓到人：這幀不進平滑緩衝（0 不拿去算中位數），而且緩衝清空，
+            # 人回來時不拿消失前的位置算中位數（MoveNet 的 tracker 每幀都有點，沒有這個問題）
+            self._smoother.reset()
             adapted = empty_pose()
         return FramePose(
             frame_idx=frame_idx,

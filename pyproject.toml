@@ -45,6 +45,7 @@ packages = ["src/groundedcoach"]
 default-groups = ["dev"]
 # mediapipe 會帶 opencv-contrib-python，和 opencv-python-headless 都提供 cv2、互相蓋檔。
 # 從解析裡整個拿掉（uv.lock 也不列）；Pose Landmarker 不用 cv2 的 contrib 模組（ROY-670）。
+# 這是 uv 的設定：只支援 uv 安裝（uv sync）；用 pip install 仍會裝到兩份 cv2。
 exclude-dependencies = ["opencv-contrib-python"]
 
 [dependency-groups]

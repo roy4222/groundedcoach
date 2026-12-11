@@ -319,18 +319,31 @@ def test_process_marks_points_outside_frame():
     assert out == {"right_ankle"}
 
 
-def test_no_person_gives_zero_scores_and_skips_smoothing():
-    b = _backend_with([_lm33(dx=0.0), None, _lm33(dx=0.1), _lm33(dx=0.1)])
+def test_no_person_gives_zero_scores_and_restarts_smoothing():
+    """沒抓到人的幀：17 點全 0；平滑重新開始，人回來後不拿消失前的位置算中位數。"""
+    b = _backend_with([_lm33(dx=0.0), _lm33(dx=0.0), None, _lm33(dx=0.3), _lm33(dx=0.3)])
     frame = np.zeros((40, 60, 3), np.uint8)
     first = b.process(frame, 0, 0.0)
-    lost = b.process(frame, 1, 1 / 30)
+    b.process(frame, 1, 1 / 30)
+    lost = b.process(frame, 2, 2 / 30)
     assert not lost.keypoints.any() and not lost.in_frame.any() and lost.extra_keypoints is None
-    second = b.process(frame, 2, 2 / 30)
-    third = b.process(frame, 3, 3 / 30)
+    back = b.process(frame, 3, 3 / 30)
+    again = b.process(frame, 4, 4 / 30)
     ls = KEYPOINT_NAMES.index("left_shoulder")
-    # 緩衝只有抓到人的幀：第 2 幀是 [0, 0.1] 的中位數 0.05，沒抓到人的那幀沒被算進去
-    assert second.keypoints[ls, 1] == pytest.approx(first.keypoints[ls, 1] + 0.05)
-    assert third.keypoints[ls, 1] == pytest.approx(first.keypoints[ls, 1] + 0.1)
+    # 沒有重新開始的話，緩衝是 [0, 0, 0.3] ⇒ 中位數還在舊位置
+    assert back.keypoints[ls, 1] == pytest.approx(first.keypoints[ls, 1] + 0.3)
+    assert again.keypoints[ls, 1] == pytest.approx(first.keypoints[ls, 1] + 0.3)
+
+
+def test_smoothing_uses_recent_frames_while_tracked():
+    b = _backend_with([_lm33(dx=0.0), _lm33(dx=0.1)])
+    frame = np.zeros((40, 60, 3), np.uint8)
+    first = b.process(frame, 0, 0.0)
+    second = b.process(frame, 1, 1 / 30)
+    ls = KEYPOINT_NAMES.index("left_shoulder")
+    assert second.keypoints[ls, 1] == pytest.approx(
+        first.keypoints[ls, 1] + 0.05
+    )  # [0, 0.1] 的中位數
 
 
 def test_timestamps_strictly_increase():

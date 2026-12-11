@@ -51,8 +51,9 @@ for s in "${sizes[@]}"; do
   fi
   url="https://huggingface.co/litert-community/MediaPipe-PoseLandmarker-$repo/resolve/$commit/pose_landmarker_$s.task"
   tmp="$out.part.$$"
+  trap 'rm -f "$tmp"' EXIT INT TERM  # 中斷時不留半個檔
   echo "downloading $s ($bytes bytes) -> $out"
-  if ! curl -fsSL --retry 3 -o "$tmp" "$url"; then
+  if ! curl -fsSL --retry 3 --connect-timeout 15 --max-time 600 -o "$tmp" "$url"; then
     rm -f "$tmp"; echo "fetch_pose_models: download failed: $url" >&2; rc=1; continue
   fi
   got=$(sha256 "$tmp")
