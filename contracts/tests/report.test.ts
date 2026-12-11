@@ -73,6 +73,43 @@ test("範例清單：每份範例都在，壞檔都標了 JSON Schema 擋不擋�
   assert.equal(get("fixtures/report/invalid/total_score_field.json").json_schema_blocks, true);
 });
 
+// 「或」條件觸發時檢查列記主條件的特徵和值；句子照實寫實際觸發的條件（12/10 真實案例），合約不能擋（PR #20 審查 r2）
+const OR_BASIS = {
+  rule_id: "trunk_swing", feature: "shoulder_shift_norm", op: ">", threshold: 0.1, value: 0.12,
+  value_status: "proposed", source_url: "https://arxiv.org/abs/2006.11718",
+};
+
+test("合法報告不被擋：句子照實用「或」條件（肩膀位移 0.12 > 0.10）當根據", () => {
+  const r = load("report/all_verified.json");
+  const s2 = r.claims[1];
+  Object.assign(s2, {
+    text: "Keep your torso still: your shoulders shifted on rep 6.",
+    evidence: [{ rep: 6, field: "rule_checks.trunk_swing.or.shoulder_shift_norm", value: 0.12 }],
+    check_ids: ["r6:trunk_swing"],
+  });
+  s2.basis.rule = OR_BASIS;
+  s2.rank_reason.n_reps = 1;
+  const res = parse(Report, r);
+  assert.equal(res.success, true, res.error?.issues.map((i) => i.message).join("\n"));
+});
+
+test("合法報告不被擋：無法判斷的句子用「或」條件當根據", () => {
+  const r = load("report/rule_model_disagree.json");
+  r.claims[1].basis.rule = OR_BASIS;
+  const res = parse(Report, r);
+  assert.equal(res.success, true, res.error?.issues.map((i) => i.message).join("\n"));
+});
+
+test("system1.text 可以到 8000 字（ROY-666），超過或放影像就擋", () => {
+  const r = load("report/with_system1.json");
+  r.system1.text = "a".repeat(8000);
+  assert.equal(parse(Report, r).success, true, "8000 字要過");
+  r.system1.text = "a".repeat(8001);
+  assert.equal(parse(Report, r).success, false, "8001 字要擋");
+  r.system1.text = "ok data:image/png;base64,iVBORw0KGgo";
+  assert.equal(parse(Report, r).success, false, "base64 要擋");
+});
+
 test("決策模型結果範例：ok 的三種題型與逾時都過", () => {
   const files = ["noul_ok.json", "choice_ok.json", "score_null_confidence.json", "timeout.json"];
   for (const f of files) {

@@ -51,13 +51,13 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 - **JobStatus**：站的 `ms`、`started_at`、`error` 和 `state` 對得上；job 的 `total_ms`、`session_id`、`error` 和 `state` 對得上；queued 時每站 pending、done 時每站 done 或 skipped、failed 時沒有 running；`progress.current ≤ total`。
 - **ProgressEvent**：`ms` 只有 end、mcp_call 有；start、progress 的 `state` 是 running；progress 事件要有 `progress`；`kind`、`name`、`ok` 只有 mcp_call 有，成功 done、失敗 failed；failed／timeout ⇔ 有 `error`。清單：`seq` 連續、同一個 job。
 - **JudgeResult**：機率至少兩個選項、加總 1 ± 0.02；`status` 和 `choice`、`probabilities`、`verdict`、`judgeable` 對得上；`choice` 是選項之一；不可判 ⇔ not_visible；題型和形狀對得上（noul 的鍵是 true／false，score 的 choice 是數字）；verdict 和 true 的機率同方向。
-- **Report**：`basis.kind` 和 `rule`、`model` 對得上；form 類句子要有根據；不是 verified 要有 `reason_code`、rewritten ⇔ 有原句；檢查列的 `check_id` 和 `rep`、`rule_id` 對得上，`probability`＝`probabilities.true`、`verdict` 照門檻，`cross_check` 和 `model` 有無對得上；每一下 `n_issues`＝fix 列數、有 fix 才是 fix；`system1.text` 是 null 要有 `error`；句子 id 不重複（含 `removed`）；四段指到的句子存在、`section` 一致；`to_fix` 不重複、不超過 `policy.max_to_fix`；`reps` 筆數＝`reps_counted`、`rep` 不重複；`check_id` 不重複；`claims`、`removed`、`omitted` 的 `check_ids` 指得到；`summary`、`next_set_tip` 等於概況句、下一組句；重點規則與要改的句子要有 fix 列；說出口的句子不拿 `can_say: false` 的列當根據；`basis.rule.value`、`rank_reason.n_reps` 和檢查列對得上。
+- **Report**：`basis.kind` 和 `rule`、`model` 對得上；form 類句子要有根據；不是 verified 要有 `reason_code`、rewritten ⇔ 有原句；檢查列的 `check_id` 和 `rep`、`rule_id` 對得上，`probability`＝`probabilities.true`、`verdict` 照門檻，`cross_check` 和 `model` 有無對得上；每一下 `n_issues`＝fix 列數、有 fix 才是 fix；`system1.text` 是 null 要有 `error`；句子 id 不重複（含 `removed`）；四段指到的句子存在、`section` 一致；`to_fix` 不重複、不超過 `policy.max_to_fix`；`reps` 筆數＝`reps_counted`、`rep` 不重複；`check_id` 不重複；`claims`、`removed`、`omitted` 的 `check_ids` 指得到；`summary`、`next_set_tip` 等於概況句、下一組句；重點規則與要改的句子要有 fix 列；說出口的句子不拿 `can_say: false` 的列當根據；`basis.rule.value`（同特徵時）、`rank_reason.n_reps` 和檢查列對得上。
 
 ## 規則
 
 - **不適用填 null，不省略 key**（期中 `src/groundedcoach/schema/__init__.py:1` 的慣例）。例外只有合約明寫「選填」的鍵：stage 的 `name.zh`、session 的 `perf.pose_ms_total`、`perf.count_ms_total`。
 - **物件不收多餘的鍵**（匯出檔帶 `additionalProperties: false`）。「名稱→值」的表除外：`metrics`、`set_metrics`。後端要多輸出一個鍵，先開「合約變更」。
-- **無影像**：所有字串超過 2000 字、含 `base64,`、或以 `/9j/`、`iVBOR` 開頭就擋（照期中 `counting/session.py:82-99`）。影像只存相對路徑參照。
+- **無影像**：所有字串超過 2000 字（報告的 `system1.text` 是 8000）、含 `base64,`、或以 `/9j/`、`iVBOR` 開頭就擋（照期中 `counting/session.py:82-99`）。影像只存相對路徑參照。
 - **單位**：只用 `common.ts` 的 `Unit`（`deg`、`sec`、`deg_per_sec`、`pct`、`pct_of_first_rep`、`torso_len`、`count`、`ratio`）。沒有公尺、公分、毫米。不給總分。
 - **時間**：ISO 8601，要帶時區（`Z` 或 `+08:00`）。
 - **期中欄位只增不改**：session 的期中 10 鍵、每一下的期中 18 欄留在最前面、順序不變，新鍵接在後面。
@@ -87,8 +87,8 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 - `reps[]`：筆數等於 `sections.overview.reps_counted`。每列 `check_id`＝`r<第幾下>:<rule_id>`，全報告不重複；句子的 `check_ids` 要指得到。`n_issues`＝outcome 是 fix 的列數；有 fix 才是 `status: fix`。
 - 檢查清單每列的 `rule.triggered_by` 和 session 的 `rule_checks` 一樣：`feature`、`value` 是主條件的；被「或」條件觸發時寫 `or:<feature>`，主條件觸發寫 `primary`，沒標要改時是 null。寫 `primary` 時 `value` 一定要過門檻。
 - `verdict` 的意思是「有沒有這個錯」：yes＝有、no＝沒有。檢查清單的 `model.probability`＝「有這個錯」那個答案的機率（noul 題就是 `probabilities.true`；choice、score 題哪個選項算「有錯」由題庫定）；`verdict` 照它和 `threshold_yes`／`threshold_no` 判。
-- 說出口的話要和檢查清單一致：`summary`、`next_set_tip` 照抄概況句、下一組句的 `text`；`focus_rule_id` 和 to_fix、next_set 段句子根據的規則，至少要有一列 outcome 是 fix；不是 undecidable 的句子，`check_ids` 指到的列都要 `can_say: true`；`basis.rule.value` 要是某一列的值；`rank_reason.n_reps`＝`check_ids` 涵蓋的下數。`reps[].rep`、`to_fix`、句子 id（含 `removed`）都不能重複；`removed`、`omitted` 的 `check_ids` 也要指得到。
-- `system1`：沒帶 compare 時是 null；有的話 `text` 是 null 就要有 `error`。
+- 說出口的話要和檢查清單一致：`summary`、`next_set_tip` 照抄概況句、下一組句的 `text`；`focus_rule_id` 和 to_fix、next_set 段句子根據的規則，至少要有一列 outcome 是 fix；不是 undecidable 的句子，`check_ids` 指到的列都要 `can_say: true`；`basis.rule.value` 要是某一列同規則、同特徵的值（「或」條件觸發時檢查列記主條件，特徵不同就不比）；`rank_reason.n_reps`＝`check_ids` 涵蓋的下數。`reps[].rep`、`to_fix`、句子 id（含 `removed`）都不能重複；`removed`、`omitted` 的 `check_ids` 也要指得到。
+- `system1`：沒帶 compare 時是 null；有的話 `text` 是 null 就要有 `error`。`text` 上限 8000 字（其他自由文字是 2000），超過時後端存 null＋`error`（ROY-666）。
 
 **JudgeResult**（`src/judge.ts`，匯出檔與範例目錄叫 `judge_result`）
 

@@ -1133,7 +1133,7 @@
                   "anyOf": [
                     {
                       "type": "string",
-                      "maxLength": 2000,
+                      "maxLength": 8000,
                       "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
                     },
                     {

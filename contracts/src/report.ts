@@ -16,6 +16,7 @@ import {
   SchemaVersion,
   Seconds,
   Str,
+  strMax,
   Unit,
   ValueStatus,
   View,
@@ -210,10 +211,13 @@ export const RepChecks = z
     });
   });
 
+/** System 1 原文上限（ROY-666）；超過時後端存 null＋error。 */
+export const SYSTEM1_TEXT_MAX = 8000;
+
 export const System1 = z
   .strictObject({
-    /** 模型回的原文，逐字不改；失敗時 null。 */
-    text: Str.nullable(),
+    /** 模型回的原文，逐字不改；失敗或超過 8000 字時 null（error 寫原因）。 */
+    text: strMax(SYSTEM1_TEXT_MAX).nullable(),
     model: Id,
     prompt_ref: Id,
     call_id: Id.nullable(),
@@ -320,9 +324,11 @@ export const Report = z
     if (focus !== null && !fixRules.has(focus))
       issue(["sections", "next_set", "focus_rule_id"], `${focus} 沒有任何一列 outcome＝fix，不能當下一組的重點`);
     r.claims.forEach((c, i) => {
+      // 只拿同一條規則、同一個特徵的列比；「或」條件觸發時檢查列記的是主條件，特徵不同就不比
       const b = c.basis.rule;
-      if (b && b.value !== null && !r.reps.some((rep) => rep.checks.some((x) => x.rule_id === b.rule_id && x.rule.value === b.value)))
-        issue(["claims", i, "basis", "rule", "value"], `basis.rule.value ${b.value} 對不到任何一列 ${b.rule_id} 的值`);
+      const same = b ? r.reps.flatMap((rep) => rep.checks).filter((x) => x.rule_id === b.rule_id && x.rule.feature === b.feature) : [];
+      if (b && b.value !== null && same.length > 0 && !same.some((x) => x.rule.value === b.value))
+        issue(["claims", i, "basis", "rule", "value"], `basis.rule.value ${b.value} 對不到任何一列 ${b.rule_id}（${b.feature}）的值`);
       const nReps = new Set(c.check_ids.map((id) => rows.get(id)?.rep)).size;
       if (c.rank_reason && c.check_ids.length > 0 && c.rank_reason.n_reps !== nReps)
         issue(["claims", i, "rank_reason", "n_reps"], `n_reps 是 ${c.rank_reason.n_reps}，check_ids 涵蓋 ${nReps} 下`);
@@ -386,7 +392,7 @@ export const fixtures: FixtureManifest = {
   "invalid/next_set_rule_not_fix.json": { schema: "Report", expect: "$.claims[4].basis.rule.rule_id: trunk_swing 沒有任何一列 outcome＝fix" },
   "invalid/summary_not_overview_text.json": { schema: "Report", expect: "$.summary: summary 要等於概況句" },
   "invalid/next_set_tip_not_sentence.json": { schema: "Report", expect: "$.next_set_tip: next_set_tip 要等於下一組句" },
-  "invalid/basis_value_not_in_rows.json": { schema: "Report", expect: "basis.rule.value 99 對不到任何一列 trunk_swing 的值" },
+  "invalid/basis_value_not_in_rows.json": { schema: "Report", expect: "basis.rule.value 99 對不到任何一列 trunk_swing（trunk_swing_deg）的值" },
   "invalid/check_flagged_without_triggered_by.json": { schema: "Report", expect: "$.reps[3].checks[1].rule.triggered_by: flagged 是 true 時才有 triggered_by" },
   "invalid/check_primary_not_over_threshold.json": { schema: "Report", expect: "$.reps[5].checks[1].rule.value: 9.4 > 10 不成立，不能寫主條件觸發" },
   "invalid/n_reps_mismatch.json": { schema: "Report", expect: "$.claims[1].rank_reason.n_reps: n_reps 是 5，check_ids 涵蓋 3 下" },

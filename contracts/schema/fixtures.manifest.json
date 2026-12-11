@@ -380,7 +380,7 @@
       "schema_file": "schema/report.schema.json",
       "def": "Report",
       "valid": false,
-      "expect": "basis.rule.value 99 對不到任何一列 trunk_swing 的值",
+      "expect": "basis.rule.value 99 對不到任何一列 trunk_swing（trunk_swing_deg）的值",
       "json_schema_blocks": false
     },
     {
