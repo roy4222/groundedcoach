@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import os
+import re
 import secrets
 import time
 from collections.abc import Callable, Mapping
@@ -35,6 +36,9 @@ STATE_KEY = "media_signer"  # app.state 上的名字
 
 # verify() 的結果
 OK, MISSING, EXPIRED, BAD = "ok", "missing", "expired", "bad"
+# 只收 ASCII：isdigit() 會放過「²」這類 int() 吃不下的字，非 ASCII 的 sig 會讓 compare_digest 丟 TypeError
+_EXP_RE = re.compile(r"[0-9]{1,12}")
+_SIG_RE = re.compile(r"[0-9a-f]{64}")
 
 # 影片：D7a2 轉好的檔優先（h264、手機都播得了），沒有才給原始上傳檔
 NORMALIZED_NAME = "normalized.mp4"
@@ -95,7 +99,9 @@ class MediaSigner:
         exps, sigs = q.get("exp", []), q.get("sig", [])
         if not exps and not sigs:
             return MISSING
-        if len(exps) != 1 or len(sigs) != 1 or not exps[0].isdigit():
+        if len(exps) != 1 or len(sigs) != 1:
+            return BAD
+        if not _EXP_RE.fullmatch(exps[0]) or not _SIG_RE.fullmatch(sigs[0]):
             return BAD
         exp = int(exps[0])
         # 先比簽名再看時間：沒簽過的 exp 一律算 BAD，不透露「格式對但過期」
@@ -106,12 +112,10 @@ class MediaSigner:
         return OK
 
 
-def video_path(store, session_id: str) -> Path | None:
-    """一場上傳分析的影片檔；沒有（不是上傳的、還沒分析完、已清掉）回 None。
+def uploaded_job(store, session_id: str):
+    """這一場是上傳分析出來的（session 檔在、job 在、對得上）→ 那個 job 的 JobRequest，否則 None。
 
-    session_id 是 `s_<x>` 時 job 是 `job_<x>`（D1e 的 session_id_for）。只認 job 自己的
-    上傳資料夾 `uploads/<job_id>/` 裡的一般檔：解析後不在那裡（symlink、../）一律 None。
-    上傳資料夾只有後端自己寫，取檔時不另外防「檢查後被換成 symlink」。
+    session_id 是 `s_<x>` 時 job 是 `job_<x>`（D1e 的 session_id_for）。
     """
     if not valid_id(session_id) or not session_id.startswith("s_"):
         return None
@@ -121,7 +125,19 @@ def video_path(store, session_id: str) -> Path | None:
     req = store.get_request(job_id)
     if req is None or req.session_id != session_id:
         return None
-    folder = store.upload_dir(job_id)
+    return req
+
+
+def video_path(store, session_id: str) -> Path | None:
+    """一場上傳分析的影片檔；沒有（不是上傳的、還沒分析完、已清掉）回 None。
+
+    只認 job 自己的上傳資料夾 `uploads/<job_id>/` 裡的一般檔：解析後不在那裡（symlink、
+    ../）一律 None。上傳資料夾只有後端自己寫，取檔時不另外防「檢查後被換成 symlink」。
+    """
+    req = uploaded_job(store, session_id)
+    if req is None:
+        return None
+    folder = store.upload_dir(req.job_id)
     try:
         root = folder.resolve(strict=True)
     except (OSError, RuntimeError):
@@ -136,6 +152,17 @@ def video_path(store, session_id: str) -> Path | None:
         if real.parent == root and real.is_file() and not cand.is_symlink():
             return real
     return None
+
+
+def purge_deadline(path: Path) -> int | None:
+    """這個檔照 D7a3 的保存期限（GC_RETENTION_HOURS，看 mtime）幾點會被清（Unix 秒）；讀不到就 None。"""
+    from groundedcoach.ingest.retention import load_retention_hours
+
+    try:
+        hours = load_retention_hours()
+        return int(path.stat().st_mtime + hours * 3600)
+    except (GCError, OSError):
+        return None
 
 
 def video_type(path: Path) -> str:

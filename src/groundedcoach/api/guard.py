@@ -297,7 +297,8 @@ class ApiGate:
                     if signed == EXPIRED
                     else "invalid media link signature"
                 )
-                await reject(scope, receive, send, 401, "unauthorized", msg)
+                headers = {"WWW-Authenticate": "Bearer"}
+                await reject(scope, receive, send, 401, "unauthorized", msg, headers)
                 return
         if mode in ("code", "signed") and signed != OK:
             wait = self.wrong_codes.retry_after(src)

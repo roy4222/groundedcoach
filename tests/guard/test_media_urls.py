@@ -80,6 +80,11 @@ def test_signer_accepts_only_its_own_path_and_exp():
     assert s.verify(path, "") == MISSING
     assert s.verify(path, query + "&" + query) == BAD  # 重複的參數
     assert s.verify(path, "exp=abc&sig=00") == BAD
+    # 非 ASCII 的數字、太長的數字、非 ASCII 的簽名：回 BAD，不丟例外（之前會讓守門回 500）
+    assert s.verify(path, "exp=%C2%B2&sig=" + q(url)["sig"]) == BAD
+    assert s.verify(path, "exp=" + "9" * 5000 + "&sig=" + q(url)["sig"]) == BAD
+    assert s.verify(path, "exp=1000060&sig=%C3%A9") == BAD
+    assert s.verify(path, query.upper().replace("EXP", "exp").replace("SIG", "sig")) == BAD
     assert MediaSigner(key=b"x" * 32).verify(path, query) == BAD  # 別的金鑰（例：後端重開）
     now[0] += 60
     assert s.verify(path, query) == EXPIRED
@@ -147,10 +152,16 @@ def test_signature_is_bound_to_path_and_expiry(serve, runs_dir, tiny_mp4):
             f"{path}?exp={int(exp) + 3600}&sig={sig}",  # 延長到期時間
             f"/api/sessions/s_other/video?{query}",  # 別場
         ]
+        tampered += [
+            f"{path}?exp=%C2%B2&sig={sig}",  # 非 ASCII 的數字
+            f"{path}?exp={'9' * 5000}&sig={sig}",  # int() 吃不下的長度
+            f"{path}?exp={exp}&sig=%C3%A9",  # 非 ASCII 的簽名
+        ]
         for u in tampered:
             r = httpx.get(srv.url + u)
             assert r.status_code == 401, (u, r.text)
             assert r.json()["error"]["message"] == "invalid media link signature"
+            assert r.headers["www-authenticate"].lower().startswith("bearer")
 
         # 關鍵幀不吃簽名（#76 的端點照舊只認示範碼）：影片的簽名拿去取關鍵幀 → 401
         for u in (kf_path, f"{kf_path}?{query}", media_urls.signer_for(app_of(srv)).sign(kf_path)):
@@ -197,11 +208,28 @@ def test_no_video_means_null_media_and_404(serve, runs_dir, tiny_mp4):
         r = httpx.get(f"{srv.url}/api/sessions/s_no_upload/video", headers=bearer())
         assert r.status_code == 404 and r.json()["error"]["code"] == "not_found"
 
-        # 上傳了但影片已被清掉（D7a3）：一樣 null、404
+        # 上傳了但影片已被清掉（D7a3）：media 兩欄 null；取影片照合約回 410 media_expired
         sid = uploaded_session(srv, runs_dir, tiny_mp4)
+        url = get_session(srv, sid)["media"]["video_url"]
         shutil.rmtree(runs_dir / "uploads" / ("job_" + sid.removeprefix("s_")))
-        assert get_session(srv, sid)["media"]["video_url"] is None
-        assert httpx.get(f"{srv.url}/api/sessions/{sid}/video", headers=bearer()).status_code == 404
+        assert get_session(srv, sid)["media"] == {"video_url": None, "expires_at": None}
+        for r in (
+            httpx.get(f"{srv.url}/api/sessions/{sid}/video", headers=bearer()),
+            httpx.get(srv.url + url),  # 先前拿到、還沒過期的簽名網址
+        ):
+            assert r.status_code == 410, r.text
+            assert r.json()["error"]["code"] == "media_expired"
+
+
+def test_expires_at_is_capped_by_retention(serve, runs_dir, tiny_mp4, monkeypatch):
+    """保存期限比簽名短時，expires_at 照清檔時間（網址到那時就不能用了）。"""
+    monkeypatch.setenv("GC_RETENTION_HOURS", "0.01")  # 36 秒
+    with serve() as srv:
+        sid = uploaded_session(srv, runs_dir, tiny_mp4)
+        t0 = time.time()
+        url = get_session(srv, sid)["media"]["video_url"]
+        assert int(q(url)["exp"]) <= t0 + 37
+        assert httpx.get(srv.url + url).status_code == 200
 
 
 def test_normalized_video_preferred_and_symlinks_ignored(serve, runs_dir, tiny_mp4, tmp_path):
