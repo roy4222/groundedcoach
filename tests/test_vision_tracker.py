@@ -180,15 +180,15 @@ _FRAC = {
 }  # fmt: skip
 
 
-def _occ_scene(hidden: bool) -> np.ndarray:
+def _occ_scene(hidden: bool, main: tuple = OCC_MAIN) -> np.ndarray:
     img = np.zeros((H, W, 3), dtype=np.uint8)
-    for (y0, x0, y1, x1), r in ((OCC_MAIN, WHITE), (OCC_MIRROR, GRAY)):
+    for (y0, x0, y1, x1), r in ((main, WHITE), (OCC_MIRROR, GRAY)):
         r0, r1 = int(y0 * H), int(y1 * H)
         img[r0:r1, int(x0 * W) : int(x1 * W), 0] = r
         f = (np.arange(r0, r1) - r0) / (r1 - r0)
         img[r0:r1, int(x0 * W) : int(x1 * W), 1] = (50 + 200 * f)[:, None].astype(np.uint8)
     if hidden:
-        y0, x0, y1, x1 = OCC_MAIN
+        y0, x0, y1, x1 = main
         img[int((y0 + HIDE_FROM * (y1 - y0)) * H) :, int(x0 * W) - 4 : int(x1 * W) + 4] = 0
     return img
 
@@ -265,6 +265,35 @@ def test_occlusion_longer_than_hold_falls_back_to_visible_points():
     ankle_y = OCC_MAIN[0] + 0.99 * (OCC_MAIN[2] - OCC_MAIN[0])
     assert poses[20].crop_box[2] > ankle_y  # 0.33 秒：還留著
     assert tr.crop_box[2] < ankle_y  # 1.67 秒：過期，縮回看得到的部分
+
+
+def _run_squats(cfg: TrackerConfig, n: int = 120, fps: float = 30.0):
+    """連續深蹲，一下 40 幀（1.33 秒）：腳不動，頭從 0.15 降到 0.5 再回來，身體跟著變矮。"""
+    tr = PrimaryPersonTracker(FakeOcclusionModel(), cfg)
+    poses = []
+    for i in range(n):
+        top = OCC_MAIN[0] + 0.35 * (1 - np.cos(2 * np.pi * i / 40)) / 2
+        scene = _occ_scene(False, (top, *OCC_MAIN[1:]))
+        poses.append(tr.process(scene, i, i / fps))
+    return poses
+
+
+def test_box_spans_the_whole_rep():
+    """框涵蓋最近一下的範圍：蹲到底時不跟著縮，站直時的頭和腳一直在框裡，也不碰倒影。"""
+    poses = _run_squats(TrackerConfig())
+    for p in poses[1:]:
+        y0, x0, y1, x1 = p.crop_box
+        assert y0 < OCC_MAIN[0] and y1 > OCC_MAIN[2], (p.frame_idx, p.crop_box)
+        assert x1 < OCC_MIRROR[1], (p.frame_idx, p.crop_box)
+        assert 0.45 <= _torso_x(p.keypoints) <= 0.55, p.frame_idx
+    assert all(p.keypoints[ANKLES, 2].min() >= 0.3 for p in poses)
+
+
+def test_box_shrinks_at_the_bottom_without_hold():
+    """對照：hold_sec=0（改前的行為）框跟著蹲下縮，蹲到底時站直的頭的位置在框外。"""
+    poses = _run_squats(TrackerConfig(hold_sec=0))
+    bottoms = [p for p in poses if p.frame_idx % 40 == 20]
+    assert all(p.crop_box[0] > OCC_MAIN[0] for p in bottoms), [p.crop_box for p in bottoms]
 
 
 # ---- AC-07（slow）----
