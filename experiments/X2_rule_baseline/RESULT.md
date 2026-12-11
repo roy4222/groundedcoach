@@ -70,7 +70,8 @@ uv run python experiments/X2_rule_baseline/run.py \
 - `n_train_reps`。
 
 有「或」條件的規則多一個 `or` 陣列，每一項的欄位相同，各自記狀態。
-`rules.json` 不動，分析時也還不讀 `calibration.json`。要不要改用校正值，已經在票上問 PM。
+`rules.json` 不動，分析時也還不讀 `calibration.json`。這是 PM 12/11 定的（代 Boss）。
+分析要改用校正值的話，另開票處理。
 
 ## 結果（run.py 產生）
 
