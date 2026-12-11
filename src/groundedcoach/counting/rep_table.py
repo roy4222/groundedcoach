@@ -1,4 +1,8 @@
-"""一下 → rep row（brief §5）；form_checks 觸發的 id 放進 flags。"""
+"""一下 → rep row（brief §5）；form_checks 觸發的 id 放進 flags。
+
+動作相關的每下特徵由外掛算（`exercises/<id>/features.py` 的 `rep_features`）；
+這裡留共用的部分：軀幹擺幅、信心、form_check 的觸發判斷、組 rep row。
+"""
 
 from __future__ import annotations
 
@@ -7,9 +11,9 @@ import operator
 from collections.abc import Callable
 from pathlib import Path
 
-from groundedcoach.counting.features import EXERCISE_JOINTS, counter_feature
 from groundedcoach.counting.rules import ExerciseRules
 from groundedcoach.counting.state_machine import RepEvent
+from groundedcoach.exercises import load_plugin
 from groundedcoach.schema import REP_ROW_FIELDS, RepRow
 
 OPS: dict[str, Callable[[float, float], bool]] = {
@@ -20,110 +24,41 @@ OPS: dict[str, Callable[[float, float], bool]] = {
 }
 
 
-def _series(window: list[tuple[float, dict]], key: str) -> list[tuple[float, float]]:
+def series(window: list[tuple[float, dict]], key: str) -> list[tuple[float, float]]:
+    """window 裡 key 不是 None 的 (t, 值)。外掛的 rep_features 也用。"""
     return [(t, f[key]) for t, f in window if f.get(key) is not None]
 
 
-def _vals(window, key) -> list[float]:
-    return [v for _, v in _series(window, key)]
+def vals(window, key) -> list[float]:
+    return [v for _, v in series(window, key)]
 
 
-def _min(xs):
+def min_of(xs):
     return min(xs) if xs else None
 
 
-def _max(xs):
+def max_of(xs):
     return max(xs) if xs else None
 
 
-def _range(xs):
+def range_of(xs):
     return max(xs) - min(xs) if xs else None
 
 
-def _mean(xs):
+def mean_of(xs):
     return sum(xs) / len(xs) if xs else None
 
 
-def _at_min(window, key: str, other: str):
-    """key 最小的那一幀的 other 值（例：膝角最低點的 body_line）。"""
-    best = None
-    for _, f in window:
-        if f.get(key) is None:
-            continue
-        if best is None or f[key] < best[key]:
-            best = f
-    return best.get(other) if best is not None else None
-
-
-def _eccentric_sec(window, rules: ExerciseRules) -> float | None:
-    """計次值從 < enter 回到 > exit 的秒數（最後一次 < enter 到之後第一次 > exit）。"""
-    enter = float(rules.counter["enter_threshold"])
-    exit_ = float(rules.counter["exit_threshold"])
-    vals = [(t, counter_feature(f, rules)[0]) for t, f in window]
-    vals = [(t, v) for t, v in vals if v is not None]
-    last_low = None
-    for i, (_, v) in enumerate(vals):
-        if v < enter:
-            last_low = i
-    if last_low is None:
-        return None
-    for t, v in vals[last_low + 1 :]:
-        if v > exit_:
-            return t - vals[last_low][0]
-    return None
-
-
-def _rise_ratio(window, bottom_t: float | None) -> list[tuple[float, float]]:
-    """上升段（最低點之後）每幀 髖上升速度／肩上升速度。y 向下，上升＝y 變小。"""
-    hip = {t: v for t, v in _series(window, "hip_y_norm")}
-    sh = {t: v for t, v in _series(window, "shoulder_y_norm")}
-    ts = [t for t, _ in window if t in hip and t in sh and (bottom_t is None or t >= bottom_t)]
-    out = []
-    for t0, t1 in zip(ts, ts[1:], strict=False):
-        dt = t1 - t0
-        if dt <= 0:
-            continue
-        v_hip = (hip[t0] - hip[t1]) / dt
-        v_sh = (sh[t0] - sh[t1]) / dt
-        if v_hip <= 0:
-            out.append((t1, 0.0))
-        elif v_sh <= 1e-9:
-            out.append((t1, float("inf")))
-        else:
-            out.append((t1, v_hip / v_sh))
-    return out
-
-
 def rep_features(ev: RepEvent, rules: ExerciseRules, exercise: str) -> dict:
-    """一下的彙總特徵；form_check 的 feature 名對到這裡的 key。"""
+    """一下的彙總特徵；form_check 的 feature 名對到這裡的 key。
+
+    動作相關的鍵由外掛的 rep_features 算；共用的三個鍵寫在後面，同名就蓋掉外掛的。
+    """
     w, s = ev.window, ev.side
-    r: dict = {}
-    r["trunk_swing_deg"] = _range(_vals(w, "trunk_tilt"))
-    r["max_trunk_tilt"] = _max(_vals(w, "trunk_tilt"))
-    r["keypoint_conf"] = _mean(_vals(w, "conf_mean"))
-    if exercise == "bicep_curl":
-        r["min_elbow"] = _min(_vals(w, f"elbow_angle_{s}"))
-        r["max_elbow"] = _max(_vals(w, f"elbow_angle_{s}"))
-        r["upper_arm_range_deg"] = _range(_vals(w, f"upper_arm_angle_{s}"))
-        r["shoulder_shift_norm"] = _range(_vals(w, "shoulder_mid_x_norm"))
-        ys = _series(w, "shoulder_mid_y_norm")
-        r["shoulder_rise"] = ys[0][1] - min(v for _, v in ys) if ys else None
-        r["elbow_hip_dx_norm_max"] = _max(_vals(w, f"elbow_hip_dx_norm_{s}"))
-        r["eccentric_sec"] = _eccentric_sec(w, rules)
-    elif exercise == "squat":
-        knee = f"knee_angle_{s}"
-        r["min_knee"] = _min(_vals(w, knee))
-        r["body_line_deg"] = _at_min(w, knee, f"body_line_{s}")
-        trunk_b = _at_min(w, knee, "trunk_tilt")
-        shin_b = _at_min(w, knee, f"shin_tilt_{s}")
-        r["trunk_shin_diff_deg"] = (
-            abs(trunk_b - shin_b) if trunk_b is not None and shin_b is not None else None
-        )
-        bottom_t = next(
-            (t for t, f in w if f.get(knee) is not None and f[knee] == r["min_knee"]), None
-        )
-        r["hip_shoulder_rise_ratio"] = _rise_ratio(w, bottom_t)
-        r["knee_ankle_ratio_min"] = _min(_vals(w, "knee_dist_over_ankle_dist"))
+    r: dict = dict(load_plugin(exercise).rep_features(w, s, rules))
+    r["trunk_swing_deg"] = range_of(vals(w, "trunk_tilt"))
+    r["max_trunk_tilt"] = max_of(vals(w, "trunk_tilt"))
+    r["keypoint_conf"] = mean_of(vals(w, "conf_mean"))
     return r
 
 
@@ -157,6 +92,8 @@ def check_triggered(check: dict, feats: dict) -> bool:
 def build_rep_row(
     ev: RepEvent, rules: ExerciseRules, exercise: str, view: str, view_conf
 ) -> RepRow:
+    """rep row 的期中數值欄：外掛 rep_features 有回同名的鍵就填，沒有就是 None。"""
+    plugin = load_plugin(exercise)
     feats = rep_features(ev, rules, exercise)
     flags: list[str] = []
     if ev.reject_reason:
@@ -169,12 +106,11 @@ def build_rep_row(
     conf_min = float(rules.counter["conf_min"])
     sides = ("left", "right") if ev.side == "both" else (ev.side,)
     visible_joints = []
-    for j in EXERCISE_JOINTS.get(exercise, ()):
+    for j in plugin.joints:
         for s in sides:
-            m = _mean(_vals(ev.window, f"conf_{s}_{j}"))
+            m = mean_of(vals(ev.window, f"conf_{s}_{j}"))
             if m is not None and m >= conf_min:
                 visible_joints.append(f"{s}_{j}")
-    is_curl = exercise == "bicep_curl"
     return RepRow(
         rep=ev.rep_index,
         exercise=exercise,
@@ -183,12 +119,12 @@ def build_rep_row(
         t_end=round(ev.t_end, 3),
         counted=ev.counted,
         reject_reason=ev.reject_reason,
-        min_elbow=_r(feats.get("min_elbow")) if is_curl else None,
-        max_elbow=_r(feats.get("max_elbow")) if is_curl else None,
-        shoulder_rise=_r(feats.get("shoulder_rise")) if is_curl else None,
+        min_elbow=_r(feats.get("min_elbow")),
+        max_elbow=_r(feats.get("max_elbow")),
+        shoulder_rise=_r(feats.get("shoulder_rise")),
         trunk_swing_deg=_r(feats.get("trunk_swing_deg")),
-        body_line_deg=_r(feats.get("body_line_deg")) if exercise == "squat" else None,
-        min_knee=_r(feats.get("min_knee")) if exercise == "squat" else None,
+        body_line_deg=_r(feats.get("body_line_deg")),
+        min_knee=_r(feats.get("min_knee")),
         keypoint_conf=_r(feats.get("keypoint_conf")),
         view=view,
         view_confidence=view_conf,

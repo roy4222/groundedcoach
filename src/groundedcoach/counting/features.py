@@ -1,5 +1,8 @@
 """每幀特徵（spec §6.2）。看不到（score < conf_min）的特徵填 None。
 
+動作相關的特徵由動作外掛算（`exercises/<id>/features.py` 的 `frame_features`，見
+`groundedcoach.exercises`）；這裡只算共用的部分：軀幹長與傾角、信心與每側信心。
+
 除 spec 列出的 key 外，另有輔助 key（下游可用，不是合約）：
 `side_conf_left/right`（該側計次關節平均 score，side_policy="best" 用）、
 `conf_<關鍵點名>`（相關關節的 score，rep row 的 visible_joints 用）、
@@ -8,29 +11,21 @@ squat 的 `body_line_left/right`（angle(肩,髖,踝)）。
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import numpy as np
 
 from groundedcoach.counting.geometry import (
     angle,
-    shin_tilt_deg,
     to_px,
     torso_length,
     trunk_tilt_deg,
     visible,
 )
+from groundedcoach.exercises import load_plugin
 from groundedcoach.schema import KP, FramePose
 
 SIDES = ("left", "right")
-# 各動作相關關節（每側）；計次關節＝side_conf 用的那幾個
-EXERCISE_JOINTS = {
-    "bicep_curl": ("shoulder", "elbow", "wrist", "hip"),
-    "squat": ("shoulder", "hip", "knee", "ankle"),
-}
-COUNTER_JOINTS = {
-    "bicep_curl": ("shoulder", "elbow", "wrist"),
-    "squat": ("hip", "knee", "ankle"),
-}
-DEFAULT_JOINTS = ("shoulder", "hip")
 
 
 def _torso(kp: np.ndarray, px: np.ndarray, conf_min: float) -> tuple[float | None, str | None]:
@@ -56,68 +51,56 @@ def _nz(x: float | None) -> float | None:
     return x if x else None
 
 
+@dataclass(frozen=True)
+class FrameHelpers:
+    """外掛 `frame_features(kp, px, helpers)` 的第三個參數：引擎算好的共用量與小工具。"""
+
+    kp: np.ndarray  # (17, 3) y, x, score
+    px: np.ndarray  # (17, 2) 像素 x, y
+    conf_min: float
+    torso_len: float | None  # 軀幹長（像素）；看不到 None
+    torso_norm: float | None  # 拿來正規化的軀幹長：看不到或為 0 時 None
+    trunk_tilt: float | None  # 軀幹與垂直線的夾角（度）
+    sides: tuple[str, str] = SIDES
+
+    def visible(self, names: list[str]) -> bool:
+        return visible(self.kp, names, self.conf_min)
+
+    def angle(self, a: str, b: str, c: str) -> float | None:
+        """∠abc（頂點 b，度）；三點有一點看不到 ⇒ None。"""
+        if not self.visible([a, b, c]):
+            return None
+        return angle(self.px[KP[a]], self.px[KP[b]], self.px[KP[c]])
+
+    def point(self, joint: str) -> np.ndarray | None:
+        """兩側都看得到取中點，只看得到一側取那側，都看不到 None。"""
+        return _point(self.kp, self.px, joint, self.conf_min)
+
+
 def frame_features(pose: FramePose, exercise: str, conf_min: float) -> dict[str, float | None]:
+    plugin = load_plugin(exercise)
     kp = np.asarray(pose.keypoints, dtype=np.float64)
     px = to_px(kp, pose.frame_w, pose.frame_h)
-    joints = EXERCISE_JOINTS.get(exercise, DEFAULT_JOINTS)
-    f: dict[str, float | None] = {}
-
-    def ang(a: str, b: str, c: str) -> float | None:
-        if not visible(kp, [a, b, c], conf_min):
-            return None
-        return angle(px[KP[a]], px[KP[b]], px[KP[c]])
-
     torso_len, torso_side = _torso(kp, px, conf_min)
-    tl = _nz(torso_len)
-    trunk = trunk_tilt_deg(px, torso_side) if torso_side else None
+    helpers = FrameHelpers(
+        kp=kp,
+        px=px,
+        conf_min=conf_min,
+        torso_len=torso_len,
+        torso_norm=_nz(torso_len),
+        trunk_tilt=trunk_tilt_deg(px, torso_side) if torso_side else None,
+    )
+    f: dict[str, float | None] = dict(plugin.frame_features(kp, px, helpers))
 
-    if exercise == "bicep_curl":
-        for s in SIDES:
-            f[f"elbow_angle_{s}"] = ang(f"{s}_shoulder", f"{s}_elbow", f"{s}_wrist")
-            f[f"upper_arm_angle_{s}"] = ang(f"{s}_elbow", f"{s}_shoulder", f"{s}_hip")
-        f["trunk_tilt"] = trunk
-        sh = _point(kp, px, "shoulder", conf_min)
-        f["shoulder_mid_x_norm"] = float(sh[0] / tl) if sh is not None and tl else None
-        f["shoulder_mid_y_norm"] = float(sh[1] / tl) if sh is not None and tl else None
-        both_sh = visible(kp, ["left_shoulder", "right_shoulder"], conf_min)
-        sw = float(abs(px[KP["left_shoulder"], 0] - px[KP["right_shoulder"], 0])) if both_sh else 0
-        for s in SIDES:
-            ok = sw > 0 and visible(kp, [f"{s}_elbow", f"{s}_hip"], conf_min)
-            f[f"elbow_hip_dx_norm_{s}"] = (
-                float(abs(px[KP[f"{s}_elbow"], 0] - px[KP[f"{s}_hip"], 0]) / sw) if ok else None
-            )
-    elif exercise == "squat":
-        for s in SIDES:
-            f[f"knee_angle_{s}"] = ang(f"{s}_hip", f"{s}_knee", f"{s}_ankle")
-        f["trunk_tilt"] = trunk
-        for s in SIDES:
-            f[f"shin_tilt_{s}"] = (
-                shin_tilt_deg(px, s) if visible(kp, [f"{s}_knee", f"{s}_ankle"], conf_min) else None
-            )
-        hp = _point(kp, px, "hip", conf_min)
-        sh = _point(kp, px, "shoulder", conf_min)
-        f["hip_y_norm"] = float(hp[1] / tl) if hp is not None and tl else None
-        f["shoulder_y_norm"] = float(sh[1] / tl) if sh is not None and tl else None
-        four = ["left_knee", "right_knee", "left_ankle", "right_ankle"]
-        ankle_dx = abs(px[KP["left_ankle"], 0] - px[KP["right_ankle"], 0])
-        f["knee_dist_over_ankle_dist"] = (
-            float(abs(px[KP["left_knee"], 0] - px[KP["right_knee"], 0]) / ankle_dx)
-            if visible(kp, four, conf_min) and ankle_dx > 0
-            else None
-        )
-        for s in SIDES:
-            f[f"body_line_{s}"] = ang(f"{s}_shoulder", f"{s}_hip", f"{s}_ankle")
-    else:
-        f["trunk_tilt"] = trunk
-
+    # 以下是引擎的鍵：寫在外掛的鍵之後，同名就蓋掉
+    f["trunk_tilt"] = helpers.trunk_tilt
     f["torso_len"] = torso_len
-    names = [f"{s}_{j}" for j in joints for s in SIDES]
+    names = [f"{s}_{j}" for j in plugin.joints for s in SIDES]
     f["conf_mean"] = float(np.mean([kp[KP[n], 2] for n in names]))
     for n in names:
         f[f"conf_{n}"] = float(kp[KP[n], 2])
-    cj = COUNTER_JOINTS.get(exercise, DEFAULT_JOINTS)
     for s in SIDES:
-        f[f"side_conf_{s}"] = float(np.mean([kp[KP[f"{s}_{j}"], 2] for j in cj]))
+        f[f"side_conf_{s}"] = float(np.mean([kp[KP[f"{s}_{j}"], 2] for j in plugin.counter_joints]))
     return f
 
 
