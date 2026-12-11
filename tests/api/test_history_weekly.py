@@ -15,8 +15,19 @@ from groundedcoach import contracts
 from groundedcoach.store import mockgen
 from groundedcoach.store.settings import StoreSettings
 from groundedcoach.store.weekly import session_weekly_stats
+from tests.api import conftest as api_conftest
 from tests.api.conftest import ApiProcess
 from tests.store.test_weekly import history_rule_problems, weekly_rule_problems
+
+# 這支要真的存檔層（D5a 的 groundedcoach.store）。tests/api/conftest.py 在 D5a 合併前會換上假模組
+# （子程序的 LAUNCH、程序內的 report_store）；這裡兩個都蓋掉，conftest 改用真模組後這兩處沒有作用。
+REAL_LAUNCH = "import sys; from groundedcoach.api.__main__ import main; sys.exit(main())"
+
+
+@pytest.fixture(autouse=True)
+def report_store():
+    """蓋掉 conftest 同名的 autouse fixture：不把 groundedcoach.store 換成假的。"""
+    return None
 
 
 @pytest.fixture(scope="module")
@@ -24,14 +35,18 @@ def api(tmp_path_factory):
     root = tmp_path_factory.mktemp("history_weekly")
     data = root / "data"
     mockgen.generate(data, users=3, weeks=4, seed=7, end=date.today())
+    patch = pytest.MonkeyPatch()
+    patch.setattr(api_conftest, "LAUNCH", REAL_LAUNCH, raising=False)
     proc = ApiProcess(
         data, root / "api.log", GC_DATA_DIR=str(data), GC_API_RUNNER="orchestrator", GC_API_OPEN="1"
-    ).start()
-    proc.data = data
+    )
     try:
+        proc.start()
+        proc.data = data
         yield proc
     finally:
         proc.stop()
+        patch.undo()
 
 
 def _get(api, path: str) -> httpx.Response:
