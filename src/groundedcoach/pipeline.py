@@ -1,6 +1,6 @@
 """影片 → session JSON／rep table CSV（spec §6.5）。
 
-組裝順序：iter_frames → PrimaryPersonTracker.process（內含 5 幀平滑）→ frame_features →
+組裝順序：iter_frames → PoseBackend.process（人物鎖定與平滑在後端裡）→ frame_features →
 counter_feature → RepCounter.update → 每個 RepEvent 配 classify_view(window 內的 ratios) →
 build_rep_row → build_session → write_session／rows_to_csv。
 """
@@ -25,10 +25,9 @@ from groundedcoach.counting.rules import ExerciseRules, load_exercise
 from groundedcoach.counting.session import build_session, write_session
 from groundedcoach.counting.state_machine import RepCounter
 from groundedcoach.schema import CounterMode, FramePose, RepRow
-from groundedcoach.vision.fake_pose import FakeSinePose
-from groundedcoach.vision.pose import MoveNetORT, PoseModel
-from groundedcoach.vision.smoothing import KeypointSmoother
-from groundedcoach.vision.tracker import TORSO, PrimaryPersonTracker, TrackerConfig
+from groundedcoach.vision.backends import PoseBackend, make_backend
+from groundedcoach.vision.settings import load_pose_settings
+from groundedcoach.vision.tracker import TORSO
 from groundedcoach.vision.video import iter_frames, probe
 from groundedcoach.vision.view import classify_view, shoulder_torso_ratio
 
@@ -36,7 +35,6 @@ POSES_CSV_FIELDS = (
     "frame_idx", "t_sec", "torso_x", "torso_y", "torso_conf",
     "crop_y0", "crop_x0", "crop_y1", "crop_x1", "feature_value", "state",
 )  # fmt: skip
-POSE_NAMES = {"lightning": "movenet_lightning", "thunder": "movenet_thunder", "fake": "fake_sine"}
 
 
 @dataclass
@@ -55,11 +53,12 @@ def new_session_id(video: Path) -> str:
     return f"{stem}-{ts}-{secrets.token_hex(2)}"
 
 
-def make_pose_model(settings: Settings, fps: float = 30.0) -> PoseModel:
-    """GC_POSE_MODEL=fake ⇒ FakeSinePose；否則 MoveNetORT（onnx 不存在 ⇒ GCError）。"""
-    if settings.pose_model == "fake":
-        return FakeSinePose(fps=fps or 30.0)
-    return MoveNetORT(settings.resolved_pose_onnx, settings)
+def make_pose_model(settings: Settings, fps: float = 30.0) -> PoseBackend:
+    """GC_POSE_BACKEND 選後端（舊變數 GC_POSE_MODEL 有設就以它為準）。
+
+    後端不明、設定不合法、onnx 不存在 ⇒ GCError。
+    """
+    return make_backend(settings=load_pose_settings(settings), fps=fps)
 
 
 def _relative(path: Path, root: Path) -> str:
@@ -68,17 +67,6 @@ def _relative(path: Path, root: Path) -> str:
         return Path(path).resolve().relative_to(Path(root).resolve()).as_posix()
     except (ValueError, OSError):
         return Path(path).name
-
-
-def _model_meta(pose_model: PoseModel, settings: Settings) -> dict:
-    if isinstance(pose_model, FakeSinePose):
-        return {"pose": "fake_sine", "onnx": None, "threads": settings.ort_intra_threads}
-    onnx = getattr(pose_model, "onnx_path", None)
-    return {
-        "pose": POSE_NAMES.get(settings.pose_model, settings.pose_model),
-        "onnx": _relative(onnx, settings.resolved_model_dir) if onnx else None,
-        "threads": settings.ort_intra_threads,
-    }
 
 
 def _torso_point(pose: FramePose) -> tuple[float, float, float]:
@@ -96,19 +84,18 @@ def analyze_video(
     *,
     settings: Settings,
     counter_mode: CounterMode = "hysteresis",
-    pose_model: PoseModel | None = None,
+    pose_model: PoseBackend | None = None,
     max_fps: float | None = None,
     dump_poses: bool = False,
     on_progress: Callable[[int, int], None] | None = None,
 ) -> AnalysisResult:
+    """pose_model 只用一次：一支影片一個後端（tracker 有狀態），用完就 close。"""
     video = Path(video)
     rules: ExerciseRules = load_exercise(exercise, settings.exercises_dir)  # 先規則檔，再影片
     info = probe(video)
     if pose_model is None:
         pose_model = make_pose_model(settings, info.fps)
-    # FakeSinePose 回的是全幀座標：永遠全幀、不建 crop（spec §6.1 lost_frames=0）
-    cfg = TrackerConfig(lost_frames=0) if isinstance(pose_model, FakeSinePose) else TrackerConfig()
-    tracker = PrimaryPersonTracker(pose_model, cfg, smoother=KeypointSmoother())
+    model_meta = pose_model.meta()
     counter = RepCounter(rules, counter_mode)
     conf_min = float(rules.counter["conf_min"])
     session_id = new_session_id(video)
@@ -121,38 +108,45 @@ def analyze_video(
     n = 0
     t0 = time.perf_counter()
     t_last = t0
-    for frame_idx, t_sec, rgb in iter_frames(video, max_fps=max_fps):
-        pose = tracker.process(rgb, frame_idx, t_sec)
-        pose_ms.append(pose.pose_ms)
-        feats = frame_features(pose, exercise, conf_min)
-        confs.append(feats["conf_mean"])
-        ratios[t_sec] = shoulder_torso_ratio(pose.keypoints, pose.frame_w, pose.frame_h, conf_min)
-        value, side = counter_feature(feats, rules)
-        ev = counter.update(t_sec, value, side, feats)
-        t_last = time.perf_counter()
-        n += 1
-        if ev is not None:
-            events.append(ev)
-        if dump_poses:
-            tx, ty, tc = _torso_point(pose)
-            crop = pose.crop_box or (None, None, None, None)
-            dump.append(
-                [frame_idx, _r(t_sec, 4), _r(tx, 4), _r(ty, 4), _r(tc, 4)]
-                + [_r(c, 4) for c in crop]
-                + [_r(value, 2), counter.state]
+    try:
+        for frame_idx, t_sec, rgb in iter_frames(video, max_fps=max_fps):
+            pose = pose_model.process(rgb, frame_idx, t_sec)
+            pose_ms.append(pose.pose_ms)
+            feats = frame_features(pose, exercise, conf_min)
+            confs.append(feats["conf_mean"])
+            ratios[t_sec] = shoulder_torso_ratio(
+                pose.keypoints, pose.frame_w, pose.frame_h, conf_min
             )
-        if on_progress is not None:
-            on_progress(n, info.n_frames)
+            value, side = counter_feature(feats, rules)
+            ev = counter.update(t_sec, value, side, feats)
+            t_last = time.perf_counter()
+            n += 1
+            if ev is not None:
+                events.append(ev)
+            if dump_poses:
+                tx, ty, tc = _torso_point(pose)
+                crop = pose.crop_box or (None, None, None, None)
+                dump.append(
+                    [frame_idx, _r(t_sec, 4), _r(tx, 4), _r(ty, 4), _r(tc, 4)]
+                    + [_r(c, 4) for c in crop]
+                    + [_r(value, 2), counter.state]
+                )
+            if on_progress is not None:
+                on_progress(n, info.n_frames)
+    finally:
+        pose_model.close()
     elapsed = t_last - t0
 
     rows: list[RepRow] = []
     for ev in events:
-        view, view_conf = classify_view([ratios.get(t) for t, _ in ev.window])
+        view, view_conf = classify_view(
+            [ratios.get(t) for t, _ in ev.window], pose_model.view_thresholds
+        )
         rows.append(build_rep_row(ev, rules, exercise, view, _r(view_conf)))
     if rows:
         dominant = Counter(r.view for r in rows).most_common(1)[0][0]
     else:
-        dominant = classify_view(list(ratios.values()))[0]
+        dominant = classify_view(list(ratios.values()), pose_model.view_thresholds)[0]
 
     session = build_session(
         session_id=session_id,
@@ -162,7 +156,7 @@ def analyze_video(
             "license": None,
         },
         exercise=exercise,
-        model=_model_meta(pose_model, settings),
+        model=model_meta,
         rules=rules,
         counter_mode=counter_mode,
         rows=rows,
