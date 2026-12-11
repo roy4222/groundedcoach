@@ -128,6 +128,7 @@ class AnalysisContext:
     fps: float | None = None  # 上傳＝影片 fps；即時＝收流 fps
     settings: Settings | None = None  # 要寫檔的觀察者用 settings.runs_dir
     source: Mapping | None = None  # session.source
+    pose_conf_min: float | None = None  # 姿勢後端的 conf_min（D2d 取景：後端沒給 in_frame 時用）
 
 
 def _module_exists(name: str) -> bool:

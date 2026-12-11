@@ -13,10 +13,21 @@ import sys
 from pathlib import Path
 
 from groundedcoach.config import REPO_ROOT
-from groundedcoach.schema import SESSION_EXTRA_FIELDS, SESSION_FIELDS
+from groundedcoach.schema import REP_ROW_FIELDS, SESSION_EXTRA_FIELDS, SESSION_FIELDS
 from tests.test_pipeline import make_synthetic_video
 
 GOLDEN = REPO_ROOT / "tests" / "fixtures" / "golden" / "fake_curl_session.json"
+
+
+def drop_new_rep_fields(session: dict) -> None:
+    """基準檔只有期中 18 欄；之後每一下在後面多了新欄（D2d：rule_checks 與頂層證據值）。
+
+    先確認新欄接在 18 欄後面、順序照 REP_ROW_FIELDS，再拿掉，比那 18 欄。
+    """
+    for rep in session["reps"]:
+        assert list(rep)[18 : len(REP_ROW_FIELDS)] == list(REP_ROW_FIELDS[18:])
+        for k in list(rep)[18:]:
+            del rep[k]
 
 
 def test_fake_curl_session_matches_golden(tmp_path: Path):
@@ -35,5 +46,6 @@ def test_fake_curl_session_matches_golden(tmp_path: Path):
     assert set(got) - set(SESSION_FIELDS) <= set(SESSION_EXTRA_FIELDS)
     for k in SESSION_EXTRA_FIELDS:
         got.pop(k, None)
+    drop_new_rep_fields(got)
     assert got == json.loads(GOLDEN.read_text(encoding="utf-8"))
     assert list(got) == list(json.loads(GOLDEN.read_text(encoding="utf-8")))  # key 順序也一樣

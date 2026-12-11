@@ -1,27 +1,22 @@
 """一下 → rep row（brief §5）；form_checks 觸發的 id 放進 flags。
 
 動作相關的每下特徵由外掛算（`exercises/<id>/features.py` 的 `rep_features`）；
-這裡留共用的部分：軀幹擺幅、信心、form_check 的觸發判斷、組 rep row。
+這裡留共用的部分：軀幹擺幅、信心、組 rep row。每條規則的判定在 counting/rule_checks.py
+（D2d）：rule_checks 每條一筆，status 是 flagged 的才進 flags。
 """
 
 from __future__ import annotations
 
 import csv
-import operator
-from collections.abc import Callable
+import json
 from pathlib import Path
 
+from groundedcoach.counting import rule_checks
+from groundedcoach.counting.rule_checks import OPS
 from groundedcoach.counting.rules import ExerciseRules
 from groundedcoach.counting.state_machine import RepEvent
 from groundedcoach.exercises import load_plugin
 from groundedcoach.schema import REP_ROW_FIELDS, RepRow
-
-OPS: dict[str, Callable[[float, float], bool]] = {
-    ">": operator.gt,
-    "<": operator.lt,
-    ">=": operator.ge,
-    "<=": operator.le,
-}
 
 
 def series(window: list[tuple[float, dict]], key: str) -> list[tuple[float, float]]:
@@ -104,14 +99,13 @@ def build_rep_row(
     """rep row 的期中數值欄：外掛 rep_features 有回同名的鍵就填，沒有就是 None。"""
     plugin = load_plugin(exercise, exercises_dir)
     feats = rep_features(ev, rules, exercise, exercises_dir=exercises_dir)
+    checks = rule_checks.evaluate_all(rules.form_checks, feats, view, ev.window, ev.side)
     flags: list[str] = []
-    if ev.reject_reason:
+    if ev.reject_reason:  # 退件原因照期中放在 flags 最前面；rule_checks 只有規則
         flags.append(ev.reject_reason)
-    for check in rules.form_checks:
-        if view not in check.get("required_view", []):
-            continue
-        if check_triggered(check, feats) and check["id"] not in flags:
-            flags.append(check["id"])
+    for rc in checks:
+        if rc.status == "flagged" and rc.rule_id not in flags:
+            flags.append(rc.rule_id)
     conf_min = float(rules.counter["conf_min"])
     sides = ("left", "right") if ev.side == "both" else (ev.side,)
     visible_joints = []
@@ -139,6 +133,8 @@ def build_rep_row(
         view_confidence=view_conf,
         visible_joints=visible_joints,
         flags=flags,
+        rule_checks=[rc.to_dict() for rc in checks],
+        evidence=rule_checks.evidence_values(rules.form_checks, checks, feats),
     )
 
 
@@ -149,17 +145,23 @@ def _r(v, nd: int = 3):
 def _cell(v) -> str:
     if v is None:
         return ""
-    if isinstance(v, list):
+    if isinstance(v, list) and not any(isinstance(x, dict | list) for x in v):
         return ";".join(str(x) for x in v)
+    if isinstance(v, dict | list):  # 物件型的欄：JSON
+        return json.dumps(v, ensure_ascii=False)
     return str(v)
 
 
 def rows_to_csv(rows: list[RepRow], path: Path) -> None:
+    """欄＝REP_ROW_FIELDS，後面接頂層證據值（各列出現過的名字，照第一次出現的順序）。"""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
+    dicts = [row.to_dict() for row in rows]
+    cols = list(REP_ROW_FIELDS) + list(
+        dict.fromkeys(k for d in dicts for k in d if k not in REP_ROW_FIELDS)
+    )
     with path.open("w", newline="", encoding="utf-8") as fh:
         wr = csv.writer(fh)
-        wr.writerow(REP_ROW_FIELDS)
-        for row in rows:
-            d = row.to_dict()
-            wr.writerow([_cell(d[k]) for k in REP_ROW_FIELDS])
+        wr.writerow(cols)
+        for d in dicts:
+            wr.writerow([_cell(d.get(k)) for k in cols])

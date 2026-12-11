@@ -100,6 +100,8 @@ def analyze_video(
     舊參數名（cli、flaw_run 用）。後端只用一次：一支影片一個（tracker 有狀態），用完就 close。
     observers／rep_gates：None ⇒ 預先登記且模組存在的那些；[] ⇒ 不掛。
     on_progress(done, total)：done＝已讀到第幾幀（含跳過的），total＝影片總幀數。
+    有暫時的提示（D2d 取景：分析到第 15 幀起、手機太近）時改呼叫
+    on_progress(done, total, note=<提示代碼>)，和 agents 的 progress(current, total, note) 同一個樣子。
     """
     video = Path(video)
     if backend is not None and pose_model is not None:
@@ -125,6 +127,7 @@ def analyze_video(
             fps=info.fps,
             settings=settings,
             source=source,
+            pose_conf_min=getattr(backend, "conf_min", None),
         )
         if observers is None:
             observers = _fp.load_registered(_fp.OBSERVER_REGISTRY, ctx)
@@ -140,12 +143,17 @@ def analyze_video(
             session_id=session_id,
             exercises_dir=settings.exercises_dir,
         )
+        noters = _progress_noters([*observers, *rep_gates])
         for frame_idx, t_sec, rgb in iter_frames(video, max_fps=max_fps):
             out = proc.push(rgb, frame_idx, t_sec)
             if dump_poses:
                 dump.append(_dump_row(out))
             if on_progress is not None:
-                on_progress(frame_idx + 1, info.n_frames)
+                note = _progress_note(noters)
+                if note is None:
+                    on_progress(frame_idx + 1, info.n_frames)
+                else:
+                    on_progress(frame_idx + 1, info.n_frames, note=note)
     finally:
         backend.close()
     res = proc.finish(source, info.duration_sec, user_id=user_id)
@@ -161,6 +169,21 @@ def analyze_video(
             wr.writerow(POSES_CSV_FIELDS)
             wr.writerows(["" if c is None else c for c in r] for r in dump)
     return replace(res, json_path=json_path, csv_path=csv_path, poses_csv=poses_csv)
+
+
+def _progress_noters(objs: Sequence) -> list:
+    """有 progress_note() 的觀察者／把關（同一個物件只算一次）。"""
+    out: list = []
+    for o in objs:
+        if callable(getattr(o, "progress_note", None)) and not any(o is x for x in out):
+            out.append(o)
+    return out
+
+
+def _progress_note(noters: Sequence) -> str | None:
+    """各觀察者暫時的提示代碼，用「;」接起來；都沒有 ⇒ None。"""
+    notes = [n for n in (o.progress_note() for o in noters) if n]
+    return ";".join(dict.fromkeys(notes)) if notes else None
 
 
 def _dump_row(out: FrameOutput) -> list:

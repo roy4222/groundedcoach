@@ -17,12 +17,12 @@ import pytest
 
 from groundedcoach.config import Settings, load_settings
 from groundedcoach.errors import GCError
-from groundedcoach.schema import FramePose
+from groundedcoach.schema import SESSION_EXTRA_FIELDS, FramePose
 from groundedcoach.vision import backends
 from groundedcoach.vision.backends import available_backends, make_backend
 from groundedcoach.vision.settings import PoseSettings, load_pose_settings
 from groundedcoach.vision.view import DEFAULT_VIEW_THRESHOLDS, ViewThresholds, classify_view
-from tests.test_golden_fake_curl import GOLDEN
+from tests.test_golden_fake_curl import GOLDEN, drop_new_rep_fields
 from tests.test_pipeline import make_synthetic_video
 
 POSE_ENV = (
@@ -216,6 +216,9 @@ def test_cli_fake_backend_matches_golden(tmp_path, synth13):
     assert r.returncode == 0, r.stderr
     got = json.loads(r.stdout)
     del got["session_id"], got["perf"]
+    for k in SESSION_EXTRA_FIELDS:  # 觀察者給的新鍵（D2d：framing、set_bounds）另外測
+        got.pop(k, None)
+    drop_new_rep_fields(got)  # 期中 18 欄和基準檔比；第 19 欄起另外測
     golden = json.loads(GOLDEN.read_text(encoding="utf-8"))
     assert got == golden
     assert list(got) == list(golden)  # key 順序也一樣

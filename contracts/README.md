@@ -41,7 +41,7 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 ## 規則
 
 - **不適用填 null，不省略 key**（期中 `src/groundedcoach/schema/__init__.py:1` 的慣例）。例外只有合約明寫「選填」的鍵：stage 的 `name.zh`、session 的 `perf.pose_ms_total`、`perf.count_ms_total`。
-- **物件不收多餘的鍵**（匯出檔帶 `additionalProperties: false`）。「名稱→值」的表除外：`metrics`、`set_metrics`。後端要多輸出一個鍵，先開「合約變更」。
+- **物件不收多餘的鍵**（匯出檔帶 `additionalProperties: false`）。「名稱→值」的表除外：`metrics`、`set_metrics`。每一下的數據列（`reps[]`）也例外：頂層可以多放規則條件用到的特徵值，名字＝特徵名、值只能是數字或 null（PM 12/11，ROY-687）。後端要多輸出一個鍵，先開「合約變更」。
 - **無影像**：所有字串超過 2000 字、含 `base64,`、或以 `/9j/`、`iVBOR` 開頭就擋（照期中 `counting/session.py:82-99`）。影像只存相對路徑參照。
 - **單位**：只用 `common.ts` 的 `Unit`（`deg`、`sec`、`deg_per_sec`、`pct`、`pct_of_first_rep`、`torso_len`、`count`、`ratio`）。沒有公尺、公分、毫米。不給總分。
 - **時間**：ISO 8601，要帶時區（`Z` 或 `+08:00`）。
@@ -57,7 +57,8 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 - `media`：物件一定在；`video_url`、`expires_at` 沒有時填 null。
 - `perf`：期中 3 欄不變，後面接 `pose_ms_total`、`count_ms_total`（骨架、計次兩站的毫秒數）。這兩欄是選填：可以不出現（期中只輸出前 3 欄），出現時是數字或 null。
 - `metrics_meta[]`：`label`、`description` 是英文，中文由前端照 `key` 對字串。`reps[].metrics` 和 `set_metrics` 裡的每個鍵都要在這裡有一筆。
-- `reps[].rule_checks[]`：`threshold` 是門檻，`value` 是這一下量到的值（注意：期中規則檔用 `value` 放門檻）。`status` 是 unobservable 才有 `reason`；是 flagged 才有 `triggered_by`。
+- `reps[].rule_checks[]`：`threshold` 是門檻，`value` 是這一下量到的值（注意：期中規則檔用 `value` 放門檻）。`status` 是 unobservable 才有 `reason`；是 flagged 才有 `triggered_by`。flagged 那筆的 `feature`、`op`、`threshold`、`value` 記觸發的那個條件（`or` 條件觸發時是 `or` 的特徵）；其他狀態記主要條件；unobservable 的 `value` 是 null。
+- `reps[]` 頂層的特徵值：看得到的規則（ok、flagged），每個條件用到的特徵都放一個同名欄位，值和 `rule_checks` 判定時用的一樣；看不到的規則不放。期中 18 欄已經有的（例 `trunk_swing_deg`）不重複放。
 
 **JobStatus、ProgressEvent**（`src/job.ts`）
 

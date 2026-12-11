@@ -63,7 +63,13 @@ def _session(rules, rows, path_or_url="bicep_curl/x.mp4"):
 def test_rep_row_fields(five_rows):
     for i, row in enumerate(five_rows, 1):
         d = row.to_dict()
-        assert tuple(d) == REP_ROW_FIELDS
+        n = len(REP_ROW_FIELDS)
+        assert tuple(d)[:n] == REP_ROW_FIELDS
+        # D2d：後面接看得到的規則的證據值（view 34：elbow_flare 看不到，不放）
+        assert tuple(d)[n:] == ("upper_arm_range_deg", "shoulder_shift_norm", "eccentric_sec")
+        assert [c["rule_id"] for c in d["rule_checks"]] == [
+            "upper_arm_swing", "trunk_swing", "elbow_flare", "eccentric_fast",
+        ]  # fmt: skip
         assert d["rep"] == i and d["counted"] is True and d["reject_reason"] is None
         assert d["min_knee"] is None and d["body_line_deg"] is None
         assert d["min_elbow"] <= 70 and d["max_elbow"] >= 150
@@ -86,7 +92,7 @@ def test_build_session_order_and_summary(curl_rules, five_rows, fixtures_dir):
     assert s["summary"]["reps_counted"] == 5 and s["summary"]["reps_rejected"] == 0
     assert s["rules_version"] == "0.1.0" and s["counter_mode"] == "hysteresis"
     assert s["unobservable"] == curl_rules.unobservable
-    assert all(tuple(r) == REP_ROW_FIELDS for r in s["reps"])
+    assert all(tuple(r)[: len(REP_ROW_FIELDS)] == REP_ROW_FIELDS for r in s["reps"])
 
 
 def test_build_session_defaults(curl_rules):
@@ -157,14 +163,19 @@ def test_read_session_missing(tmp_path):
 
 
 def test_rows_to_csv(tmp_path, five_rows):
-    """AC-18：header＝REP_ROW_FIELDS、5 列、list 用 ; 連接、counted 讀回 True。"""
+    """AC-18：header＝REP_ROW_FIELDS（後面接頂層證據值）、5 列、list 用 ; 連接、counted 讀回 True。"""
     p = tmp_path / "out" / "t.csv"
     rows_to_csv(five_rows, p)
     lines = p.read_text(encoding="utf-8").splitlines()
-    assert lines[0] == ",".join(REP_ROW_FIELDS)
+    header = lines[0].split(",")
+    n = len(REP_ROW_FIELDS)
+    assert header[:n] == list(REP_ROW_FIELDS)
+    assert header[n:] == ["upper_arm_range_deg", "shoulder_shift_norm", "eccentric_sec"]
     assert len(lines) == 6
     df = pd.read_csv(p)
-    assert list(df.columns) == list(REP_ROW_FIELDS)
+    assert list(df.columns) == header
+    rc = json.loads(df["rule_checks"][0])  # 物件型的欄寫成 JSON
+    assert [c["rule_id"] for c in rc][0] == "upper_arm_swing"
     assert df["counted"].tolist() == [True] * 5
     assert df["visible_joints"][0] == "right_shoulder;right_elbow;right_wrist;right_hip"
     flagged = five_rows[0]
