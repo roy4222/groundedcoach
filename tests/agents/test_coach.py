@@ -588,3 +588,37 @@ def test_caution_is_added_by_the_program_if_the_model_drops_it():
     data["sentences"][0]["text"] = f"Keep your body still. {caution}"
     apply_llm_output(d, data)
     assert d.to_fix[0].text.count(caution) == 1
+
+
+@pytest.mark.parametrize("bad", ["abc", "0", "-5"])
+def test_bad_llm_budget_setting_is_an_error_not_a_silent_fallback(
+    servers_dir, stations_dir, tmp_path, monkeypatch, bad
+):
+    """審查第 1 輪建議 7：GC_COACH_LLM_BUDGET_SEC 設錯要報設定錯誤，不能默默退成 llm_failed。"""
+    monkeypatch.setenv("GC_COACH_LLM_BUDGET_SEC", bad)
+    client = fake_client(tmp_path, rewrite_all())
+    ctx, records, _ = run_job(servers_dir, stations_dir, client)
+    (rec,) = records
+    assert rec.status == "failed"
+    assert "GC_COACH_LLM_BUDGET_SEC" in json.dumps(rec.error, ensure_ascii=False)
+    assert client.json_calls == []  # 設定錯就不叫語言模型
+    assert "meta" not in ctx.report
+
+
+def test_load_client_only_swallows_a_missing_key(monkeypatch):
+    """審查第 1 輪建議 7：沒金鑰才退回內建訊息；其他設定錯要報出來（agents/settings.py：不默默用預設）。"""
+    import groundedcoach.config as config
+    from groundedcoach.agents.coach import load_client
+    from groundedcoach.errors import MissingAPIKey
+
+    def missing_key():
+        raise MissingAPIKey("OPENROUTER_API_KEY not set")
+
+    def bad_setting():
+        raise GCError("GC_LLM_TIMEOUT_SEC 要是秒數，收到 'x'")
+
+    monkeypatch.setattr(config, "load_settings", missing_key)
+    assert load_client() is None
+    monkeypatch.setattr(config, "load_settings", bad_setting)
+    with pytest.raises(GCError, match="GC_LLM_TIMEOUT_SEC"):
+        load_client()

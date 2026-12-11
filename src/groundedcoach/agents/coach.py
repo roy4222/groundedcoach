@@ -42,7 +42,7 @@ from groundedcoach.agents.claims import (
     build_candidates,
     numbers_in,
 )
-from groundedcoach.errors import GCError
+from groundedcoach.errors import GCError, MissingAPIKey
 from groundedcoach.verifier.checks.c6_praise import PRAISE_WORDS
 
 if TYPE_CHECKING:
@@ -428,6 +428,7 @@ async def write_report(
             }
         )
     else:
+        budget = _llm_budget()  # 設定錯直接報錯（不算語言模型壞掉，不退回內建訊息）
         result.messages = llm_messages(system_text, draft)
         try:
             reply = await asyncio.wait_for(
@@ -439,7 +440,7 @@ async def write_report(
                     prompt_ref=prompt_ref,
                     lang=lang,
                 ),
-                timeout=_llm_budget(),
+                timeout=budget,
             )
             applied = apply_llm_output(draft, reply.data)
         except Exception as e:  # 語言模型壞掉（逾時、格式、輸出形狀不對）也要有報告；取消照樣往上丟
@@ -467,7 +468,10 @@ async def write_report(
 
 
 def load_client() -> LLMClient | None:
-    """GC_COACH_LLM=off 回 None（全部用內建訊息）；其他情況用 X16 的 client（金鑰由 .env 載入）。"""
+    """GC_COACH_LLM=off 回 None（全部用內建訊息）；其他情況用 X16 的 client（金鑰由 .env 載入）。
+
+    沒金鑰回 None；其他設定錯（GCError）照樣往上丟，不默默用預設（agents/settings.py）。
+    """
     mode = (os.environ.get("GC_COACH_LLM") or "on").strip().lower()
     if mode not in ("on", "off"):
         raise GCError(f"GC_COACH_LLM 只能是 on 或 off，收到 {mode!r}")
@@ -478,5 +482,5 @@ def load_client() -> LLMClient | None:
 
     try:
         return make_client(load_settings(), fake=False)
-    except GCError:  # 沒金鑰之類：報告照樣用內建訊息產生
+    except MissingAPIKey:  # 只有沒金鑰才退回內建訊息；其他設定錯照樣往上丟
         return None
