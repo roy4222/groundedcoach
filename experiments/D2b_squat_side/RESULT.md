@@ -134,12 +134,14 @@ with the same sides (left:5 right:2) and 1 rejected on each. Curl counts did not
 But MoveNet on barbelllogic also went from 11 to 7, so the proposed condition
 "no MoveNet squat count changes by more than 1" is not met.
 On coachmisch both backends went from 3 counted / 0 rejected to 2 counted / 1 rejected.
-There is no hand count for these clips (ROY-712), so the numbers cannot say whether 7 or 11 is right for barbelllogic,
+There is no reference count for these clips yet, so the numbers cannot say whether 7 or 11 is right for barbelllogic,
 or whether 3 or 2 is right for coachmisch.
 
-Next: hand-count barbelllogic (57 s) and coachmisch (14 s) before deciding on "deepest".
-If the hand count is close to 7, the old MoveNet count of 11 was too high.
+Next: compare with the reference counts from ROY-712 before deciding on "deepest".
+Those counts are an AI judgement (Claude looking at thumbnails, marked "AI判斷"), not a human count; the PM decided on 2026-12-11 that there is no human re-check.
+If the AI-judged count for barbelllogic is close to 7, the old MoveNet count of 11 was too high.
 If it is close to 11, "deepest" under-counts on this side view and needs more work (for example, locking the side for each rep).
+Reference counts (AI判斷): TBD until ROY-712 reports them.
 
 Synthetic evidence (`tests/counting/test_squat_side.py`; 17 keypoints, not a video):
 
@@ -163,4 +165,5 @@ Limits:
   The form checks of that rep (`min_knee` and others) use that side.
   If the side changes during the rep, the bottom frame can come from the other leg.
   Changing this also changes curl, so it is left for a separate ticket.
-- Without hand-counted ground truth (ROY-712), "closer to MoveNet" is not the same as "correct".
+- Until the AI-judged reference counts from ROY-712 are in, "closer to MoveNet" is not the same as "correct".
+  Even then, the reference is an AI judgement ("AI判斷"), not a human count.

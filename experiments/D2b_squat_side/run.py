@@ -14,8 +14,9 @@ Writes <out>/counts.csv and prints a markdown table. Sessions go to a temp dir (
 Videos and models are not in the repo: point GC_VIDEO_DIR / GC_MODEL_DIR at the data disk.
 The "mediapipe" backend is ROY-670 (D2b1, merged). Download its model first:
 scripts/fetch_pose_models.sh full (a missing model stops the run with one line, exit 2).
-Exit: 0 ok; 1 a curl row changed (must not happen); 2 missing videos, unknown backend or model
-error (one line, no traceback; the rows finished so far are still written to counts.csv).
+Exit: 0 ok; 1 a curl row changed (must not happen); 2 missing videos, unknown backend, model
+error or any other error during a run (one line, no traceback; the rows finished so far are
+still written to counts.csv).
 """
 
 from __future__ import annotations
@@ -210,7 +211,7 @@ def main(argv: list[str] | None = None) -> int:
                         flush=True,
                     )
                     rows.append(r)
-        except GCError as e:
+        except Exception as e:  # any error: still write the rows already done (a full run is slow)
             error = e
     a.out.mkdir(parents=True, exist_ok=True)
     with (a.out / "counts.csv").open("w", newline="", encoding="utf-8") as fh:
@@ -220,7 +221,7 @@ def main(argv: list[str] | None = None) -> int:
     print(table(rows))
     print(f"wrote {a.out / 'counts.csv'} ({len(rows)} row(s))")
     if error is not None:
-        print(f"GCError: {error}", file=sys.stderr)
+        print(f"{type(error).__name__}: {error}", file=sys.stderr)
         return 2
     curl_changed = [
         r
