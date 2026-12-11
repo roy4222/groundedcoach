@@ -1,0 +1,511 @@
+"""分析工作：JobStore（job 快照與報告落檔）、runner（fixture／orchestrator）、執行一個 job。
+
+檔案配置（都在 $GC_RUNS_DIR 底下）：
+  jobs/<job_id>.json            job 快照：{"status": 合約 JobStatus, "request": 上傳時的欄位}
+  jobs/<job_id>.events.jsonl    run log，一行一則進度事件（run_log.py）
+  reports/<session_id>.json     報告（工作結束時寫入，含 trace）
+  uploads/<job_id>/source<副檔名> 上傳的影片（routes/jobs.py 串流寫入）
+
+事件的欄位和總管（D1d）發的同一組，原樣落檔；只有 `seq` 由這裡重編：
+API 自己發的 upload 佔第 1 則，總管的事件接著編，最後一則是 done。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import json
+import os
+import re
+import secrets
+import sys
+import threading
+import traceback
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Protocol
+
+from groundedcoach.api.run_log import EventRejected, RunLog, check_event
+from groundedcoach.errors import GCError
+
+ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")  # job_id、session_id：拿來當檔名，不能有 / 或 .
+
+JOB_STATES = ("queued", "running", "done", "failed")
+# 總管事件的 state → 合約步驟的 state（合約沒有 timeout：轉成 failed＋error.code=timeout）
+_STAGE_STATE = {
+    "running": "running",
+    "done": "done",
+    "failed": "failed",
+    "timeout": "failed",
+    "skipped": "skipped",
+}
+INTERRUPTED = {"code": "interrupted", "message": "server restarted while the job was running"}
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _parse_iso(ts: str) -> datetime:
+    return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+
+
+def ms_between(start_iso: str, end_iso: str) -> int:
+    return max(0, round((_parse_iso(end_iso) - _parse_iso(start_iso)).total_seconds() * 1000))
+
+
+def valid_id(value: str) -> bool:
+    return bool(ID_RE.match(value or ""))
+
+
+def new_job_id() -> str:
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
+    return f"job_{stamp}_{secrets.token_hex(4)}"
+
+
+def session_id_for(job_id: str) -> str:
+    return "s_" + job_id.removeprefix("job_")
+
+
+def make_event(
+    job_id: str,
+    step_id: str,
+    step_name: str,
+    phase: str,
+    state: str,
+    *,
+    ms: int | None = None,
+    progress: dict | None = None,
+    error: dict | None = None,
+    **mcp_call: Any,
+) -> dict:
+    """一則事件（欄位同 D1d／合約 ProgressEvent）；seq 由 JobStore.on_event 填。"""
+    ev = {
+        "seq": None,
+        "ts": now_iso(),
+        "job_id": job_id,
+        "step_id": step_id,
+        "step_name": step_name,
+        "phase": phase,
+        "state": state,
+        "ms": ms,
+        "progress": progress,
+        "error": error,
+    }
+    ev.update(mcp_call)  # 只有 mcp_call：kind、name、ok
+    return ev
+
+
+@dataclass(frozen=True)
+class JobRequest:
+    """上傳時就定下來的欄位；交給 runner（D1d 的 JobContext 用同名欄位）。"""
+
+    job_id: str
+    session_id: str
+    user_id: str
+    exercise: str
+    lang: str
+    video_ref: str  # 相對 $GC_RUNS_DIR 的路徑
+    created_at: str
+    options: dict[str, Any] = field(default_factory=dict)  # consent_cloud、compare
+
+
+# ---- 事件 → 合約的步驟 ----
+
+
+def _started_at(event: dict) -> str | None:
+    """第一則就是 end（例：upload）時，開始時間＝ts 往前推 ms。"""
+    ts, ms = event.get("ts"), event.get("ms")
+    if event.get("phase") != "end" or not ts or not isinstance(ms, int | float):
+        return ts
+    t = _parse_iso(ts) - timedelta(milliseconds=ms)
+    return t.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _new_stage(event: dict) -> dict:
+    return {
+        "id": event["step_id"],
+        "name": {"en": event.get("step_name") or event["step_id"]},
+        "state": "pending",
+        "started_at": _started_at(event),
+        "ms": None,
+        "progress": None,
+        "mcp_tool": None,
+        "tool_calls": [],
+        "error": None,
+    }
+
+
+def apply_event(stages: list[dict], event: dict, *, stub: bool = False) -> None:
+    """把一則事件套進步驟清單（照第一次出現的順序排）。done 不是步驟，不進清單。"""
+    step_id = event.get("step_id")
+    if not step_id or step_id == "done":
+        return
+    stage = next((s for s in stages if s["id"] == step_id), None)
+    if stage is None:
+        stage = _new_stage(event)
+        stages.append(stage)
+    phase = event.get("phase")
+    if phase == "start":
+        stage["state"] = "running"
+        stage["started_at"] = event.get("ts") or stage["started_at"]
+    elif phase == "progress":
+        stage["progress"] = event.get("progress")
+        if stage["state"] == "pending":
+            stage["state"] = "running"
+    elif phase == "mcp_call":
+        call = {
+            "kind": event.get("kind"),
+            "name": event.get("name"),
+            "ms": event.get("ms"),
+            "ok": bool(event.get("ok")),
+            "stub": stub,
+        }
+        stage["tool_calls"].append(call)
+        if stage["mcp_tool"] is None and call["kind"] == "tool":
+            stage["mcp_tool"] = call["name"]
+    elif phase == "end":
+        raw = event.get("state")
+        stage["state"] = _STAGE_STATE.get(raw, "failed")
+        stage["ms"] = event.get("ms")
+        if event.get("progress") is not None:
+            stage["progress"] = event["progress"]
+        error = event.get("error")
+        if raw == "timeout":
+            msg = (error or {}).get("message") or "station timed out"
+            error = {"code": "timeout", "message": msg}
+        stage["error"] = error
+
+
+# ---- JobStore ----
+
+
+class JobStore:
+    """一個 job 一個 JSON 檔；事件落 run log 並更新快照。所有寫入在同一把鎖底下。"""
+
+    def __init__(self, runs_dir: Path):
+        self.runs_dir = Path(runs_dir)
+        self.jobs_dir = self.runs_dir / "jobs"
+        self.reports_dir = self.runs_dir / "reports"
+        self.sessions_dir = self.runs_dir / "sessions"
+        self.run_log = RunLog(self.runs_dir)
+        self._lock = threading.RLock()
+        self._seq: dict[str, int] = {}
+
+    # -- 路徑 --
+    def _job_path(self, job_id: str) -> Path:
+        return self.jobs_dir / f"{job_id}.json"
+
+    def upload_dir(self, job_id: str) -> Path:
+        return self.runs_dir / "uploads" / job_id
+
+    # -- 讀寫 --
+    def _load(self, job_id: str) -> dict | None:
+        if not valid_id(job_id):
+            return None
+        p = self._job_path(job_id)
+        if not p.is_file():
+            return None
+        return json.loads(p.read_text(encoding="utf-8"))
+
+    def _save(self, job_id: str, data: dict) -> None:
+        _write_json(self._job_path(job_id), data)
+
+    # -- 介面：create、on_event、finish、get --
+    def create(self, req: JobRequest) -> dict:
+        status = {
+            "job_id": req.job_id,
+            "state": "queued",
+            "created_at": req.created_at,
+            "total_ms": None,
+            "session_id": None,
+            "error": None,
+            "stages": [],
+        }
+        with self._lock:
+            if self._job_path(req.job_id).exists():
+                raise GCError(f"job already exists: {req.job_id}")
+            self._save(req.job_id, {"status": status, "request": asdict(req)})
+        return copy.deepcopy(status)
+
+    def on_event(self, job_id: str, event: dict, *, stub: bool = False) -> dict | None:
+        """落一則事件並更新快照；回落檔的那則（帶影像被拒時回 None，不中斷流程）。"""
+        try:
+            check_event(event)
+        except EventRejected as e:
+            print(f"[api] event rejected for {job_id}: {e}", file=sys.stderr)
+            return None
+        with self._lock:
+            data = self._load(job_id)
+            if data is None:
+                raise GCError(f"job not found: {job_id}")
+            seq = self._seq.get(job_id)
+            if seq is None:
+                seq = self.run_log.last_seq(job_id)
+            seq += 1
+            ev = {"seq": seq, **{k: v for k, v in event.items() if k != "seq"}}
+            ev.setdefault("job_id", job_id)
+            self.run_log.append(job_id, ev)
+            self._seq[job_id] = seq
+            status = data["status"]
+            if ev.get("step_id") != "done":
+                apply_event(status["stages"], ev, stub=stub)
+                if status["state"] == "queued" and ev.get("step_id") != "upload":
+                    status["state"] = "running"
+                self._save(job_id, data)
+        return ev
+
+    def finish(
+        self,
+        job_id: str,
+        state: str,
+        *,
+        report: dict | None = None,
+        error: dict | None = None,
+    ) -> dict:
+        """收尾：寫報告（含 trace）→ 寫快照 → 發 done 事件。回最後的 JobStatus。"""
+        if state not in ("done", "failed"):
+            raise GCError(f"finish state must be done or failed, got {state!r}")
+        with self._lock:
+            data = self._load(job_id)
+            if data is None:
+                raise GCError(f"job not found: {job_id}")
+            status, req = data["status"], data["request"]
+            end_ts = now_iso()
+            total_ms = ms_between(status["created_at"], end_ts)
+            if state == "failed":
+                for st in status["stages"]:
+                    if st["state"] in ("pending", "running"):
+                        st["state"] = "failed"
+                        st["error"] = error
+            status.update(state=state, total_ms=total_ms, error=error)
+            if state == "done" and report is not None:
+                sid = req["session_id"]
+                out = dict(report)
+                out["session_id"] = sid
+                out["trace"] = {
+                    "job_id": job_id,
+                    "total_ms": total_ms,
+                    "stages": copy.deepcopy(status["stages"]),
+                }
+                _write_json(self.reports_dir / f"{sid}.json", out)
+                status["session_id"] = sid
+            self._save(job_id, data)
+            done = make_event(job_id, "done", "Done", "end", state, ms=total_ms, error=error)
+            done["ts"] = end_ts
+            self.on_event(job_id, done)
+            return copy.deepcopy(status)
+
+    def get(self, job_id: str) -> dict | None:
+        """合約的 JobStatus；id 不合法或不存在回 None（不合法時完全不碰檔案）。"""
+        data = self._load(job_id)
+        return None if data is None else data["status"]
+
+    def get_request(self, job_id: str) -> JobRequest | None:
+        data = self._load(job_id)
+        return None if data is None else JobRequest(**data["request"])
+
+    def events(self, job_id: str, after: int = 0) -> list[dict] | None:
+        if self._load(job_id) is None:
+            return None
+        return self.run_log.read(job_id, after)
+
+    def report(self, session_id: str) -> dict | None:
+        return _read_json(self.reports_dir, session_id)
+
+    def session(self, session_id: str) -> dict | None:
+        return _read_json(self.sessions_dir, session_id)
+
+    def recover_interrupted(self) -> list[str]:
+        """啟動時呼叫：上次程序結束時還在 queued／running 的 job 一律標 failed（interrupted）。
+
+        重啟不自動重跑；要重送由前端或 D7a3 決定。
+        """
+        if not self.jobs_dir.is_dir():
+            return []
+        fixed = []
+        for p in sorted(self.jobs_dir.glob("*.json")):
+            job_id = p.stem
+            data = self._load(job_id)
+            if data and data["status"]["state"] in ("queued", "running"):
+                self.finish(job_id, "failed", error=dict(INTERRUPTED))
+                fixed.append(job_id)
+        return fixed
+
+
+def _write_json(path: Path, obj: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _read_json(folder: Path, name: str) -> dict | None:
+    if not valid_id(name):
+        return None
+    p = folder / f"{name}.json"
+    if not p.is_file():
+        return None
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+# ---- runner ----
+
+
+class Runner(Protocol):
+    kind: str
+
+    async def run_job(self, job: JobRequest, store: JobStore) -> dict | None:
+        """跑完回報告（合約 Report，trace 由 JobStore.finish 補）；失敗丟例外。"""
+        ...
+
+
+def _load_fixture(contracts_dir: Path, rel: str) -> dict:
+    p = Path(contracts_dir) / "fixtures" / rel
+    if not p.is_file():
+        raise GCError(
+            f"contract fixture not found: {p}（設 GC_CONTRACTS_DIR 或改用 GC_API_RUNNER）"
+        )
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+class FixtureRunner:
+    """不跑真的分析：照段號表的順序發一輪假事件，回合約的範例報告（工具呼叫都標 stub）。
+
+    D1f 把預設改成 orchestrator 之後，這個 runner 留給前端開發與測試用。
+    """
+
+    kind = "fixture"
+    REPORT_FIXTURE = "report/all_verified.json"
+    SESSION_FIXTURE = "session/bicep_curl.json"
+    # (step_id, 顯示名稱)：段號表裡讀標準（10）排在骨架（30）之前
+    STAGES = (
+        ("standards", "Read standards"),
+        ("pose", "Pose"),
+        ("count", "Count reps"),
+        ("judge", "Ask decision model"),
+        ("coach", "Write report"),
+        ("verify", "Verify"),
+        ("persist", "Save"),
+    )
+
+    def __init__(self, contracts_dir: Path, delay_ms: int = 0):
+        self.contracts_dir = Path(contracts_dir)
+        self.delay = max(0, delay_ms) / 1000
+        # 啟動時就讀一次：範例檔不在就拒絕啟動，不要等到第一個 job 才失敗
+        self._report = _load_fixture(self.contracts_dir, self.REPORT_FIXTURE)
+        self._session = _load_fixture(self.contracts_dir, self.SESSION_FIXTURE)
+
+    async def _emit(self, store: JobStore, ev: dict) -> None:
+        store.on_event(ev["job_id"], ev, stub=True)
+        await asyncio.sleep(self.delay)
+
+    async def run_job(self, job: JobRequest, store: JobStore) -> dict:
+        n_reps = len(self._report.get("reps") or []) or 1
+        for step_id, name in self.STAGES:
+            t0 = asyncio.get_running_loop().time()
+            await self._emit(store, make_event(job.job_id, step_id, name, "start", "running"))
+            calls = n_reps if step_id == "judge" else 1
+            for i in range(1, calls + 1):
+                c0 = asyncio.get_running_loop().time()
+                await asyncio.sleep(0)
+                c_ms = round((asyncio.get_running_loop().time() - c0) * 1000)
+                await self._emit(
+                    store,
+                    make_event(
+                        job.job_id, step_id, name, "mcp_call", "done",
+                        ms=c_ms, kind="tool", name=f"fixture_{step_id}", ok=True,
+                    ),
+                )  # fmt: skip
+                if step_id == "judge":
+                    progress = {"current": i, "total": n_reps}
+                    await self._emit(
+                        store,
+                        make_event(
+                            job.job_id, step_id, name, "progress", "running", progress=progress
+                        ),
+                    )
+            ms = round((asyncio.get_running_loop().time() - t0) * 1000)
+            await self._emit(store, make_event(job.job_id, step_id, name, "end", "done", ms=ms))
+        ids = {"session_id": job.session_id, "user_id": job.user_id, "exercise": job.exercise}
+        session = {**copy.deepcopy(self._session), **ids}
+        _write_json(store.sessions_dir / f"{job.session_id}.json", session)
+        return {**copy.deepcopy(self._report), **ids}
+
+
+class OrchestratorRunner:
+    """接 D1d 的流程總管：run_stations(ctx, mode=…, on_event=…)，跑完回 ctx.report。
+
+    run_stations、make_context 可注入（測試用假的總管）；預設在第一次跑時才 import
+    groundedcoach.agents，所以沒有總管時 fixture 模式照常啟動。
+    """
+
+    kind = "orchestrator"
+
+    def __init__(self, mode: str = "parallel", *, run_stations=None, make_context=None):
+        self.mode = mode
+        self._run_stations = run_stations
+        self._make_context = make_context
+
+    def _resolve(self):
+        run_stations, make_context = self._run_stations, self._make_context
+        if run_stations is None:
+            from groundedcoach.agents.orchestrator import run_stations
+        if make_context is None:
+            make_context = _default_context
+        return run_stations, make_context
+
+    async def run_job(self, job: JobRequest, store: JobStore) -> dict | None:
+        run_stations, make_context = self._resolve()
+        ctx = make_context(job)
+
+        def on_event(ev: dict) -> None:
+            store.on_event(job.job_id, ev)
+
+        await run_stations(ctx, mode=self.mode, on_event=on_event)
+        return getattr(ctx, "report", None)
+
+
+def _default_context(job: JobRequest):
+    from groundedcoach.agents.base import JobContext
+
+    return JobContext(
+        job_id=job.job_id,
+        user_id=job.user_id,
+        session_id=job.session_id,
+        exercise=job.exercise,
+        lang=job.lang,
+        video_ref=job.video_ref,
+        options=dict(job.options),
+    )
+
+
+def make_runner(settings) -> Runner:
+    if settings.runner == "fixture":
+        return FixtureRunner(settings.contracts_dir, settings.fixture_delay_ms)
+    return OrchestratorRunner(settings.orch_mode)
+
+
+def error_from_exc(exc: BaseException) -> dict:
+    """StationError(code, message) 這類帶 code 的例外照它的；其他一律 internal＋一行原因。"""
+    code = getattr(exc, "code", None)
+    message = getattr(exc, "message", None) or str(exc) or type(exc).__name__
+    message = message.strip().splitlines()[0][:300] if message.strip() else type(exc).__name__
+    return {"code": code if isinstance(code, str) and code else "internal", "message": message}
+
+
+async def execute(job: JobRequest, store: JobStore, runner: Runner) -> dict:
+    """跑一個 job 到結束；不讓例外漏出去（程序被停時標 interrupted 再往上丟）。"""
+    try:
+        report = await runner.run_job(job, store)
+    except asyncio.CancelledError:
+        store.finish(job.job_id, "failed", error=dict(INTERRUPTED))
+        raise
+    except Exception as e:
+        traceback.print_exc(file=sys.stderr)
+        return store.finish(job.job_id, "failed", error=error_from_exc(e))
+    if report is None:
+        err = {"code": "no_report", "message": "pipeline finished without a report"}
+        return store.finish(job.job_id, "failed", error=err)
+    return store.finish(job.job_id, "done", report=report)

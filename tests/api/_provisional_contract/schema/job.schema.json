@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "Error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {"code": {"type": "string"}, "message": {"type": "string"}}
+    },
+    "Progress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["current", "total"],
+      "properties": {"current": {"type": "integer", "minimum": 0}, "total": {"type": "integer", "minimum": 0}}
+    },
+    "ToolCall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name", "ms", "ok", "stub"],
+      "properties": {
+        "kind": {"enum": ["tool", "resource", "prompt"]},
+        "name": {"type": "string"},
+        "ms": {"type": ["number", "null"]},
+        "ok": {"type": "boolean"},
+        "stub": {"type": "boolean"}
+      }
+    },
+    "Stage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "state", "started_at", "ms", "progress", "mcp_tool", "tool_calls", "error"],
+      "properties": {
+        "id": {"type": "string"},
+        "name": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["en"],
+          "properties": {"en": {"type": "string"}, "zh": {"type": "string"}}
+        },
+        "state": {"enum": ["pending", "running", "done", "failed", "skipped"]},
+        "started_at": {"type": ["string", "null"]},
+        "ms": {"type": ["number", "null"]},
+        "progress": {"anyOf": [{"$ref": "#/$defs/Progress"}, {"type": "null"}]},
+        "mcp_tool": {"type": ["string", "null"]},
+        "tool_calls": {"type": "array", "items": {"$ref": "#/$defs/ToolCall"}},
+        "error": {"anyOf": [{"$ref": "#/$defs/Error"}, {"type": "null"}]}
+      }
+    },
+    "JobStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["job_id", "state", "created_at", "total_ms", "session_id", "error", "stages"],
+      "properties": {
+        "job_id": {"type": "string"},
+        "state": {"enum": ["queued", "running", "done", "failed"]},
+        "created_at": {"type": "string"},
+        "total_ms": {"type": ["number", "null"]},
+        "session_id": {"type": ["string", "null"]},
+        "error": {"anyOf": [{"$ref": "#/$defs/Error"}, {"type": "null"}]},
+        "stages": {"type": "array", "items": {"$ref": "#/$defs/Stage"}}
+      }
+    },
+    "ProgressEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["seq", "ts", "job_id", "step_id", "step_name", "phase", "state", "ms", "progress", "error"],
+      "properties": {
+        "seq": {"type": "integer", "minimum": 1},
+        "ts": {"type": "string"},
+        "job_id": {"type": "string"},
+        "step_id": {"type": "string"},
+        "step_name": {"type": "string"},
+        "phase": {"enum": ["start", "progress", "end", "mcp_call"]},
+        "state": {"enum": ["running", "done", "failed", "timeout", "skipped"]},
+        "ms": {"type": ["number", "null"]},
+        "progress": {"anyOf": [{"$ref": "#/$defs/Progress"}, {"type": "null"}]},
+        "error": {"anyOf": [{"$ref": "#/$defs/Error"}, {"type": "null"}]},
+        "kind": {"enum": ["tool", "resource", "prompt"]},
+        "name": {"type": "string"},
+        "ok": {"type": "boolean"}
+      },
+      "if": {"properties": {"phase": {"const": "mcp_call"}}},
+      "then": {"required": ["kind", "name", "ok"]},
+      "else": {"not": {"anyOf": [{"required": ["kind"]}, {"required": ["name"]}, {"required": ["ok"]}]}}
+    }
+  }
+}
