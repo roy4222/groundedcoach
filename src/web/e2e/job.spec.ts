@@ -168,9 +168,10 @@ test('範例檔：列數與毫秒等於 job 回應；點開看得到每次 MCP �
   // 全部完成：九列都有完成標記、毫秒等於範例檔（轉頁前那一刻的畫面），然後轉到分析畫面
   serve.phase = done
   await expect.poll(() => urls).toContain(`/report/${done.session_id}`)
-  const { allDone } = await trace()
+  const { allDone, markers } = await trace()
   expect(allDone?.ms).toEqual(done.stages.map((s) => msText(s.ms)))
   expect(allDone?.total).toContain(msText(done.total_ms))
+  console.log(`[範例檔] done.json ${done.stages.length} 列，畫面毫秒：${allDone?.ms.join('、')}；完成標記：${markers.join('→')}`)
 })
 
 test('範例檔（中文）：步驟名照回應的 name.zh，沒有 zh 的顯示英文名', async ({ page }) => {
@@ -212,8 +213,10 @@ test('mock：每完成一步多一個完成標記，全程沒有錯誤，完成�
   expect(error, '正常情境不能出現錯誤').toBe(false)
   expect(markers.at(-1)).toBe(done.stages.length)
   expect(markers, '完成標記只增不減').toEqual([...markers].sort((a, b) => a - b))
-  expect(new Set(markers).size, '一步一步變多，不是一次全亮').toBeGreaterThanOrEqual(5)
+  // mock 約 10 秒跑完九步、每秒輪詢一次：照它的時間表至少看得到 4 種完成數（例：2→5→6→9）
+  expect(new Set(markers).size, '一步一步變多，不是一次全亮').toBeGreaterThanOrEqual(4)
   expect(progress.some((p) => /^\d+ of 6$/.test(p)), `決策模型的進度：${progress.join('、')}`).toBe(true)
+  console.log(`[mock] 完成標記：${markers.join('→')}；決策模型進度：${progress.join('、')}；出現錯誤：${error}`)
 })
 
 test('mock failed 情境：顯示哪一步失敗、原因、重試鈕；按重試回上傳頁', async ({ page }, testInfo) => {
@@ -241,9 +244,12 @@ test('mock unreachable 情境：10 秒內顯示連線錯誤，不會無限轉圈
   const started = Date.now()
   await page.goto(`/job/${jobId}`)
   await expect(page.getByTestId('job-error')).toContainText("Can't reach the server", { timeout: 10_000 })
-  expect(Date.now() - started).toBeLessThan(10_000)
+  const elapsed = Date.now() - started
+  expect(elapsed).toBeLessThan(10_000)
   await expect(page.getByTestId('connecting')).toBeHidden()
   await expect(page.locator('.animate-spin')).toHaveCount(0)
+  const shown = (await page.getByTestId('job-error').innerText()).replace(/\s+/g, ' ')
+  console.log(`[unreachable] 開頁後 ${elapsed} ms 顯示：${shown}；轉圈圖示：0`)
   await page.screenshot({ path: testInfo.outputPath('job-unreachable.png'), fullPage: true })
 
   // 後端回來了：按重新連線，錯誤消失、步驟清單出現

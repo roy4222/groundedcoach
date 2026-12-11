@@ -1,3 +1,5 @@
+import { statSync } from 'node:fs'
+import { basename } from 'node:path'
 import { expect, test, type Page, type Request } from '@playwright/test'
 import { BIG_BYTES, ensureAssets, type Assets } from './assets/make.ts'
 
@@ -37,9 +39,11 @@ const submit = (page: Page) => page.getByRole('button', { name: /^(Upload and an
 const consent = (page: Page) => page.getByRole('checkbox')
 const problems = (page: Page) => page.getByTestId('problems')
 
-/** 守門擋下後：再等一下，確定沒有晚到的上傳請求。 */
-async function expectNoUpload(page: Page, posts: Request[]) {
+/** 守門擋下後：再等一下，確定沒有晚到的上傳請求；把檔案、畫面上的原因、POST 次數印出來（證據）。 */
+async function expectNoUpload(page: Page, posts: Request[], file: string) {
   await page.waitForTimeout(800)
+  const reasons = await problems(page).locator('li').allTextContents()
+  console.log(`[守門] ${basename(file)}（${statSync(file).size} bytes）→ 畫面：${reasons.join(' / ')}；POST /api/jobs 次數：${posts.length}`)
   expect(posts, '被擋下時不能發出 POST /api/jobs').toHaveLength(0)
 }
 
@@ -90,7 +94,7 @@ test('守門 1：超過大小上限（96 MB 的真檔）→ 顯示原因，沒�
   await consent(page).check()
   await submit(page)
   await expect(problems(page)).toContainText(`File too large: ${BIG_BYTES / 1_000_000} MB. The limit is 95 MB.`)
-  await expectNoUpload(page, posts)
+  await expectNoUpload(page, posts, assets.big)
 })
 
 test('守門 2：超過長度上限（65 秒）→ 顯示原因，沒有發出上傳請求', async ({ page }) => {
@@ -100,7 +104,7 @@ test('守門 2：超過長度上限（65 秒）→ 顯示原因，沒有發出�
   await consent(page).check()
   await submit(page)
   await expect(problems(page)).toContainText(/Video too long: 65(\.\d)? s\. The limit is 60 s\./)
-  await expectNoUpload(page, posts)
+  await expectNoUpload(page, posts, assets.long)
 })
 
 test('守門 3：沒勾同意 → 顯示原因，沒有發出上傳請求；勾了就送出', async ({ page }) => {
@@ -110,7 +114,7 @@ test('守門 3：沒勾同意 → 顯示原因，沒有發出上傳請求；勾�
   await expect(page.getByTestId('picked')).toContainText(' s')
   await submit(page)
   await expect(problems(page)).toContainText('Please read the notice above and tick the box to agree.')
-  await expectNoUpload(page, posts)
+  await expectNoUpload(page, posts, assets.ok)
 
   // 對照：同一支影片勾了同意就會送出
   await consent(page).check()
@@ -118,6 +122,7 @@ test('守門 3：沒勾同意 → 顯示原因，沒有發出上傳請求；勾�
   await submit(page)
   await expect(page).toHaveURL(/\/job\/mock-[0-9a-z]+$/)
   expect(posts).toHaveLength(1)
+  console.log(`[對照] 勾了同意 → POST /api/jobs 次數：${posts.length}，轉到 ${new URL(page.url()).pathname}`)
 })
 
 test('後端回 413：顯示「檔案太大」與上限值', async ({ page }) => {
