@@ -182,9 +182,14 @@ def test_fake_reasons():
 def test_sessions_without_system1_are_counted_not_split(tmp_path):
     write_session(tmp_path / "raw", SID, system1=TEXT)
     write_session(tmp_path / "raw", "demo-nocompare", report="report/all_verified.json")
-    run(tmp_path, None)
+    # 80 站（System 1 對照）失敗：text 是 null、error 一行；不切句，另外數
+    failed = load_json("report/with_system1.json")
+    failed["system1"] |= {"text": None, "error": "system1 call timed out after 60s"}
+    write_session(tmp_path / "raw", "demo-s1-failed", report=failed)
+    _, res_md = run(tmp_path, None)
     r = results(tmp_path)
-    assert r["no_system1"] == 1 and r["table1"]["n_sentences"] == 4
+    assert r["no_system1"] == 2 and r["system1_errors"] == 1 and r["table1"]["n_sentences"] == 4
+    assert "(of which System 1 failed: 1)" in res_md.read_text("utf-8")
 
 
 def test_label_files_for_annotators(tmp_path):
@@ -423,3 +428,37 @@ def test_meta_command_hides_hosts_and_paths():
     )  # fmt: skip
     assert got == ["run.py", "--api", "<api>", "--api=<api>", "--video-dir=clips",
                    "--samples", "boss.csv", "--machine", "Mac mini M4", "--lang", "en"]  # fmt: skip
+
+
+def test_real_system1_station_output_feeds_x11b(tmp_path):
+    """80 站（ROY-666，已合併）真的產生的 system1 區塊，X11b 讀得到、切得出句子；
+    FakeClient 的 model 是 "fake" ⇒ 這一場被認成假資料，不加 --allow-fake 就不算。"""
+    import asyncio
+    import importlib
+
+    from groundedcoach.config import load_settings
+    from groundedcoach.llm.call_log import CallLogger
+    from groundedcoach.llm.client import FakeClient
+
+    station = importlib.import_module("groundedcoach.agents.stations.80_system1_compare").station
+    logger = CallLogger(tmp_path / "llm_calls.jsonl")
+    client = FakeClient(TEXT, settings=load_settings(), logger=logger)
+    station.client_factory = lambda: client
+    try:
+        block = asyncio.run(station._ask(load_json("session/bicep_curl.json"), "en"))
+    finally:
+        del station.client_factory  # 回到類別上的正式設定
+    assert block["text"] == TEXT and block["model"] == "fake" and block["error"] is None
+    rep = load_json("report/with_system1.json")
+    rep["system1"] = block
+    write_session(tmp_path / "raw", SID, report=rep)
+    rc, _ = run(tmp_path, None)
+    r = results(tmp_path)
+    assert rc == 0 and r["excluded_fake"] == [f"{SID}: system1 model fake"]
+    assert r["table1"]["n_sentences"] == 0
+    run(tmp_path, None, "--allow-fake")
+    assert results(tmp_path)["table1"]["n_sentences"] == 4
+    rows = list(
+        csv.DictReader((tmp_path / "raw" / RUN_ID / "sentences.csv").open(encoding="utf-8"))
+    )
+    assert [r["sentence"] for r in rows] == list(SENTS.values())

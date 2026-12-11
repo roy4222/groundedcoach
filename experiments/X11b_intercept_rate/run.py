@@ -88,6 +88,12 @@ COUNTED_TYPES = ("form", "tempo")
 # ---- 句子與裁定 -------------------------------------------------------------------------------
 
 
+def system1_error(report: dict) -> bool:
+    """System 1 有跑但失敗（逾時、模型出錯、原文超過上限沒存）：80 站寫 system1.error、text 是 null。"""
+    s1 = report.get("system1")
+    return isinstance(s1, dict) and bool(s1.get("error"))
+
+
 def system1_text(report: dict) -> str | None:
     s1 = report.get("system1")
     if not isinstance(s1, dict) or s1.get("error") or not isinstance(s1.get("text"), str):
@@ -399,7 +405,8 @@ def render(res: dict[str, Any]) -> str:
     out += [
         f"Run `{meta.get('run_id', 'TBD')}` · commit at collection `{meta.get('commit', 'TBD')}` · "
         f"tables computed at `{res['commit']}` · sessions: {sources} · "
-        f"sessions without System 1 text: {res['no_system1']}.",
+        f"sessions without System 1 text: {res['no_system1']} "
+        f"(of which System 1 failed: {res.get('system1_errors', 0)}).",
         "",
         f"System 1 sentences: **{t1['n_sentences']}** (target ≥ {TARGET_SENTENCES}"
         + ("" if t1["n_sentences"] >= TARGET_SENTENCES else "; below target, reported as is")
@@ -763,6 +770,7 @@ def compute(run_dir: Path, labels_path: Path, *, allow_fake: bool, exercises_dir
         "excluded_fake": [] if allow_fake else fake,
         "sessions_by_category": dict(Counter(r.sample.category for r in public)),
         "no_system1": sum(system1_text(r.report) is None for r in public),
+        "system1_errors": sum(system1_error(r.report) for r in public),
         "types": dict(sorted(types.items())),
         "blocked_by_type": dict(Counter(s["type"] for s in sents if s["blocked"])),
         "table1": t1,
