@@ -1,0 +1,19 @@
+{
+  "user_id": "demo_novice",
+  "exercise": "bicep_curl",
+  "level": "beginner",
+  "max_to_fix": 2,
+  "tone": "plain",
+  "report_min_severity": "medium",
+  "escalate_joints": [],
+  "cautions": [
+    {
+      "text": "先用輕重量練熟動作，再加重。",
+      "basis": "level:beginner"
+    }
+  ],
+  "rest_multiplier": 1.2,
+  "fallback": false,
+  "value_status": "proposed",
+  "upper_arm_swing_deg": 45
+}

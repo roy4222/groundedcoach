@@ -1,0 +1,421 @@
+{
+  "user_id": "demo_advanced",
+  "sessions": [
+    {
+      "session_id": "demo-advanced-20261210-3",
+      "created_at": "2026-12-10T07:11:00+08:00",
+      "workout_date": "2026-12-10",
+      "exercise": "bicep_curl",
+      "set_index": 3,
+      "reps_counted": 10,
+      "top_errors": [
+        "eccentric_fast"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261210-2",
+      "created_at": "2026-12-10T07:08:00+08:00",
+      "workout_date": "2026-12-10",
+      "exercise": "bicep_curl",
+      "set_index": 2,
+      "reps_counted": 12,
+      "top_errors": [],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261210-1",
+      "created_at": "2026-12-10T07:05:00+08:00",
+      "workout_date": "2026-12-10",
+      "exercise": "bicep_curl",
+      "set_index": 1,
+      "reps_counted": 12,
+      "top_errors": [],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261208-3",
+      "created_at": "2026-12-08T07:11:00+08:00",
+      "workout_date": "2026-12-08",
+      "exercise": "bicep_curl",
+      "set_index": 3,
+      "reps_counted": 10,
+      "top_errors": [
+        "eccentric_fast"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261208-2",
+      "created_at": "2026-12-08T07:08:00+08:00",
+      "workout_date": "2026-12-08",
+      "exercise": "bicep_curl",
+      "set_index": 2,
+      "reps_counted": 12,
+      "top_errors": [],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261208-1",
+      "created_at": "2026-12-08T07:05:00+08:00",
+      "workout_date": "2026-12-08",
+      "exercise": "bicep_curl",
+      "set_index": 1,
+      "reps_counted": 12,
+      "top_errors": [],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261205-3",
+      "created_at": "2026-12-05T07:11:00+08:00",
+      "workout_date": "2026-12-05",
+      "exercise": "bicep_curl",
+      "set_index": 3,
+      "reps_counted": 10,
+      "top_errors": [
+        "eccentric_fast"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261205-2",
+      "created_at": "2026-12-05T07:08:00+08:00",
+      "workout_date": "2026-12-05",
+      "exercise": "bicep_curl",
+      "set_index": 2,
+      "reps_counted": 12,
+      "top_errors": [],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261205-1",
+      "created_at": "2026-12-05T07:05:00+08:00",
+      "workout_date": "2026-12-05",
+      "exercise": "bicep_curl",
+      "set_index": 1,
+      "reps_counted": 12,
+      "top_errors": [],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261203-3",
+      "created_at": "2026-12-03T07:11:00+08:00",
+      "workout_date": "2026-12-03",
+      "exercise": "bicep_curl",
+      "set_index": 3,
+      "reps_counted": 10,
+      "top_errors": [
+        "eccentric_fast"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261203-2",
+      "created_at": "2026-12-03T07:08:00+08:00",
+      "workout_date": "2026-12-03",
+      "exercise": "bicep_curl",
+      "set_index": 2,
+      "reps_counted": 12,
+      "top_errors": [],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261203-1",
+      "created_at": "2026-12-03T07:05:00+08:00",
+      "workout_date": "2026-12-03",
+      "exercise": "bicep_curl",
+      "set_index": 1,
+      "reps_counted": 12,
+      "top_errors": [],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261201-3",
+      "created_at": "2026-12-01T07:11:00+08:00",
+      "workout_date": "2026-12-01",
+      "exercise": "bicep_curl",
+      "set_index": 3,
+      "reps_counted": 10,
+      "top_errors": [
+        "eccentric_fast"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261201-2",
+      "created_at": "2026-12-01T07:08:00+08:00",
+      "workout_date": "2026-12-01",
+      "exercise": "bicep_curl",
+      "set_index": 2,
+      "reps_counted": 12,
+      "top_errors": [],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261201-1",
+      "created_at": "2026-12-01T07:05:00+08:00",
+      "workout_date": "2026-12-01",
+      "exercise": "bicep_curl",
+      "set_index": 1,
+      "reps_counted": 12,
+      "top_errors": [],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261130-3",
+      "created_at": "2026-11-30T07:11:00+08:00",
+      "workout_date": "2026-11-30",
+      "exercise": "bicep_curl",
+      "set_index": 3,
+      "reps_counted": 10,
+      "top_errors": [
+        "eccentric_fast"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261130-2",
+      "created_at": "2026-11-30T07:08:00+08:00",
+      "workout_date": "2026-11-30",
+      "exercise": "bicep_curl",
+      "set_index": 2,
+      "reps_counted": 12,
+      "top_errors": [],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261130-1",
+      "created_at": "2026-11-30T07:05:00+08:00",
+      "workout_date": "2026-11-30",
+      "exercise": "bicep_curl",
+      "set_index": 1,
+      "reps_counted": 12,
+      "top_errors": [],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261127-3",
+      "created_at": "2026-11-27T07:11:00+08:00",
+      "workout_date": "2026-11-27",
+      "exercise": "bicep_curl",
+      "set_index": 3,
+      "reps_counted": 10,
+      "top_errors": [
+        "eccentric_fast"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261127-2",
+      "created_at": "2026-11-27T07:08:00+08:00",
+      "workout_date": "2026-11-27",
+      "exercise": "bicep_curl",
+      "set_index": 2,
+      "reps_counted": 12,
+      "top_errors": [],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261127-1",
+      "created_at": "2026-11-27T07:05:00+08:00",
+      "workout_date": "2026-11-27",
+      "exercise": "bicep_curl",
+      "set_index": 1,
+      "reps_counted": 12,
+      "top_errors": [],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261125-3",
+      "created_at": "2026-11-25T07:11:00+08:00",
+      "workout_date": "2026-11-25",
+      "exercise": "bicep_curl",
+      "set_index": 3,
+      "reps_counted": 10,
+      "top_errors": [
+        "eccentric_fast"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261125-2",
+      "created_at": "2026-11-25T07:08:00+08:00",
+      "workout_date": "2026-11-25",
+      "exercise": "bicep_curl",
+      "set_index": 2,
+      "reps_counted": 12,
+      "top_errors": [],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261125-1",
+      "created_at": "2026-11-25T07:05:00+08:00",
+      "workout_date": "2026-11-25",
+      "exercise": "bicep_curl",
+      "set_index": 1,
+      "reps_counted": 12,
+      "top_errors": [],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261123-3",
+      "created_at": "2026-11-23T07:11:00+08:00",
+      "workout_date": "2026-11-23",
+      "exercise": "bicep_curl",
+      "set_index": 3,
+      "reps_counted": 10,
+      "top_errors": [
+        "eccentric_fast"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261123-2",
+      "created_at": "2026-11-23T07:08:00+08:00",
+      "workout_date": "2026-11-23",
+      "exercise": "bicep_curl",
+      "set_index": 2,
+      "reps_counted": 12,
+      "top_errors": [],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261123-1",
+      "created_at": "2026-11-23T07:05:00+08:00",
+      "workout_date": "2026-11-23",
+      "exercise": "bicep_curl",
+      "set_index": 1,
+      "reps_counted": 12,
+      "top_errors": [],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261121-3",
+      "created_at": "2026-11-21T07:11:00+08:00",
+      "workout_date": "2026-11-21",
+      "exercise": "bicep_curl",
+      "set_index": 3,
+      "reps_counted": 10,
+      "top_errors": [
+        "eccentric_fast"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261121-2",
+      "created_at": "2026-11-21T07:08:00+08:00",
+      "workout_date": "2026-11-21",
+      "exercise": "bicep_curl",
+      "set_index": 2,
+      "reps_counted": 12,
+      "top_errors": [],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261121-1",
+      "created_at": "2026-11-21T07:05:00+08:00",
+      "workout_date": "2026-11-21",
+      "exercise": "bicep_curl",
+      "set_index": 1,
+      "reps_counted": 12,
+      "top_errors": [],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261119-3",
+      "created_at": "2026-11-19T07:11:00+08:00",
+      "workout_date": "2026-11-19",
+      "exercise": "bicep_curl",
+      "set_index": 3,
+      "reps_counted": 10,
+      "top_errors": [
+        "eccentric_fast"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261119-2",
+      "created_at": "2026-11-19T07:08:00+08:00",
+      "workout_date": "2026-11-19",
+      "exercise": "bicep_curl",
+      "set_index": 2,
+      "reps_counted": 12,
+      "top_errors": [],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261119-1",
+      "created_at": "2026-11-19T07:05:00+08:00",
+      "workout_date": "2026-11-19",
+      "exercise": "bicep_curl",
+      "set_index": 1,
+      "reps_counted": 12,
+      "top_errors": [],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261117-3",
+      "created_at": "2026-11-17T07:11:00+08:00",
+      "workout_date": "2026-11-17",
+      "exercise": "bicep_curl",
+      "set_index": 3,
+      "reps_counted": 10,
+      "top_errors": [
+        "eccentric_fast"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261117-2",
+      "created_at": "2026-11-17T07:08:00+08:00",
+      "workout_date": "2026-11-17",
+      "exercise": "bicep_curl",
+      "set_index": 2,
+      "reps_counted": 12,
+      "top_errors": [],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261117-1",
+      "created_at": "2026-11-17T07:05:00+08:00",
+      "workout_date": "2026-11-17",
+      "exercise": "bicep_curl",
+      "set_index": 1,
+      "reps_counted": 12,
+      "top_errors": [],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261116-3",
+      "created_at": "2026-11-16T07:11:00+08:00",
+      "workout_date": "2026-11-16",
+      "exercise": "bicep_curl",
+      "set_index": 3,
+      "reps_counted": 10,
+      "top_errors": [
+        "eccentric_fast"
+      ],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261116-2",
+      "created_at": "2026-11-16T07:08:00+08:00",
+      "workout_date": "2026-11-16",
+      "exercise": "bicep_curl",
+      "set_index": 2,
+      "reps_counted": 12,
+      "top_errors": [],
+      "report_available": true
+    },
+    {
+      "session_id": "demo-advanced-20261116-1",
+      "created_at": "2026-11-16T07:05:00+08:00",
+      "workout_date": "2026-11-16",
+      "exercise": "bicep_curl",
+      "set_index": 1,
+      "reps_counted": 12,
+      "top_errors": [],
+      "report_available": true
+    }
+  ]
+}
