@@ -1,0 +1,100 @@
+== fixed_clip backend=mediapipe:heavy cores=2
+before measure_temp: temp=48.3'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=53.8'C
+after get_throttled: throttled=0x0
+== fixed_clip backend=mediapipe:heavy cores=4
+before measure_temp: temp=51.0'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=56.0'C
+after get_throttled: throttled=0x0
+== fixed_clip backend=mediapipe:full cores=2
+before measure_temp: temp=51.6'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=54.9'C
+after get_throttled: throttled=0x0
+== fixed_clip backend=mediapipe:full cores=4
+before measure_temp: temp=51.0'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=56.0'C
+after get_throttled: throttled=0x0
+== fixed_clip backend=movenet:thunder cores=2
+before measure_temp: temp=51.6'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=57.1'C
+after get_throttled: throttled=0x0
+== fixed_clip backend=movenet:thunder cores=4
+before measure_temp: temp=53.2'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=59.3'C
+after get_throttled: throttled=0x0
+== fixed_clip backend=mediapipe:lite cores=2
+before measure_temp: temp=53.2'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=55.4'C
+after get_throttled: throttled=0x0
+== fixed_clip backend=mediapipe:lite cores=4
+before measure_temp: temp=52.1'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=55.4'C
+after get_throttled: throttled=0x0
+== fixed_clip backend=movenet:lightning cores=2
+before measure_temp: temp=52.1'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=56.5'C
+after get_throttled: throttled=0x0
+== fixed_clip backend=movenet:lightning cores=4
+before measure_temp: temp=52.1'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=57.6'C
+after get_throttled: throttled=0x0
+== ccby_curl_1 backend=mediapipe:heavy cores=2
+before measure_temp: temp=55.4'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=56.5'C
+after get_throttled: throttled=0x0
+== ccby_curl_1 backend=mediapipe:heavy cores=4
+before measure_temp: temp=53.2'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=56.0'C
+after get_throttled: throttled=0x0
+== ccby_curl_1 backend=mediapipe:full cores=2
+before measure_temp: temp=53.2'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=54.3'C
+after get_throttled: throttled=0x0
+== ccby_curl_1 backend=mediapipe:full cores=4
+before measure_temp: temp=51.6'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=56.0'C
+after get_throttled: throttled=0x0
+== ccby_curl_1 backend=movenet:thunder cores=2
+before measure_temp: temp=52.1'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=57.6'C
+after get_throttled: throttled=0x0
+== ccby_curl_1 backend=movenet:thunder cores=4
+before measure_temp: temp=53.2'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=60.4'C
+after get_throttled: throttled=0x0
+== ccby_curl_1 backend=mediapipe:lite cores=2
+before measure_temp: temp=53.8'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=55.4'C
+after get_throttled: throttled=0x0
+== ccby_curl_1 backend=mediapipe:lite cores=4
+before measure_temp: temp=52.1'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=54.9'C
+after get_throttled: throttled=0x0
+== ccby_curl_1 backend=movenet:lightning cores=2
+before measure_temp: temp=52.7'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=56.5'C
+after get_throttled: throttled=0x0
+== ccby_curl_1 backend=movenet:lightning cores=4
+before measure_temp: temp=52.1'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=56.0'C
+after get_throttled: throttled=0x0

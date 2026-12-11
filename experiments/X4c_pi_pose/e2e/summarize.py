@@ -109,11 +109,18 @@ def order_key(r: dict) -> tuple:
     return (ORDER.index(spec) if spec in ORDER else 99,)
 
 
+def clip(v: dict) -> str:
+    """Alias line of a clip: resolution, fps, frames, length, sha256 (never the path)."""
+    return (
+        f"{v.get('width', TBD)}x{v.get('height', TBD)}, {v.get('fps', TBD)} fps, "
+        f"{v.get('frames', TBD)} frames, {v.get('duration_s', TBD)} s, sha256 `{v.get('sha256', TBD)}`"
+    )
+
+
 def print_upload(rows: list[dict], vids: dict) -> None:
     for label in dict.fromkeys(r["video"] for r in rows):
         v = vids.get(label, {})
-        print(f"\n#### Upload path — `{label}` — {v.get('width', TBD)}x{v.get('height', TBD)}, "
-              f"{v.get('fps', TBD)} fps, {v.get('frames', TBD)} frames, sha256 `{v.get('sha256', TBD)}`\n")  # fmt: skip
+        print(f"\n#### Upload path — `{label}` — {clip(v)}\n")
         print("| model | cores | threads | e2e fps | pose ms p50 | pose ms p95 | CPU % | RSS MB | "
               "process wall s | est. 60 s clip @ 30 fps (s) | temp °C before → after | "
               "get_throttled before → after | loadavg before |")  # fmt: skip
@@ -130,8 +137,11 @@ def print_upload(rows: list[dict], vids: dict) -> None:
 
 def print_live(rows: list[dict], vids: dict) -> None:
     for label in dict.fromkeys(r["video"] for r in rows):
+        v = vids.get(label, {})
+        first = next(r for r in rows if r["video"] == label)
         print(
-            f"\n#### Live load — `{label}` — feed {rows[0]['feed_fps']} fps for {rows[0]['seconds']} s\n"
+            f"\n#### Live load — `{label}` — {clip(v)}; fed at {first['feed_fps']} fps "
+            f"for {first['seconds']} s\n"
         )
         print("| model | cores | offered | processed | dropped (%) | processed fps | latency ms p50 / p95 | "
               "pose ms p50 / p95 | process CPU % | machine idle % (idle cores of 4) | RSS MB | "

@@ -110,7 +110,64 @@ Fixed before the full matrix ran; at that point only two smoke runs (heavy on 2 
 
 ### Step 2
 
-Machine, versions, date and commit: TBD (filled in from `e2e/raw/<stamp>.env.txt` when the run ends).
+| Item | Value |
+|---|---|
+| machine | the same Raspberry Pi 5 Model B Rev 1.1 as step 1 (aarch64, 4 cores, 16 GB, `MemTotal` 16607600 kB). Host label `pi5`. Load average 0.48 0.84 0.43 at the start; the `loadavg before` column of each row is most likely the 1-minute tail of the previous run (15 s pause; it stays between 0.4 and 3.0). This session started nothing else on the Pi during the run; the Pi is shared with other sessions, and the load average is the only evidence we have for that. |
+| network | n/a (everything local on the Pi; no transport, no WebRTC — that is X6a / X6c) |
+| versions | Debian GNU/Linux 13 (trixie), kernel `6.18.34+rpt-rpi-2712`, `vcgencmd version` 2025/11/27. **Product venv** (Python 3.13.5, `uv sync --locked` from this repo's `uv.lock` by `deploy/pi/install.sh`): `mediapipe==1.3.0`, `onnxruntime==1.31.1`, `opencv-python-headless==5.0.0.x` (build number masked, same reason as step 1), `numpy==2.5.4`. Model files: the same five files as step 1 (sha256 first 16 identical, listed in `e2e/raw/2026-12-11_132034.env.txt`). |
+| date | 2026-12-11; upload path 05:20–05:51 UTC, live load 05:51–06:36 UTC |
+| commit | `29b59b5` (deployed with `deploy/pi/push.sh`; `.gc_commit` in the env file). Later commits change only the report tooling (`summarize.py`), the results page and the `GC_MODEL_DIR` default of `pi_bench.sh` in the deploy layout; the measured code path is unchanged. Acceptance-style re-run of one row: `f8f8cc3`. |
+
+Where it ran. ROY-658 owns `~/fitness_coach/gc-final/app/` (it was mid-install with a branch whose venv has no MediaPipe). So this run used its **own deploy root** `~/fitness_coach/gc-final/x4c-e2e/`, installed by the product installer: `GC_DEPLOY_ROOT='~/fitness_coach/gc-final/x4c-e2e' bash deploy/pi/push.sh` (layout `app/`, `.venv/`, as in `deploy/pi/INSTALL.md`). Its `models/` holds symbolic links to the step-1 files in `~/fitness_coach/gc-final/models/` (`mediapipe/pose_landmarker_{heavy,full,lite}.task`, `115T/`, `115L/`), so `GC_MODEL_DIR=<root>/models` has the layout the product expects. Nothing in ROY-658's `app/`, `.venv/` or the shared `models/`, `private/`, `.bench-venv/` was changed.
+
+Command used, from the Mac mini (the second line is only the launcher: detached, 2-hour cap, 60 s wait for the load average to settle after the install):
+
+```bash
+ssh $GC_PI_SSH 'cd ~/fitness_coach/gc-final/x4c-e2e/app && nohup setsid timeout 7200 bash -c "sleep 60; bash experiments/X4c_pi_pose/e2e/run_e2e.sh" > ../.tmp/x4c-e2e-full.out 2>&1 < /dev/null &'
+```
+
+`run_e2e.sh` runs, in order:
+
+```bash
+# upload path: 2 videos x 5 models x 2 core counts = 20 runs, 15 s pause between runs
+GC_RUNS_DIR=<tmp> bash scripts/pi_bench.sh --videos "$GC_BENCH_VIDEOS" --exercise bicep_curl \
+  --backends mediapipe:heavy,mediapipe:full,movenet:thunder,mediapipe:lite,movenet:lightning --cores 2,4
+# live load: the same 20 combinations, 120 s each, 15 s pause between runs
+timeout 300 env GC_POSE_MODEL= GC_POSE_BACKEND=<backend> GC_MEDIAPIPE_MODEL=<size>|GC_MOVENET_VARIANT=<variant> \
+  GC_ORT_THREADS=<N> taskset -c 0-<N-1> ../.venv/bin/python experiments/X4c_pi_pose/e2e/live_load.py \
+  --video <path> --label <alias> --exercise bicep_curl --fps 15 --seconds 120 --out raw/<stamp>.live.csv
+```
+
+Inputs: the same two clips as step 1 (`fixed_clip`, `ccby_curl_1`; table in step 1 Setup), read from the private `bench.env`. Only aliases and sha256 are written.
+
+#### How to rerun (step 2)
+
+- **One row** (acceptance item 6; MoveNet Thunder, all 4 cores, `fixed_clip`). Once ROY-658 step 2 is merged and deployed, from the shared `app/`; until then from `x4c-e2e/app`. `$GC_BENCH_VIDEO` is empty on the Pi side, so `pi_bench.sh` falls back to `private/bench.env`; in the deploy layout it uses `../.venv` and `GC_MODEL_DIR=<root>/models`. Compare `e2e_fps` with the `MoveNet Thunder`, 4-core row of `fixed_clip` (13.38):
+
+  ```sh
+  ssh $GC_PI_SSH 'cd ~/fitness_coach/gc-final/app && GC_POSE_BACKEND=movenet bash scripts/pi_bench.sh --videos $GC_BENCH_VIDEO --exercise bicep_curl'
+  ```
+
+  The shared root needs the MediaPipe files under `models/mediapipe/` for MediaPipe rows (`scripts/fetch_pose_models.sh`, or links as above); the MoveNet row needs only `models/115T/`.
+- **Whole matrix** (about 76 minutes): `ssh $GC_PI_SSH 'cd <deploy root>/app && bash experiments/X4c_pi_pose/e2e/run_e2e.sh'`. Knobs in the script header (`GC_E2E_PARTS=upload|live`, `GC_E2E_MODELS`, `GC_E2E_CORES`, `GC_LIVE_FPS`, `GC_LIVE_SECONDS`).
+- **Tables on this page** from the raw files: `uv run python experiments/X4c_pi_pose/e2e/summarize.py experiments/X4c_pi_pose/e2e/raw/2026-12-11_132034`.
+- **Offline tests**: `uv run pytest tests/test_pi_probe.py -q` (new CSV fields, `/proc` readers, `--backends`/`--cores`/aliases); `uv run pytest experiments/X4c_pi_pose/e2e/test_live_load.py -q` (feeder pacing, frame dropping, frames per rep, rule 2).
+
+#### Method (step 2)
+
+- **Upload path = `gc analyze`**, the product CLI, through `scripts/pi_bench.sh`: one process per video × model × core count, `--exercise bicep_curl --max-fps 30` (no effect here: both clips are ≤ 30 fps, so every frame is analysed). The backend is chosen only through settings (`GC_POSE_BACKEND`, `GC_MEDIAPIPE_MODEL`, `GC_MOVENET_VARIANT`; `GC_POSE_MODEL` set empty so an old `.env` value cannot override) — the "can `gc analyze` switch backend and size by settings" check of the ticket.
+  - **e2e fps** = `session.perf.e2e_fps`: frames ÷ time from the first frame to the last, i.e. decode + pose + tracking/smoothing + features + counting. Model load and the session write are outside it; they are inside **process wall s** (whole `gc analyze` process, start to exit).
+  - **pose ms** = the backend's own per-frame inference time (`session.perf.pose_ms_p50/p95`).
+  - **est. 60 s clip** = 1800 ÷ e2e fps (rule 1). Arithmetic on a measured rate, not a measurement of a 60 s clip.
+  - **cores N** = the whole process under `taskset -c 0-(N-1)` and `GC_ORT_THREADS=N` (MoveNet's ORT intra-op threads). The `threads` CSV column is the ORT thread count for MoveNet; MediaPipe has no thread option, so it is the number of cores the process may use (`Cpus_allowed_list`).
+  - **CPU %** and **RSS MB**: read every 0.1 s from `/proc/<pid>/stat` (utime + stime of all threads) and `/proc/<pid>/status` (`VmHWM`) of the `gc analyze` process itself; CPU % = CPU seconds ÷ process wall time × 100 (100 = one core), so it includes import and model load.
+  - Temperature and `get_throttled` before and after each run (raw lines in `.upload.vcgencmd.txt`).
+- **Live load = `live_load.py`** on the per-frame core `analysis.FrameProcessor` (the core the upload path and live mode share; registered observers and gates are loaded as in `analyze_video` — none exist on main yet).
+  - A feeder thread decodes the clip with the product's `iter_frames(max_fps=15)` and hands each frame over at its own clip time (looping the clip; stream time keeps increasing). The main thread takes the **newest** waiting frame and pushes it. A frame replaced before it was taken is **dropped**; nothing queues. 120 s, so 1800 frames offered.
+  - The feeder decodes in the same process and on the same cores. It stands in for the live receiver's decode; transport is not included.
+  - **latency** = handed over → `push` returned. **processed fps** = processed ÷ run time. **machine idle %** from `/proc/stat` over the run (all 4 cores; idle cores = idle % × 4) = what is left for the servers. **process CPU %** and **RSS** from `/proc/self`.
+  - **frames/rep** = frames actually processed inside each counted rep's `[t_start, t_end]` (ROY-627's floor). **reps** is a sanity count only, not accuracy (`fixed_clip` loops about 2.8 times in 120 s, with 6 known reps per loop; `ccby_curl_1` about 3.4 times).
+  - **feeder max lag** = how late the feeder handed a frame over at worst (it never fell behind: ≤ 43 ms).
 
 #### Decision rules (written before the numbers; proposed, not calibrated)
 
@@ -233,7 +290,100 @@ In the two Pi CSVs the `host` column is a relabelled tag: the Pi's hostname was 
 
 ### Step 2
 
-TBD. Tables planned: upload path, live load at 15 fps, ≥ 10-minute soak.
+All 40 runs (20 upload, 20 live) ended with exit code 0 and `status=ok`. `get_throttled` was `0x0` before and after every run; the hottest reading after a run was 61.5 °C (MoveNet Thunder, live, 4 cores). Each run lasts at most about 3.5 minutes, so this is **not** the soak.
+
+Tables generated by `e2e/summarize.py` from the raw files (no hand edits).
+
+#### Upload path — `fixed_clip` — 1080x1920, 30.00 fps, 1276 frames, 42.53 s, sha256 `63191d7b42913d969932821437d067adc89590e1de7788c62c7cbe5dce6b9d37`
+
+| model | cores | threads | e2e fps | pose ms p50 | pose ms p95 | CPU % | RSS MB | process wall s | est. 60 s clip @ 30 fps (s) | temp °C before → after | get_throttled before → after | loadavg before |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|
+| MediaPipe heavy | 2 | 2 | 6.27 | 151.252 | 155.34 | 107.1 | 442.0 | 205.49 | 287.1 | 47.7 → 53.8 | 0x0 → 0x0 | 0.44 0.83 0.43 |
+| MediaPipe full | 2 | 2 | 18.34 | 41.663 | 66.214 | 120.4 | 379.8 | 71.53 | 98.1 | 51.0 → 54.9 | 0x0 → 0x0 | 0.99 1.04 0.71 |
+| MoveNet Thunder | 2 | 2 | 10.46 | 70.061 | 70.458 | 174.6 | 282.2 | 123.1 | 172.1 | 51.0 → 58.2 | 0x0 → 0x0 | 1.06 1.13 0.81 |
+| MediaPipe lite (ref) | 2 | 2 | 24.26 | 28.772 | 51.779 | 126.6 | 336.2 | 54.56 | 74.2 | 53.8 → 55.4 | 0x0 → 0x0 | 1.89 1.63 1.10 |
+| MoveNet Lightning (ref) | 2 | 2 | 23.98 | 17.937 | 18.188 | 162.2 | 234.8 | 54.4 | 75.1 | 52.7 → 56.0 | 0x0 → 0x0 | 1.37 1.55 1.14 |
+| MediaPipe heavy | 4 | 4 | 6.3 | 151.395 | 169.505 | 114.0 | 456.6 | 204.69 | 285.7 | 49.9 → 56.0 | 0x0 → 0x0 | 0.98 0.99 0.59 |
+| MediaPipe full | 4 | 4 | 18.74 | 41.393 | 66.082 | 141.8 | 393.0 | 70.0 | 96.1 | 51.0 → 55.4 | 0x0 → 0x0 | 1.10 1.12 0.77 |
+| MoveNet Thunder | 4 | 4 | 13.38 | 49.583 | 52.332 | 280.3 | 299.7 | 96.57 | 134.5 | 52.7 → 59.3 | 0x0 → 0x0 | 1.31 1.29 0.92 |
+| MediaPipe lite (ref) | 4 | 4 | 25.03 | 28.597 | 52.049 | 155.4 | 348.4 | 52.88 | 71.9 | 52.7 → 56.5 | 0x0 → 0x0 | 1.38 1.57 1.11 |
+| MoveNet Lightning (ref) | 4 | 4 | 25.95 | 14.626 | 18.933 | 229.3 | 250.3 | 50.36 | 69.4 | 52.1 → 59.3 | 0x0 → 0x0 | 1.26 1.50 1.15 |
+
+#### Upload path — `ccby_curl_1` — 1280x720, 23.98 fps, 841 frames, 35.08 s, sha256 `a1e1e0db220f199240566e5601725c04fb85998d149aab4f547bb6c5556e9d5f`
+
+| model | cores | threads | e2e fps | pose ms p50 | pose ms p95 | CPU % | RSS MB | process wall s | est. 60 s clip @ 30 fps (s) | temp °C before → after | get_throttled before → after | loadavg before |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|---|
+| MediaPipe heavy | 2 | 2 | 6.54 | 151.313 | 152.201 | 102.7 | 399.7 | 130.41 | 275.2 | 52.7 → 57.1 | 0x0 → 0x0 | 1.42 1.56 1.20 |
+| MediaPipe full | 2 | 2 | 22.21 | 41.047 | 41.72 | 108.8 | 315.7 | 39.82 | 81.0 | 52.7 → 55.4 | 0x0 → 0x0 | 0.89 1.21 1.14 |
+| MoveNet Thunder | 2 | 2 | 12.86 | 69.717 | 70.112 | 181.4 | 220.9 | 66.53 | 140.0 | 52.1 → 57.6 | 0x0 → 0x0 | 0.81 1.12 1.12 |
+| MediaPipe lite (ref) | 2 | 2 | 30.87 | 28.1 | 28.997 | 111.9 | 307.8 | 29.14 | 58.3 | 53.2 → 56.5 | 0x0 → 0x0 | 1.79 1.42 1.23 |
+| MoveNet Lightning (ref) | 2 | 2 | 39.01 | 18.115 | 18.397 | 170.3 | 176.4 | 22.74 | 46.1 | 51.6 → 54.9 | 0x0 → 0x0 | 0.88 1.23 1.18 |
+| MediaPipe heavy | 4 | 4 | 6.55 | 150.815 | 151.476 | 106.0 | 405.0 | 130.38 | 274.8 | 52.7 → 56.5 | 0x0 → 0x0 | 0.90 1.32 1.16 |
+| MediaPipe full | 4 | 4 | 22.15 | 40.888 | 41.724 | 120.0 | 310.9 | 39.94 | 81.3 | 51.0 → 54.9 | 0x0 → 0x0 | 0.87 1.17 1.13 |
+| MoveNet Thunder | 4 | 4 | 17.2 | 49.771 | 50.586 | 307.8 | 227.0 | 50.02 | 104.7 | 53.8 → 58.2 | 0x0 → 0x0 | 1.12 1.18 1.15 |
+| MediaPipe lite (ref) | 4 | 4 | 30.75 | 27.979 | 28.437 | 127.6 | 303.2 | 29.28 | 58.5 | 51.6 → 53.8 | 0x0 → 0x0 | 1.21 1.33 1.21 |
+| MoveNet Lightning (ref) | 4 | 4 | 43.39 | 14.528 | 18.897 | 258.7 | 178.8 | 20.54 | 41.5 | 49.9 → 56.5 | 0x0 → 0x0 | 0.94 1.21 1.18 |
+
+#### Live load — `fixed_clip` — 1080x1920, 30.00 fps, 1276 frames, 42.53 s, sha256 `63191d7b42913d969932821437d067adc89590e1de7788c62c7cbe5dce6b9d37`; fed at 15.0 fps for 120.0 s
+
+| model | cores | offered | processed | dropped (%) | processed fps | latency ms p50 / p95 | pose ms p50 / p95 | process CPU % | machine idle % (idle cores of 4) | RSS MB | temp °C before → after | get_throttled before → after | reps | frames/rep min / median | feeder max lag ms | holds (rule 2) |
+|---|---:|---:|---:|---:|---:|---|---|---:|---|---:|---|---|---:|---|---:|---|
+| MediaPipe heavy | 2 | 1800 | 737 | 1063 (59.06) | 6.13 | 201.6 / 240.0 | 163.802 / 184.844 | 136.3 | 66.1 (2.64) | 426.3 | 56.5 → 58.2 | 0x0 → 0x0 | 10 | 16 / 19.0 | 42.7 | no (drop 59.06 % > 1 %; 6.13 fps < 14.7) |
+| MediaPipe full | 2 | 1800 | 1792 | 8 (0.44) | 14.92 | 55.4 / 94.6 | 51.403 / 79.002 | 115.8 | 71.2 (2.85) | 359.1 | 53.8 → 56.0 | 0x0 → 0x0 | 19 | 30 / 46 | 38.0 | yes |
+| MoveNet Thunder | 2 | 1800 | 1088 | 712 (39.56) | 9.06 | 149.4 / 175.5 | 93.875 / 107.222 | 184.8 | 53.6 (2.14) | 259.3 | 53.2 → 58.7 | 0x0 → 0x0 | 14 | 23 / 26.5 | 36.2 | no (drop 39.56 % > 1 %; 9.06 fps < 14.7) |
+| MediaPipe lite (ref) | 2 | 1800 | 1799 | 1 (0.06) | 14.96 | 40.9 / 60.5 | 37.586 / 57.905 | 98.1 | 76.0 (3.04) | 347.0 | 54.3 → 53.2 | 0x0 → 0x0 | 23 | 12 / 45 | 36.3 | no (min frames/rep 12 < 15) |
+| MoveNet Lightning (ref) | 2 | 1800 | 1800 | 0 (0.0) | 15.0 | 40.3 / 47.2 | 26.791 / 30.851 | 117.1 | 70.9 (2.84) | 198.8 | 51.0 → 56.0 | 0x0 → 0x0 | 0 | TBD / TBD | 39.4 | yes |
+| MediaPipe heavy | 4 | 1800 | 715 | 1085 (60.28) | 5.95 | 214.1 / 242.5 | 171.322 / 189.478 | 164.9 | 58.7 (2.35) | 440.8 | 54.9 → 57.1 | 0x0 → 0x0 | 11 | 16 / 19 | 35.6 | no (drop 60.28 % > 1 %; 5.95 fps < 14.7) |
+| MediaPipe full | 4 | 1800 | 1790 | 10 (0.56) | 14.91 | 52.9 / 94.0 | 47.045 / 82.752 | 151.5 | 62.1 (2.48) | 370.5 | 52.1 → 56.5 | 0x0 → 0x0 | 19 | 30 / 46 | 41.3 | yes |
+| MoveNet Thunder | 4 | 1800 | 1524 | 276 (15.33) | 12.7 | 123.4 / 152.3 | 62.158 / 72.543 | 301.2 | 24.2 (0.97) | 286.5 | 53.8 → 61.5 | 0x0 → 0x0 | 15 | 28 / 35 | 38.3 | no (drop 15.33 % > 1 %; 12.7 fps < 14.7) |
+| MediaPipe lite (ref) | 4 | 1800 | 1799 | 1 (0.06) | 14.98 | 39.8 / 64.3 | 33.866 / 58.224 | 131.5 | 67.6 (2.7) | 354.9 | 53.8 → 55.4 | 0x0 → 0x0 | 23 | 12 / 45 | 39.5 | no (min frames/rep 12 < 15) |
+| MoveNet Lightning (ref) | 4 | 1800 | 1800 | 0 (0.0) | 15.0 | 32.6 / 47.9 | 15.595 / 24.045 | 161.8 | 59.1 (2.36) | 214.1 | 52.1 → 56.5 | 0x0 → 0x0 | 0 | TBD / TBD | 40.5 | yes |
+
+#### Live load — `ccby_curl_1` — 1280x720, 23.98 fps, 841 frames, 35.08 s, sha256 `a1e1e0db220f199240566e5601725c04fb85998d149aab4f547bb6c5556e9d5f`; fed at 15.0 fps for 120.0 s
+
+| model | cores | offered | processed | dropped (%) | processed fps | latency ms p50 / p95 | pose ms p50 / p95 | process CPU % | machine idle % (idle cores of 4) | RSS MB | temp °C before → after | get_throttled before → after | reps | frames/rep min / median | feeder max lag ms | holds (rule 2) |
+|---|---:|---:|---:|---:|---:|---|---|---:|---|---:|---|---|---:|---|---:|---|
+| MediaPipe heavy | 2 | 1801 | 788 | 1013 (56.25) | 6.55 | 191.4 / 238.3 | 155.088 / 161.101 | 109.1 | 72.7 (2.91) | 378.0 | 53.2 → 56.0 | 0x0 → 0x0 | 30 | 17 / 19.0 | 11.4 | no (drop 56.25 % > 1 %; 6.55 fps < 14.7) |
+| MediaPipe full | 2 | 1801 | 1801 | 0 (0.0) | 15.0 | 48.5 / 51.6 | 44.051 / 48.305 | 77.6 | 80.8 (3.23) | 310.9 | 53.2 → 56.0 | 0x0 → 0x0 | 34 | 35 / 39.0 | 11.9 | yes |
+| MoveNet Thunder | 2 | 1801 | 1480 | 321 (17.82) | 12.32 | 112.7 / 157.5 | 75.103 / 80.597 | 182.9 | 54.1 (2.16) | 194.0 | 52.1 → 59.3 | 0x0 → 0x0 | 34 | 28 / 32.5 | 10.8 | no (drop 17.82 % > 1 %; 12.32 fps < 14.7) |
+| MediaPipe lite (ref) | 2 | 1801 | 1801 | 0 (0.0) | 15.0 | 33.3 / 36.1 | 31.539 / 34.313 | 58.8 | 85.6 (3.42) | 299.0 | 54.9 → 53.2 | 0x0 → 0x0 | 34 | 37 / 41.0 | 11.3 | yes |
+| MoveNet Lightning (ref) | 2 | 1801 | 1801 | 0 (0.0) | 15.01 | 26.3 / 30.8 | 21.214 / 24.937 | 73.0 | 81.5 (3.26) | 144.9 | 49.9 → 51.6 | 0x0 → 0x0 | 34 | 34 / 39.0 | 11.4 | yes |
+| MediaPipe heavy | 4 | 1801 | 775 | 1026 (56.97) | 6.45 | 194.8 / 240.6 | 156.95 / 163.583 | 120.6 | 69.8 (2.79) | 385.0 | 53.2 → 55.4 | 0x0 → 0x0 | 30 | 16 / 18.0 | 14.1 | no (drop 56.97 % > 1 %; 6.45 fps < 14.7) |
+| MediaPipe full | 4 | 1801 | 1801 | 0 (0.0) | 15.0 | 48.3 / 50.0 | 42.766 / 46.166 | 90.1 | 77.4 (3.1) | 318.1 | 52.1 → 54.3 | 0x0 → 0x0 | 34 | 35 / 39.0 | 14.3 | yes |
+| MoveNet Thunder | 4 | 1801 | 1800 | 1 (0.06) | 14.99 | 62.8 / 78.4 | 50.196 / 57.832 | 276.0 | 30.6 (1.22) | 203.4 | 54.3 → 60.9 | 0x0 → 0x0 | 34 | 35 / 37.5 | 14.1 | yes |
+| MediaPipe lite (ref) | 4 | 1801 | 1801 | 0 (0.0) | 15.0 | 32.4 / 38.6 | 29.596 / 35.564 | 71.2 | 82.3 (3.29) | 306.4 | 51.6 → 52.1 | 0x0 → 0x0 | 34 | 37 / 41.0 | 14.1 | yes |
+| MoveNet Lightning (ref) | 4 | 1801 | 1801 | 0 (0.0) | 15.01 | 23.9 / 25.1 | 16.584 / 17.386 | 106.1 | 73.5 (2.94) | 153.4 | 49.9 → 50.5 | 0x0 → 0x0 | 34 | 34 / 39.0 | 15.0 | yes |
+
+#### Soak (≥ 10 minutes, upload to report)
+
+TBD: waits for X4a step 2 (backend start/stop on the Pi) and D1f (upload to report through the local API).
+
+#### Raw files
+
+Raw data in `e2e/raw/` (file stamp = Pi local time, UTC+8; times inside are UTC):
+
+| file | what |
+|---|---|
+| `2026-12-11_132034.upload.csv` | upload path, one row per `gc analyze` run (`pi_probe.BENCH_FIELDS`) |
+| `2026-12-11_132034.upload.proc.jsonl` | per run: requested cores, load average before, `get_throttled` before, process wall s, CPU %, RSS, cores seen in `/proc` |
+| `2026-12-11_132034.upload.vcgencmd.txt` | raw `vcgencmd measure_temp` / `get_throttled` lines before and after each upload run |
+| `2026-12-11_132034.live.csv` | live load, one row per run (`live_load.LIVE_FIELDS`; temperature and `get_throttled` before/after are columns) |
+| `2026-12-11_132034.videos.txt` | alias, sha256, resolution, fps, frames, length of each clip |
+| `2026-12-11_132034.env.txt` | machine, OS, product venv versions, model sha256, knobs |
+| `2026-12-11_132034.log` | runner log (`run:` and `live:` summary lines); library chatter stayed on the Pi in a git-ignored `.stderr.txt` |
+
+#### Re-run of one row (acceptance item 6, by the implementer)
+
+From `x4c-e2e/app` at `f8f8cc3` (the shared `app/` still belonged to ROY-658), 2026-12-11 06:37 UTC:
+
+```
+$ ssh $GC_PI_SSH 'cd ~/fitness_coach/gc-final/x4c-e2e/app && GC_POSE_BACKEND=movenet bash scripts/pi_bench.sh --videos $GC_BENCH_VIDEO --exercise bicep_curl 2>/dev/null; echo "rc=$?"'
+run: video=fixed_clip backend=movenet variant=thunder threads=4 e2e_fps=13.45 pose_ms_p50=49.57 pose_ms_p95=51.236 cpu_pct=282.2 rss_mb=300.1 temp_before=47.7 temp_after=57.6 throttled=0x0
+…（截）
+rc=0
+```
+
+13.45 vs 13.38 in the table: +0.5 %.
 
 ## Conclusion
 
@@ -273,6 +423,48 @@ Limits and what is not measured:
 
 Next: step 2 measures the product pipeline end to end on the Pi once its prerequisites are merged. The 30 fps cap question goes to the ticket that owns the CLI and settings.
 
-### Step 2
+### Step 2, by the decision rules in Setup (soak still TBD)
 
-TBD.
+Rule checks, generated by `e2e/summarize.py` from the same raw files:
+
+Upload (rule 1): 4-core rows, slower video → 1800 ÷ e2e fps.
+
+| model | e2e fps per video (4 cores) | slower | est. 60 s clip (s) | ≤ 90 s? |
+|---|---|---:|---:|---|
+| MediaPipe heavy | fixed_clip 6.3, ccby_curl_1 6.55 | 6.3 | 285.7 | no |
+| MediaPipe full | fixed_clip 18.74, ccby_curl_1 22.15 | 18.74 | 96.1 | no |
+| MoveNet Thunder | fixed_clip 13.38, ccby_curl_1 17.2 | 13.38 | 134.5 | no |
+| MediaPipe lite (ref) | fixed_clip 25.03, ccby_curl_1 30.75 | 25.03 | 71.9 | yes |
+| MoveNet Lightning (ref) | fixed_clip 25.95, ccby_curl_1 43.39 | 25.95 | 69.4 | yes |
+
+Live (rule 2): holds on both videos?
+
+| model | cores | holds on every video |
+|---|---:|---|
+| MediaPipe heavy | 2 | no: fixed_clip drop 59.06 % > 1 %; 6.13 fps < 14.7; ccby_curl_1 drop 56.25 % > 1 %; 6.55 fps < 14.7 |
+| MediaPipe heavy | 4 | no: fixed_clip drop 60.28 % > 1 %; 5.95 fps < 14.7; ccby_curl_1 drop 56.97 % > 1 %; 6.45 fps < 14.7 |
+| MediaPipe full | 2 | yes |
+| MediaPipe full | 4 | yes |
+| MoveNet Thunder | 2 | no: fixed_clip drop 39.56 % > 1 %; 9.06 fps < 14.7; ccby_curl_1 drop 17.82 % > 1 %; 12.32 fps < 14.7 |
+| MoveNet Thunder | 4 | no: fixed_clip drop 15.33 % > 1 %; 12.7 fps < 14.7 |
+| MediaPipe lite (ref) | 2 | no: fixed_clip min frames/rep 12 < 15 |
+| MediaPipe lite (ref) | 4 | no: fixed_clip min frames/rep 12 < 15 |
+| MoveNet Lightning (ref) | 2 | yes |
+| MoveNet Lightning (ref) | 4 | yes |
+
+| question | rule result | numbers |
+|---|---|---|
+| Upload mode model (rule 1) | **None of heavy, full, Thunder fits 90 s** for a 60 s clip like `fixed_clip` (1080×1920, 30 fps). By the rule the Pi does not cope in upload mode; reported to the lead and asked on the ticket. | Slower clip, 4 cores: full 96.1 s, Thunder 134.5 s, heavy 285.7 s. full misses by 6 s. On the 720p clip full fits (81.3 s). The whole `gc analyze` process adds about 2 s for import and model load (full, `fixed_clip`: 70.0 s wall vs 1276 ÷ 18.74 = 68.1 s of frames). |
+| Live mode model (rule 2) | **MediaPipe full** at 15 fps, 2 cores | heavy fails (≈ 57–60 % dropped, ≈ 6 fps). full holds on both clips: dropped 8 of 1800 (0.44 %) and 0 of 1801, 14.92 / 15.0 fps, latency p50 55 / 49 ms, p95 95 / 52 ms, fewest frames in a counted rep 30 / 35 (floor 15). The 10 fps fallback is not needed. |
+| Core count (rule 3) | Live: **2 cores** for full. Upload: core count does not matter for MediaPipe; MoveNet wants 4. | Live full with 4 cores is no better (0.56 % dropped on `fixed_clip`). Upload full 18.34 → 18.74 e2e fps (2 → 4 cores), heavy 6.27 → 6.30; Thunder 10.46 → 13.38. |
+| Does the Pi cope? (rule 4) | **Live: yes. Upload: no** for 1080p 30 fps clips within 90 s. No throttling (soak pending). | While full runs live on 2 cores, 2.85 (`fixed_clip`) / 3.23 (`ccby_curl_1`) of the 4 cores stay idle for transport and the servers. `get_throttled` `0x0` in all 40 runs; at most 61.5 °C. |
+
+What the lead should see:
+
+1. **Upload is over budget on the Pi, but only just, and the budget is a proposal.** Step 1 predicted 86 s from inference alone; end to end the 1080×1920 clip costs 96 s (decode and counting add about 10 s). Levers, none measured here: cap upload sampling at 15 fps (pose work halves; every frame is still decoded); keep uploads at 720p (the 720p clip measured 81 s); or run upload analysis on the Mac mini. Which one is a product decision for the ticket that owns settings / hosting (asked on ROY-668). If Boss keeps 90 s and the Pi, Thunder is no fallback: it is slower than full end to end.
+2. **full's live margin on `fixed_clip` is small.** Its per-frame time rises from 41 ms (upload) to 51 ms p50 / 79 ms p95 in live, most likely because decode shares the same 2 cores; frames slower than 66.7 ms (one frame interval at 15 fps; p95 is 79 ms) are the likely cause of the 0.44 % drops (not traced frame by frame). On `ccby_curl_1` (720p) nothing was dropped. Transport and the real WebRTC decoder are not in this test (X6a / X6c).
+3. **The 15-frames-per-rep floor (ROY-627) is met with room** by full (≥ 30). It is not a reason to pick anything here. lite (reference) fails it on `fixed_clip` with a 12-frame rep (lite counted 23 reps where about 17 are known); MoveNet Lightning (reference) counted no rep at all on `fixed_clip`, as in the 12/10 note.
+4. Rep counts in the live runs are sanity only. full counted 19 in about 2.8 loops of `fixed_clip` (6 known reps per loop, so about 17), in line with step 1's note that full adds counts outside the set.
+5. Not measured here: the ≥ 10-minute soak (waits for X4a step 2 and D1f), transport, sampling caps, other resolutions, the Mac mini as host, several MediaPipe workers in parallel.
+
+Next: the soak once ROY-658 step 2 and ROY-633 are merged; then the PR. Changing the product defaults (sampling cap, host) belongs to the tickets that own them.
