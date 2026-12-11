@@ -22,7 +22,7 @@ from groundedcoach import contracts
 from groundedcoach.agents import JobContext, McpCaller, run_stations
 from groundedcoach.agents.base import ReadOnlyToolError, StationError
 from groundedcoach.agents.claims import build_candidates
-from groundedcoach.agents.coach import LLM_SCHEMA, check_text, write_report
+from groundedcoach.agents.coach import LLM_SCHEMA, apply_llm_output, check_text, write_report
 from groundedcoach.agents.orchestrator import load_stations
 from groundedcoach.config import Settings
 from groundedcoach.errors import GCError
@@ -559,3 +559,32 @@ def test_default_servers_dir_with_real_standards_and_stubs(stations_dir, tmp_pat
     assert any(
         c["section"] == "to_fix" and c["rule_id"] == "trunk_swing" for c in ctx.report["claims"]
     )
+
+
+def test_caution_is_added_by_the_program_if_the_model_drops_it():
+    """審查第 1 輪建議 2：有傷病時的提醒句由程式保證，模型漏掉就補在句尾。"""
+    d = build_candidates(
+        contract_session(), load(RULES), judge_results(), policy("injured"), rest()
+    )
+    caution = "Stop the set if your shoulder hurts."
+    with_caution = [s for s in d.to_fix if s.facts["caution"]]
+    assert with_caution and all(s.facts["caution"] == caution for s in with_caution)
+    data = {
+        "overview": d.overview_sentence.default_text,
+        "sentences": [
+            {"id": s.id, "rule_id": s.rule_id, "reps": s.reps, "text": "Keep your body still."}
+            for s in [*d.to_fix, *([d.did_well] if d.did_well else [])]
+        ],
+        "next_set": {"rule_id": d.next_set_sentence.rule_id, "text": "Next set: stay still."},
+    }
+    applied = apply_llm_output(d, data)
+    assert applied.errors == []
+    for s in d.to_fix:
+        if s.facts["caution"]:
+            assert s.text == f"Keep your body still. {caution}"
+        else:
+            assert s.text == "Keep your body still."
+    # 模型自己寫了提醒句：不重複補
+    data["sentences"][0]["text"] = f"Keep your body still. {caution}"
+    apply_llm_output(d, data)
+    assert d.to_fix[0].text.count(caution) == 1

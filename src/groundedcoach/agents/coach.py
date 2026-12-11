@@ -17,6 +17,7 @@
   下一組建議裡緊接秒、分鐘的數字一定要等於程式給的休息秒數
 - 出現規則代號、特徵名、旗標、退件原因（清單由規則檔與退件原因組成），或其他底線代號
 - 有旗標或被退的下時，用了「完美」這類泛稱讚
+有傷病的提醒句（policy 的 cautions）由程式保證：模型寫的句子裡沒有，就補在句尾。
 語言模型壞掉（逾時、格式錯、沒金鑰）也有報告：全部用內建訊息，meta.llm_fallback 是 true。
 
 不放進給語言模型的訊息：使用者背景（身高、體重…）、user_id、session_id。
@@ -319,8 +320,11 @@ def apply_llm_output(draft: CoachDraft, data: Any) -> _Applied:
         reason = echo or check_text(s, text, draft)
         if reason:
             reject(s, reason, text)
-        else:
-            s.text = text.strip()
+            return
+        s.text = text.strip()
+        caution = s.facts.get("caution")
+        if caution and caution not in s.text:  # 提醒句由程式保證：模型漏掉就補在句尾
+            s.text = f"{s.text} {caution}"
 
     accept(draft.overview_sentence, data.get("overview"))
 
