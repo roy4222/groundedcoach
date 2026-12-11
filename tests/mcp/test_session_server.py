@@ -23,9 +23,11 @@ from groundedcoach.schema import REP_ROW_FIELDS
 from tests.store._contract import (
     FIXTURES,
     MIDTERM_SESSION_ID,
+    PLUGIN_TOOLS,
     all_files,
     contracts_copy,
     env_for,
+    plugin_present,
     runs_with_midterm_session,
     sample_report,
     sha256_json,
@@ -87,9 +89,10 @@ def test_list_shows_real_session_tools_with_read_only_marks(dirs):
     for name, read_only in SESSION_TOOLS.items():
         assert tools[name]["meta"]["stub"] is False, name  # 假站讓位＝真的
         assert tools[name]["annotations"]["readOnlyHint"] is read_only, name
-    # 還沒做的加掛工具由 D1c 的假站頂著（D5b1、D5a3）
-    assert tools["session_weekly_stats"]["meta"]["stub"] is True
-    assert tools["session_rest_advice"]["meta"]["stub"] is True
+    # 加掛工具：模組到了就是真的，還沒到由 D1c 的假站頂著（D5b1、D5a3）
+    for module, name in PLUGIN_TOOLS.items():
+        if name.startswith("session_"):
+            assert tools[name]["meta"]["stub"] is (not plugin_present(module)), name
 
 
 def test_names_check_matches(dirs):
@@ -214,7 +217,9 @@ def test_midterm_tools_return_the_same_content(dirs):
     assert _json(sess) == expected
     rows = _json(reps)
     assert rows == expected["reps"] and len(rows) == 3
-    assert all(tuple(r) == REP_ROW_FIELDS for r in rows)
+    # 同期中測試（tests/test_mcp_server.py）：前 18 欄相同，D13 起新增的欄（metrics）可以沒有
+    assert all(tuple(r)[:18] == REP_ROW_FIELDS[:18] for r in rows)
+    assert all(set(r) <= set(REP_ROW_FIELDS) for r in rows)
 
 
 # ---- 報告的歸屬、重存、列表 -------------------------------------------------------------
@@ -358,10 +363,11 @@ def test_plugins_register_only_when_present(monkeypatch):
     plugin = types.ModuleType("groundedcoach.store.weekly")
     plugin.register = register
     monkeypatch.setitem(sys.modules, "groundedcoach.store.weekly", plugin)
+    monkeypatch.setitem(sys.modules, "groundedcoach.store.rest", None)  # 當作還沒有：import 失敗
     server = session_server.make_server()
     assert len(calls) == 1 and calls[0] is server
     names = {t.name for t in anyio.run(server.list_tools)}
-    assert "weekly_stats" in names and "rest_advice" not in names  # rest 還沒有：跳過
+    assert "weekly_stats" in names and "rest_advice" not in names  # rest 不在：跳過
 
     monkeypatch.setitem(sys.modules, "groundedcoach.store.weekly", types.ModuleType("x"))
     with pytest.raises(GCError, match="沒有 register"):
@@ -373,7 +379,9 @@ def test_session_components_through_list_components(dirs):
     tools = {t["name"]: t for t in comp["tools"]}
     for name, read_only in SESSION_TOOLS.items():
         assert tools[name]["annotations"]["readOnlyHint"] is read_only
-    assert "session_weekly_stats" not in tools  # 假站關著（tests/mcp/conftest.py）：缺的就是缺
+    for module, name in PLUGIN_TOOLS.items():  # 假站關著（tests/mcp/conftest.py）：缺的就是缺
+        if name.startswith("session_"):
+            assert (name in tools) is plugin_present(module), name
 
 
 # ---- 公開介面（D1e 的 ReportStore 這樣呼叫） ---------------------------------------------
