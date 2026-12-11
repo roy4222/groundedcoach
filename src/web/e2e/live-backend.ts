@@ -26,7 +26,8 @@ export function fakeCameraArgs(): string[] {
 /**
  * 後端還沒送 CORS 標頭：前端（localhost 開的 dev server）打另一個埠的後端，瀏覽器會擋。
  * 轉接：瀏覽器對後端的 HTTP 請求由 Playwright 原樣轉給後端，回應補上 CORS 標頭（內容不動）。
- * 正式環境要後端加 CORS 或同源部署（ROY-624 票上的問題）。
+ * 正式做法（PM 12/11 定）：C 區塊守門模組加「允許的前端網址」設定，預設只允許本機和同源；有了之後設
+ * GC_E2E_CORS_BRIDGE=0 關掉轉接再跑。真手機沒有這個轉接，所以真手機測之前後端要先有這個設定。
  */
 async function corsBridge(page: Page) {
   if (process.env.GC_E2E_CORS_BRIDGE === '0') return
