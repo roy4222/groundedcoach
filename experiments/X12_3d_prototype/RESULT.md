@@ -101,9 +101,9 @@ The motion advances by elapsed time, not by frame count, so a 30 fps cap does no
 | `preview-240-demo.png`, `preview-240-error.png` | `/preview` page on a 390×844 screen, 240×240 component |
 | `preview-enlarged-error.png` | After one tap: the same canvas covering the screen |
 
-Side-by-side with the reference style: TBD. The reference images (Repio) are not ours and this repo will be
-public, so they are not committed here. Proposed: post that comparison only on the ticket (ROY-653), waiting
-for the PM's answer.
+Side-by-side with the reference style: posted on the Linear ticket ROY-653 only. The reference images
+(Repio) are not ours and this repo will be public, so the PM decided (2026-12-11, on behalf of Boss) that
+they stay on Linear and the repo keeps only our own screenshots.
 
 ## Conclusion
 
@@ -111,6 +111,6 @@ Answered so far: the motion file is 1025 bytes (well under 5 KB), and the loop t
 engine gets 30 or 60 updates per second (simulated) and on throttled desktop Chromium (error ≤ 0.31 %). The
 desktop reached about 50 fps with software WebGL under 4× throttling; that says nothing about phone GPUs.
 
-Not answered yet: phone fps in normal and low-power mode (needs the deployed site and the two phones) and the
-style comparison with the reference. Next: after H7 deploys, fill the phone table; if a phone misses 55 / 28 fps,
+Not answered yet: phone fps in normal and low-power mode (needs the deployed site and the two phones), and
+whether the style is close enough to the reference (the side-by-side image on the ticket is for Boss to judge). Next: after H7 deploys, fill the phone table; if a phone misses 55 / 28 fps,
 lower the pixel-ratio cap (engine option `maxPixelRatio`) and the outlined-part count, measure again and add rows.
