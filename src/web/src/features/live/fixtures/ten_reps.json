@@ -1,0 +1,25 @@
+{
+  "exercise": "bicep_curl",
+  "description": "彎舉一組 10 下、3 則重大錯誤提示（一組上限剛好 3 則）。C1f 範例時間軸的草稿：C1f 合併後改讀 contracts/fixtures/live_event/。",
+  "events": [
+    {"at_ms": 600, "event": {"type": "hello", "live_id": "live_demo_0001", "exercise": "bicep_curl"}},
+    {"at_ms": 900, "event": {"type": "keypoints", "points": [[0.18, 0.5, 0.98], [0.16, 0.52, 0.97], [0.16, 0.48, 0.97], [0.17, 0.54, 0.9], [0.17, 0.46, 0.9], [0.3, 0.58, 0.95], [0.3, 0.42, 0.95], [0.45, 0.6, 0.93], [0.45, 0.4, 0.93], [0.38, 0.6, 0.9], [0.38, 0.4, 0.9], [0.58, 0.55, 0.94], [0.58, 0.45, 0.94], [0.76, 0.55, 0.92], [0.76, 0.45, 0.92], [0.94, 0.55, 0.9], [0.94, 0.45, 0.9]]}},
+    {"at_ms": 1500, "event": {"type": "rep_counted", "count": 1}},
+    {"at_ms": 3000, "event": {"type": "rep_counted", "count": 2}},
+    {"at_ms": 4500, "event": {"type": "rep_counted", "count": 3}},
+    {"at_ms": 4600, "event": {"type": "cue", "severity": "major", "rule_id": "upper_arm_swing", "text": {"en": "Keep your upper arm still", "zh": "上臂不要前後晃"}, "value": 24.5}},
+    {"at_ms": 6000, "event": {"type": "rep_counted", "count": 4}},
+    {"at_ms": 6200, "event": {"type": "stats", "frames_received": 60, "frames_dropped": 1}},
+    {"at_ms": 7500, "event": {"type": "rep_counted", "count": 5}},
+    {"at_ms": 9000, "event": {"type": "rep_counted", "count": 6}},
+    {"at_ms": 9100, "event": {"type": "cue", "severity": "major", "rule_id": "trunk_swing", "text": {"en": "Don't swing your body", "zh": "身體不要借力擺動"}, "value": 13.0}},
+    {"at_ms": 10500, "event": {"type": "rep_counted", "count": 7}},
+    {"at_ms": 12000, "event": {"type": "rep_counted", "count": 8}},
+    {"at_ms": 12100, "event": {"type": "cue", "severity": "major", "rule_id": "eccentric_fast", "text": {"en": "Lower the weight slower", "zh": "放下時慢一點"}, "value": 0.6}},
+    {"at_ms": 12200, "event": {"type": "stats", "frames_received": 120, "frames_dropped": 2}},
+    {"at_ms": 13500, "event": {"type": "rep_counted", "count": 9}},
+    {"at_ms": 15000, "event": {"type": "rep_counted", "count": 10}},
+    {"at_ms": 16000, "event": {"type": "set_end", "session_id": "sess_live_demo_0001"}},
+    {"at_ms": 18000, "event": {"type": "report_ready", "session_id": "sess_live_demo_0001"}}
+  ]
+}

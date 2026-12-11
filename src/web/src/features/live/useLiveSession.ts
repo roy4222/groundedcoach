@@ -1,0 +1,286 @@
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import type { FeedEvent } from './protocol'
+import type { LiveTransport, TransportStats } from './transports'
+
+/**
+ * 即時一組的狀態機（ROY-632 票面的圖）：
+ *   idle → connecting（開始）→ live（收到 hello）→ ended（set_end 或按停止）
+ *   live → reconnecting（斷線、切到背景）→ live（重連後收到 hello）；reconnecting 超過 10 秒 → ended
+ * `step` 是純函式（好測）；`createLiveSession` 把傳輸接上狀態機；`useLiveSession` 給畫面用。
+ */
+export type LiveState = 'idle' | 'connecting' | 'live' | 'reconnecting' | 'ended'
+export type EndReason = 'set_end' | 'stopped' | 'lost' | 'closed' | 'discarded' | 'error'
+
+/** 一組最多顯示幾則重大錯誤提示。後端也限 3 則；前端另外守一次。 */
+export const MAX_CUES_PER_SET = 3
+/** 重連超過這麼久就結束這一組。 */
+export const RECONNECT_LIMIT_MS = 10_000
+
+export type LiveSnapshot = {
+  state: LiveState
+  /** 第幾組（每按一次開始加 1）；cues／overlays 用它知道換組了 */
+  setNo: number
+  count: number
+  /** 這一組已經交給 cues 的提示則數（≤ MAX_CUES_PER_SET） */
+  cuesShown: number
+  /** 超過上限、丟掉的提示則數 */
+  cuesDropped: number
+  liveId: string | null
+  sessionId: string | null
+  endReason: EndReason | null
+  errorMessage: string | null
+  reconnectingSince: number | null
+  serverStats: { framesReceived: number; framesDropped: number } | null
+}
+
+export const INITIAL_SNAPSHOT: Readonly<LiveSnapshot> = Object.freeze({
+  state: 'idle',
+  setNo: 0,
+  count: 0,
+  cuesShown: 0,
+  cuesDropped: 0,
+  liveId: null,
+  sessionId: null,
+  endReason: null,
+  errorMessage: null,
+  reconnectingSince: null,
+  serverStats: null,
+})
+
+export type SessionInput =
+  | { type: 'start'; at: number }
+  | { type: 'stop'; at: number }
+  /** 切到背景：手機停送影像，回前景要重連 */
+  | { type: 'suspend'; at: number }
+  | { type: 'tick'; at: number }
+  | { type: 'event'; event: FeedEvent; at: number }
+
+/** 走一步狀態機。`forward`：這個事件要不要交給 cues／overlays（超過上限的提示不交）。 */
+export function step(s: LiveSnapshot, input: SessionInput): { next: LiveSnapshot; forward: boolean } {
+  const same = { next: s, forward: false }
+  const running = s.state === 'connecting' || s.state === 'live' || s.state === 'reconnecting'
+  const end = (reason: EndReason, extra: Partial<LiveSnapshot> = {}) => ({
+    next: { ...s, state: 'ended' as const, endReason: reason, reconnectingSince: null, ...extra },
+    forward: true,
+  })
+  const lose = (at: number) => ({
+    next: { ...s, state: 'reconnecting' as const, reconnectingSince: s.reconnectingSince ?? at },
+    forward: true,
+  })
+
+  switch (input.type) {
+    case 'start':
+      if (running) return same
+      return { next: { ...INITIAL_SNAPSHOT, state: 'connecting', setNo: s.setNo + 1 }, forward: false }
+    case 'stop':
+      return running ? end('stopped') : same
+    case 'suspend':
+      return s.state === 'connecting' || s.state === 'live' ? lose(input.at) : same
+    case 'tick':
+      return s.state === 'reconnecting' && s.reconnectingSince !== null && input.at - s.reconnectingSince > RECONNECT_LIMIT_MS
+        ? end('lost')
+        : same
+    case 'event':
+      break
+  }
+
+  const e = input.event
+  if (s.state === 'ended')
+    // 結束後只收「報告好了」（同一組的）
+    return e.type === 'report_ready' && e.session_id === s.sessionId ? { next: s, forward: true } : same
+  if (!running) return same
+
+  switch (e.type) {
+    case 'hello':
+      return { next: { ...s, state: 'live', liveId: e.live_id, reconnectingSince: null }, forward: true }
+    case 'link_lost':
+      return lose(input.at)
+    case 'rep_counted':
+      return { next: { ...s, count: e.count }, forward: true }
+    case 'cue':
+      if (s.cuesShown >= MAX_CUES_PER_SET) return { next: { ...s, cuesDropped: s.cuesDropped + 1 }, forward: false }
+      return { next: { ...s, cuesShown: s.cuesShown + 1 }, forward: true }
+    case 'stats':
+      return {
+        next: { ...s, serverStats: { framesReceived: e.frames_received, framesDropped: e.frames_dropped } },
+        forward: true,
+      }
+    case 'set_end':
+      return end('set_end', { sessionId: e.session_id })
+    case 'set_discarded':
+      return end('discarded')
+    case 'closed':
+      return end('closed')
+    case 'error':
+      return end('error', { errorMessage: e.message })
+    case 'keypoints':
+    case 'stalled':
+    case 'report_ready':
+      return { next: s, forward: true }
+  }
+}
+
+/** cues／overlays 訂閱這一組的事件（訂閱之後才收到的；超過上限的提示不會來）。 */
+export type LiveFeed = { subscribe(listener: (event: FeedEvent) => void): () => void }
+
+export type LiveSession = {
+  getSnapshot(): LiveSnapshot
+  subscribe(listener: () => void): () => void
+  feed: LiveFeed
+  start(stream: MediaStream): void
+  stop(): void
+  /** 切到背景：停掉傳輸，進 reconnecting */
+  suspend(): void
+  /** 回前景：開新的傳輸（後端送 hello 就回到 live） */
+  resume(stream: MediaStream): void
+  stats(): TransportStats | null
+}
+
+export function createLiveSession(opts: {
+  createTransport: () => LiveTransport
+  now?: () => number
+  tickMs?: number
+}): LiveSession {
+  const now = opts.now ?? (() => performance.now())
+  let snapshot: LiveSnapshot = INITIAL_SNAPSHOT
+  let transport: LiveTransport | null = null
+  let lastStats: TransportStats | null = null
+  let ticker: ReturnType<typeof setInterval> | null = null
+  const listeners = new Set<() => void>()
+  const feedListeners = new Set<(event: FeedEvent) => void>()
+
+  function closeTransport() {
+    if (!transport) return
+    lastStats = transport.stats()
+    transport.stop()
+    transport = null
+  }
+
+  function apply(input: SessionInput) {
+    const { next, forward } = step(snapshot, input)
+    const changed = next !== snapshot
+    snapshot = next
+    if (snapshot.state === 'ended') {
+      closeTransport()
+      if (ticker) clearInterval(ticker)
+      ticker = null
+    }
+    if (changed) for (const l of [...listeners]) l()
+    if (forward && input.type === 'event') for (const l of [...feedListeners]) l(input.event)
+  }
+
+  function openTransport(stream: MediaStream) {
+    const t = opts.createTransport()
+    transport = t
+    t.start(stream, (event) => {
+      if (transport === t) apply({ type: 'event', event, at: now() })
+    })
+  }
+
+  return {
+    getSnapshot: () => snapshot,
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    feed: {
+      subscribe(listener) {
+        feedListeners.add(listener)
+        return () => feedListeners.delete(listener)
+      },
+    },
+    start(stream) {
+      if (snapshot.state !== 'idle' && snapshot.state !== 'ended') return
+      lastStats = null
+      apply({ type: 'start', at: now() })
+      openTransport(stream)
+      ticker = setInterval(() => apply({ type: 'tick', at: now() }), opts.tickMs ?? 500)
+    },
+    stop() {
+      apply({ type: 'stop', at: now() })
+    },
+    suspend() {
+      if (snapshot.state !== 'connecting' && snapshot.state !== 'live') return
+      closeTransport()
+      apply({ type: 'suspend', at: now() })
+    },
+    resume(stream) {
+      if (snapshot.state !== 'reconnecting' || transport) return
+      apply({ type: 'tick', at: now() }) // 背景太久（計時器在背景會停）就直接結束
+      if (snapshot.state === 'reconnecting') openTransport(stream)
+    },
+    stats: () => transport?.stats() ?? lastStats,
+  }
+}
+
+/**
+ * 畫面用：每次按開始建一個新的 session（傳輸也是新的）；snapshot 與 feed 跨組都是同一個訂閱點。
+ * 切到背景時停送影像、進 reconnecting；回前景時重連（相機軌道沒了就呼叫 reopen 重開）。
+ */
+export function useLiveSession(createTransport: (() => LiveTransport) | null) {
+  const sessionRef = useRef<LiveSession | null>(null)
+  const streamRef = useRef<MediaStream | null>(null)
+  const reopenRef = useRef<(() => Promise<MediaStream>) | null>(null)
+  const [hub] = useState(() => ({ snapshot: new Set<() => void>(), feed: new Set<(event: FeedEvent) => void>() }))
+
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      hub.snapshot.add(listener)
+      return () => void hub.snapshot.delete(listener)
+    },
+    [hub],
+  )
+  const snapshot = useSyncExternalStore(subscribe, () => sessionRef.current?.getSnapshot() ?? INITIAL_SNAPSHOT)
+  const feed = useMemo<LiveFeed>(
+    () => ({
+      subscribe(listener) {
+        hub.feed.add(listener)
+        return () => void hub.feed.delete(listener)
+      },
+    }),
+    [hub],
+  )
+
+  const start = useCallback(
+    (stream: MediaStream, reopen: () => Promise<MediaStream>) => {
+      if (!createTransport) return
+      sessionRef.current?.stop()
+      const session = createLiveSession({ createTransport })
+      sessionRef.current = session
+      streamRef.current = stream
+      reopenRef.current = reopen
+      session.subscribe(() => {
+        if (sessionRef.current === session) for (const l of [...hub.snapshot]) l()
+      })
+      session.feed.subscribe((event) => {
+        if (sessionRef.current === session) for (const l of [...hub.feed]) l(event)
+      })
+      session.start(stream)
+    },
+    [createTransport, hub],
+  )
+
+  const stop = useCallback(() => sessionRef.current?.stop(), [])
+  const stats = useCallback(() => sessionRef.current?.stats() ?? null, [])
+
+  useEffect(() => {
+    const onVisibility = async () => {
+      const session = sessionRef.current
+      if (!session) return
+      if (document.visibilityState === 'hidden') return session.suspend()
+      let stream = streamRef.current
+      if (!stream || stream.getVideoTracks().every((t) => t.readyState === 'ended')) {
+        stream = (await reopenRef.current?.().catch(() => null)) ?? null
+        streamRef.current = stream
+      }
+      if (stream && sessionRef.current === session) session.resume(stream)
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility)
+      sessionRef.current?.stop()
+    }
+  }, [])
+
+  return { snapshot, feed, start, stop, stats }
+}
