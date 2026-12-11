@@ -78,13 +78,15 @@ class SetMetricsObserver:
 
     def __init__(
         self,
-        rules=None,
+        ctx=None,
         *,
         rep_metrics_list: Sequence[Metric] | None = None,
         set_metrics_list: Sequence[Metric] | None = None,
     ):
+        # ctx：逐幀核心登記後用 Cls(ctx) 建，傳 AnalysisContext（讀它的 rules）；也可以直接給
+        # ExerciseRules 或 None。不 import 對方，看有沒有 rules 屬性。
+        self.rules = getattr(ctx, "rules", ctx)
         # 建構時就載入兩份註冊表：指標檔有問題在分析一開始就報錯
-        self.rules = rules
         self.rep_metrics = tuple(
             rep_metrics.registry() if rep_metrics_list is None else rep_metrics_list
         )

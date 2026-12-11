@@ -310,7 +310,8 @@ def test_default_registry_names_and_units():
 def test_pipeline_rep_rows_carry_metrics_as_19th_column(tmp_path):
     """D0 基準同一支 13 秒假影片：每一下第 19 個鍵是 metrics，值是這組指標的實際值。
 
-    假姿勢是 40°–170° 的餘弦、每下 2 秒（下 1 秒、上 1 秒）。計次視窗從角度跨過 exit 門檻（150°）
+    假姿勢是 40°–170° 的餘弦、每下 2 秒（下 1 秒、上 1 秒）。走 analyze_video（逐幀核心＋登記的觀察者）。
+    計次視窗從角度跨過 exit 門檻（150°）
     才開始，幅度和節奏都量同一段（視窗起點 153.3° → 谷底 40.4° → 回到 153.3°）：幅度 112.9°（不是
     130°）、兩段節奏各 0.767 秒（不是 1 秒）；兩段仍然一樣長。
     """
@@ -333,8 +334,18 @@ def test_pipeline_rep_rows_carry_metrics_as_19th_column(tmp_path):
         assert m["tempo_eccentric_sec"] == pytest.approx(0.767, abs=0.001)
         assert m["peak_velocity_deg_s"] == pytest.approx(65 * math.pi, rel=0.01)  # 餘弦峰值 65π
         assert m["lr_diff_deg"] is None  # 假影片判成 34 視角，不是正面
-        # 和第一下比的兩個要等 SetMetricsObserver（D2a2 掛進管線前，管線上是 None）
-        assert m["rom_pct_of_first"] is None and m["peak_velocity_pct_of_first"] is None
+        # 逐幀核心掛了登記的 SetMetricsObserver：和第一下比的 % 由它回填；五下一樣 ⇒ 100
+        assert m["rom_pct_of_first"] == 100.0 and m["peak_velocity_pct_of_first"] == 100.0
+    # 驗收 5 走完整管線：session 頂層有 set_metrics、metrics_meta，照合約的匯出檔驗
+    s = res.session
+    assert list(s)[10:12] == ["set_metrics", "metrics_meta"]
+    print("pipeline set_metrics:", s["set_metrics"])
+    assert s["set_metrics"] == {"velocity_loss_pct": 0.0, "mean_rep_sec": 1.6}
+    for k in ("set_metrics", "metrics_meta"):
+        jsonschema.validate(s[k], SESSION_PROPS[k])
+    reasons = {m["key"]: m["null_reason"] for m in s["metrics_meta"]}
+    assert reasons["lr_diff_deg"] == "view_not_front" and reasons["rom_deg"] is None
+    assert {m["key"] for m in s["metrics_meta"]} == set(names) | set(s["set_metrics"])
 
 
 # ---- 和合約 C1 步驟 1 對一次（ROY-618 已合併）----
@@ -418,3 +429,15 @@ def test_metric_file_outside_package_can_use_dataclass(rep_dir, set_dir, curl_ru
     )
     rows = _rows(curl_rules, reps=1)
     assert rows[0].to_dict()["metrics"] == {"dc_const": 2.0}
+
+
+def test_observer_is_built_from_analysis_context(curl_rules):
+    """逐幀核心登記後用 Cls(ctx) 建：ctx 是 AnalysisContext，觀察者要從它拿 rules。"""
+    from groundedcoach.analysis import frame_processor as fp
+
+    ctx = fp.AnalysisContext(
+        session_id="t", exercise="bicep_curl", rules=curl_rules, counter_mode="hysteresis"
+    )
+    built = [o for o in fp.load_registered(fp.OBSERVER_REGISTRY, ctx) if isinstance(o, SetMetricsObserver)]  # fmt: skip
+    assert len(built) == 1 and built[0].rules is curl_rules
+    assert SetMetricsObserver(curl_rules).rules is curl_rules  # 直接給 ExerciseRules 也可以
