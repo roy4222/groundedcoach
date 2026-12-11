@@ -4,9 +4,11 @@
 
 | 用途 | 模型 | 供應商 | 思考 | 狀態 |
 |---|---|---|---|---|
-| coach、rewrite 主用 | `qwen/qwen4-35b-a3b` | 鎖 `alibaba` | 關（`reasoning.enabled=false`；量到的思考 token 每次都是 0） | **已定**（12/11 PM 代 Boss） |
-| coach、rewrite 備援 | 先沿用 `deepseek/deepseek-v4.1-flash-1017` | 不鎖（量測建議 `deepinfra/fp8`） | 關 | **待 Boss 決定**；用 `GC_LLM_<ROLE>_FALLBACK`、`GC_LLM_<ROLE>_FALLBACK_PROVIDER` 換，不用改程式 |
+| coach、rewrite 主用 | `qwen/qwen4-35b-a3b` | 鎖 `alibaba` | 關（`reasoning.enabled=false`；量到的思考 token 每次都是 0） | 已定（12/11 Boss） |
+| coach、rewrite 備援 | `deepseek/deepseek-v4.1-flash-1017` | 鎖 `deepinfra/fp8` | 關 | 已定（12/11 Boss） |
 | system1 | `deepseek/deepseek-v4.1-flash-1017`（和期中同一顆） | 不鎖 | 不設（和期中一樣只送 model、messages） | 不變 |
+
+### 門檻沒過，為什麼還是 Qwen 主用
 
 門檻是量之前寫好的提案值，看 `qwen_json`（不鎖供應商）那一列：
 
@@ -14,17 +16,28 @@
 - 過：延遲中位 2.44 秒 ≤ 8 秒
 - **沒過**：編造規則代號 1 次（`partial_range`），門檻是 0 次
 
-照預先寫好的規則，沒過就是「主用與備援對調」。但同一組設定的 DeepSeek 編造 3 次（`.`×2、空字串×1），比 Qwen 多；對調會讓這一項變差。四次編造都是同一種情況（見「觀察」3）。所以在票上問了 PM，12/11 PM 代 Boss 回覆：
+照預先寫好的規則，沒過就要「主用與備援對調」。沒有對調，理由與數字：
 
-- 維持 Qwen 主用，鎖 `alibaba`。依據是 `qwen_json_lock` 那一列三項都過：20/20、中位 2.38 秒、p95 3.09 秒、編造 0 次，每次費用中位 0.000126 USD。
-- 備援等 Boss 決定，先做成可以換的設定，不寫死。量測上 DeepSeek 鎖 `deepinfra/fp8` 是 20/20、中位 1.68 秒、編造 0 次，供 Boss 參考。
+| 比較（每列 20 次） | 格式合格 | 延遲中位／p95（秒） | 編造規則代號 | 每次費用中位（USD） |
+|---|---|---|---|---|
+| Qwen 不鎖（門檻那一列） | 20/20 | 2.44／5.56 | 1 | 0.000201 |
+| DeepSeek 不鎖（對調後會變成主用的設定） | 20/20 | 1.97／3.20 | **3** | 0.000201 |
+| Qwen 鎖 alibaba（定案的主用） | 20/20 | 2.38／3.09 | 0 | 0.000126 |
+| DeepSeek 鎖 deepinfra/fp8（定案的備援） | 20/20 | 1.68／2.43 | 0 | 0.000069 |
 
-已落地（`src/groundedcoach/llm/settings.py`、`env.d/X16.env`）：
+1. 對調會讓沒過的那一項變差：DeepSeek 同設定編造 3 次（`.`×2、空字串×1），Qwen 1 次。
+2. 四次編造都是同一種情況：被退件的第 3 下被寫成「要改的」，rule_id 找不到合法代號就亂填（見「觀察」3）。這是退件原因混在旗標裡造成的，換模型解決不了；D6a 改成 rule_id 由程式填、模型只寫句子。
+3. 定案的設定（兩顆都鎖供應商）三項門檻都過，延遲 p95 也比不鎖的穩。1 次和 0 次在 20 次下分不出真正的差別，所以這條理由不靠「鎖了就不會編造」，靠的是 1 和 2。
 
-- coach、rewrite 的主用預設鎖 `alibaba`。只有主用是預設的 Qwen 時才套這個鎖；換了主用模型又沒設 `GC_LLM_<ROLE>_PROVIDER`，就不鎖，因為那家不一定有那顆。`GC_LLM_<ROLE>_PROVIDER=` 設空字串也是不鎖。
-- 備援的供應商預設不鎖。模型與供應商都由環境變數決定，`env.d/X16.env` 留了空位與建議值。
-- 改寫（表 2）只量了不鎖的情況。主用鎖 `alibaba` 套到改寫，是依據同一顆模型在表 1 鎖定那列的結果，改寫本身沒有另外量。
-- 鎖定後再打一次真金鑰冒煙（coach）：走到 Alibaba，`reasoning_tokens` 0，`schema_ok` true，1.12 秒。
+12/11 在票上問 PM，PM 代 Boss 先回覆主用；備援由 Boss 同日定案。
+
+已落地（`src/groundedcoach/llm/settings.py`、`env.d/X16.env`，兩者一致）：
+
+- 主用沒設 `GC_LLM_<ROLE>_PROVIDER` 時鎖 `alibaba`，備援沒設 `GC_LLM_<ROLE>_FALLBACK_PROVIDER` 時鎖 `deepinfra/fp8`。預設的鎖只配預設的模型：換了模型又沒指定供應商就不鎖，因為那家不一定有那顆。設成空字串也是不鎖。
+- 改寫（表 2）只量了不鎖的情況。兩把鎖套到改寫，是依據同兩顆模型在表 1 鎖定那兩列的結果。
+- 真金鑰驗證定案的設定（`python -m groundedcoach.llm.smoke --role coach`）：
+  - 預設：走到 Alibaba，`reasoning_tokens` 0，`schema_ok` true，1.12 秒。
+  - 故意讓主用失敗（`GC_LLM_COACH_PROVIDER=featherless/bf16`，這家不支援結構化輸出）：主用 404，重試 2 次後換備援；備援走到 DeepInfra，`schema_ok` true，紀錄那列的 `fallback_from` 是 `qwen/qwen4-35b-a3b`，0.95 秒。
 
 ## 條件
 
@@ -178,7 +191,8 @@ scripts/scan_public.sh --path experiments/X16_report_llm
 | 探測（`raw/probe/`） | 7 | 0.001787 |
 | 正式（`raw/main/`） | 140 | 0.037422 |
 | 鎖 Alibaba 後的冒煙（同一支指令） | 1 | 0.0000430 |
-| **合計** | 149 | **0.039285** |
+| 故意讓主用失敗、走備援（主用那次 404，沒有回報費用） | 1 | 0.0000331 |
+| **合計** | 150 | **0.039318** |
 
 上限是 1 美元（Boss 12/11 同意）。
 

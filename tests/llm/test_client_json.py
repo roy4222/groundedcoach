@@ -195,22 +195,31 @@ def test_fallback_also_fails_raises(tmp_path, no_sleep):
     assert wire.models == [QWEN] * 3 + [DEEPSEEK] * 3
 
 
-def test_fallback_provider_unlocked_by_default_and_swappable_by_env(
+def test_fallback_locks_deepinfra_by_default_and_is_swappable_by_env(
     tmp_path, no_sleep, monkeypatch
 ):
-    """備援等 Boss 決定：預設不鎖供應商；模型與供應商都能用環境變數換，不用改程式。"""
+    """備援預設 DeepSeek 鎖 DeepInfra（12/11 Boss 定案）；模型與供應商都能用環境變數換。"""
     wire = Wire(_primary_down)
     _ask(_client(tmp_path / "default", wire, no_sleep))
     assert wire.models[-1] == DEEPSEEK
-    assert "order" not in wire.requests[-1]["provider"]
+    assert wire.requests[0]["provider"]["order"] == ["alibaba"]
+    assert wire.requests[-1]["provider"]["order"] == ["deepinfra/fp8"]
+    assert wire.requests[-1]["provider"]["allow_fallbacks"] is False
 
+    # 換了備援模型又沒指定供應商：不套 DeepInfra 的預設鎖
     monkeypatch.setenv("GC_LLM_COACH_FALLBACK", "acme/backup-1")
-    monkeypatch.setenv("GC_LLM_COACH_FALLBACK_PROVIDER", "deepinfra/fp8")
     wire2 = Wire(_primary_down)
     r = _ask(_client(tmp_path / "env", wire2, no_sleep))
     assert wire2.models == [QWEN] * 3 + ["acme/backup-1"]
-    assert wire2.requests[-1]["provider"]["order"] == ["deepinfra/fp8"]
+    assert "order" not in wire2.requests[-1]["provider"]
     assert r.fallback_from == QWEN
+
+    # 預設的 DeepSeek，但供應商設成空字串＝不鎖
+    monkeypatch.delenv("GC_LLM_COACH_FALLBACK")
+    monkeypatch.setenv("GC_LLM_COACH_FALLBACK_PROVIDER", "")
+    wire3 = Wire(_primary_down)
+    _ask(_client(tmp_path / "unlock", wire3, no_sleep))
+    assert wire3.models[-1] == DEEPSEEK and "order" not in wire3.requests[-1]["provider"]
 
 
 def test_fallback_has_its_own_provider_lock(tmp_path, no_sleep):

@@ -50,7 +50,7 @@ def test_defaults_per_role():
     for rs in (coach, rewrite):
         assert rs.structured is True and rs.reasoning is False
         assert rs.provider == "alibaba"  # 主用預設鎖 Alibaba（X16）
-        assert rs.fallback_provider is None  # 備援等 Boss 決定：預設不鎖
+        assert rs.fallback_provider == "deepinfra/fp8"  # 備援鎖 DeepInfra（12/11 Boss 定案）
         assert rs.api_key_env == "OPENROUTER_API_KEY" and rs.base_url == s.llm_base_url
         assert rs.temperature == 0.2  # 和 X16 量測同條件
 
