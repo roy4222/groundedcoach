@@ -171,7 +171,7 @@
   "removed": [],
   "omitted": [{"rule_id": "upper_arm_swing", "check_ids": ["r5:upper_arm_swing"], "reason": "over_quota"}],
   "errors": [],
-  "meta": {"source": "coach", "verified_by": "verifier", "prompt_ref": "coach_report@2", "llm_fallback": false},
+  "meta": {"source": "coach", "verified_by": "verifier", "prompt_ref": "coach_report_v2", "llm_fallback": false},
   "policy": {"level": "beginner", "max_to_fix": 2},
   "sections": {
     "overview": {"sentence_id": "s1", "reps_counted": 6, "reps_rejected": 1, "view": "34", "duration_sec": 21.0, "framing_ok": true},
