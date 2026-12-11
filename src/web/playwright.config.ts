@@ -18,7 +18,8 @@ export default defineConfig({
   use: { trace: 'retain-on-failure' },
   projects: [
     { name: 'mock', testIgnore: /\.live\.spec\.ts$/, use: browser },
-    ...(process.env.E2E_LIVE_API_BASE
+    // D8d4：即時整合測試用 GC_E2E_BACKEND_URL 指後端（票面指令），也開這個 project
+    ...(process.env.E2E_LIVE_API_BASE || process.env.GC_E2E_BACKEND_URL
       ? [{ name: 'live', testMatch: /\.live\.spec\.ts$/, use: browser }]
       : []),
   ],

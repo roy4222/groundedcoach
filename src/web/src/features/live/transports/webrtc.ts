@@ -25,6 +25,11 @@ export const ICE_GATHER_MS = 2_000
 export const CONNECT_TIMEOUT_MS = 15_000
 /** 連線 disconnected 之後等它自己恢復多久，超過才算斷線 */
 export const DISCONNECT_GRACE_MS = 2_000
+/**
+ * 連上之後超過這麼久收不到後端任何封包（RTCP、資料通道）就算斷線。後端在收影像時一兩秒就會回 RTCP，
+ * 這比瀏覽器自己判 disconnected、或 C1f 的 30 秒沒訊息都快；後端停住時畫面才會及時顯示重連中。
+ */
+export const RECEIVE_STALL_MS = 3_000
 /** HTTP 請求逾時（後端卡住時不要一直等） */
 export const REQUEST_TIMEOUT_MS = 8_000
 export const VIDEO = { width: 640, height: 480, frameRate: 15, maxBitrate: 1_500_000 } as const
@@ -168,31 +173,38 @@ export type RtcNumbers = {
   frameSize: TransportStats['frameSize']
   /** 選上的候選位址：relay＝經 TURN；其他＝直連 */
   path: 'direct' | 'relay' | null
+  /** 這條連線從後端收到的位元組（看後端還有沒有在回話） */
+  bytesReceived: number
 }
 
-export const NO_NUMBERS: Readonly<RtcNumbers> = Object.freeze({ framesSent: 0, framesDropped: 0, fps: 0, frameSize: null, path: null })
+export const NO_NUMBERS: Readonly<RtcNumbers> = Object.freeze({ framesSent: 0, framesDropped: 0, fps: 0, frameSize: null, path: null, bytesReceived: 0 })
 
 type Stat = { type: string; id: string; [key: string]: unknown }
 
 export function readStats(report: Iterable<Stat>): RtcNumbers {
   const all = [...report]
   const byId = new Map(all.map((s) => [s.id, s]))
-  const out = all.find((s) => s.type === 'outbound-rtp' && s.kind === 'video')
-  if (!out) return { ...NO_NUMBERS }
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
-  const framesSent = num(out.framesSent)
-  const captured = num(byId.get(String(out.mediaSourceId))?.frames)
   const transport = all.find((s) => s.type === 'transport')
   const pair =
     byId.get(String(transport?.selectedCandidatePairId)) ??
     all.find((s) => s.type === 'candidate-pair' && s.state === 'succeeded' && s.nominated === true)
   const local = pair ? byId.get(String(pair.localCandidateId)) : undefined
+  const link = {
+    path: local ? (local.candidateType === 'relay' ? ('relay' as const) : ('direct' as const)) : null,
+    // Safari 沒有 transport 統計：改看選上的候選位址對
+    bytesReceived: num(transport?.bytesReceived) || num(pair?.bytesReceived),
+  }
+  const out = all.find((s) => s.type === 'outbound-rtp' && s.kind === 'video')
+  if (!out) return { ...NO_NUMBERS, ...link }
+  const framesSent = num(out.framesSent)
+  const captured = num(byId.get(String(out.mediaSourceId))?.frames)
   return {
     framesSent,
     framesDropped: Math.max(0, captured - framesSent),
     fps: num(out.framesPerSecond),
     frameSize: num(out.frameWidth) && num(out.frameHeight) ? { width: num(out.frameWidth), height: num(out.frameHeight) } : null,
-    path: local ? (local.candidateType === 'relay' ? 'relay' : 'direct') : null,
+    ...link,
   }
 }
 
@@ -251,6 +263,8 @@ export function createWebRtc(opts: WebRtcOptions): LiveTransport {
   let connectStarted = 0
   let hello = false
   let disconnectedSince: number | null = null
+  /** 上次看到「從後端收到的位元組變多」的時間；0＝這條連線還沒看到過 */
+  let heardBytesAt = 0
   let retry: ReturnType<typeof setTimeout> | null = null
   const timers: ReturnType<typeof setInterval>[] = []
   const counts = { reconnects: 0, eventsReceived: 0 }
@@ -275,6 +289,7 @@ export function createWebRtc(opts: WebRtcOptions): LiveTransport {
     track = null
     hello = false
     disconnectedSince = null
+    heardBytesAt = 0
   }
 
   function stopTimers() {
@@ -391,6 +406,7 @@ export function createWebRtc(opts: WebRtcOptions): LiveTransport {
     if (!hello && t - connectStarted > CONNECT_TIMEOUT_MS) lost('connect_timeout')
     else if (hello && t - lastHeard > SILENCE_LIMIT_MS) lost('silence')
     else if (disconnectedSince !== null && t - disconnectedSince > DISCONNECT_GRACE_MS) lost('connection_disconnected')
+    else if (hello && heardBytesAt && t - heardBytesAt > RECEIVE_STALL_MS) lost('no_packets')
   }
 
   function pollStats() {
@@ -398,7 +414,10 @@ export function createWebRtc(opts: WebRtcOptions): LiveTransport {
     const my = gen
     conn?.getStats().then(
       (report) => {
-        if (my === gen) current = readStats(report.values() as Iterable<Stat>)
+        if (my !== gen) return
+        const next = readStats(report.values() as Iterable<Stat>)
+        if (next.bytesReceived > current.bytesReceived) heardBytesAt = now()
+        current = next
       },
       () => {},
     )

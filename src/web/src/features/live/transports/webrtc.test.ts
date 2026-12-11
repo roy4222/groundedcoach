@@ -8,6 +8,7 @@ import {
   parseIceServers,
   PING_MS,
   readStats,
+  RECEIVE_STALL_MS,
   SILENCE_LIMIT_MS,
   type SessionSlot,
 } from './webrtc'
@@ -54,6 +55,8 @@ class FakePC {
   connectionState: RTCPeerConnectionState = 'new'
   onconnectionstatechange: (() => void) | null = null
   closed = false
+  /** getStats 回的內容（測試改 bytesReceived 扮演後端有沒有在回話） */
+  report = new Map<string, Record<string, unknown>>()
   constructor(config: RTCConfiguration) {
     this.config = config
     FakePC.all.push(this)
@@ -84,7 +87,7 @@ class FakePC {
   addEventListener() {}
   removeEventListener() {}
   async getStats() {
-    return new Map()
+    return this.report
   }
   close() {
     this.closed = true
@@ -248,6 +251,24 @@ describe('webrtc 傳輸', () => {
     expect(t.events.at(-1)).toEqual({ type: 'link_lost', reason: 'connection_disconnected' })
   })
 
+  it('連上後收不到後端任何封包超過 3 秒（後端停住）：link_lost；封包一直有進來就不算', async () => {
+    const t = setup()
+    t.start()
+    await flush()
+    const pc = FakePC.all[0]!
+    pc.channel.open()
+    pc.channel.receive(hello)
+    let bytes = 0
+    const tick = () => pc.report.set('t', { id: 't', type: 'transport', bytesReceived: (bytes += 500) })
+    for (let i = 0; i < 10; i += 1) {
+      tick()
+      await vi.advanceTimersByTimeAsync(1000)
+    }
+    expect(t.events.some((e) => e.type === 'link_lost')).toBe(false)
+    await vi.advanceTimersByTimeAsync(RECEIVE_STALL_MS + 1500) // 位元組不再增加
+    expect(t.events.at(-1)).toEqual({ type: 'link_lost', reason: 'no_packets' })
+  })
+
   it('一直等不到 hello、或連上後 30 秒沒任何訊息：link_lost', async () => {
     const t = setup()
     t.start()
@@ -325,11 +346,11 @@ describe('readStats', () => {
     const report = [
       { id: 'o', type: 'outbound-rtp', kind: 'video', framesSent: 140, framesPerSecond: 15, frameWidth: 640, frameHeight: 480, mediaSourceId: 'm' },
       { id: 'm', type: 'media-source', kind: 'video', frames: 150 },
-      { id: 't', type: 'transport', selectedCandidatePairId: 'p' },
+      { id: 't', type: 'transport', selectedCandidatePairId: 'p', bytesReceived: 1234 },
       { id: 'p', type: 'candidate-pair', localCandidateId: 'l', state: 'succeeded', nominated: true },
       { id: 'l', type: 'local-candidate', candidateType: 'relay' },
     ]
-    expect(readStats(report)).toEqual({ framesSent: 140, framesDropped: 10, fps: 15, frameSize: { width: 640, height: 480 }, path: 'relay' })
+    expect(readStats(report)).toEqual({ framesSent: 140, framesDropped: 10, fps: 15, frameSize: { width: 640, height: 480 }, path: 'relay', bytesReceived: 1234 })
     report[4] = { id: 'l', type: 'local-candidate', candidateType: 'srflx' }
     expect(readStats(report).path).toBe('direct')
     expect(readStats([]).framesSent).toBe(0)
