@@ -21,7 +21,7 @@ import { kindOf } from './logic'
 import strings from './strings'
 
 const fresh = () => Object.fromEntries(CHECK_IDS.map((id) => [id, { status: 'pending' }])) as Record<CheckId, Result>
-const LABEL = { ok: 'ran', fix: 'problem', unknown: 'unsupported' } as const
+const LABEL = { ok: 'ran', fix: 'problem', unknown: 'cantTell' } as const
 type Wake = { since: number; releasedAt: number | null }
 
 /** 檢查頁（X17）：測展示手機的錄影格式、選片、螢幕喚醒、聲音會不會停相機。結果是一段 JSON，由人複製貼回。 */
