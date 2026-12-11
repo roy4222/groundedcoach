@@ -24,5 +24,5 @@
     {"rule_id": "elbow_bend_changes", "label": {"en": "Keep the same slight bend in your elbows the whole time", "zh": "手肘保持一樣的微彎，不要邊舉邊彎"}}
   ],
   "rest_sec_by_level": {"beginner": 90, "intermediate": 75, "advanced": 60},
-  "motion_id": null
+  "motion_id": "lateral_raise"
 }

@@ -107,7 +107,7 @@ Verifier C2 的兩個副作用（共用程式，這張票不改）：
 - 要領：起始姿勢、收緊腹部且肩膀往下往後、慢慢往兩側舉且手肘帶著走、舉到和肩同高就停、慢慢放下且維持微彎，都出自 ACE。
 - 常見錯誤：四條規則，說法和 `rules.json` 的 `message` 一樣。
 - 組間休息 90／75／60 秒（初／中／高）：ACE 沒寫，先和其他動作一樣。
-- `motion_id`：3D 示範動作不在這張票（D 區塊），先填 `null`。
+- `motion_id`：`"lateral_raise"`，指向 3D 示範的動作檔 `motions/lateral_raise.json`（ROY-641 填上）。
 
 ## 校正紀錄（`calibration.json`）
 

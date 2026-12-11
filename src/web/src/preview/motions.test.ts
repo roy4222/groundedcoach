@@ -259,10 +259,12 @@ describe('動作目錄的 motion_id 指到這裡的動作檔', () => {
   /** motion_id 不是 null 時，要有 motions/<motion_id>.json，而且通過格式檢查、id 一致。 */
   const checkMotionId = (motionId: string) => expect(readMotion(motionId).motion.id).toBe(motionId);
 
-  it('每個不是 null 的 motion_id 都對得到通過格式檢查的動作檔；深蹲、肩推、划船已填（PM 12/11 定）', () => {
+  it('每個不是 null 的 motion_id 都對得到通過格式檢查的動作檔；四個新動作都已填（PM 12/11 定）', () => {
     const linked = catalogMotionIds().filter((c) => c.motionId !== null);
     for (const { motionId } of linked) checkMotionId(motionId as string);
-    expect(linked.map((c) => c.ex)).toEqual(expect.arrayContaining(['goblet_squat', 'shoulder_press', 'bent_over_row']));
+    expect(linked.map((c) => c.ex)).toEqual(
+      expect.arrayContaining(['goblet_squat', 'shoulder_press', 'bent_over_row', 'lateral_raise']),
+    );
     for (const { ex, motionId } of linked) expect(motionId).toBe(ex);
   });
 

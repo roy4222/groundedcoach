@@ -276,7 +276,8 @@ def test_catalog_follows_c1c_and_points_at_real_rules():
     """C1c 的 Exercise：鍵不多不少；常見錯誤對到 rules.json 的規則，說法和規則一樣。"""
     cat = json.loads((FOLDER / "catalog.json").read_text(encoding="utf-8"))
     assert set(cat) == CATALOG_KEYS
-    assert cat["id"] == EX and cat["status"] == "available" and cat["motion_id"] is None
+    # motion_id 指向 3D 示範的動作檔 motions/lateral_raise.json（ROY-641）
+    assert cat["id"] == EX and cat["status"] == "available" and cat["motion_id"] == EX
     assert set(cat["name"]) == {"en", "zh"} and all(cat["name"].values())
     cam = cat["camera"]
     assert set(cam) == {"views", "must_include", "tips"}
