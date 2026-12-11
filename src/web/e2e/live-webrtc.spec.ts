@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import {
   BACKEND,
   backendSession,
+  framesReceived,
   blockOffer,
   fakeCameraArgs,
   note,
@@ -52,7 +53,7 @@ test('WebRTC 連上真後端：connected、後端收到影格、事件從 gc-eve
   await expect.poll(async () => (await recorded(page)).pcStates.flat(), { timeout: 10_000 }).toContain('connected')
 
   // 後端回報收到影格（直接問後端）
-  await expect.poll(async () => (await backendSession(page, liveId)).frames_received ?? 0, { timeout: 15_000 }).toBeGreaterThan(0)
+  await expect.poll(() => framesReceived(page, liveId), { timeout: 15_000 }).toBeGreaterThan(0)
 
   // 畫面次數（或後端統計）有更新，事件是從資料通道進來的
   await expect
@@ -98,7 +99,7 @@ test('offer 端點指到不存在的位址：5 秒內退回 WebSocket（同一�
   const switchedMs = Date.now() - t0
   await expect(page.getByTestId('live-state')).toHaveText('Connected', { timeout: 10_000 })
   await expect.poll(() => sockets[0]?.frames ?? 0, { timeout: 10_000 }).toBeGreaterThan(5)
-  await expect.poll(async () => (await backendSession(page, liveId)).frames_received ?? 0).toBeGreaterThan(0)
+  await expect.poll(() => framesReceived(page, liveId)).toBeGreaterThan(0)
   const rec = await recorded(page)
   note(testInfo, 'fallback', `switched_ms=${switchedMs} ws=${JSON.stringify(sockets)} states=${JSON.stringify(rec.states)}`)
   note(testInfo, 'stats', await statsText(page))
@@ -136,7 +137,7 @@ test('offer 送到了但 ICE 打不通（雙方的候選位址都改成到不了
   await expect(page.getByTestId('live-transport')).toHaveAttribute('data-transport', 'ws_jpeg', { timeout: FALLBACK_LIMIT_MS + 3_000 })
   const switchedMs = Date.now() - t0
   await expect(page.getByTestId('live-state')).toHaveText('Connected', { timeout: 10_000 })
-  await expect.poll(async () => (await backendSession(page, liveId)).frames_received ?? 0, { timeout: 10_000 }).toBeGreaterThan(0)
+  await expect.poll(() => framesReceived(page, liveId), { timeout: 10_000 }).toBeGreaterThan(0)
   const rec = await recorded(page)
   note(testInfo, 'fallback', `switched_ms=${switchedMs} pc=${JSON.stringify(rec.pcStates)} ws_frames=${JSON.stringify(sockets.map((s) => s.frames))}`)
 

@@ -160,12 +160,22 @@ export async function startSet(page: Page): Promise<string> {
   return ((await res.json()) as { live_id: string }).live_id
 }
 
+/** C1f 的 LiveSession（`contracts/src/live.ts`）裡 e2e 用到的欄位。 */
+export type BackendSession = Record<string, unknown> & {
+  state: string
+  transport: string | null
+  stats: { received: number; dropped: number; fps: number }
+}
+
 /** 後端的場次狀態（從 Playwright 這端直接問後端，不經瀏覽器）。 */
-export async function backendSession(page: Page, liveId: string) {
+export async function backendSession(page: Page, liveId: string): Promise<BackendSession> {
   const res = await page.request.get(`${BACKEND}/api/live/sessions/${liveId}`)
   expect(res.ok(), `GET /api/live/sessions/${liveId} → ${res.status()}`).toBe(true)
-  return (await res.json()) as Record<string, unknown> & { state: string; frames_received?: number; transport?: string | null }
+  return (await res.json()) as BackendSession
 }
+
+/** 後端收到幾張影格（LiveSession 的 stats.received）。 */
+export const framesReceived = async (page: Page, liveId: string) => (await backendSession(page, liveId)).stats?.received ?? 0
 
 export const num = async (page: Page, id: string) => Number(await page.getByTestId(id).textContent())
 
