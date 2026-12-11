@@ -143,7 +143,7 @@ API 的規則（非同步、上傳限制、錯誤代碼、守門、mock 情境�
 
 合併後要改欄位，一律開「合約變更」票：改 `src/`、改 `common.ts` 的 `SCHEMA_VERSION`、跑 `export`、補範例檔與壞檔。
 
-`SCHEMA_VERSION` 是 session 和報告共用的一個值：只加欄位時改小版號（1.0 → 1.1），每個產生 `schema_version` 的地方都要跟著改。後端最好從 `schema/<概念>.schema.json` 讀 `schema_version` 的 `const`，不要寫死。合約只認目前這一版：版號一改，舊版存下來的檔（例：1.0 的 session、報告）就驗不過，要重新產生。
+`SCHEMA_VERSION` 是 session、報告和即時事件 `hello` 共用的一個值：只加欄位時改小版號（1.0 → 1.1），每個產生 `schema_version` 的地方都要跟著改。後端最好從 `schema/<概念>.schema.json` 讀 `schema_version` 的 `const`，不要寫死。合約只認目前這一版：版號一改，舊版存下來的檔（例：1.0 的 session、報告）就驗不過，要重新產生。
 
 | 版本 | 票 | 改了什麼 |
 | -- | -- | -- |
