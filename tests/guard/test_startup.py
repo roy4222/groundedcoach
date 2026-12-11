@@ -11,7 +11,6 @@ import httpx
 import pytest
 
 from groundedcoach.api.app import create_app
-from groundedcoach.api.guard_settings import MAX_UPLOAD_BYTES_CAP, load_guard_settings
 from groundedcoach.api.settings import ApiSettings
 from groundedcoach.config import EXERCISES_DIR, REPO_ROOT
 from groundedcoach.errors import GCError
@@ -119,6 +118,9 @@ def test_unknown_gc_auth_value_refuses_to_start(tmp_path):
 
 def test_default_upload_limit_matches_contract_limits(tmp_path):
     """預設上限＝C1c 的 Limits 範例（95,000,000，十進位）；前端照 GET /api/limits 擋，後端照這裡擋。"""
+    # 在函式裡 import：D1e 的 commit 上（還沒有守門）只有這條紅，不讓整個檔收集失敗
+    from groundedcoach.api.guard_settings import MAX_UPLOAD_BYTES_CAP, load_guard_settings
+
     fixture = json.loads((REPO_ROOT / "contracts/fixtures/limits/default.json").read_text())
     s = load_guard_settings(tmp_path, open=True, env={})
     assert s.upload_max_bytes == fixture["max_bytes"] == 95_000_000
