@@ -73,6 +73,18 @@ describe('守門：回應照合約驗過才交給畫面', () => {
     )
   })
 
+  it('瀏覽器沒有 URLSearchParams.size（iOS 16）時，查詢字串照樣帶上', async () => {
+    const size = Object.getOwnPropertyDescriptor(URLSearchParams.prototype, 'size')
+    Object.defineProperty(URLSearchParams.prototype, 'size', { configurable: true, get: () => undefined })
+    try {
+      fetchMock.mockReturnValue(respond(fixture('events.json')))
+      await api.get('/api/jobs/{job_id}/events', { params: { job_id: 'job_1' }, query: { after: 3 } })
+      expect(fetchMock.mock.calls[0]![0]).toBe('/api/jobs/job_1/events?after=3')
+    } finally {
+      if (size) Object.defineProperty(URLSearchParams.prototype, 'size', size)
+    }
+  })
+
   it('狀態碼跟合約不同也算不合（POST /api/jobs 要 202）', async () => {
     fetchMock.mockReturnValue(respond(fixture('created.json'), 200))
     await expect(api.post('/api/jobs', { body: {} })).rejects.toThrow(/JobCreated.*202/)
@@ -205,6 +217,28 @@ describe('輪詢', () => {
     expect(ended).toHaveBeenCalledExactlyOnceWith({ jobId: 'job_1', state: 'failed', sessionId: null })
   })
 
+  it('5xx（例：後端重啟時入口回 502）回報錯誤但繼續輪詢，直到 done', async () => {
+    vi.useFakeTimers()
+    fetchMock
+      .mockReturnValueOnce(Promise.resolve(new Response('<html>Bad Gateway</html>', { status: 502 })))
+      .mockImplementation(() => respond(fixture('done.json')))
+    const seen: string[] = []
+    const stop = pollJob('job_1', (u) => seen.push(u.error ? `${u.error.name}:${(u.error as ApiError).code}` : u.job!.state), 1000)
+    await vi.advanceTimersByTimeAsync(10_000)
+    stop()
+    expect(seen).toEqual(['ApiError:http_502', 'done'])
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('4xx（例：404 找不到工作）就停，不重試', async () => {
+    vi.useFakeTimers()
+    fetchMock.mockImplementation(() => respond(fixture('error_not_found.json'), 404))
+    const stop = pollJob('job_1', () => {}, 1000)
+    await vi.advanceTimersByTimeAsync(10_000)
+    stop()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it('格式不合就停（不重試壞資料）；連不上則繼續輪詢', async () => {
     vi.useFakeTimers()
     const bad = fixture('queued.json')
@@ -245,7 +279,9 @@ describe('上傳（XHR，有進度）', () => {
       this.body = body
       FakeXHR.last = this
     }
+    aborted = 0
     abort() {
+      this.aborted++
       this.onabort?.()
     }
     reply(status: number, body: unknown) {
@@ -276,6 +312,35 @@ describe('上傳（XHR，有進度）', () => {
     await expect(pending).resolves.toEqual(fixture('created.json'))
     expect(progress).toEqual([0.5, 1])
     expect(getTimings().at(-1)).toMatchObject({ method: 'POST', path: '/api/jobs', mode: 'live', status: 202, ok: true })
+  })
+
+  it(`${TIMEOUT_MS / 1000} 秒沒有任何進度：中止上傳並回報「連不上」；有進度就重新計時`, async () => {
+    vi.useFakeTimers()
+    setSetting('mode', 'live')
+    let settled = false
+    const pending = uploadWithProgress(new Blob(['x']), { exercise: 'bicep_curl', user_id: 'demo_novice' }, () => {})
+    pending.catch(() => {}).finally(() => (settled = true))
+    const xhr = FakeXHR.last
+
+    await vi.advanceTimersByTimeAsync(TIMEOUT_MS - 1)
+    xhr.upload.onprogress!({ lengthComputable: true, loaded: 10, total: 100 })
+    await vi.advanceTimersByTimeAsync(TIMEOUT_MS - 1)
+    expect(settled).toBe(false)
+    expect(xhr.aborted).toBe(0)
+
+    await vi.advanceTimersByTimeAsync(1)
+    await expect(pending).rejects.toMatchObject({ name: 'ApiError', code: 'unreachable' })
+    await expect(pending).rejects.toThrow(/連不上：POST https:\/\/pi\.example\.test\/api\/jobs（live，超過 10 秒沒有進度）/)
+    expect(xhr.aborted).toBe(1)
+  })
+
+  it('上傳完成後再取消：不去中止已完成的請求', async () => {
+    const ctl = new AbortController()
+    const pending = uploadWithProgress(new Blob(['x']), { exercise: 'bicep_curl', user_id: 'demo_novice' }, () => {}, ctl.signal)
+    FakeXHR.last.reply(202, fixture('created.json'))
+    await pending
+    ctl.abort()
+    expect(FakeXHR.last.aborted).toBe(0)
   })
 
   it('回應少了 job_id：丟 ContractError；斷線：連不上', async () => {
