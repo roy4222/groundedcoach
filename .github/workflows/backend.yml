@@ -1,0 +1,53 @@
+# 後端 CI：每個 PR 與推到 main 都跑 scripts/verify（ruff、pytest、scripts/verify.d/ 含公開前掃描）。
+# 不用任何 secret。只跑 Linux（lockedfile.py 用 fcntl）。前端 CI 是另一個 workflow 檔。
+# 說明見 docs/dev/README.md。
+name: backend
+
+on:
+  pull_request:
+  push:
+    branches: [main] # 分支上的改動由 PR 那次跑，不重複跑，省 Actions 額度
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      UV_LOCKED: "1" # uv.lock 跟 pyproject.toml 對不上就紅，不在 CI 上偷偷改鎖檔
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # 先掃再裝：有內網資訊就在這一步紅，不用等測試。verify.d/00 會再掃一次（約 1 秒）。
+      - name: scan
+        run: scripts/scan_public.sh
+
+      - name: install ffmpeg
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends ffmpeg
+
+      - name: ffmpeg -version
+        run: ffmpeg -version
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+          enable-cache: true
+
+      - name: uv sync
+        run: |
+          uv sync
+          uv run --no-sync python -VV
+
+      - name: verify
+        run: scripts/verify
