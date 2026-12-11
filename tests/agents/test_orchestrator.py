@@ -18,6 +18,7 @@ from groundedcoach.agents import (
     McpCaller,
     ReadOnlyMcpCaller,
     ReadOnlyToolError,
+    StageRecord,
     StationError,
     StationLoadError,
     job_state,
@@ -176,7 +177,7 @@ def test_events_cover_every_step_and_call(write_station, run_job, probe):
     assert len(calls) == n_calls == 4
     assert [(c["step_id"], c["kind"], c["name"], c["ok"]) for c in calls] == [
         ("fetch", "tool", "slow_read", True),
-        ("fetch", "resource", "rules", True),
+        ("fetch", "resource", "rules://{exercise}", True),  # 掛載後的模板，不放 bicep_curl
         ("coach", "prompt", "coach_prompt", True),
         ("coach", "tool", "slow_read", True),
     ]
@@ -671,3 +672,57 @@ def test_job_context_options_accept_mapping():
     assert ctx.session_id == "s1"
     with pytest.raises(KeyError):
         ctx.options["missing"]
+
+
+# ── 審查 r1 P1：resource 事件的 name 用掛載後的名字（C1、C1g） ─────────────────────
+
+
+def test_resource_events_use_the_mounted_template_name():
+    """命名表（contracts/mcp）的 resource 全是 gc://<namespace>/…，只取 scheme 會全部變成 gc。"""
+    from fastmcp import FastMCP
+    from mcp import MCPError
+
+    from groundedcoach.agents.base import StepScope, bind_scope
+    from groundedcoach.agents.events import EventLog
+
+    standards, profile, main = FastMCP("std"), FastMCP("prof"), FastMCP("main")
+
+    @standards.resource("gc://rules/{exercise}")
+    def std_rules(exercise: str) -> str:
+        return "{}"
+
+    @profile.resource("gc://rules/{exercise}")  # 本地 URI 一樣，namespace 不同
+    def prof_rules(exercise: str) -> str:
+        return "{}"
+
+    @profile.resource("gc://catalog")
+    def catalog() -> str:
+        return "[]"
+
+    main.mount(standards, namespace="standards")
+    main.mount(profile, namespace="profile")
+
+    async def go():
+        async with Client(main) as client:
+            caller = McpCaller(client, job_id="job-res")
+            log = EventLog("job-res")
+            rec = StageRecord(name="standards", display_name="Standards", stage=10, required=True)
+            bind_scope(StepScope(log, rec, "standards", "Standards"))
+            await caller.read_resource(f"gc://standards/rules/{LEAK}")
+            await caller.read_resource("gc://profile/rules/squat")
+            await caller.read_resource("gc://profile/catalog")
+            await caller.read_resource("gc://profile/catalog", label="catalog")
+            with pytest.raises(MCPError):
+                await caller.read_resource("gc://nowhere/x")
+            return log.events, rec
+
+    events, rec = asyncio.run(go())
+    assert [e["name"] for e in events] == [
+        "gc://standards/rules/{exercise}",
+        "gc://profile/rules/{exercise}",
+        "gc://profile/catalog",
+        "catalog",
+        "gc",  # 對不到就退回 scheme，不放 URI
+    ]
+    assert [c.name for c in rec.tool_calls] == [e["name"] for e in events]
+    assert LEAK not in json.dumps(events)

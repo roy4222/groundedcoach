@@ -14,6 +14,8 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+import re
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from contextvars import ContextVar, Token
@@ -114,6 +116,29 @@ class StepScope:
         )
 
 
+logger = logging.getLogger(__name__)
+
+_URI_VAR = re.compile(r"\{([^}]*)\}")
+
+
+def _template_pattern(template: str) -> re.Pattern[str]:
+    """RFC 6570 模板轉 regex：{x} 對一段路徑，{x*}／{+x}／{/x}／{#x} 對任意長度。"""
+    parts: list[str] = []
+    pos = 0
+    for m in _URI_VAR.finditer(template):
+        parts.append(re.escape(template[pos : m.start()]))
+        expr = m.group(1)
+        if expr[:1] in ("?", "&"):
+            parts.append(r"(?:[?&].*)?")
+        elif expr.endswith("*") or expr[:1] in ("+", "/", "#"):
+            parts.append(r".+")
+        else:
+            parts.append(r"[^/?#]+")
+        pos = m.end()
+    parts.append(re.escape(template[pos:]))
+    return re.compile("".join(parts))
+
+
 _SCOPE: ContextVar[StepScope | None] = ContextVar("groundedcoach_step_scope", default=None)
 
 
@@ -150,9 +175,37 @@ class McpCaller:
     def __init__(self, client: Client, *, job_id: str) -> None:
         self.client = client
         self.job_id = job_id
+        self._resource_names: list[tuple[str, re.Pattern[str]]] | None = None
+        self._resource_lock: asyncio.Lock | None = None
 
     def readonly(self) -> ReadOnlyMcpCaller:
         return ReadOnlyMcpCaller(self.client, job_id=self.job_id)
+
+    async def resource_name(self, uri: str) -> str:
+        """URI 對到的掛載後名字：靜態 resource 用它的 URI，模板用模板字串（只有參數名，沒有值）。
+
+        第一次用時跑 list_resources、list_resource_templates，之後用快取。對不到就回 URI 的 scheme。
+        """
+        if self._resource_lock is None:
+            self._resource_lock = asyncio.Lock()
+        async with self._resource_lock:
+            if self._resource_names is None:
+                self._resource_names = await self._load_resource_names()
+        for name, pattern in self._resource_names:
+            if pattern.fullmatch(uri):
+                return name
+        return uri.split("://", 1)[0]
+
+    async def _load_resource_names(self) -> list[tuple[str, re.Pattern[str]]]:
+        try:
+            statics = await self.client.list_resources()
+            templates = await self.client.list_resource_templates()
+        except Exception:  # server 沒開 resources 能力之類：退回 scheme
+            logger.warning("列不出 resource，事件的 name 只放 scheme", exc_info=True)
+            return []
+        names = [(str(r.uri), re.compile(re.escape(str(r.uri)))) for r in statics]
+        names += [(t.uri_template, _template_pattern(t.uri_template)) for t in templates]
+        return names
 
     @property
     def _meta(self) -> dict[str, Any]:
@@ -204,8 +257,8 @@ class McpCaller:
         )
 
     async def read_resource(self, uri: str, *, label: str | None = None) -> Any:
-        """事件與紀錄的 name 預設用 URI 的 scheme（例 rules://squat → rules），不放 URI 裡的參數值。"""
-        name = label or uri.split("://", 1)[0]
+        """事件與紀錄的 name 預設是掛載後的名字（見 resource_name），不放 URI 裡的參數值。"""
+        name = label or await self.resource_name(uri)
         return await self._timed(
             "resource", name, lambda: self.client.read_resource(uri, meta=self._meta)
         )
