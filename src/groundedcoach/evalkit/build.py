@@ -10,7 +10,7 @@
   manifest.csv  選到的影片：受試者、動作、好壞、視角、train／test
   rejects.csv   檔名或資料夾不合規則的影片與原因
   videos.csv    這次每支影片的處理結果（cache／computed／failed）
-  summary.json  統計、快取命中、失敗原因、內容重複的影片、耗時
+  summary.json  統計、快取命中、失敗原因、檔名筆誤註記、內容重複的影片、耗時
   pose_cache/   <姿勢模型名>/*.npz
 結束碼：0 跑完（個別影片失敗記在 summary.json）；2 用法錯誤。
 """
@@ -177,6 +177,7 @@ def main(argv: list[str] | None = None, *, settings: Settings | None = None) -> 
         },
         "manifest": summarize(selected),
         "n_rejects": len(manifest.rejects),
+        "notes": [{"rel": r, "note": n} for r, n in manifest.notes],
         "n_videos": len(todo),
         "cache_hits": sum(v["status"] == "cache" for v in videos),
         "cache_misses": sum(v["status"] == "computed" for v in videos),

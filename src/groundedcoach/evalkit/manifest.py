@@ -22,6 +22,8 @@ VIEWS = ("front", "side", "diagonal")
 # 我們做的動作（票 ROY-609「不做什麼」：abs、push_up、tricep 不處理）
 SUPPORTED_EXERCISES = ("bicep_curl", "squat", "shoulder", "back")
 VIDEO_SUFFIXES = (".mp4", ".mov", ".avi", ".mkv")
+# 資料集 v3 實際出現的檔名筆誤；只在上層資料夾是正式名稱時才認（見 _parse）
+EXERCISE_ALIASES = {"bicep": "bicep_curl"}
 
 
 @dataclass(frozen=True)
@@ -39,6 +41,7 @@ class Manifest:
     root: Path
     entries: list[VideoEntry] = field(default_factory=list)
     rejects: list[tuple[str, str]] = field(default_factory=list)  # (rel, 原因)
+    notes: list[tuple[str, str]] = field(default_factory=list)  # (rel, 收下但要記一筆的事)
 
     def select(self, exercises: tuple[str, ...]) -> list[VideoEntry]:
         return [e for e in self.entries if e.exercise in exercises]
@@ -72,52 +75,59 @@ def _norm(folder: str) -> str:
     return re.sub(r"[\s\-]+", "_", folder.strip().lower())
 
 
-def _folder_problem(rel_parts: tuple[str, ...], exercise: str, quality: str) -> str | None:
-    """上層資料夾若是動作名或 good／bad，要和檔名一致。"""
-    for folder in map(_norm, rel_parts[:-1]):
-        if folder in DATASET_EXERCISES and folder != exercise:
-            return f"資料夾是 {folder}、檔名是 {exercise}"
-        if folder in ("good", "bad") and folder != quality:
-            return f"資料夾是 {folder}、檔名是 {quality}"
+def _folder_problem(folders: list[str], exercise: str, quality: str, view: str) -> str | None:
+    """上層資料夾若是動作名、good／bad 或視角名，要和檔名一致。"""
+    for folder in folders:
+        for known, value in (
+            (DATASET_EXERCISES, exercise),
+            (("good", "bad"), quality),
+            (VIEWS, view),
+        ):
+            if folder in known and folder != value:
+                return f"資料夾是 {folder}、檔名是 {value}"
     return None
 
 
-def _name_problem(stem: str) -> str | None:
-    hit = _NAME_RE.match(stem.lower())
+def _parse(path: Path, root: Path) -> tuple[VideoEntry | None, str | None]:
+    """回 (影片, None)、(影片, 註記) 或 (None, 擋下的原因)。"""
+    hit = _NAME_RE.match(path.stem.lower())
     if hit is None:
-        return f"檔名不符合 {NAME_PATTERN}"
-    if hit["exercise"] not in DATASET_EXERCISES:
-        return f"不認得的動作 {hit['exercise']!r}（資料集只有 {', '.join(DATASET_EXERCISES)}）"
+        return None, f"檔名不符合 {NAME_PATTERN}"
+    parts = path.relative_to(root).parts
+    folders = [_norm(f) for f in parts[:-1]]
+    exercise, note = hit["exercise"], None
+    alias = EXERCISE_ALIASES.get(exercise)
+    if alias is not None and alias in folders:
+        exercise, note = alias, f"檔名寫 {hit['exercise']}，依資料夾判定為 {alias}"
+    if exercise not in DATASET_EXERCISES:
+        return None, f"不認得的動作 {exercise!r}（資料集只有 {', '.join(DATASET_EXERCISES)}）"
     if hit["view"] not in VIEWS:
-        return f"不認得的視角 {hit['view']!r}（只有 {', '.join(VIEWS)}）"
-    return None
+        return None, f"不認得的視角 {hit['view']!r}（只有 {', '.join(VIEWS)}）"
+    problem = _folder_problem(folders, exercise, hit["quality"], hit["view"])
+    if problem is not None:
+        return None, problem
+    entry = VideoEntry(
+        subject=str(int(hit["subject"])),  # 003 與 3 是同一人
+        exercise=exercise,
+        quality=hit["quality"],
+        view=hit["view"],
+        rel=Path(*parts).as_posix(),
+        path=path,
+    )
+    return entry, note
 
 
 def scan(root: Path) -> Manifest:
     root = Path(root)
     m = Manifest(root=root)
     for path in sorted(p for p in root.rglob("*") if p.is_file() and _is_video(p, root)):
-        rel = path.relative_to(root).as_posix()
-        problem = _name_problem(path.stem)
-        if problem is not None:
-            m.rejects.append((rel, problem))
+        entry, message = _parse(path, root)
+        if entry is None:
+            m.rejects.append((path.relative_to(root).as_posix(), message or ""))
             continue
-        hit = _NAME_RE.match(path.stem.lower())
-        assert hit is not None
-        problem = _folder_problem(path.relative_to(root).parts, hit["exercise"], hit["quality"])
-        if problem is not None:
-            m.rejects.append((rel, problem))
-            continue
-        m.entries.append(
-            VideoEntry(
-                subject=str(int(hit["subject"])),  # 03 與 3 是同一人
-                exercise=hit["exercise"],
-                quality=hit["quality"],
-                view=hit["view"],
-                rel=rel,
-                path=path,
-            )
-        )
+        m.entries.append(entry)
+        if message is not None:
+            m.notes.append((entry.rel, message))
     return m
 
 

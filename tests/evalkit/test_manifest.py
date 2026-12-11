@@ -147,3 +147,31 @@ def test_counts_markdown_has_one_row_per_exercise_and_quality(tmp_path):
         "| squat | bad | 0 | 0 | 1 | 1 | 1 |",
         "| 合計 |  | 2 | 2 | 1 | 5 | 3 |",
     ]
+
+
+def test_scan_rejects_when_view_folder_and_filename_disagree(tmp_path):
+    touch(tmp_path, "squat/good/front/subject_1_squat_good_side.mp4")
+
+    m = scan(tmp_path)
+
+    assert m.entries == []
+    assert "front" in dict(m.rejects)["squat/good/front/subject_1_squat_good_side.mp4"]
+
+
+def test_known_filename_typo_is_accepted_only_when_the_folder_confirms_it(tmp_path):
+    # 資料集 v3 實際有這支：檔名寫 bicep，資料夾是 bicep_curl/good/side
+    touch(tmp_path, "bicep_curl/good/side/subject_003_bicep_good_side.mp4")
+    touch(tmp_path, "subject_004_bicep_good_side.mp4")  # 沒有資料夾佐證
+
+    m = scan(tmp_path)
+
+    assert [(e.subject, e.exercise, e.rel) for e in m.entries] == [
+        ("3", "bicep_curl", "bicep_curl/good/side/subject_003_bicep_good_side.mp4")
+    ]
+    assert m.notes == [
+        (
+            "bicep_curl/good/side/subject_003_bicep_good_side.mp4",
+            "檔名寫 bicep，依資料夾判定為 bicep_curl",
+        )
+    ]
+    assert "bicep" in dict(m.rejects)["subject_004_bicep_good_side.mp4"]

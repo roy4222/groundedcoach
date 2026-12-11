@@ -126,3 +126,24 @@ def test_usage_errors_exit_2_with_one_line(argv, message, dataset, settings, tmp
 
     assert rc == 2
     assert message in capsys.readouterr().err
+
+
+def test_summary_lists_filename_typos_accepted_by_folder(dataset, settings, tmp_path):
+    known = dataset / "bicep_curl" / "good" / "side" / "subject_3_bicep_good_side.mp4"
+    unknown = dataset / "squat" / "good" / "side" / "subject_9_sqaut_good_side.mp4"
+    for p in (known, unknown):
+        p.parent.mkdir(parents=True)
+        make_synthetic_video(p, seconds=0.5, fps=10)
+    out = tmp_path / "out"
+
+    main(["--root", str(dataset), "--exercises", "squat", "--out", str(out)], settings=settings)
+
+    summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+    assert summary["notes"] == [
+        {
+            "rel": "bicep_curl/good/side/subject_3_bicep_good_side.mp4",
+            "note": "檔名寫 bicep，依資料夾判定為 bicep_curl",
+        }
+    ]
+    rejected = {r["rel"] for r in _rows(out / "rejects.csv")}
+    assert "squat/good/side/subject_9_sqaut_good_side.mp4" in rejected  # 不在已知筆誤清單
