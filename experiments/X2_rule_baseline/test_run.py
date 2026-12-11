@@ -11,6 +11,7 @@ import importlib.util
 import json
 import math
 import shutil
+import socket
 import sys
 from pathlib import Path
 
@@ -513,3 +514,12 @@ def test_write_calibration_clears_stale_values(tmp_path):
     check_calibration(doc, rules_json, "bicep_curl")
     assert all(r["calibrated"] is None for r in doc["rules"])
     assert {r["not_calibrated_reason"] for r in doc["rules"]} == {"no usable videos"}
+
+
+# ---- 必修 #3：RESULT.md 不放主機名（experiments/README.md）----
+def test_result_md_has_no_hostname():
+    """用跑測試這台的主機名檢查，repo 裡不用寫任何主機名。"""
+    host = socket.gethostname().lower()
+    text = Path(__file__).with_name("RESULT.md").read_text(encoding="utf-8").lower()
+    for name in {host, host.split(".")[0]}:
+        assert len(name) < 4 or name not in text, "RESULT.md 寫了這台的主機名"

@@ -142,4 +142,4 @@ uv run python experiments/X2_rule_baseline/run.py \
 
 ## 機器、日期、commit
 
-**待補**（真的數字跑完後填）。程式在 fenris-isaac 上寫，只跑了離線測試，slow 測試沒跑（這台沒有影片和模型）。
+**待補**（真的數字跑完後填）。程式在一台 Linux 開發機上寫（沒有影片和模型），只跑了離線測試，slow 測試沒跑。
