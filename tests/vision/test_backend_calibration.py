@@ -10,12 +10,14 @@ import copy
 import json
 import math
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from groundedcoach.config import Settings
 from groundedcoach.errors import GCError
 from groundedcoach.vision import calibration as vcal
+from groundedcoach.vision.backends import mediapipe as mpb
 from groundedcoach.vision.backends import movenet
 from groundedcoach.vision.calibration import (
     BACKEND_CALIBRATION,
@@ -186,3 +188,59 @@ def test_unreadable_file_is_a_one_line_gcerror(tmp_path, monkeypatch):
     ) as e:
         load_backend_calibration(path)
     assert str(tmp_path) not in str(e.value)  # 訊息不帶主機路徑
+
+
+# ---- MediaPipe 後端（ROY-670 已合併）：heavy、full 各讀自己那筆 ----
+
+
+def _fake_mediapipe():
+    """建 landmarker 會成功的假 mediapipe（不載原生庫、不需要真模型）。"""
+    vision = SimpleNamespace(
+        PoseLandmarker=SimpleNamespace(create_from_options=lambda options: object()),
+        PoseLandmarkerOptions=lambda **kw: kw,
+        RunningMode=SimpleNamespace(VIDEO="video"),
+    )
+    tasks = SimpleNamespace(
+        vision=vision,
+        BaseOptions=type("BaseOptions", (), {
+            "__init__": lambda self, **kw: None,
+            "Delegate": SimpleNamespace(CPU="cpu"),
+        }),
+    )  # fmt: skip
+    return SimpleNamespace(tasks=tasks)
+
+
+def _mp_settings(tmp_path: Path, size: str | None) -> PoseSettings:
+    if size is not None:
+        p = tmp_path / "models" / "mediapipe" / f"pose_landmarker_{size}.task"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"not a real model")
+    return PoseSettings(
+        base=Settings(data_dir=tmp_path, model_dir=tmp_path / "models"), backend="mediapipe"
+    )
+
+
+@pytest.mark.parametrize(("size", "want"), [("full", 0.3), ("heavy", 0.2), ("lite", mpb.CONF_MIN)])
+def test_mediapipe_backend_reads_its_model_entry(tmp_path, monkeypatch, size, want):
+    monkeypatch.setattr(mpb, "_import_mediapipe", _fake_mediapipe)
+    monkeypatch.setenv("GC_MEDIAPIPE_MODEL", size)
+    data = _heavy(value=0.2, n=6)  # 固定測試片 6 下 ⇒ 只能 proposed（PM 12/11）
+    monkeypatch.setattr(vcal, "BACKEND_CALIBRATION", _write(tmp_path, data))
+    b = mpb.MediaPipeBackend(_mp_settings(tmp_path, size))
+    assert (b.name, b.conf_min) == (f"mediapipe_{size}", want)
+    assert b.meta()["pose"] == f"mediapipe_{size}"
+
+
+def test_mediapipe_repo_values_are_roy670s(tmp_path, monkeypatch):
+    """repo 的檔：full、heavy 都還是 0.3，和 ROY-670 合併時一樣（行為不變）。"""
+    monkeypatch.setattr(mpb, "_import_mediapipe", _fake_mediapipe)
+    for size in ("full", "heavy"):
+        monkeypatch.setenv("GC_MEDIAPIPE_MODEL", size)
+        assert mpb.MediaPipeBackend(_mp_settings(tmp_path, size)).conf_min == 0.3
+
+
+def test_mediapipe_bad_file_is_caught_before_the_model(tmp_path, monkeypatch):
+    monkeypatch.setattr(vcal, "BACKEND_CALIBRATION", _write(tmp_path, "{nope"))
+    monkeypatch.delenv("GC_MEDIAPIPE_MODEL", raising=False)
+    with pytest.raises(GCError, match="invalid backend calibration file"):  # 不是 model not found
+        mpb.MediaPipeBackend(_mp_settings(tmp_path, None))

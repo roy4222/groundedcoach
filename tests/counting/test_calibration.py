@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 
+from groundedcoach.analysis.frame_processor import FrameProcessor
 from groundedcoach.config import EXERCISES_DIR, REPO_ROOT, Settings
 from groundedcoach.counting.calibration import (
     CALIBRATION_FILE,
@@ -30,6 +31,8 @@ from groundedcoach.counting.rep_table import check_triggered
 from groundedcoach.counting.rules import list_exercises, load_exercise
 from groundedcoach.errors import GCError
 from groundedcoach.pipeline import analyze_video
+from groundedcoach.vision.backends import make_backend
+from groundedcoach.vision.settings import PoseSettings
 from tests.test_pipeline import make_synthetic_video
 
 EX = "bicep_curl"
@@ -458,3 +461,18 @@ def test_cli_bad_calibration_file_is_a_usage_error(synthetic, tmp_path):
     good = _gc(tmp_path, _copy_exercise(tmp_path / "good", _repo_cal()), synthetic)
     assert good.returncode == 0, good.stderr
     assert good.stdout.startswith("reps_counted=5 ")
+
+
+def test_frame_processor_uses_the_backends_thresholds(tmp_path):
+    """上傳和即時共用 FrameProcessor（ROY-684）：換門檻在它裡面，即時模式也吃得到。"""
+    cal = _repo_cal()
+    cal["rules"][2]["by_backend"]["fake"] = _mp(value=0.2)
+    root = _copy_exercise(tmp_path, cal)
+    rules = load_exercise(EX, root)
+    backend = make_backend("fake", settings=PoseSettings(base=Settings(), backend="fake"))
+    try:
+        proc = FrameProcessor(EX, rules, backend, exercises_dir=root)
+    finally:
+        backend.close()
+    assert _fc(proc.rules, "elbow_flare")["value"] == 0.2
+    assert _fc(rules, "elbow_flare")["value"] == 0.35  # 傳進來的那份不動

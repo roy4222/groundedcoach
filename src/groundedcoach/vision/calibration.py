@@ -3,7 +3,6 @@
 conf_min 是姿勢模型的性質，所有動作共用，所以不放動作的 calibration.json（PM 12/11 同意，
 ROY-714 留言 21645c53 的回覆）。ROY-684 之後分析用後端的 `conf_min`（規則檔的 counter.conf_min
 只在後端沒給時才用），各後端在建構時用 `backend_conf_min(self.name, 預設值)` 取值。
-注意：ROY-684 合併前，pipeline.py 還用規則檔的值，這份檔只影響 MoveNet 的人物追蹤。
 
 檔案 vision/backends/calibration.json::
 
