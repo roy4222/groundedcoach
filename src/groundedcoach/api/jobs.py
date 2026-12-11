@@ -403,7 +403,7 @@ class JobStore:
         return self.run_log.read(job_id, after)
 
     def report(self, session_id: str) -> dict | None:
-        """不合法的 id 不碰存檔層；ROY-675 沒裝時丟 ImportError（端點回 503）。"""
+        """不合法的 id 不碰存檔層；ROY-675 沒裝時丟 ImportError（端點回 500 internal）。"""
         if not valid_id(session_id):
             return None
         return self.reports.get(session_id)
