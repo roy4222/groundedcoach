@@ -131,13 +131,21 @@ describe('關節位置 poseToJointPositions', () => {
     }
   });
 
-  it('進度 0.5 與中間每一點的手肘角度都在兩個關鍵姿勢之間：先一路彎、再一路放', () => {
+  // PM 12/11 定：進度 0.5 就是最高點；「在兩個關鍵姿勢之間」另用 0.25 測。
+  it('進度 0.25 的手肘角度嚴格在最低點（進度 0）與最高點（進度 0.5）之間，兩手都是', () => {
+    const motion = curl();
+    const [bottom, quarter, top] = [0, 0.25, 0.5].map((phase) => poseToJointPositions(motion, phase));
+    for (const side of ['left', 'right'] as const) {
+      expect(elbowAngle(quarter, side)).toBeLessThan(elbowAngle(bottom, side) - 1);
+      expect(elbowAngle(quarter, side)).toBeGreaterThan(elbowAngle(top, side) + 1);
+    }
+  });
+
+  it('從 0 到 1 每一點的手肘角度都不超出兩個關鍵姿勢：先一路彎到 0.5、再一路放回', () => {
     const motion = curl();
     const angleAt = (phase: number) => elbowAngle(poseToJointPositions(motion, phase), 'left');
     const bottom = angleAt(0);
     const top = angleAt(0.5);
-    expect(angleAt(0.25)).toBeLessThan(bottom);
-    expect(angleAt(0.25)).toBeGreaterThan(top);
     const steps = Array.from({ length: 21 }, (_, i) => angleAt(i / 20));
     for (const a of steps) {
       expect(a).toBeLessThanOrEqual(bottom + 1e-9);
