@@ -96,7 +96,7 @@ jobs:
           path: src/web/playwright-report/
           retention-days: 7
       # 主線全程截圖（ROY-638）：GC_SCREENSHOTS=1 再跑一次全程測試，每頁一張 PNG 存成產物，不進 repo。
-      # 全程測試的檔還沒進來時略過這兩步。
+      # 全程測試的檔還沒進來時略過這兩步；前置畫面還沒合併時那支會 skip、沒有 PNG，只警告不讓別的 PR 紅。
       - if: hashFiles('src/web/e2e/slice.mock.spec.ts') != ''
         run: npm run e2e -- --project=mock --output=test-results-slice e2e/slice.mock.spec.ts
         env:
@@ -106,7 +106,7 @@ jobs:
         with:
           name: slice-screenshots
           path: src/web/test-results-slice/**/*.png
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
 
   e2e-live:
