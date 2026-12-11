@@ -79,6 +79,12 @@ def test_kind_matters_template_vs_resource():
     assert diff.extra["resources"] == ["gc://standards/rules/{exercise}"]
 
 
+def test_missing_read_only_hint_is_reported():
+    table = [_entry("tool", "profile_save", read_only=False)]
+    diff = names_diff(_components(tools=["profile_save"]), table)
+    assert diff.read_only == ["profile_save：命名表 read_only=False，server 沒標 readOnlyHint"]
+
+
 def test_read_only_hint_must_match_table():
     table = [_entry("tool", "profile_save", read_only=False)]
     diff = names_diff(_components(tools=["profile_save"], hints={"profile_save": True}), table)

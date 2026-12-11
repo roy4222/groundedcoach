@@ -65,6 +65,15 @@ def test_missing_required_field_names_the_field_and_path(cdir):
     assert contracts.validate("session", data) == ["$.reps[0]: 'min_elbow' is a required property"]
 
 
+def test_problems_are_ordered_by_numeric_index(cdir):
+    data = _session(cdir)
+    data["reps"] = [{"rep": i, "min_elbow": 40.0} for i in range(1, 12)]
+    data["reps"][10]["min_elbow"] = "deep"
+    data["reps"][2]["min_elbow"] = "deep"
+    problems = contracts.validate("session", data)
+    assert [p.split(":")[0] for p in problems] == ["$.reps[2].min_elbow", "$.reps[10].min_elbow"]
+
+
 def test_extra_key_and_wrong_enum_are_reported(cdir):
     data = _session(cdir)
     data["score"] = 87
@@ -87,6 +96,20 @@ def test_readme_table_maps_names_that_are_not_derivable(cdir):
     assert contracts.validate("event", {**event, "seq": 0}) == [
         "$.seq: 0 is less than the minimum of 1"
     ]
+
+
+def test_readme_row_with_unknown_schema_is_not_mapped_to_the_whole_file(cdir):
+    readme = cdir / "README.md"
+    readme.write_text(
+        readme.read_text(encoding="utf-8")
+        + "| rep_row | `contracts/schema/session.schema.json` | Rep |\n"
+        + "| ghost | `contracts/schema/session.schema.json` | Ghost |\n",
+        encoding="utf-8",
+    )
+    # Rep 不在 $defs：這一列不採用，rep_row 照 $defs 的 RepRow 對，不會對到整份 Session
+    assert contracts.validate("rep_row", {"rep": 1, "min_elbow": 40.0}) == []
+    with pytest.raises(SchemaNotFound, match="'ghost'"):
+        contracts.validate("ghost", {})
 
 
 def test_cross_file_ref_resolves(cdir):
@@ -174,6 +197,7 @@ def test_broken_example_json_is_an_error_not_missing(cdir):
 def test_fixture_files_skip_invalid_and_concepts_map_to_schemas(cdir):
     names = [f"{p.parent.name}/{p.name}" for p in contracts.fixture_files()]
     assert names == [
+        "history/recent.json",
         "job/done.json",
         "job/events.json",
         "job/failed.json",
@@ -229,6 +253,15 @@ def test_naming_table_missing_or_broken(cdir):
         contracts.load_naming_table()
 
 
+def test_naming_table_param_without_type_is_rejected(cdir):
+    path = cdir / "mcp/verifier.json"
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    del doc["tools"][0]["params"][1]["type"]
+    _write(path, doc)
+    with pytest.raises(GCError, match=r"verifier.json tools\[0\] params\[1\] claim_text: 缺 type"):
+        contracts.load_naming_table()
+
+
 def test_repo_naming_table_loads():
     """repo 的正本（C1g）讀得進來，每個 namespace 都有東西。"""
     table = contracts.load_naming_table(contracts_dir=REPO_ROOT / "contracts")
@@ -272,7 +305,9 @@ def test_cli_all_fixtures(cdir):
     assert green.returncode == 0, green.stdout + green.stderr
     assert "PASS  fixtures/job/events.json（event[]）" in green.stdout
     assert "PASS  fixtures/job/failed.json（job_status）" in green.stdout
-    assert "fixtures: 6 PASS, 0 FAIL, 0 SKIP" in green.stdout
+    # history 的 schema 本身就是陣列：不能再包一層 history[]
+    assert "PASS  fixtures/history/recent.json（history）" in green.stdout
+    assert "fixtures: 7 PASS, 0 FAIL, 0 SKIP" in green.stdout
 
     profile = cdir / "fixtures/user_profile/default.json"
     data = json.loads(profile.read_text(encoding="utf-8"))
@@ -302,6 +337,26 @@ def test_cli_all_stubs_calls_every_stub_and_validates(cdir):
 
     strict = _run("--all-stubs", "--strict", cdir=cdir)
     assert strict.returncode == 1
+
+
+def test_cli_all_stubs_broken_example_pointer_fails_that_row_only(cdir):
+    path = cdir / "mcp/profile.json"
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    doc["tools"][0]["example"] = "contracts/fixtures/user_profile/default.json#/nope"
+    _write(path, doc)
+    red = _run("--all-stubs", cdir=cdir)
+    print(red.stdout)
+    assert red.returncode == 1
+    assert "FAIL  tool     profile_get（user_profile ← 沒有範例檔，回空物件）" in red.stdout
+    assert (
+        "範例檔讀不出來：contracts/fixtures/user_profile/default.json#/nope: JSON 指標 /nope 找不到值"
+        in red.stdout
+    )
+    assert (
+        "PASS  tool     profile_save（user_profile ← contracts/fixtures/user_profile/）"
+        in red.stdout
+    )
+    assert "stubs: 6 PASS, 1 FAIL, 4 SKIP" in red.stdout
 
 
 def test_cli_all_stubs_red_when_example_loses_a_required_field(cdir):

@@ -12,7 +12,8 @@
   GC_MCP_STUB_DELAY_MS=<整數>   沒設＝0；假元件回應前先等這麼多毫秒（D1f 量平行與依序）
 
 每個元件的 meta 都帶 stub：假站 true、真的 false（MCP client 從 _meta 也看得到）。
-假站另帶 owner_ticket；找不到範例檔時回空物件並帶 stub_no_example。
+假站另帶 owner_ticket 與 stub_example（回的是哪個範例）；找不到範例時回空物件並帶
+stub_no_example，範例檔壞掉另帶 stub_example_error（不擋啟動）。
 命名表的 audit（例 redact_args）照抄到 meta，稽核照樣遮。
 寫入類的假工具（例 profile_save）只回範例資料，不落檔。
 """
@@ -153,12 +154,17 @@ def names_diff(components: dict, table: Sequence[NamingEntry]) -> NamesDiff:
         for t in components.get("tools") or []
     }
     read_only = sorted(
-        f"{e.mounted}：命名表 read_only={e.read_only}，server 標 readOnlyHint={hints[e.mounted]}"
+        f"{e.mounted}：命名表 read_only={e.read_only}，server "
+        + (
+            "沒標 readOnlyHint"
+            if hints[e.mounted] is None
+            else f"標 readOnlyHint={hints[e.mounted]}"
+        )
         for e in table
         if e.kind == "tool"
         and not e.deferred
         and e.read_only is not None
-        and hints.get(e.mounted) is not None
+        and e.mounted in hints
         and hints[e.mounted] != e.read_only
     )
     return NamesDiff(missing=missing, extra=extra, read_only=read_only)
@@ -171,6 +177,7 @@ def names_diff(components: dict, table: Sequence[NamingEntry]) -> NamesDiff:
 class StubPayload:
     data: Any
     example: str | None  # 實際用到的範例參照；None＝找不到，回空物件
+    error: str | None = None  # 範例檔在但讀不出來（JSON 壞、指標找不到）的原因
 
 
 def _uri_slug(uri: str) -> str:
@@ -192,17 +199,25 @@ def _same_name_refs(entry: NamingEntry) -> list[str]:
 
 def stub_payload(entry: NamingEntry, *, contracts_dir: Path | str | None = None) -> StubPayload:
     """假站要回的資料：命名表的 example；沒寫或檔案還不在，找 fixtures/ 裡和元件同名的；
-    都沒有回空物件。returns 是陣列（x[]）而範例是單一物件時，包成一個元素的陣列。"""
+    都沒有回空物件。returns 是陣列（x[]）而範例是單一物件時，包成一個元素的陣列。
+
+    範例檔壞掉（JSON 壞、指標找不到）不擋主 server 啟動：照「找不到」處理，原因放 error，
+    contract_check --all-stubs 會把它驗成 FAIL。
+    """
     refs = ([entry.example] if entry.example else []) + _same_name_refs(entry)
+    error: str | None = None
     for ref in refs:
         try:
             data = contracts.load_example(ref, contracts_dir=contracts_dir)
         except ExampleNotFound:
             continue
+        except GCError as e:
+            error = error or str(e)
+            continue
         if (entry.returns or "").endswith("[]") and not isinstance(data, list):
             data = [data]
         return StubPayload(data, ref)
-    return StubPayload({}, None)
+    return StubPayload({}, None, error)
 
 
 def params_schema(params: Iterable[dict]) -> dict:
@@ -316,8 +331,13 @@ def _meta(entry: NamingEntry, payload: StubPayload | None) -> dict:
     meta: dict[str, Any] = {"stub": True, "owner_ticket": entry.owner_ticket}
     if entry.audit:
         meta["audit"] = entry.audit
-    if payload is not None and payload.example is None:
-        meta["stub_no_example"] = True
+    if payload is not None:
+        if payload.example is None:
+            meta["stub_no_example"] = True
+        else:
+            meta["stub_example"] = payload.example
+        if payload.error:
+            meta["stub_example_error"] = payload.error
     return meta
 
 

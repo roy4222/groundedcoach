@@ -81,7 +81,7 @@ def check_fixtures(strict: bool) -> int:
         except json.JSONDecodeError as e:
             tally.line("FAIL", rel, [f"JSON 壞掉：{e}"])
             continue
-        candidates = [f"{n}[]" if isinstance(data, list) else n for n in names]
+        candidates = [c for n in names for c in ((n, f"{n}[]") if isinstance(data, list) else (n,))]
         results = {n: contracts.validate(n, data) for n in candidates}
         passed = [n for n, problems in results.items() if not problems]
         if passed:
@@ -93,15 +93,19 @@ def check_fixtures(strict: bool) -> int:
 
 
 def _payload_from_tool(result: Any) -> Any:
-    if result.content and getattr(result.content[0], "text", None) is not None:
-        return json.loads(result.content[0].text)
+    """工具回的原值：非物件的回傳包在 structured_content["result"]（fastmcp 的 wrap_result）。"""
     structured = result.structured_content
-    if isinstance(structured, dict) and (result.meta or {}).get("fastmcp", {}).get("wrap_result"):
-        return structured.get("result")
-    return structured
+    if structured is not None:
+        if (result.meta or {}).get("fastmcp", {}).get("wrap_result"):
+            return structured.get("result")
+        return structured
+    return json.loads(result.content[0].text) if result.content else None
 
 
-async def _collect(entries: list[NamingEntry]) -> list[tuple[NamingEntry, Any, str | None]]:
+Row = tuple[NamingEntry, Any, dict, str | None]  # 元件、回傳、假站的 meta、呼叫失敗原因
+
+
+async def _collect(entries: list[NamingEntry]) -> list[Row]:
     """把全部假站掛到一個暫時的主 server，經 MCP client 逐一呼叫，收回傳。"""
     from fastmcp import Client, FastMCP
 
@@ -110,7 +114,7 @@ async def _collect(entries: list[NamingEntry]) -> list[tuple[NamingEntry, Any, s
     main = FastMCP("contract_check")
     for namespace, server in build_stub_servers(entries).items():
         main.mount(server, namespace=namespace)
-    out: list[tuple[NamingEntry, Any, str | None]] = []
+    out: list[Row] = []
     async with Client(main) as client:
         listed = {t.name: t for t in await client.list_tools()}
         listed.update({str(r.uri): r for r in await client.list_resources()})
@@ -118,28 +122,29 @@ async def _collect(entries: list[NamingEntry]) -> list[tuple[NamingEntry, Any, s
         listed.update({p.name: p for p in await client.list_prompts()})
         for e in entries:
             if e.mounted not in listed:
-                out.append((e, None, "假站沒有掛出這個名字（掛載規則和命名表對不上？）"))
+                out.append((e, None, {}, "假站沒有掛出這個名字（掛載規則和命名表對不上？）"))
                 continue
+            meta = listed[e.mounted].meta or {}
             try:
                 if e.kind == "tool":
                     r = await client.call_tool(e.mounted, sample_arguments(e.params))
-                    out.append((e, _payload_from_tool(r), None))
+                    out.append((e, _payload_from_tool(r), meta, None))
                 elif e.kind in ("resource", "template"):
                     uri = sample_uri(e.mounted) if e.kind == "template" else e.mounted
                     contents = await client.read_resource(uri)
-                    out.append((e, json.loads(contents[0].text), None))
+                    out.append((e, json.loads(contents[0].text), meta, None))
                 else:
                     await client.get_prompt(e.mounted, sample_arguments(e.params))
-                    out.append((e, None, None))
+                    out.append((e, None, meta, None))
             except Exception as exc:  # 呼叫失敗本身就是這一列的結果
-                out.append((e, None, f"呼叫失敗：{type(exc).__name__}: {exc}"))
+                out.append((e, None, meta, f"呼叫失敗：{type(exc).__name__}: {exc}"))
     return out
 
 
 def check_stubs(strict: bool) -> int:
     entries = [e for e in contracts.load_naming_table() if not e.deferred]
     tally = Tally(strict)
-    for e, payload, error in asyncio.run(_collect(entries)):
+    for e, payload, meta, error in asyncio.run(_collect(entries)):
         what = f"{e.kind:<8} {e.mounted}"
         if error:
             tally.line("FAIL", what, [error])
@@ -151,7 +156,9 @@ def check_stubs(strict: bool) -> int:
             tally.line("SKIP", f"{what}（schema {e.returns} 還沒匯出）")
         else:
             problems = contracts.validate(e.returns, payload)
-            source = e.example or "沒有範例檔，回空物件"
+            if meta.get("stub_example_error"):
+                problems = [f"範例檔讀不出來：{meta['stub_example_error']}", *problems]
+            source = meta.get("stub_example") or "沒有範例檔，回空物件"
             tally.line(
                 "FAIL" if problems else "PASS", f"{what}（{e.returns} ← {source}）", problems
             )

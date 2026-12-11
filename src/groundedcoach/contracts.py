@@ -99,11 +99,15 @@ def _readme_rows(readme: Path) -> list[tuple[str, str, str]]:
     return rows
 
 
-def _pointer_in(doc: dict, schema_title: str) -> str | None:
-    """README 右欄的 schema 名在檔裡的位置：$defs 的鍵，或根的 title。"""
+def _pointer_in(doc: dict, file: str, schema_title: str) -> str | None:
+    """README 右欄的 schema 名在檔裡的位置：$defs 的鍵；或整份（根的 title 或檔名對得上）。
+
+    都對不上回 None（這一列不採用），不默默對到整份。
+    """
     if schema_title in (doc.get("$defs") or {}):
         return f"/$defs/{schema_title}"
-    if doc.get("title") == schema_title or _has_root(doc):
+    stem = file[: -len(SCHEMA_SUFFIX)]
+    if _has_root(doc) and (doc.get("title") == schema_title or snake(schema_title) == stem):
         return ""
     return None
 
@@ -118,7 +122,8 @@ def _signature(cdir: Path) -> tuple:
     readme = cdir / "README.md"
     if readme.is_file():
         files.append(readme)
-    return tuple((p.name, p.stat().st_mtime_ns, p.stat().st_size) for p in files)
+    stats = [(p.name, p.stat()) for p in files]
+    return tuple((name, st.st_mtime_ns, st.st_size) for name, st in stats)
 
 
 def _schemas(cdir: Path) -> _Schemas:
@@ -142,7 +147,7 @@ def _build_schemas(cdir_str: str, _sig: tuple) -> _Schemas:
 
     index: dict[str, SchemaRef] = {}
     for name, file, title in _readme_rows(cdir / "README.md"):
-        pointer = _pointer_in(docs[file], title) if file in docs else None
+        pointer = _pointer_in(docs[file], file, title) if file in docs else None
         if pointer is not None:
             index.setdefault(name, SchemaRef(file, pointer, primary=True))
     for file, doc in docs.items():
@@ -195,6 +200,11 @@ def _describe(err: ValidationError) -> str:
     return f"{err.json_path}: {message}"
 
 
+def _path_key(path) -> list[tuple[int, int, str]]:
+    """錯誤依 JSON 路徑排序：數字索引照數字（reps[2] 在 reps[10] 前面）。"""
+    return [(0, p, "") if isinstance(p, int) else (1, 0, str(p)) for p in path]
+
+
 def validate(schema_name: str, obj: Any, *, contracts_dir: Path | str | None = None) -> list[str]:
     """用匯出的 JSON Schema（draft 2020-12）驗 obj，回問題清單；空的＝合法。
 
@@ -212,7 +222,7 @@ def validate(schema_name: str, obj: Any, *, contracts_dir: Path | str | None = N
     if is_array:
         target = {"type": "array", "items": target}
     validator = Draft202012Validator(target, registry=schemas.registry)
-    errors = sorted(validator.iter_errors(obj), key=lambda e: [str(p) for p in e.absolute_path])
+    errors = sorted(validator.iter_errors(obj), key=lambda e: _path_key(e.absolute_path))
     return [_describe(e) for e in errors]
 
 
@@ -318,6 +328,15 @@ def _entries(path: Path) -> list[NamingEntry]:
     namespace = _field(doc, "namespace", path.name)
     out: list[NamingEntry] = []
 
+    def params(item: dict, where: str) -> tuple[dict, ...]:
+        out = tuple(item.get("params") or ())
+        for j, p in enumerate(out):
+            if not isinstance(p, dict) or not isinstance(p.get("name"), str):
+                raise GCError(f"{where} params[{j}]: 缺 name")
+            if not isinstance(p.get("type"), str):
+                raise GCError(f"{where} params[{j}] {p['name']}: 缺 type")
+        return out
+
     def common(item: dict, where: str) -> dict:
         return {
             "namespace": namespace,
@@ -334,7 +353,7 @@ def _entries(path: Path) -> list[NamingEntry]:
                 kind="tool",
                 mounted=_field(item, "mounted_name", where),
                 local=_field(item, "local_name", where),
-                params=tuple(item.get("params") or ()),
+                params=params(item, where),
                 returns=item.get("returns"),
                 example=item.get("example"),
                 read_only=item.get("read_only"),
@@ -365,7 +384,7 @@ def _entries(path: Path) -> list[NamingEntry]:
                 kind="prompt",
                 mounted=_field(item, "mounted_name", where),
                 local=_field(item, "local_name", where),
-                params=tuple(item.get("params") or ()),
+                params=params(item, where),
                 returns=None,
                 example=None,
                 read_only=None,
