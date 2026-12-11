@@ -102,14 +102,19 @@ export async function mockFetch(request: Request, host: MockHost): Promise<Respo
   if (matched.length === 0) return errorResponse("not_found", `no such endpoint: ${url.pathname}`);
   const route = matched.find((r) => r.ep.method === request.method);
   if (!route) return errorResponse("method_not_allowed", `${request.method} not allowed on ${url.pathname}`);
-  const values = route.re.exec(url.pathname)!.slice(1).map(decodeURIComponent);
+  let values: string[];
+  try {
+    values = route.re.exec(url.pathname)!.slice(1).map(decodeURIComponent);
+  } catch {
+    return errorResponse("bad_request", `malformed percent-encoding in ${url.pathname}`);
+  }
   const params = Object.fromEntries(route.params.map((p, i) => [p, values[i]!]));
 
   const isHealth = route.ep.path === "/api/health";
   const auth = request.headers.get("authorization");
   if (!isHealth && auth !== null && !/^Bearer \S+$/.test(auth))
     return errorResponse("unauthorized", "Authorization must be 'Bearer <demo code>'");
-  if (!isHealth && scenario && scenario in ERROR_CODES && ERROR_CODES[scenario as ErrorCode].status !== null) {
+  if (!isHealth && scenario && Object.hasOwn(ERROR_CODES, scenario) && ERROR_CODES[scenario as ErrorCode].status !== null) {
     const code = scenario as ErrorCode;
     return errorResponse(code, `mock scenario ${code}`, code === "rate_limited" ? { "retry-after": "5" } : {});
   }
