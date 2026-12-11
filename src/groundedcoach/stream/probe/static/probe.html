@@ -243,7 +243,9 @@ async function rtcStats(pc) {
 async function pollBackend() {
   try {
     const s = await api("GET", `/api/live/sessions/${encodeURIComponent(S.liveId)}`, null, false);
-    S.backend = s.stats ? { frames_received: s.stats.received, fps: s.stats.fps, frames_dropped: s.stats.dropped } : s;
+    const st = s.stats || {};  // D7b1 puts the counts at top level, C1f under stats; keep only the counts (no live_id)
+    S.backend = { frames_received: s.frames_received ?? st.received, fps: s.fps ?? st.fps,
+                  frames_dropped: s.frames_dropped ?? st.dropped };
     if (s.state === "closed" && !S.state.startsWith("closed")) {
       S.state = `closed (${s.closed_reason || s.close_reason})`;
       teardown(false);
