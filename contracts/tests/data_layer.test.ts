@@ -146,3 +146,17 @@ test("catalog：A 區塊的 5 個動作；彎舉可用、常見錯誤都對到�
   bad.exercises[0].camera = null;
   assert.ok(formatIssues(parse(Catalog, bad).error!).some((x) => x.includes("available 的動作要有 camera")));
 });
+
+test("standards 的 extra 也不能放圖片（ROY-618 的無影像守門）：巢狀字串換成 base64 影像或超過 2000 字都擋", () => {
+  const s = load("standards/bicep_curl.json");
+  assert.equal(parse(Standards, s).success, true);
+  const at = s.rules.findIndex((r: any) => r.extra && Object.keys(r.extra).length > 0);
+  assert.ok(at >= 0, "範例要有一條規則帶 extra，這條測試才有東西驗");
+  for (const bad of ["data:image/jpeg;base64,/9j/4AAQSkZJRg", "x".repeat(2001)]) {
+    for (const extra of [{ note: bad }, { or: [{ feature: bad, op: ">", value: 0.1 }] }]) {
+      const copy = structuredClone(s);
+      copy.rules[at].extra = extra;
+      assert.equal(parse(Standards, copy).success, false, `${JSON.stringify(extra).slice(0, 60)} 沒被擋`);
+    }
+  }
+});
