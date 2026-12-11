@@ -43,7 +43,7 @@ node contracts/mcp/check.mjs --strict                # 範例檔或 returns 的 
 | `params[]` | 必填 | — | 必填 | 每個參數 `name`、`type`、`required`、`description`；選填 `items`、`default`、`pattern`。prompt 的參數只能是 string（MCP 規定） |
 | `returns` | 必填 | 必填 | — | 合約 schema 名（C1、C1c 的 `--schema` 名；陣列加 `[]`）。還沒有 schema 填 null |
 | `read_only` | 必填 | — | — | 只讀 true、會寫檔 false。D1a 的守門照它標 `readOnlyHint` |
-| `example` | 必填 | 必填 | — | 指到 `contracts/fixtures/` 的範例：`<概念>/` 資料夾（取檔名排序第一份），或 `<概念>/<檔>.json`，可加 JSON 指標（`#/reps`）。`returns` 是 null 時填 null |
+| `example` | 必填 | 必填 | — | 指到 `contracts/fixtures/` 的範例：`<概念>/` 資料夾（取檔名排序第一份）或 `<概念>/<檔>.json`，兩種都可加 JSON 指標（例 `#/reps`、`#/track`）。`returns` 是 null 時填 null |
 | `owner_ticket` | 必填 | 必填 | 必填 | 實作的票（例 `ROY-606`）；還沒開票寫草稿代號（例 `D6b4`） |
 | `verified` | 必填 | 必填 | 必填 | 名字有沒有實跑確認過。true 時要附 `verified_evidence`（連結） |
 | `deferred` | 必填 | 必填 | 必填 | 延後項目（支線 B、選配）。不進 D1c 的名字比對、不起假站、不算進 D1g `--require-real`；格式照樣檢查 |
@@ -55,7 +55,8 @@ node contracts/mcp/check.mjs --strict                # 範例檔或 returns 的 
 - 寫入工具（`read_only: false`）沒有必填的 `user_id` 或 `session_id` 參數。新版 MCP 無狀態，寫入要指明寫給誰。
 - resource 沒有 `://`、用了 `{?query}`、`mounted_uri` 不等於規則算出來的、`template` 標錯。
 - tool 沒標 `read_only`。
-- 少欄位、多欄位、型別不對；`verified: true` 沒附連結；跨檔撞名；檔名和 namespace 不一致。
+- 少欄位、多欄位、型別不對；`user_id` 參數沒寫 C1c 的格式 `^[a-z0-9_-]{3,64}$`；`pattern` 寫在非 string 參數上；`default` 型別不合。
+- `verified: true` 沒附連結；跨檔撞名（模板只看結構，`{id}` 和 `{user_id}` 算同一個）；檔名和 namespace 不一致。
 - `example` 不在 `contracts/fixtures/` 底下；檔案存在時，JSON 壞掉或指標找不到值也擋。檔案還不存在只出 WARN（`--strict` 才擋）。
 - `contracts/schema/` 存在時（C1 合併後），`returns` 要對得到匯出檔名、`title` 或 `$defs` 名（轉成蛇形）；對不到出 WARN（`--strict` 才擋），因為 schema 由 C1、C1c 分幾個 PR 陸續匯出。資料夾還不存在時印 SKIP。
 - README 的命名表和 JSON 不一致。

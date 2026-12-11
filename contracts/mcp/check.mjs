@@ -7,11 +7,11 @@
 // 結束碼：0 全過；1 有檔被擋；2 用法錯誤。
 // 名字規則照 fastmcp 4.0.3 原始碼（行號見 README「命名規則」）。
 
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
+const HERE = realpathSync(dirname(fileURLToPath(import.meta.url)));
 const ROOT = resolve(HERE, "..", "..");
 const SCHEMA_DIR = join(ROOT, "contracts", "schema");
 const BEGIN = "<!-- names:begin -->";
@@ -20,9 +20,11 @@ const END = "<!-- names:end -->";
 const IDENT = /^[a-z][a-z0-9_]*$/;
 const TICKET = /^(ROY-\d+|[A-Z]\d+[a-z0-9]*)$/; // Linear 票號；還沒開票時用草稿代號（例 D6b4）
 const RETURNS = /^[a-z][a-z0-9_]*(\[\])?$/;
-const EXAMPLE = /^contracts\/fixtures\/[a-z0-9_-]+\/([a-z0-9_-]+\.json(#\/[A-Za-z0-9_~/-]*)?)?$/;
+const EXAMPLE = /^contracts\/fixtures\/[a-z0-9_-]+\/([a-z0-9_-]+\.json)?(#\/[A-Za-z0-9_~/-]*)?$/;
 const PARAM_TYPES = new Set(["string", "integer", "number", "boolean", "object", "array"]);
 const WRITE_KEYS = ["user_id", "session_id"];
+const USER_ID_PATTERN = "^[a-z0-9_-]{3,64}$"; // C1c UserProfile 的 user_id 格式
+const JS_TYPE = { string: "string", integer: "number", number: "number", boolean: "boolean" };
 
 const SPEC = {
   top: { req: ["namespace", "description", "tools", "resources", "prompts"], opt: ["$comment"] },
@@ -55,10 +57,10 @@ const mountUri = (ns, uri) => {
 const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const snake = (s) => s.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase();
 
-function usage(msg) {
+function usage(msg, code = 2) {
   if (msg) console.error(`check: ${msg}`);
   console.error("用法：node contracts/mcp/check.mjs [資料夾] [--strict] [--markdown]");
-  process.exit(2);
+  process.exit(code);
 }
 
 function parseArgs(argv) {
@@ -67,7 +69,7 @@ function parseArgs(argv) {
   for (const a of argv) {
     if (a === "--strict") opts.strict = true;
     else if (a === "--markdown") opts.markdown = true;
-    else if (a === "-h" || a === "--help") usage();
+    else if (a === "-h" || a === "--help") usage("", 0);
     else if (a.startsWith("-")) usage(`不認得的選項 ${a}`);
     else if (gotDir) usage("只能給一個資料夾");
     else {
@@ -76,6 +78,7 @@ function parseArgs(argv) {
     }
   }
   if (!existsSync(opts.dir) || !statSync(opts.dir).isDirectory()) usage(`找不到資料夾 ${opts.dir}`);
+  opts.dir = realpathSync(opts.dir); // 走 symlink 進來也認得出是 contracts/mcp
   return opts;
 }
 
@@ -128,18 +131,21 @@ function checkExample(example, where, errs, warns, ctx) {
     (ctx.strict ? errs : warns).push(`${where}：範例 ${rel} 還不存在（C1／C1c 合併後補）`);
     return;
   }
+  let file = rel;
   if (rel.endsWith("/")) {
-    if (!readdirSync(abs).some((f) => f.endsWith(".json"))) errs.push(`${where}：${rel} 裡沒有 .json 範例檔`);
-    return;
+    // 資料夾：取檔名排序第一份
+    const first = readdirSync(abs).filter((f) => f.endsWith(".json")).sort()[0];
+    if (!first) return errs.push(`${where}：${rel} 裡沒有 .json 範例檔`);
+    file = `${rel}${first}`;
   }
   let data;
   try {
-    data = JSON.parse(readFileSync(abs, "utf8"));
+    data = JSON.parse(readFileSync(join(ROOT, file), "utf8"));
   } catch (e) {
-    errs.push(`${where}：範例 ${rel} 不是合法 JSON：${e.message}`);
+    errs.push(`${where}：範例 ${file} 不是合法 JSON：${e.message}`);
     return;
   }
-  if (ptr !== undefined && pointer(data, ptr) === undefined) errs.push(`${where}：範例 ${example} 的指標找不到值`);
+  if (ptr !== undefined && pointer(data, ptr) === undefined) errs.push(`${where}：範例 ${file}#${ptr} 的指標找不到值`);
 }
 
 function checkReturns(item, where, errs, warns, ctx) {
@@ -173,6 +179,7 @@ function checkCommon(item, where, errs) {
 function checkName(ns, item, where, errs) {
   const { local_name: local, mounted_name: mounted } = item;
   if (typeof local !== "string" || !IDENT.test(local)) errs.push(`${where}：local_name 只能用小寫英數與底線`);
+  if (mounted === undefined) return; // 缺欄位已由 keys() 報過
   if (typeof mounted !== "string") return errs.push(`${where}：mounted_name 要是字串`);
   if (!mounted.startsWith(`${ns}_`)) return errs.push(`${where}：名字沒帶 namespace：${mounted} 要以 ${ns}_ 開頭`);
   if (typeof local !== "string") return;
@@ -196,11 +203,20 @@ function checkParams(params, where, errs, promptArgs) {
     if (p.type === "array" && !PARAM_TYPES.has(p.items)) errs.push(`${w}：array 要寫 items 型別`);
     if ("items" in p && p.type !== "array") errs.push(`${w}：只有 array 能寫 items`);
     if ("pattern" in p) {
-      try {
-        new RegExp(p.pattern);
-      } catch {
-        errs.push(`${w}：pattern 不是合法的正規表示式`);
+      if (typeof p.pattern !== "string" || p.type !== "string") errs.push(`${w}：pattern 只能寫在 string 參數上，而且要是字串`);
+      else {
+        try {
+          new RegExp(p.pattern);
+        } catch {
+          errs.push(`${w}：pattern 不是合法的正規表示式`);
+        }
       }
+    }
+    if (p.name === "user_id" && p.pattern !== USER_ID_PATTERN) errs.push(`${w}：user_id 要寫 pattern ${USER_ID_PATTERN}`);
+    if ("default" in p) {
+      const want = JS_TYPE[p.type];
+      const ok = want ? typeof p.default === want && (p.type !== "integer" || Number.isInteger(p.default)) : true;
+      if (!ok) errs.push(`${w}：default 的型別和 type ${p.type} 不合`);
     }
   });
 }
@@ -291,7 +307,10 @@ function crossCheck(docs) {
   for (const { doc, rel } of docs) {
     for (const [list, key] of [["tools", "mounted_name"], ["resources", "mounted_uri"], ["prompts", "mounted_name"]]) {
       for (const item of doc[list]) {
-        const id = `${list}:${item?.[key]}`;
+        // 缺名字或不是物件的項目，單檔檢查已經擋了
+        if (!isObj(item) || typeof item[key] !== "string") continue;
+        // 模板只看結構：{id} 和 {user_id} 是同一個 URI
+        const id = `${list}:${item[key].replace(/\{[^}]*\}/g, "{}")}`;
         if (seen.has(id)) errs.push(`${rel}：${item[key]} 和 ${seen.get(id)} 重複`);
         else seen.set(id, rel);
       }
@@ -352,8 +371,9 @@ function main() {
     nwarn += warns.length;
   }
 
+  const cross = crossCheck(docs);
   if (opts.markdown) {
-    if (docs.length !== files.length || docs.some((d) => !d.ok)) {
+    if (docs.length !== files.length || docs.some((d) => !d.ok) || cross.length) {
       console.error("check: 有檔被擋，先跑一次不帶 --markdown 看原因");
       process.exit(1);
     }
@@ -361,7 +381,6 @@ function main() {
     return;
   }
 
-  const cross = crossCheck(docs);
   for (const e of cross) console.log(`BLOCKED  ${e}`);
   let readmeErr = 0;
   const readme = join(opts.dir, "README.md");

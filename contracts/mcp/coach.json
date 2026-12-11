@@ -10,7 +10,7 @@
       "description": "寫報告四段（這組概況、最多 3 個要改的、1 個做得好的、下一組建議）的提示詞。",
       "params": [
         { "name": "session_id", "type": "string", "required": true, "description": "分析結果的代號" },
-        { "name": "user_id", "type": "string", "required": true, "description": "使用者代號，用來帶背景與 policy" },
+        { "name": "user_id", "type": "string", "required": true, "pattern": "^[a-z0-9_-]{3,64}$", "description": "使用者代號，用來帶背景與 policy" },
         { "name": "lang", "type": "string", "required": false, "description": "en 或 zh；不給用後端預設" }
       ],
       "owner_ticket": "ROY-654",
@@ -23,7 +23,7 @@
       "description": "下一組的一句建議（休息秒數由程式給）的提示詞。",
       "params": [
         { "name": "session_id", "type": "string", "required": true, "description": "分析結果的代號" },
-        { "name": "user_id", "type": "string", "required": true, "description": "使用者代號" },
+        { "name": "user_id", "type": "string", "required": true, "pattern": "^[a-z0-9_-]{3,64}$", "description": "使用者代號" },
         { "name": "lang", "type": "string", "required": false, "description": "en 或 zh；不給用後端預設" }
       ],
       "owner_ticket": "ROY-654",

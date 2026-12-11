@@ -42,7 +42,7 @@
       ],
       "returns": "track",
       "read_only": true,
-      "example": "contracts/fixtures/series/",
+      "example": "contracts/fixtures/series/#/track",
       "owner_ticket": "D10",
       "verified": false,
       "deferred": true
