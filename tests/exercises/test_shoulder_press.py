@@ -645,7 +645,7 @@ def _analyze_real(rel: str, tmp_path: Path):
 
 @pytest.mark.slow
 def test_real_good_front_subject_3_counts_like_a_person(tmp_path):
-    """正式驗收的好片（test 受試者 3）：人看縮圖 9 下，最後一下推上去時影片結束。"""
+    """正式驗收的好片（test 受試者 3）：AI 看縮圖 9 下（不是人工標註），最後一下推上去時影片結束。"""
     rows = _analyze_real("good/front/subject_003_shoulder_good_front.mp4", tmp_path)
     counted = [r for r in rows if r.counted]
     assert 8 <= len(counted) <= 9, [(r.t_start, r.reject_reason) for r in rows]
@@ -663,7 +663,7 @@ def test_real_bad_front_subject_3_flags_no_lockout(tmp_path):
 
 @pytest.mark.slow
 def test_real_good_front_subject_1_does_not_count_the_pickup(tmp_path):
-    """補充（Mac 挑到的受試者 1）：0.1.0 只數到拿啞鈴那 1 下；人看 15 下。拿啞鈴在 4 秒前。"""
+    """補充（Mac 挑到的受試者 1）：0.1.0 只數到拿啞鈴那 1 下；AI 看縮圖 15 下。拿啞鈴在 4 秒前。"""
     rows = _analyze_real("good/front/subject_001_shoulder_good_front.mp4", tmp_path)
     counted = [r for r in rows if r.counted]
     assert 13 <= len(counted) <= 15
