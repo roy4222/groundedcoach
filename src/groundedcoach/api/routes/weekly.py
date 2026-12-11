@@ -14,11 +14,13 @@ from starlette.routing import Route
 
 from groundedcoach.api.app import error_response
 from groundedcoach.errors import GCError
-from groundedcoach.store.sessions import check_user_id
-from groundedcoach.store.weekly import MAX_WEEKS, check_weeks, session_weekly_stats
+
+# 存檔層在函式裡才 import：理由見 history.py。
 
 
 def parse_weeks(raw: str | None) -> int:
+    from groundedcoach.store.weekly import MAX_WEEKS, check_weeks
+
     if raw is None:
         return check_weeks(None)
     # 只收 ASCII 數字：int() 還會吃空白、+、底線（1_0）和全形數字
@@ -28,6 +30,9 @@ def parse_weeks(raw: str | None) -> int:
 
 
 async def weekly(request: Request):
+    from groundedcoach.store.sessions import check_user_id
+    from groundedcoach.store.weekly import session_weekly_stats
+
     try:
         user_id = check_user_id(request.path_params["user_id"])
         weeks = parse_weeks(request.query_params.get("weeks"))
