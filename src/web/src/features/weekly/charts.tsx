@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { fmt, trendIndexes, weekLabel, type Week } from './stats'
 
 /**
@@ -26,11 +27,13 @@ type BarLabels = { title: string; workouts: string; sets: string }
 
 /** 每週兩根長條：訓練次數（實心）、組數（斜線）。高度以這幾週最多的組數為頂。 */
 export function VolumeBars({ weeks, labels }: { weeks: Week[]; labels: BarLabels }) {
-  const top = Math.max(1, ...weeks.map((w) => w.sets))
+  // 合約保證 sets ≥ sessions；兩個都算進來，資料不合時長條也不會超出圖
+  const top = Math.max(1, ...weeks.flatMap((w) => [w.sets, w.sessions]))
+  const hatch = `gc-weekly-hatch-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
   const bw = 20
   const series = [
     { kind: 'sessions', value: (w: Week) => w.sessions, dx: -bw / 2 - 1, fill: 'var(--gc-accent)' },
-    { kind: 'sets', value: (w: Week) => w.sets, dx: bw / 2 + 1, fill: 'url(#gc-weekly-hatch)' },
+    { kind: 'sets', value: (w: Week) => w.sets, dx: bw / 2 + 1, fill: `url(#${hatch})` },
   ] as const
   return (
     <figure className="flex flex-col gap-(--gc-space-2)">
@@ -43,7 +46,7 @@ export function VolumeBars({ weeks, labels }: { weeks: Week[]; labels: BarLabels
         className="h-auto max-w-full"
       >
         <defs>
-          <pattern id="gc-weekly-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <pattern id={hatch} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
             <rect width="6" height="6" fill="var(--gc-surface)" />
             <rect width="3" height="6" fill="var(--gc-accent)" />
           </pattern>
@@ -72,7 +75,7 @@ export function VolumeBars({ weeks, labels }: { weeks: Week[]; labels: BarLabels
           {labels.workouts}
         </span>
         <span className="inline-flex items-center gap-(--gc-space-1)">
-          <svg aria-hidden width="14" height="14"><rect width="14" height="14" fill="url(#gc-weekly-hatch)" stroke="var(--gc-accent)" /></svg>
+          <svg aria-hidden width="14" height="14"><rect width="14" height="14" fill={`url(#${hatch})`} stroke="var(--gc-accent)" /></svg>
           {labels.sets}
         </span>
       </figcaption>

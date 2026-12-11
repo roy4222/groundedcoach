@@ -20,9 +20,12 @@ const BUTTON =
   'inline-flex min-h-(--gc-tap) items-center justify-center self-start rounded-(--gc-radius) border border-(--gc-border) bg-(--gc-surface) px-(--gc-space-4) text-(length:--gc-text-sm) font-semibold'
 
 function useWeekly(userId: string, attempt: number): State {
+  // 換模式、後端網址、通行碼、使用者都重抓（key 只放在記憶體裡）
   const mode = useSetting('mode')
+  const apiBase = useSetting('apiBase')
+  const accessCode = useSetting('accessCode')
   const [state, setState] = useState<State & { key: string }>({ status: 'loading', key: '' })
-  const key = `${mode}/${userId}/${attempt}`
+  const key = JSON.stringify([mode, apiBase, accessCode, userId, attempt])
   useEffect(() => {
     const ctl = new AbortController()
     api

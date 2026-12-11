@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emit } from '@/lib/events'
 import { setSetting } from '@/lib/settings'
-import { ADVICE_TIMEOUT_MS, planStore, rememberJobSessions, restPlan, sessionForJob } from './advice'
+import { ADVICE_TIMEOUT_MS, clearPlan, planSeconds, planStore, rememberJobSessions, restPlan, sessionForJob } from './advice'
+import { FALLBACK_REST_SEC } from './timer'
 
 // 休息建議的範例檔（C1c）：秒數、理由一律從這裡讀，測試不寫死。
 const fixtures = import.meta.glob<Record<string, unknown>>('../../../../../contracts/fixtures/rest_advice/*.json', {
@@ -74,9 +75,39 @@ describe('restPlan：倒數開始前先問休息建議', () => {
     await expect(restPlan('demo-bicep-0001', fallback)).resolves.toEqual({ source: 'default', seconds: DEFAULT_SEC })
   })
 
+  it('建議和目錄都讀不到：用寫死的預設秒數，倒數照樣開得起來', async () => {
+    fetchMock.mockReturnValue(respond({ error: { code: 'not_found', message: 'x' } }, 404))
+    const broken = vi.fn(() => Promise.reject(new Error('catalog down')))
+    await expect(restPlan('demo-bicep-0001', broken)).resolves.toEqual({ source: 'default', seconds: FALLBACK_REST_SEC })
+  })
+
   it('還沒有 session（剛錄完、還沒分析）：不打端點，直接用預設值', async () => {
     await expect(restPlan(null, fallback)).resolves.toEqual({ source: 'default', seconds: DEFAULT_SEC })
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('planSeconds：晚到的舊結果不蓋掉新的', () => {
+  it('先按的那次比較晚回來：畫面留著後按的那次', async () => {
+    let releaseFirst: (r: Response) => void = () => {}
+    fetchMock
+      .mockReturnValueOnce(new Promise<Response>((r) => (releaseFirst = r)))
+      .mockReturnValueOnce(respond({ ...advice, session_id: 'second', seconds: advice.seconds + 30 }))
+    const first = planSeconds('first', fallback)
+    await expect(planSeconds('second', fallback)).resolves.toBe(advice.seconds + 30)
+    releaseFirst(new Response(JSON.stringify({ ...advice, session_id: 'first' }), { status: 200 }))
+    await expect(first).resolves.toBe(advice.seconds)
+    expect(planStore.get()).toMatchObject({ source: 'advice', seconds: advice.seconds + 30 })
+  })
+
+  it('關掉倒數（clearPlan）後才回來的結果作廢', async () => {
+    let release: (r: Response) => void = () => {}
+    fetchMock.mockReturnValueOnce(new Promise<Response>((r) => (release = r)))
+    const pending = planSeconds('late', fallback)
+    clearPlan()
+    release(new Response(JSON.stringify(advice), { status: 200 }))
+    await pending
+    expect(planStore.get()).toBeNull()
   })
 })
 

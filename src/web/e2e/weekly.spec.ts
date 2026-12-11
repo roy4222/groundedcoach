@@ -30,6 +30,9 @@ const label = (weekStart: string) => {
   return `${Number(m)}/${Number(d)}`
 }
 
+/** 畫面上的數值：最多一位小數；沒有值是「—」。 */
+const shown = (v: number | null) => (v === null ? '—' : String(Math.round(v * 10) / 10))
+
 /** 每週前幾名加總（獨立算一次，不 import 畫面的程式）。 */
 function expectedRanking(weeks: Week[]) {
   const sum = new Map<string, number>()
@@ -86,7 +89,7 @@ for (const viewport of SIZES) {
       for (const w of novice.weeks) {
         const v = w.metrics.tempo_eccentric_sec
         await expect(page.locator(`[data-testid=tempo-point][data-week="${w.week_start}"] text`)).toHaveText(
-          v === null ? '—' : `${v} s`,
+          v === null ? '—' : `${shown(v)} s`,
         )
       }
       const withTempo = novice.weeks.filter((w) => w.metrics.tempo_eccentric_sec !== null).length
@@ -98,14 +101,13 @@ for (const viewport of SIZES) {
       const rows = page.locator('[data-testid=weekly-table] tbody tr')
       await expect(rows).toHaveCount(novice.weeks.length)
       for (const [i, w] of novice.weeks.entries()) {
-        const fmt = (v: number | null) => (v === null ? '—' : String(Math.round(v * 10) / 10))
         await expect(rows.nth(i).locator('td')).toHaveText([
           label(w.week_start),
           String(w.sessions),
           String(w.sets),
           String(w.reps),
-          fmt(w.metrics.tempo_eccentric_sec),
-          fmt(w.metrics.lr_diff_deg),
+          shown(w.metrics.tempo_eccentric_sec),
+          shown(w.metrics.lr_diff_deg),
         ])
       }
 
@@ -146,7 +148,7 @@ for (const viewport of SIZES) {
       await expect(page.locator('[data-testid=bar][data-kind=sessions] text')).toHaveText(String(last.sessions))
       await expect(page.locator('[data-testid=bar][data-kind=sets] text')).toHaveText(String(last.sets))
       await expect(page.getByTestId('tempo-point')).toHaveCount(1)
-      await expect(page.locator('[data-testid=tempo-point] text')).toHaveText(`${last.metrics.tempo_eccentric_sec} s`)
+      await expect(page.locator('[data-testid=tempo-point] text')).toHaveText(`${shown(last.metrics.tempo_eccentric_sec)} s`)
       await expect(page.getByTestId('tempo-line')).toHaveCount(0)
       await expect(page.getByTestId('tempo-no-trend')).toBeVisible()
       await expect(page.getByTestId('error-rank')).toHaveCount(last.top_errors.length)

@@ -3,6 +3,7 @@ import type { RestAdvice } from '@contracts/rest_advice'
 import { api } from '@/lib/api/client'
 import { on } from '@/lib/events'
 import { defineStrings } from '@/lib/i18n'
+import { FALLBACK_REST_SEC } from './timer'
 
 /**
  * 倒數開始前先問休息建議（C1c 的 GET /api/sessions/{session_id}/rest）。
@@ -40,7 +41,9 @@ export async function restPlan(
       console.warn('[rest] 休息建議讀不到，用預設秒數', error)
     }
   }
-  return { source: 'default', seconds: await fallbackSeconds() }
+  // 目錄也讀不到時用寫死的預設，倒數一定開得起來
+  const seconds = await fallbackSeconds().catch(() => FALLBACK_REST_SEC)
+  return { source: 'default', seconds }
 }
 
 /** 這次倒數用的是哪個計畫（畫面顯示理由或「預設值」用）；跟倒數本身分開存。 */
@@ -59,6 +62,22 @@ export const planStore = {
       listeners.delete(listener)
     }
   },
+}
+
+/**
+ * 給倒數用：問到計畫就記進 planStore、回傳秒數。連按兩次時，晚到的舊結果不會蓋掉新的。
+ * clearPlan() 在關掉倒數時呼叫，讓還在路上的結果作廢。
+ */
+let planSeq = 0
+export async function planSeconds(sessionId: string | null, fallbackSeconds: () => Promise<number>): Promise<number> {
+  const mine = ++planSeq
+  const plan = await restPlan(sessionId, fallbackSeconds)
+  if (mine === planSeq) planStore.set(plan)
+  return plan.seconds
+}
+export function clearPlan() {
+  planSeq += 1
+  planStore.set(null)
 }
 
 /** 分析結束時記下工作對到的 session（分析中頁按「開始休息」時用）。回傳取消訂閱的函式。 */
