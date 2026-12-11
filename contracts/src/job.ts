@@ -88,7 +88,7 @@ export const ProgressEvent = z
     ts: DateTime,
     job_id: Id,
     step_id: Id,
-    step_name: Str,
+    step_name: Id,
     phase: z.enum(["start", "progress", "end", "mcp_call"]),
     state: z.enum(["running", "done", "failed", "timeout", "skipped"]),
     ms: Ms.nullable(),
