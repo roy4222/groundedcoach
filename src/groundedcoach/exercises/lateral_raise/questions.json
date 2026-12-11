@@ -1,0 +1,71 @@
+{
+  "exercise": "lateral_raise",
+  "questions_version": "0.1.0",
+  "questions": [
+    {
+      "id": "raise_visible",
+      "type": "noul",
+      "instructions": "In every keyframe, can you see the head (both ears or the ear nearest the camera), the torso from shoulders to hips, and the raising arm nearest the camera (shoulder, elbow, wrist and dumbbell), without it being cut off by the frame edge or hidden? In a front view, both arms must be visible, including when they are raised out to the sides.",
+      "criteria": {
+        "true": "head, torso and the raising arm(s) with dumbbells are visible in every keyframe",
+        "false": "a needed body part or dumbbell is cut off, hidden or too blurry in some keyframe"
+      },
+      "maps_to_rule": null,
+      "source": "https://www.acefitness.org/resources/everyone/exercise-library/26/lateral-raise/",
+      "source_read_at": "2026-12-11",
+      "applicable_views": ["front", "side", "34"]
+    },
+    {
+      "id": "raise_too_high",
+      "type": "noul",
+      "instructions": "At the top of this rep, are the elbows clearly higher than the shoulders, instead of stopping when the arms are level with the shoulders?",
+      "criteria": {
+        "true": "the elbows go clearly above shoulder height at the top",
+        "false": "the arms stop at about shoulder height, roughly parallel to the floor"
+      },
+      "maps_to_rule": "raise_too_high",
+      "source": "https://www.acefitness.org/resources/everyone/exercise-library/26/lateral-raise/",
+      "source_read_at": "2026-12-11",
+      "applicable_views": ["front", "side", "34"]
+    },
+    {
+      "id": "shrug",
+      "type": "noul",
+      "instructions": "While raising the dumbbells, do the shoulders lift up toward the ears (a shrug), compared with the start of the rep?",
+      "criteria": {
+        "true": "the shoulders clearly rise toward the ears during the raise",
+        "false": "the shoulders stay down at the same height as at the start"
+      },
+      "maps_to_rule": "shrug",
+      "source": "https://www.acefitness.org/resources/everyone/exercise-library/26/lateral-raise/",
+      "source_read_at": "2026-12-11",
+      "applicable_views": ["front", "side", "34"]
+    },
+    {
+      "id": "momentum",
+      "type": "noul",
+      "instructions": "During this rep, does the person swing or rock the upper body (leaning forward or back) to help lift the dumbbells, instead of keeping the torso still and upright?",
+      "criteria": {
+        "true": "the upper body clearly rocks or swings to help lift the dumbbells",
+        "false": "the torso stays still and upright through the rep"
+      },
+      "maps_to_rule": "momentum",
+      "source": "https://www.acefitness.org/resources/everyone/exercise-library/26/lateral-raise/",
+      "source_read_at": "2026-12-11",
+      "applicable_views": ["side", "34"]
+    },
+    {
+      "id": "elbow_bend_changes",
+      "type": "noul",
+      "instructions": "During this rep, does the bend at the elbows clearly change (the arms bending more while lifting, or straightening and bending again), instead of keeping the same slight bend?",
+      "criteria": {
+        "true": "the elbow bend clearly changes during the rep",
+        "false": "the elbows keep about the same slight bend from bottom to top"
+      },
+      "maps_to_rule": "elbow_bend_changes",
+      "source": "https://www.acefitness.org/resources/everyone/exercise-library/26/lateral-raise/",
+      "source_read_at": "2026-12-11",
+      "applicable_views": ["front"]
+    }
+  ]
+}
