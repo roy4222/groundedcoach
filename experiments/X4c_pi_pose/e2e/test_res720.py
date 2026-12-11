@@ -32,7 +32,7 @@ def _video(path: Path, w: int, h: int, frames: int = 10, fps: int = 10) -> Path:
     return path
 
 
-def _env(tmp_path: Path, video: Path) -> dict:
+def _env(tmp_path: Path, video: Path, rel: bool = False) -> dict:
     env = {k: v for k, v in os.environ.items() if not k.startswith("GC_")}
     env.pop("OPENROUTER_API_KEY", None)
     env.update(
@@ -40,10 +40,12 @@ def _env(tmp_path: Path, video: Path) -> dict:
         GC_RES720_RAW=str(tmp_path / "raw"),
         GC_RES720_MODELS="fake",
         GC_RES720_CORES="1",
-        GC_BENCH_VIDEOS=f"other=/nope.mp4,fixed_clip={video}",
+        GC_BENCH_VIDEOS=f"other=/nope.mp4,fixed_clip={video.name if rel else video}",
         GC_ENV_FILE="/nonexistent",
         GC_PYTHON=sys.executable,
     )
+    if rel:  # 相對路徑照 pi_bench 的規則接在 GC_VIDEO_DIR 後面
+        env["GC_VIDEO_DIR"] = str(video.parent)
     return env
 
 
@@ -55,7 +57,7 @@ def _run(env: dict, *args: str) -> subprocess.CompletedProcess:
 
 def test_res720_makes_copy_compares_reps_and_reuses_it(tmp_path: Path):
     video = _video(tmp_path / "private_name_xyz.mp4", 960, 1280)  # 直式，短邊 960
-    env = _env(tmp_path, video)
+    env = _env(tmp_path, video, rel=True)
     r = _run(env)
     assert r.returncode == 0, r.stdout + r.stderr
     line = next(ln for ln in r.stdout.splitlines() if ln.startswith("res720: backend=fake"))

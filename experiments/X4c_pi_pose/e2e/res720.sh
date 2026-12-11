@@ -51,6 +51,7 @@ for v in "${LIST[@]}"; do
   [ "${v%%=*}" = "$LABEL" ] && [ "$v" != "${v#*=}" ] && SRC="${v#*=}"
 done
 [ -n "$SRC" ] || { echo "res720: no video labelled $LABEL (GC_BENCH_VIDEOS / GC_BENCH_VIDEO / $ENV_FILE)" >&2; exit 2; }
+case "$SRC" in /*) ;; *) [ -n "${GC_VIDEO_DIR:-}" ] && SRC="$GC_VIDEO_DIR/$SRC" ;; esac  # as pi_bench
 MODELS="${GC_RES720_MODELS:-mediapipe:full}"
 CORES="${GC_RES720_CORES:-4}"
 EXERCISE="${GC_RES720_EXERCISE:-bicep_curl}"
@@ -87,9 +88,11 @@ else
   command -v ffmpeg >/dev/null 2>&1 \
     || { echo "res720: ffmpeg not found; make the copy elsewhere with the settings in --dry-run and put it at <root>/private/x4c-res720/${LABEL}_720p.mp4" >&2; exit 2; }
   MADE="this run"
-  ffmpeg -nostdin -v error -i "$SRC" -vf "$VF" "${ENC[@]}" "$DST.part.mp4" \
-    && mv "$DST.part.mp4" "$DST" \
-    || { echo "res720: ffmpeg failed" | tee -a "$LOG" >&2; exit 1; }
+  # a part file per run: an interrupted earlier run cannot block this one, and nothing is deleted
+  part="$DST.part-$STAMP.mp4"
+  ffmpeg -nostdin -v error -i "$SRC" -vf "$VF" "${ENC[@]}" "$part" \
+    && mv "$part" "$DST" \
+    || { echo "res720: ffmpeg failed (partial output left as ${part##*/})" | tee -a "$LOG" >&2; exit 1; }
 fi
 {
   echo "date_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -122,6 +125,7 @@ import csv, json, sys
 rows = list(csv.DictReader(open(sys.argv[1], encoding="utf-8")))
 procs = [json.loads(line) for line in open(sys.argv[2], encoding="utf-8") if line.strip()]
 label = sys.argv[3]
+bad = not procs
 by = {}
 for row, proc in zip(rows, procs):
     by[(proc["backend"], row["video"])] = (row, proc)
@@ -129,19 +133,24 @@ for backend in dict.fromkeys(p["backend"] for p in procs):
     big, small = by.get((backend, label)), by.get((backend, label + "_720p"))
     if not big or not small:
         print(f"res720: backend={backend} missing a row: TBD")
+        bad = True
         continue
     try:
         r_big, r_small = int(big[1]["reps"]), int(small[1]["reps"])
-    except (KeyError, ValueError):
-        print(f"res720: backend={backend} reps unreadable: TBD")
+        fps_small = float(small[0]["e2e_fps"])
+        est = 1800 / fps_small
+    except (KeyError, ValueError, ZeroDivisionError):
+        print(f"res720: backend={backend} reps or e2e fps unreadable: TBD")
+        bad = True
         continue
     diff = r_small - r_big
-    fps_small = float(small[0]["e2e_fps"])
     verdict = "adopt_720p" if abs(diff) <= 1 else "report_to_pm"
     print(f"res720: backend={backend} reps_orig={r_big} reps_720p={r_small} diff={diff:+d} "
           f"e2e_fps_orig={big[0]['e2e_fps']} e2e_fps_720p={small[0]['e2e_fps']} "
-          f"est_60s_720p_s={1800 / fps_small:.1f} verdict={verdict}")
+          f"est_60s_720p_s={est:.1f} verdict={verdict}")
+sys.exit(1 if bad else 0)
 PYEOF
+[ "${PIPESTATUS[0]}" = 0 ] || { echo "res720: a comparison is TBD (see above)" | tee -a "$LOG" >&2; exit 1; }
 echo "res720: done rc=0 raw=$STAMP.res720.*" | tee -a "$LOG"
 # every raw file with its sha256: the whole output can be pasted on the ticket and rebuilt exactly
 for f in "$RAW_DIR/$STAMP".res720.*; do

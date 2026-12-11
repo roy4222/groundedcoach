@@ -139,8 +139,11 @@ has_label() { [[ "$1" =~ ^[A-Za-z0-9_.-]+= ]]; }
 label_of() { if has_label "$1"; then echo "${1%%=*}"; else basename "$1"; fi; }
 path_of() { if has_label "$1"; then echo "${1#*=}"; else echo "$1"; fi; }
 
-# 連跑的部署根（run/ 底下有後端的 pid 與 port）：明寫的 GC_DEPLOY_ROOT → app/ 的上一層 → 預設
-SOAK_ROOT="${GC_DEPLOY_ROOT:-${ROOT_ABS:-$DEPLOY_ROOT}}"
+# 連跑的部署根（run/ 底下有後端的 pid 與 port）：明寫的 GC_DEPLOY_ROOT → 部署版面（上一層有
+# .venv 或 run/）的上一層 → 預設。不看 PY 走哪一支（GC_PYTHON 設了也一樣找本根的後端）。
+if [ -n "${GC_DEPLOY_ROOT:-}" ]; then SOAK_ROOT="$GC_DEPLOY_ROOT"
+elif [ -x ../.venv/bin/python ] || [ -d ../run ]; then SOAK_ROOT="$(cd .. && pwd)"
+else SOAK_ROOT="$DEPLOY_ROOT"; fi
 soak_url() {
   local port=""
   [ -f "$SOAK_ROOT/run/gc-backend.state" ] && port="$(sed -n 's/^port=//p' "$SOAK_ROOT/run/gc-backend.state" | head -n 1)"

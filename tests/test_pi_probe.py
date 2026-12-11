@@ -404,6 +404,39 @@ def test_run_soak_stops_on_rejected_upload_and_on_failures_in_row(tmp_path: Path
     assert not res["ok"] and len(calls) == 3 and res["failed"] == 3
     assert res["stop"] == "stopped: failed pose_failed"
 
+    calls.clear()  # 逾時：那支還在後端跑，不能再送下一支（會變兩支同時跑）
+
+    def timeout_job(*a, **k):
+        calls.append(1)
+        return {"state": "timeout", "error_code": "timeout"}
+
+    with um.patch.object(pi_probe, "soak_job", timeout_job):
+        res = pi_probe.run_soak(client, video, exercise="bicep_curl", **kw)
+    assert len(calls) == 1 and res["stop"] == "stopped: timeout timeout"
+
+
+def test_soak_job_tolerates_a_few_poll_errors():
+    """吃滿 CPU 時偶爾一次查詢逾時不算後端掛了；連續 5 次才拋出。"""
+
+    class Flaky:
+        def __init__(self, fails):
+            self.fails = fails
+
+        def request(self, method, path, body=None, content_type=None):
+            if method == "POST":
+                return 202, {"job_id": "j1"}
+            if path == "/api/jobs/j1":
+                if self.fails:
+                    self.fails -= 1
+                    raise TimeoutError("timed out")
+                return 200, {"state": "done", "stages": [], "session_id": None}
+            return 404, None
+
+    rec = pi_probe.soak_job(Flaky(4), "x", b"", poll_every=0, job_timeout=5, sleep=lambda _: None)
+    assert rec["state"] == "done"
+    with pytest.raises(TimeoutError):
+        pi_probe.soak_job(Flaky(5), "x", b"", poll_every=0, job_timeout=5, sleep=lambda _: None)
+
 
 def test_soak_cli_refuses_when_backend_is_down(tmp_path: Path, capsys):
     import socket

@@ -411,9 +411,16 @@ def soak_job(client: ApiClient, ctype: str, body: bytes, *, poll_every: float,
         return {"state": "rate_limited"}
     if code != 202 or not resp or "job_id" not in resp:
         return {"state": "rejected", "error_code": _error_code(code, resp)}
-    job_id, deadline = resp["job_id"], clock() + job_timeout
+    job_id, deadline, errors = resp["job_id"], clock() + job_timeout, 0
     while True:
-        code, st = client.request("GET", f"/api/jobs/{job_id}")
+        try:  # 分析把 Pi 吃滿時，偶爾一次查詢慢或斷線不算後端掛了；連續 5 次才拋出
+            code, st = client.request("GET", f"/api/jobs/{job_id}")
+            errors = 0
+        except OSError:
+            errors += 1
+            if errors >= 5:
+                raise
+            code, st = 0, None
         if code == 200 and st and st.get("state") in ("done", "failed"):
             break
         if clock() > deadline:
@@ -489,10 +496,10 @@ def run_soak(
 
     另一條執行緒每 interval 秒記一筆：溫度、get_throttled（原文另寫 raw_path）、後端程序樹
     （pid 和子孫）的 CPU %／RSS、整機 idle %、loadavg、已完成幾支。每筆、每支都立刻寫檔。
-    連不上 API、上傳被拒、或連續 max_failures_in_row 支失敗 ⇒ 立刻停（ok=False）。回摘要 dict。
+    連不上 API、上傳被拒、某支逾時、或連續 max_failures_in_row 支失敗 ⇒ 立刻停（ok=False）。回摘要 dict。
     """
     import threading
-    from datetime import UTC, datetime
+    from datetime import datetime, timezone
 
     ctype, body = encode_multipart({"exercise": exercise, "user_id": user_id}, "video",
                                    video.read_bytes())  # fmt: skip
@@ -535,7 +542,7 @@ def run_soak(
                 temps.append(temp)
             if th is not None:
                 throttled_seen.add(th)
-            row = [round(t, 1), datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), temp, th,
+            row = [round(t, 1), datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), temp, th,
                    cpu_pct, tree and tree["rss_mb"], tree and tree["procs"], idle, load,
                    counts["done"], counts["failed"], counts["running"]]  # fmt: skip
             sw.writerow([f(v) for v in row])
@@ -573,8 +580,9 @@ def run_soak(
                          rec.get("pose"), rec.get("reps"), rec.get("report_model"),
                          rec.get("stub_calls"), rec.get("stages_ms")]])  # fmt: skip
             jf.flush()
-            # 上傳被拒、或連續失敗：再送只會一直堆失敗的 job（每支都存一份影片），停下來回報
-            if rec["state"] == "rejected" or failed_in_row >= max_failures_in_row:
+            # 上傳被拒、或連續失敗：再送只會一直堆失敗的 job（每支都存一份影片），停下來回報。
+            # 逾時：那支還在後端跑，再送一支就變兩支同時跑（違反一次一支），也停。
+            if rec["state"] in ("rejected", "timeout") or failed_in_row >= max_failures_in_row:
                 ok, stop_reason = False, f"stopped: {rec['state']} {rec.get('error_code') or ''}"
                 stop_reason = stop_reason.strip()
                 break

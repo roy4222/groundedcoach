@@ -58,10 +58,15 @@ trap 'exit 1' HUP INT TERM
 start_out="$(bash deploy/pi/start.sh 2>&1)"
 src=$?
 printf '%s\n' "${start_out//"$HOME"/\~}"
-case "$src" in
-  0) STARTED=1 ;;
-  *) echo "run_soak: start.sh rc=$src; the soak did not run" >&2; exit 2 ;;
-esac
+if [ "$src" != 0 ]; then
+  # start.sh can fail after its backend is up (health timeout: "it is left running"). The status
+  # was "not running" just before, so a backend of this root now is ours: stop it on the way out.
+  bash deploy/pi/status.sh >/dev/null 2>&1
+  case $? in 0 | 1) STARTED=1 ;; esac
+  echo "run_soak: start.sh rc=$src; the soak did not run" >&2
+  exit 2
+fi
+STARTED=1
 
 TMP="$ROOT/.tmp/x4c-soak"   # pi_bench's own outputs, stdout and stderr (paths inside): not in the repo
 mkdir -p "$RAW_DIR" "$TMP" || exit 2
@@ -72,9 +77,13 @@ GC_RUNS_DIR="$TMP" GC_BENCH_ENV="${GC_BENCH_ENV:-$HOME/fitness_coach/gc-final/pr
 rc=$?
 cleanup || rc=1
 grep '^soak: ' "$TMP/$STAMP.stdout.txt" | tee "$RAW_DIR/$STAMP.soak.log"
-base="$(ls -t "$TMP"/pi_bench/*.soak.csv 2>/dev/null | head -n 1)"
+# this run's files only: pi_bench prints their paths (an older run's files stay in $TMP)
+base="$(sed -n 's/^samples: //p' "$TMP/$STAMP.stdout.txt" | head -n 1)"
 base="${base%.soak.csv}"
-[ -n "$base" ] || { echo "run_soak: no soak output (rc=$rc); stderr kept in <root>/.tmp/x4c-soak/" >&2; exit 1; }
+if [ -z "$base" ] || [ ! -f "$base.soak.csv" ]; then
+  echo "run_soak: no soak output from this run (rc=$rc); stdout/stderr kept in <root>/.tmp/x4c-soak/" >&2
+  exit 1
+fi
 cp "$base.soak.csv" "$RAW_DIR/$STAMP.soak.csv"
 cp "$base.soak_jobs.csv" "$RAW_DIR/$STAMP.soak_jobs.csv"
 cp "$base.soak.vcgencmd.txt" "$RAW_DIR/$STAMP.soak.vcgencmd.txt"
