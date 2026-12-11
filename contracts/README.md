@@ -34,7 +34,7 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 | event | `contracts/schema/job.schema.json` | ProgressEvent |
 | report | `contracts/schema/report.schema.json` | Report（步驟 2 加） |
 | judge_result | `contracts/schema/judge_result.schema.json` | JudgeResult（步驟 2 加） |
-| series | `contracts/schema/series.schema.json` | Series（步驟 3 加） |
+| series | `contracts/schema/series.schema.json` | Series（`$defs.track`＝手腕軌跡） |
 
 `validate` 也認 schema 名本身（例：`ProgressEventList`、`JobCreated`、`ErrorResponse`）。
 
@@ -59,6 +59,13 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 - `metrics_meta[]`：`label`、`description` 是英文，中文由前端照 `key` 對字串。`reps[].metrics` 和 `set_metrics` 裡的每個鍵都要在這裡有一筆。
 - `reps[].rule_checks[]`：`threshold` 是門檻，`value` 是這一下量到的值（注意：期中規則檔用 `value` 放門檻）。`status` 是 unobservable 才有 `reason`；是 flagged 才有 `triggered_by`。
 
+**Series**（`src/series.ts`，逐幀序列）＝`session_id`、`fps`、`sample_fps`、`duration_sec`、`keypoint_names`、`frames[]`、`angle_meta[]`、`reps[]`、`track`。
+
+- `keypoint_names`：剛好是期中 17 點、順序不變。`frames[].kp`：17 個 `[y, x, score]`，y／x 是畫面相對座標 0–1。
+- `frames[]` 的 `frame_idx`、`in_frame`、`counter_value`、`phase` 是選填（可以不出現）；這是「不省略 key」的例外。`angles` 裡的每個鍵都要在 `angle_meta` 有一筆。
+- `reps[].phases[]`：名稱只有 ascent、top、descent、bottom（照動作的意思；期中狀態機的 TOP／BOTTOM 是照角度大小取名，後端要依動作方向對應）。每段、`key_times`、`t_peak` 都要在這一下的起訖內。
+- `track`：座標是畫面相對座標 0–1，不放公尺。還沒做好時 `available: false`＋`unavailable_reason`，`points`、`rep_times` 是空陣列。
+
 **JobStatus、ProgressEvent**（`src/job.ts`）
 
 - stage 的 `state` 沒有 timeout：總管回的 timeout 轉成 failed＋`error.code`＝timeout。
@@ -73,6 +80,7 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 | GET | `/api/jobs/{job_id}` | 200 | JobStatus | `job/queued.json`、`running_judge.json`、`done.json`、`failed.json` |
 | GET | `/api/jobs/{job_id}/events?after=<seq>` | 200 | ProgressEventList | `job/events.json` |
 | GET | `/api/sessions/{session_id}` | 200 | Session | `session/bicep_curl.json` |
+| GET | `/api/sessions/{session_id}/series` | 200 | Series | `series/bicep_curl_6reps.json`、`track_unavailable.json` |
 | GET | `/api/sessions/{session_id}/keyframes/{keyframe_id}` | 200 | （JPEG） | — |
 | GET | `/api/sessions/{session_id}/video`（選配） | 200 | （影片） | — |
 
