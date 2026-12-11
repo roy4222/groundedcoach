@@ -60,7 +60,7 @@ echo "exit=$?"
 
 | `formal` | 意思 |
 |---|---|
-| `judged` | 過了可見性那一關，判斷題照常判（`arm_visible` 落在門檻中間的 `cannot_tell` 也算過，只要「是」≥ `visible_min`） |
+| `judged` | 過了可見性那一關，判斷題照常判（`arm_visible` 落在門檻中間的 `cannot_tell` 也算過，只要「是」≥ `visible_min`）。只有某一題判斷題回答不合格時仍是 `judged`：正式流程也只有那一題不判，那一格顯示 `bad_response` |
 | `not_visible` | `arm_visible`「是」< `visible_min`，正式流程整下不判 |
 | `bad_response` | `arm_visible` 的回答不合格（缺題、機率加總不是 1），正式流程整下不判 |
 | `error` | 模型出錯或逾時（`error` 欄寫型別），沒有答案 |
@@ -75,7 +75,7 @@ echo "exit=$?"
 1. 開 `sheet-<run>.html`，一下一下看。
 2. 在 `review-<run>.csv` 的 `<題號>_human` 欄填 `合理`、`不合理` 或 `看不出來`（也收 `ok`、`wrong`、`unsure`）。
    **每個有問的題都要標**，`正式流程：not_visible` 的下也一樣（看 `arm_visible` 答「看不到」合不合理，其他題照樣標）。
-   `— (view)` 的格子留白，填了算填錯（結束碼 2）。`reviewer` 一定要填是誰看的；`notes` 寫不合理的原因，不要寫影片檔名。
+   `— (view)` 的格子留白，填了算填錯（結束碼 2）。`reviewer` 一定要填是誰看的；`notes` 寫不合理的原因，不要寫影片檔名、主機名、帳號（紀錄表會跟著 `--raw-out` 進 repo）。
    只填 `reviewer`、有題沒標，這一下不算看過；`summarize` 會用 `NOT COUNTED` 列出漏標的題。
    模型出錯（`error: …`）的下沒有答案可看，也不算。
 3. 看的人是 AI 時，`reviewer` 照實寫（例：`Claude（AI，非人工）`），RESULT.md 也照寫，不能寫成「已驗證」。
@@ -90,7 +90,8 @@ echo "exit=$?"
 ```
 
 寫出 `summary-<run>.md`：每題的答案分布（判定、門檻前的最高選項和平均機率、人看的結果；正式流程會判的、被擋下的分兩張表）、
-逐下紀錄表（含「正式流程」欄）、標「不合理」的例子、沒算進去的下。
+逐下紀錄表（含「正式流程」欄）、標「不合理」的例子、沒算進去的下。人看的結果只算看完的下（見上一節）。
+`answers.jsonl` 沒有 `formal` 欄的舊一輪（這次改版前的 `run.py` 問的）不彙整（結束碼 2），用新版重跑 `ask`。
 `--frames-out` 把標「不合理」的 CC BY 關鍵幀縮到 180 px 高複製過去，連同作者和網址一起列出；私人影片只有文字。
 圖的連結相對於 RESULT.md，所以在 summary 檔裡點不開，貼進 RESULT.md 才看得到。
 彙整的題號照那一輪問的時候的題庫（`--run` 指舊的一輪也一樣），改過題號也對得上。
@@ -114,7 +115,7 @@ echo "exit=$?"
 | 指令 | 0 | 1 | 2 |
 |---|---|---|---|
 | `ask` | 每一下都問到 | 有一下模型出錯，或有影片被跳過、下數不夠，或撞到費用上限 | 參數、題庫、provider 名字不存在、沒有任何一下可問 |
-| `summarize` | 至少 20 下看完：填了 `reviewer`、每個有問的題都有標記、模型沒出錯 | 看完的不到 20 下（`NOT COUNTED` 列出漏標的下） | 紀錄表填了不認得的值、在 `— (view)` 的格子填了標記、改了 video／rep 欄、沒有 `answers.jsonl` |
+| `summarize` | 至少 20 下看完：填了 `reviewer`、每個有問的題都有標記、模型沒出錯 | 看完的不到 20 下（`NOT COUNTED` 列出漏標的下） | 紀錄表填了不認得的值、在 `— (view)` 的格子填了標記、改了 video／rep 欄、沒有 `answers.jsonl`、那一輪是舊版 `run.py` 問的（沒有 `formal`） |
 
 ## 不夠 20 下怎麼補
 

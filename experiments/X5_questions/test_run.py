@@ -321,16 +321,17 @@ def test_visibility_gate_marks_reps_the_formal_flow_would_not_judge(tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("p_true", "formal", "service_outcome"),
+    ("p_true", "bad_form", "formal"),
     [
-        (0.49, "not_visible", "not_visible"),
-        (0.5, "judged", "ok"),
-        (0.95, "judged", "ok"),
-        (None, "bad_response", "bad_response"),  # 機率加總不是 1
+        (0.49, False, "not_visible"),
+        (0.5, False, "judged"),
+        (0.95, False, "judged"),
+        (None, False, "bad_response"),  # 可見性題的機率加總不是 1
+        (0.95, True, "judged"),  # 只有一題判斷題不合格：正式流程只有那一題不判
     ],
 )
-def test_formal_outcome_matches_the_form_judge(tmp_path, p_true, formal, service_outcome):
-    """同一份回答：run.py 的 formal 和正式流程（judge/service.py 的 _judge）的 outcome 對得上。"""
+def test_formal_outcome_matches_the_form_judge(tmp_path, p_true, bad_form, formal):
+    """同一份回答：run.py 的 formal 和正式流程（judge/service.py 的 _judge）整下判不判對得上。"""
     asked = [q for q in BANK.questions if "side" in q.applicable_views]
     vis = {"true": 0.5, "false": 0.2} if p_true is None else {"true": p_true, "false": 1 - p_true}
     answers = {
@@ -341,6 +342,8 @@ def test_formal_outcome_matches_the_form_judge(tmp_path, p_true, formal, service
         )
         for q in asked
     }
+    if bad_form:
+        answers["upper_arm_swing"] = {"none": 0.5}
 
     async def ask(frames, context, questions):
         return {
@@ -357,8 +360,13 @@ def test_formal_outcome_matches_the_form_judge(tmp_path, p_true, formal, service
     s = JudgeSettings(provider="fake", yes_min=0.7, no_max=0.3, visible_min=0.5)
     vis_qs = [q for q in asked if run.is_visibility(q)]
     form_qs = [q for q in asked if not run.is_visibility(q)]
-    _, outcome = service._judge(1, vis_qs, form_qs, reply, s, [], 0.0)
-    assert (row["formal"], outcome) == (formal, service_outcome)
+    results, _ = service._judge(1, vis_qs, form_qs, reply, s, [], 0.0)
+    form = [r for r in results if r.kind == "form"]
+    # 正式流程整下擋掉時，每題判斷題都不判、原因相同；否則至少有題照常判
+    service_gate = form[0].reason if not any(r.judgeable for r in form) else "judged"
+    assert (row["formal"], service_gate) == (formal, formal)
+    expected = "bad_response" if bad_form else "none"
+    assert row["answers"]["upper_arm_swing"]["verdict"] == expected
 
 
 def test_unknown_provider_is_a_usage_error(tmp_path, monkeypatch):
@@ -376,8 +384,9 @@ def _fill_review(
     reviewer: str = "Roy",
     *,
     unmarked: frozenset[tuple[int, str]] = frozenset(),
+    wrong: tuple[int, str] = (0, "top_range"),
 ) -> None:
-    """前 n 列填 reviewer，每個有問的題都標（unmarked 裡的（列, 題號）留白）。"""
+    """前 n 列填 reviewer，每個有問的題都標（unmarked 裡的（列, 題號）留白；wrong 那格標不合理）。"""
     with path.open(encoding="utf-8-sig", newline="") as fh:
         rows = list(csv.DictReader(fh))
         fields = list(rows[0])
@@ -385,9 +394,7 @@ def _fill_review(
         r["reviewer"] = reviewer
         for q in BANK.questions:
             if r[q.question_id] != "— (view)" and (i, q.question_id) not in unmarked:
-                r[f"{q.question_id}_human"] = (
-                    "不合理" if (i, q.question_id) == (0, "top_range") else "合理"
-                )
+                r[f"{q.question_id}_human"] = "不合理" if (i, q.question_id) == wrong else "合理"
         r["notes"] = "top frame is mid-rise | blurry" if i == 0 else ""
     with path.open("w", encoding="utf-8-sig", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=fields)
@@ -441,6 +448,28 @@ def test_summarize_rejects_a_mark_on_a_question_not_asked_at_that_view(tmp_path,
     assert "upper_arm_swing" in capsys.readouterr().err
 
 
+def test_marks_of_reps_that_do_not_count_are_left_out_of_the_tables(tmp_path):
+    out, run_id = _seven_videos(tmp_path)
+    # 第 1 列：top_range 標不合理，但漏標一題（不算看過）
+    _fill_review(out / f"review-{run_id}.csv", 21, unmarked=frozenset({(0, "arm_visible")}))
+    run.main(["summarize", "--out", str(out)])
+    md = (out / f"summary-{run_id}.md").read_text()
+    assert "Reviewed reps: 20 by Roy" in md
+    assert "| `top_range` | cannot_tell 21 | full 21 (0.55) | 20 / 0 / 0 |" in md
+    assert md.split("### Marked 不合理")[1].split("###")[0].strip() == "- none"
+
+
+def test_summarize_refuses_a_run_asked_by_the_old_run_py(tmp_path, capsys):
+    out, _ = _seven_videos(tmp_path)
+    path = out / "answers.jsonl"
+    rows = [json.loads(x) for x in path.read_text().splitlines()]
+    path.write_text(
+        "".join(json.dumps({k: v for k, v in r.items() if k != "formal"}) + "\n" for r in rows)
+    )
+    assert run.main(["summarize", "--out", str(out)]) == 2
+    assert "formal" in capsys.readouterr().err
+
+
 def test_rep_with_model_error_does_not_count_as_reviewed(tmp_path, capsys):
     videos = _videos(tmp_path, [CC_34])
     out = tmp_path / "out"
@@ -450,12 +479,14 @@ def test_rep_with_model_error_does_not_count_as_reviewed(tmp_path, capsys):
         _asker([], fail_on=frozenset({2})),
     )
     run_id = _answers(out)[0]["run"]
-    _fill_review(out / f"review-{run_id}.csv", 3)  # 出錯那一下的格子也標了
+    # 出錯那一下（第 2 列）的格子也標了，top_range 標不合理
+    _fill_review(out / f"review-{run_id}.csv", 3, wrong=(1, "top_range"))
     assert run.main(["summarize", "--out", str(out)]) == 1
     stdout = capsys.readouterr().out
     assert "reviewed 2 reps" in stdout and "model error (RuntimeError)" in stdout
     md = (out / f"summary-{run_id}.md").read_text()
     assert "Model errors (1 reps) are in neither table" in md
+    assert "### Marked 不合理\n\n- none" in md  # 出錯那一下標的不合理不算
 
 
 def test_summarize_raw_out_copies_only_that_run(tmp_path):
