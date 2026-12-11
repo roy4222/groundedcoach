@@ -607,6 +607,18 @@ def test_real_question_bank_and_judge_output():
     ]
 
 
+def test_choice_question_probability_is_the_large_option_only():
+    # 合約（C8，PM 12/11）：選項有 large 時只有 large 算「有」，slight 算沒有
+    reps = _build(questions=BANK, judges=_bank_judges())
+    rows = [c for r in reps for c in r["checks"] if (c["model"] or {}).get("probabilities")]
+    assert rows
+    for row in rows:
+        m = row["model"]
+        assert m["probability"] == m["probabilities"]["large"], row["check_id"]
+        assert (m["verdict"] == "yes") == (m["probability"] >= m["threshold_yes"])
+        assert m["verdict"] != "no" or m["probability"] <= m["threshold_no"]
+
+
 def test_arm_not_visible_makes_every_model_row_not_visible():
     # Form Judge 的做法（judge/service.py）：可見性題「是」低於 GC_JUDGE_VISIBLE_MIN，
     # 這一下的判斷題都回空白結果，judgeable false、reason not_visible
