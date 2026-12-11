@@ -247,15 +247,22 @@ def test_security_hook_installed_when_present(api_settings, monkeypatch):
 
 
 def test_broken_security_module_refuses_start(api_settings, monkeypatch):
+    # 前面的測試 create_app 過，守門模組已在 sys.modules，_find_hook 直接拿快取、走不到
+    # import_module；先拿掉（monkeypatch 事後放回），才真的測到「存在但壞掉」。
+    monkeypatch.delitem(sys.modules, app_mod.SECURITY_HOOK, raising=False)
+    tried = []
+
     def boom(name):
+        tried.append(name)
         raise ImportError("broken security module")
 
     # 前面的測試已把真的守門模組 import 進 sys.modules（_find_hook 先查它）：拿掉才走得到 import_module
     monkeypatch.delitem(sys.modules, app_mod.SECURITY_HOOK, raising=False)
     monkeypatch.setattr(app_mod.importlib.util, "find_spec", lambda name: object())
     monkeypatch.setattr(app_mod.importlib, "import_module", boom)
-    with pytest.raises(ImportError):
+    with pytest.raises(ImportError, match="broken security module"):
         app_mod.load_hooks(api_settings)
+    assert tried == [app_mod.SECURITY_HOOK]  # 擋下啟動的是守門模組本身，不是後面的掛點
 
 
 # ---- 4：重啟後報告不變、還在跑的 job 變 failed（interrupted）----
