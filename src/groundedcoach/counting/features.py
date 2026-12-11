@@ -12,6 +12,7 @@ squat 的 `body_line_left/right`（angle(肩,髖,踝)）。
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 
@@ -77,8 +78,11 @@ class FrameHelpers:
         return _point(self.kp, self.px, joint, self.conf_min)
 
 
-def frame_features(pose: FramePose, exercise: str, conf_min: float) -> dict[str, float | None]:
-    plugin = load_plugin(exercise)
+def frame_features(
+    pose: FramePose, exercise: str, conf_min: float, *, exercises_dir: Path | None = None
+) -> dict[str, float | None]:
+    """exercises_dir 沒給時外掛從 GC_EXERCISES_DIR 找（見 groundedcoach.exercises）。"""
+    plugin = load_plugin(exercise, exercises_dir)
     kp = np.asarray(pose.keypoints, dtype=np.float64)
     px = to_px(kp, pose.frame_w, pose.frame_h)
     torso_len, torso_side = _torso(kp, px, conf_min)

@@ -32,7 +32,10 @@ def frame_features(kp, px, h) -> dict:
 
 
 def _eccentric_sec(window, rules: ExerciseRules) -> float | None:
-    """計次值從 < enter 回到 > exit 的秒數（最後一次 < enter 到之後第一次 > exit）。"""
+    """計次值從 < enter 回到 > exit 的秒數（最後一次 < enter 到之後第一次 > exit）。
+
+    只適用 down_then_up（enter < exit）；先上後下的動作不要照抄。
+    """
     enter = float(rules.counter["enter_threshold"])
     exit_ = float(rules.counter["exit_threshold"])
     vs = [(t, counter_feature(f, rules)[0]) for t, f in window]

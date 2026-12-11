@@ -6,6 +6,8 @@
   rep row 的 `visible_joints` 與每幀的 `conf_<側>_<關節>`、`conf_mean` 用它。
 - `COUNTER_JOINTS`：計次用的關節；每幀的 `side_conf_<側>` 是它們的平均信心。
 - `CONCENTRIC`：出力那一段，計次角度是變小（`"decreasing"`）還是變大（`"increasing"`）。
+  只描述動作，不影響計次；計次方向看 rules.json 的 `counter.direction`。兩者不一一對應：
+  彎舉 decreasing、深蹲 increasing，計次都是 down_then_up（先往下）。
 - `frame_features(kp, px, helpers) -> dict`：每幀特徵，看不到填 None。
   `kp` 是 (17, 3) 的 (y, x, score)，`px` 是 (17, 2) 的像素 (x, y)，
   `helpers` 是 `groundedcoach.counting.features.FrameHelpers`（角度、可見、軀幹長等共用量）。
@@ -17,7 +19,8 @@
 每幀 `trunk_tilt`、`torso_len`、`conf_mean`、`conf_<側>_<關節>`、`side_conf_<側>`；
 每下 `trunk_swing_deg`、`max_trunk_tilt`、`keypoint_conf`。
 
-`exercises_dir` 沒給時用 `GC_EXERCISES_DIR`（預設是這個資料夾）。
+`exercises_dir` 沒給時用 `GC_EXERCISES_DIR`（預設是這個資料夾）；呼叫端手上有
+`Settings.exercises_dir` 時要傳進來，外掛才會和規則檔來自同一個資料夾。
 同一個資料夾只載入一次；改了 `features.py` 要重開程序。
 """
 
@@ -25,6 +28,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import os
 import re
 import sys
 from collections.abc import Callable
@@ -42,7 +46,7 @@ from groundedcoach.schema import KP
 PLUGIN_FILE = "features.py"
 REQUIRED_ATTRS = ("JOINTS", "COUNTER_JOINTS", "CONCENTRIC", "frame_features", "rep_features")
 CONCENTRIC_VALUES = ("decreasing", "increasing")
-_ID_RE = re.compile(r"[a-z0-9_]+")
+_ID_RE = re.compile(r"[A-Za-z0-9_-]+")  # 單一資料夾名；features.py 會被執行，不能帶路徑
 
 
 @dataclass(frozen=True)
@@ -69,8 +73,9 @@ def list_exercises(exercises_dir: Path | None = None) -> list[str]:
 def load_plugin(exercise_id: str, exercises_dir: Path | None = None) -> ExercisePlugin:
     """載入 `<exercises_dir>/<exercise_id>/` 的規則與特徵；缺東西 ⇒ GCError（指出資料夾與缺什麼）。"""
     if not isinstance(exercise_id, str) or not _ID_RE.fullmatch(exercise_id):
-        raise GCError(f"invalid exercise id {exercise_id!r}: use lowercase letters, digits and _")
-    return _load(exercise_id, str(_dir(exercises_dir)))
+        raise GCError(f"invalid exercise id {exercise_id!r}: use letters, digits, _ and -")
+    # 用絕對路徑當 cache key：相對的 GC_EXERCISES_DIR 換了 cwd 也不會拿到舊的
+    return _load(exercise_id, os.path.abspath(_dir(exercises_dir)))
 
 
 def _joints(value: Any, name: str, folder: Path) -> tuple[str, ...]:

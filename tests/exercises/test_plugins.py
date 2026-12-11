@@ -169,7 +169,7 @@ def test_unknown_exercise_fails(tmp_path):
         load_plugin("nope", tmp_path)
 
 
-@pytest.mark.parametrize("bad_id", ["../squat", "squat/..", "Squat", "", "a b"])
+@pytest.mark.parametrize("bad_id", ["../squat", "squat/..", "..", ".", "", "a b", "a\\b"])
 def test_exercise_id_must_be_a_plain_name(bad_id):
     """features.py 會被執行，id 不能帶路徑。"""
     with pytest.raises(GCError, match="invalid exercise id"):
@@ -207,3 +207,37 @@ def test_engine_keys_win_over_plugin_keys(tmp_path, monkeypatch):
     f = frame_features(FramePose(0, 0.0, curl_keypoints(90.0), 192, 192), "toy_raise", 0.3)
     assert f["trunk_tilt"] != -1.0 and f["conf_mean"] == pytest.approx(0.9)
     assert np.isclose(f["toy_angle_left"], 90.0)
+
+
+def test_exercises_dir_is_passed_through(tmp_path, monkeypatch):
+    """呼叫端給的 exercises_dir（例 Settings.exercises_dir）一路傳到外掛，不靠 GC_EXERCISES_DIR。"""
+    write_plugin(tmp_path, "toy_raise", rules=toy_rules(), features=TOY_FEATURES)
+    monkeypatch.delenv("GC_EXERCISES_DIR", raising=False)
+    rules = load_exercise("toy_raise", tmp_path)
+    pose = FramePose(0, 0.0, curl_keypoints(90.0), frame_w=192, frame_h=192)
+    with pytest.raises(GCError, match="unknown exercise: toy_raise"):
+        frame_features(pose, "toy_raise", 0.3)  # 沒給就找預設資料夾
+    counter = RepCounter(rules)
+    events = []
+    for k, (t, deg) in enumerate(curl_sequence(1, 30, 40, 170, 2.0)):
+        pose = FramePose(k, t, curl_keypoints(deg), frame_w=192, frame_h=192)
+        feats = frame_features(pose, "toy_raise", 0.3, exercises_dir=tmp_path)
+        ev = counter.update(t, *counter_feature(feats, rules), feats)
+        if ev is not None:
+            events.append(ev)
+    row = build_rep_row(events[0], rules, "toy_raise", "side", 0.9, exercises_dir=tmp_path)
+    assert row.counted and row.flags == ["toy_peak_low"]
+
+
+def test_relative_exercises_dir_follows_cwd(tmp_path, monkeypatch):
+    """GC_EXERCISES_DIR 是相對路徑時，換了 cwd 就載入新 cwd 底下的外掛（cache 用絕對路徑）。"""
+    for name, joints in (("a", '("shoulder", "elbow")'), ("b", '("shoulder", "wrist")')):
+        src = TOY_FEATURES.replace(
+            '\nJOINTS = ("shoulder", "elbow", "wrist")', f"\nJOINTS = {joints}"
+        )
+        write_plugin(tmp_path / name / "ex", "toy_raise", rules=toy_rules(), features=src)
+    monkeypatch.setenv("GC_EXERCISES_DIR", "ex")
+    monkeypatch.chdir(tmp_path / "a")
+    assert load_plugin("toy_raise").joints == ("shoulder", "elbow")
+    monkeypatch.chdir(tmp_path / "b")
+    assert load_plugin("toy_raise").joints == ("shoulder", "wrist")

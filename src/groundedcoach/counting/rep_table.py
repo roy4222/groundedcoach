@@ -49,13 +49,16 @@ def mean_of(xs):
     return sum(xs) / len(xs) if xs else None
 
 
-def rep_features(ev: RepEvent, rules: ExerciseRules, exercise: str) -> dict:
+def rep_features(
+    ev: RepEvent, rules: ExerciseRules, exercise: str, *, exercises_dir: Path | None = None
+) -> dict:
     """一下的彙總特徵；form_check 的 feature 名對到這裡的 key。
 
     動作相關的鍵由外掛的 rep_features 算；共用的三個鍵寫在後面，同名就蓋掉外掛的。
+    exercises_dir 沒給時外掛從 GC_EXERCISES_DIR 找。
     """
     w, s = ev.window, ev.side
-    r: dict = dict(load_plugin(exercise).rep_features(w, s, rules))
+    r: dict = dict(load_plugin(exercise, exercises_dir).rep_features(w, s, rules))
     r["trunk_swing_deg"] = range_of(vals(w, "trunk_tilt"))
     r["max_trunk_tilt"] = max_of(vals(w, "trunk_tilt"))
     r["keypoint_conf"] = mean_of(vals(w, "conf_mean"))
@@ -90,11 +93,17 @@ def check_triggered(check: dict, feats: dict) -> bool:
 
 
 def build_rep_row(
-    ev: RepEvent, rules: ExerciseRules, exercise: str, view: str, view_conf
+    ev: RepEvent,
+    rules: ExerciseRules,
+    exercise: str,
+    view: str,
+    view_conf,
+    *,
+    exercises_dir: Path | None = None,
 ) -> RepRow:
     """rep row 的期中數值欄：外掛 rep_features 有回同名的鍵就填，沒有就是 None。"""
-    plugin = load_plugin(exercise)
-    feats = rep_features(ev, rules, exercise)
+    plugin = load_plugin(exercise, exercises_dir)
+    feats = rep_features(ev, rules, exercise, exercises_dir=exercises_dir)
     flags: list[str] = []
     if ev.reject_reason:
         flags.append(ev.reject_reason)
