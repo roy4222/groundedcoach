@@ -20,6 +20,7 @@
 # 輸出 $GC_RUNS_DIR/pi_bench/<ts>.csv（欄位見 groundedcoach.eval.pi_probe.BENCH_FIELDS）、
 #   <ts>.vcgencmd.txt（vcgencmd 原始輸出）、<ts>.videos.txt（代稱、sha256、解析度、fps、幀數）、
 #   <ts>.proc.jsonl（每次 analyze 的牆鐘秒數、CPU、記憶體、核心數、當時的 loadavg）。
+# GC_BENCH_COOLDOWN：兩次 analyze 之間停幾秒（預設 0；量整張表時讓溫度回落）。
 # 沒有 vcgencmd 溫度欄寫 TBD；沒有 /proc（Mac）CPU、記憶體寫 TBD；spinning 欄固定 0
 # （make_session_options 固定關 spinning，可用 `gc analyze --print-ort-config` 對）。
 # 結束碼：0 全部跑完；1 某次 analyze 失敗；2 參數或設定錯。
@@ -147,6 +148,9 @@ PROCLOG="$OUT_DIR/$TS.proc.jsonl"; STATS="$OUT_DIR/$TS.stats.tmp.json"
 : > "$RAW"; : > "$VINFO"; : > "$PROCLOG"
 $PY -m groundedcoach.eval.pi_probe header > "$OUT" || exit 1
 
+COOLDOWN="${GC_BENCH_COOLDOWN:-0}"
+case "$COOLDOWN" in ''|*[!0-9]*) echo "pi_bench: GC_BENCH_COOLDOWN 要非負整數秒" >&2; exit 2 ;; esac
+NRUN=0
 for v in "${LIST[@]}"; do
   label="$(label_of "$v")"
   rel="$(path_of "$v")"
@@ -169,6 +173,8 @@ for v in "${LIST[@]}"; do
       set -- $(backend_env "$b") $(cores_env "$c")
       envs=("$@")
       read -r -a pre <<< "$(cores_prefix "$c")"
+      [ "$NRUN" -gt 0 ] && [ "$COOLDOWN" -gt 0 ] && sleep "$COOLDOWN"
+      NRUN=$((NRUN + 1))
       t0="$($PY -m groundedcoach.eval.pi_probe temp)"
       th0="$($PY -m groundedcoach.eval.pi_probe throttled)"
       r_t0="$($PY -m groundedcoach.eval.pi_probe raw temp)"
