@@ -319,11 +319,38 @@ def test_network_error_returns_not_judgeable(tmp_path, frames):
     assert (d.judgeable, d.reason, d.attempts) == (False, "network_error", 2)
 
 
-def test_timeout_is_10_seconds_by_default(tmp_path, frames):
+def test_each_request_gets_at_most_half_of_the_10s_budget(tmp_path, frames):
     api = FakeAPI((200, _ok_body()))
     make_judge(api, tmp_path).ask(frames, CONTEXT, QUESTIONS, model="gemini")
     timeout = api.requests[0].extensions["timeout"]
-    assert set(timeout.values()) == {10.0}
+    # 預設總時限 10 秒，早 0.5 秒結束 → 9.5；每次請求最多一半
+    assert set(timeout.values()) == {4.75}
+
+
+class SlowAPI:
+    """回答前真的等 delay_s 秒（async），測時限用。"""
+
+    def __init__(self, delay_s: float):
+        self.delay_s = delay_s
+        self.requests: list[httpx.Request] = []
+
+    async def __call__(self, request):
+        self.requests.append(request)
+        await asyncio.sleep(self.delay_s)
+        return httpx.Response(200, json=_ok_body())
+
+
+def test_slow_model_times_out_inside_the_budget_and_retries_once(tmp_path, frames):
+    api = SlowAPI(5)
+    s = OpenRouterSettings(cache_dir=tmp_path / "cache", retry_wait_s=0, timeout_s=1.0)
+    judge = SyncJudge(OpenRouterJudge(s, transport=httpx.MockTransport(api), api_key=lambda: KEY))
+    d = judge.ask(frames, CONTEXT, QUESTIONS)  # 沒指定 model：主用 gemini，備援 jev
+    assert (d.judgeable, d.reason, d.alias) == (False, "timeout", "gemini")
+    assert d.attempts == 2 and len(api.requests) == 2  # 逾時後還重試了 1 次
+    assert d.fallback_from is None  # 時間用完，不再問備援
+    assert d.latency_ms < 1000  # 在總時限內自己結束
+    (f,) = (tmp_path / "cache").rglob("*.json")  # 逾時也留一筆紀錄
+    assert json.loads(f.read_text("utf-8"))["status"] == -2
 
 
 def test_key_in_error_body_is_redacted(tmp_path, frames):
@@ -352,7 +379,7 @@ def test_unknown_model_alias(tmp_path, frames):
 
 
 def test_default_model_is_gemini_and_fallback_is_jev():
-    s = load_openrouter_settings({})
+    s = load_openrouter_settings({}, judge=_judge_settings())
     assert (s.model, s.fallback) == ("gemini", "jev")
 
 
@@ -449,7 +476,7 @@ def test_error_responses_are_saved_but_not_reused(tmp_path, frames):
 
 
 def test_timeout_and_cache_dir_follow_judge_settings(tmp_path):
-    s = load_openrouter_settings({}, judge=JudgeSettings(timeout_s=4, runs_dir=tmp_path))
+    s = load_openrouter_settings({}, judge=_judge_settings(timeout_s=4, runs_dir=tmp_path))
     assert (s.timeout_s, s.cache_dir) == (4, tmp_path / "judge_cache")
 
 
@@ -463,7 +490,7 @@ def test_settings_from_env(tmp_path):
             "GC_JUDGE_CACHE": "refresh",
             "GC_JUDGE_CACHE_DIR": str(tmp_path),
         },
-        judge=JudgeSettings(timeout_s=5, runs_dir=tmp_path),
+        judge=_judge_settings(timeout_s=5, runs_dir=tmp_path),
     )
     assert (s.model, s.fallback, s.timeout_s, s.retries) == ("clef", None, 5.0, 0)
     assert s.pins == {"clef": "deepinfra", "jev": "typesafe"}
@@ -471,9 +498,12 @@ def test_settings_from_env(tmp_path):
 
 
 def test_empty_env_values_mean_defaults():
-    s = load_openrouter_settings({"GC_JUDGE_OPENROUTER_PINS": "", "GC_JUDGE_CACHE": ""})
+    s = load_openrouter_settings(
+        {"GC_JUDGE_OPENROUTER_PINS": "", "GC_JUDGE_CACHE": ""}, judge=_judge_settings()
+    )
     assert s.pins == {"clef": "cloudflare"} and s.cache_mode == "on"
-    assert load_openrouter_settings({"GC_JUDGE_OPENROUTER_PINS": "none"}).pins == {}
+    none = load_openrouter_settings({"GC_JUDGE_OPENROUTER_PINS": "none"}, judge=_judge_settings())
+    assert none.pins == {}
 
 
 @pytest.mark.parametrize(
@@ -488,7 +518,27 @@ def test_empty_env_values_mean_defaults():
 )
 def test_bad_settings_raise(name, value):
     with pytest.raises(GCError):
-        load_openrouter_settings({name: value})
+        load_openrouter_settings({name: value}, judge=_judge_settings())
+
+
+def test_infinite_judge_timeout_is_rejected():
+    with pytest.raises(GCError, match="GC_JUDGE_TIMEOUT_S"):
+        load_openrouter_settings({}, judge=_judge_settings(timeout_s=float("inf")))
+
+
+def _judge_settings(**over) -> JudgeSettings:
+    """每個欄位都明給，不讀環境變數（測試不受開發機的 GC_JUDGE_* 影響）。"""
+    fields = {
+        "provider": "openrouter",
+        "yes_min": 0.7,
+        "no_max": 0.3,
+        "visible_min": 0.5,
+        "timeout_s": 10.0,
+        "fake_script": None,
+        "runs_dir": Path("runs"),
+        "exercises_dir": Path("exercises"),
+    }
+    return JudgeSettings(**(fields | over))
 
 
 # ---------- 自查補的回歸測試 ----------
@@ -587,7 +637,7 @@ def test_fallback_reports_total_latency_and_attempts(tmp_path, frames):
 
     from groundedcoach.judge.providers import openrouter
 
-    judge = make_judge(api, tmp_path, fallback="jev")
+    judge = make_judge(api, tmp_path, fallback="jev", timeout_s=1000)  # 假時鐘跳很快，時限放大
     real = openrouter.time.perf_counter
     try:
         openrouter.time.perf_counter = lambda: float(next(clock))

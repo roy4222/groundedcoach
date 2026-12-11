@@ -207,8 +207,6 @@ def test_ask_rep_small_frames_are_not_judgeable_with_reason_in_log(judge_env, tm
     _real_keyframes(judge_env, 200, 200)
     api = FakeAPI(_body())
     results = _ask_rep(judge_env, _provider(api, tmp_path))
-    print(json.dumps(results[0], ensure_ascii=False))
-    print(judge_env.log_lines()[0])
     assert api.requests == []  # 送 OpenRouter 之前就擋下
     assert all(not r["judgeable"] and r["reason"] == "provider_error" for r in results)
     row = json.loads(judge_env.log_lines()[0])
@@ -220,6 +218,58 @@ def test_ask_rep_timeout_maps_to_timeout(judge_env, tmp_path):
     api = FakeAPI(httpx.ReadTimeout("slow"))
     results = _ask_rep(judge_env, _provider(api, tmp_path))
     assert all(r["reason"] == "timeout" for r in results)
+
+
+class SlowAPI:
+    def __init__(self, delay_s: float):
+        self.delay_s = delay_s
+        self.requests: list[httpx.Request] = []
+
+    async def __call__(self, request):
+        self.requests.append(request)
+        await asyncio.sleep(self.delay_s)
+        return httpx.Response(200, json=_body())
+
+
+def test_slow_model_through_service_ends_before_the_outer_timeout(judge_env, tmp_path):
+    """provider 從 JudgeSettings 拿時限（2 秒），比 service 的 wait_for 早結束：重試過、留了紀錄。"""
+    _real_keyframes(judge_env)
+    api = SlowAPI(5)
+    settings = judge_env.settings(provider="openrouter", timeout_s=2.0)
+    prov = OpenRouterProvider.from_settings(settings)
+    prov.judge._transport = httpx.MockTransport(api)
+    prov.judge._api_key = lambda: KEY
+    results = anyio.run(
+        lambda: service.ask_rep(
+            "demo-bicep-0001", EXERCISE, 2, judge_env.frame_ids(2), settings=settings, provider=prov
+        )
+    )
+    assert all(r["reason"] == "timeout" for r in results)
+    assert len(api.requests) == 2  # 主用逾時後重試 1 次，時間就用完了
+    assert all(r["latency_ms"] < 2000 for r in results)
+    assert list((judge_env.runs_dir / "judge_cache").rglob("*.json"))  # 逾時也有紀錄
+
+
+def test_fallback_and_cache_are_marked_in_the_call_log(judge_env, tmp_path):
+    _real_keyframes(judge_env)
+    err = httpx.Response(429, json={"error": {"code": 429, "message": "slow down"}})
+
+    class Api(FakeAPI):
+        def __call__(self, request):
+            self.requests.append(request)
+            if json.loads(request.content)["model"] == "google/gemini-decision-1":
+                return err
+            return httpx.Response(200, json=_body())
+
+    api = Api()
+    prov = _provider(api, tmp_path, fallback="jev")
+    results = _ask_rep(judge_env, prov)
+    assert all(r["judgeable"] for r in results)
+    _ask_rep(judge_env, prov)  # 同一下再問：jev 的回答從快取來；gemini 照樣先試
+    rows = [json.loads(line) for line in judge_env.log_lines()]
+    assert rows[0]["upstream"] == "Cloudflare [fallback from gemini]"
+    assert rows[1]["upstream"] == "Cloudflare [cache] [fallback from gemini]"
+    assert rows[1]["cost_usd"] == 0.0
 
 
 def test_mcp_judge_ask_rep_selects_openrouter_by_env(judge_env, ask, monkeypatch):

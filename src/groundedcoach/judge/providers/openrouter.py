@@ -7,9 +7,11 @@
     schema 收同一個 provider 物件）。一律帶 data_collection=deny。
   - 回應：answers（noul 給 true 的機率；choice 給選項與各選項機率；score 給期望值與各等級機率；
     refusal 或缺題算沒回答）、usage.cost、provider（實際服務的供應商顯示名）。
-逾時用 GC_JUDGE_TIMEOUT_S（預設 10 秒，httpx 的連線、送出、等回應各自算）；重試 1 次（逾時、網路錯、
-408、429、5xx 才重試）。主用 gemini、備援 jev 是提案值（X1b 定案）；主用最後仍失敗且原因是暫時性的，
-才改問備援一次。金鑰只放進 Authorization 標頭；回應或錯誤訊息裡若出現金鑰就遮掉。設定變數見 env.d/ROY-607.env。
+時限：整次 ask（含重試、備援）用 GC_JUDGE_TIMEOUT_S（預設 10 秒）減 0.5 秒，比 service 外層的時限早結束，
+逾時也走正常路徑（留快取紀錄、丟 TimeoutError）；每次 HTTP 請求最多用總時限的一半，所以逾時後還能重試 1 次。
+重試：逾時、網路錯、408、429、5xx 才重試。主用 gemini、備援 jev 是提案值（X1b 定案）；主用最後仍失敗、
+原因是暫時性的、而且時間還夠，才改問備援一次。金鑰只放進 Authorization 標頭；回應或錯誤訊息裡若出現金鑰
+就遮掉。設定變數見 env.d/ROY-607.env。
 
 兩層：
   - OpenRouterJudge.ask()：核心，永遠回 Decision（失敗是「不可判＋原因代碼＋說明」），smoke、X1b 直接用。
@@ -22,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import os
 import re
 import time
@@ -65,6 +68,8 @@ STATUS_REASON = {
 RETRYABLE = frozenset({"timeout", "network_error", "rate_limited", "upstream_error"})
 FALLBACK_ON = RETRYABLE | {"no_provider"}
 DETAIL_MAX = 300
+DEADLINE_MARGIN_S = 0.5  # 比 service 的 wait_for 早這麼多結束，正常路徑才跑得完
+MIN_ATTEMPT_S = 0.2  # 剩下的時間不到這麼多就不再送請求
 
 
 # ---------- 設定 ----------
@@ -74,7 +79,7 @@ DETAIL_MAX = 300
 class OpenRouterSettings:
     model: str = "gemini"
     fallback: str | None = "jev"
-    timeout_s: float = 10.0  # 一次 HTTP 請求；從 GC_JUDGE_TIMEOUT_S 來（ROY-606 的設定）
+    timeout_s: float = 10.0  # 整次 ask 的時限（含重試、備援）；從 GC_JUDGE_TIMEOUT_S 來（ROY-606）
     retries: int = 1
     pins: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_PINS))
     cache_mode: str = "on"
@@ -110,6 +115,8 @@ def load_openrouter_settings(
     """
     env = os.environ if env is None else env
     judge = judge or load_judge_settings()
+    if not math.isfinite(judge.timeout_s):
+        raise GCError(f"GC_JUDGE_TIMEOUT_S 要是有限的秒數，拿到 {judge.timeout_s}")
     d = OpenRouterSettings()
 
     def get(name: str) -> str | None:
@@ -373,6 +380,7 @@ class OpenRouterJudge:
         """
         alias = (model or self.settings.model).strip().lower()
         t0 = time.perf_counter()
+        deadline = t0 + self._budget()
         qs: dict[str, dict[str, Any]] = {}
         try:
             try:
@@ -383,11 +391,11 @@ class OpenRouterJudge:
                 images = await asyncio.to_thread(prepare_frames, frames)
             except ImageRejected as e:
                 return self._fail(alias, qs, e.code, e.detail, t0)
-            decision = await self._ask_model(alias, images, context, qs, t0)
+            decision = await self._ask_model(alias, images, context, qs, t0, deadline)
             fb = self.settings.fallback
             if model is None and not decision.judgeable and decision.reason in FALLBACK_ON:
-                if fb and fb != alias:
-                    second = await self._ask_model(fb, images, context, qs, t0)  # 耗時從頭算
+                if fb and fb != alias and deadline - time.perf_counter() >= MIN_ATTEMPT_S:
+                    second = await self._ask_model(fb, images, context, qs, t0, deadline)
                     return replace(
                         second,
                         fallback_from=alias,
@@ -399,6 +407,10 @@ class OpenRouterJudge:
         except Exception as e:  # 約定不丟例外給上層：沒料到的錯也回不可判
             detail = _redact(f"{type(e).__name__}: {e}", self._api_key())[:DETAIL_MAX]
             return self._fail(alias, qs, "internal_error", detail, t0)
+
+    def _budget(self) -> float:
+        total = self.settings.timeout_s
+        return total - min(DEADLINE_MARGIN_S, total * 0.1)
 
     def _fail(
         self,
@@ -427,6 +439,7 @@ class OpenRouterJudge:
         context: str,
         qs: dict[str, dict[str, Any]],
         t0: float,
+        deadline: float,
     ) -> Decision:
         if alias not in MODELS:
             return self._fail(alias, qs, "unknown_model", f"只支援 {'｜'.join(MODELS)}", t0)
@@ -453,7 +466,7 @@ class OpenRouterJudge:
             detail = "找不到 OPENROUTER_API_KEY（環境變數或 GC_ENV_FILE 指的環境檔）"
             return self._fail(alias, qs, "no_api_key", detail, t0, **common)
 
-        status, text, attempts = await self._post(body, key)
+        status, text, attempts = await self._post(body, key, deadline)
         text = _redact(text, key)
         latency_ms = round((time.perf_counter() - t0) * 1000)
         try:
@@ -473,24 +486,35 @@ class OpenRouterJudge:
         reason = STATUS_REASON.get(status, "upstream_error" if status >= 500 else "bad_request")
         return self._fail(alias, qs, reason, _error_detail(status, text), t0, **common)
 
-    async def _post(self, body: dict[str, Any], key: str) -> tuple[int, str, int]:
-        """回 (status, 回應原文, 打了幾次)。逾時 status=-2、網路錯 -1。外層取消時請求跟著中斷。"""
+    async def _post(self, body: dict[str, Any], key: str, deadline: float) -> tuple[int, str, int]:
+        """回 (status, 回應原文, 打了幾次)。逾時 status=-2、網路錯 -1。外層取消時請求跟著中斷。
+
+        每次請求最多用總時限的一半，也不超過 deadline；剩下的時間太少就不再送。
+        """
         headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
-        status, text, attempt = -1, "", 0
-        timeout = self.settings.timeout_s
-        async with httpx.AsyncClient(transport=self._transport, timeout=timeout) as client:
-            for attempt in range(1, self.settings.retries + 2):
-                try:
-                    r = await client.post(API_URL, json=body, headers=headers)
+        status, text, attempt = -2, "總時限用完，沒有送出", 0
+        per_request = self._budget() / 2
+        async with httpx.AsyncClient(transport=self._transport) as client:
+            for n in range(1, self.settings.retries + 2):
+                limit = min(per_request, deadline - time.perf_counter())
+                if limit < MIN_ATTEMPT_S:
+                    break
+                attempt = n
+                try:  # httpx 的逾時是各階段分開算，外面再包一層 wait_for 當這次請求的總時限
+                    r = await asyncio.wait_for(
+                        client.post(API_URL, json=body, headers=headers, timeout=limit), limit
+                    )
                     status, text = r.status_code, r.text
-                except httpx.TimeoutException as e:
-                    status, text = -2, f"{type(e).__name__}：{self.settings.timeout_s:g} 秒沒回應"
+                except (httpx.TimeoutException, asyncio.TimeoutError) as e:
+                    status, text = -2, f"{type(e).__name__}：{limit:.1f} 秒沒回應"
                 except httpx.HTTPError as e:
                     status, text = -1, f"{type(e).__name__}"
                 retryable = status in (-2, -1, 408, 429) or status >= 500
                 if not retryable or attempt > self.settings.retries:
                     break
-                await asyncio.sleep(self.settings.retry_wait_s)
+                if status >= 0:  # 429、5xx 才退避一下；逾時、網路錯直接重試，不浪費時限
+                    wait = min(self.settings.retry_wait_s, deadline - time.perf_counter())
+                    await asyncio.sleep(max(wait, 0.0))
         return status, text, attempt
 
     def _save(
@@ -603,11 +627,16 @@ class OpenRouterProvider(JudgeProvider):
             for qid, a in d.answers.items()
             if a.judgeable and a.probabilities  # 沒答到的題不放：service 記 bad_response
         }
+        upstream = d.provider  # 呼叫紀錄只有這一欄能放：快取、備援也標在這裡，X1b 才分得出來
+        if d.from_cache:
+            upstream = f"{upstream} [cache]"
+        if d.fallback_from:
+            upstream = f"{upstream} [fallback from {d.fallback_from}]"
         return ProviderReply(
             answers=answers,
             model=d.served_model or d.model,
             cost_usd=d.cost_usd,
-            upstream=d.provider,
+            upstream=upstream,
         )
 
 
