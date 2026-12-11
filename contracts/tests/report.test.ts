@@ -134,6 +134,75 @@ test("system1.text 可以到 8000 字（ROY-666），超過或放影像就擋", 
   assert.equal(parse(Report, r).success, false, "base64 要擋");
 });
 
+// 單選題（ROY-606）：probability＝題庫標成「有」的選項機率加總（C8：只有 large 算有，slight 算沒有）；
+// cannot_tell 很高時是 uncertain，不是 no
+function withChoiceRow(probs: Record<string, number>, pYes: number, verdict: string) {
+  const r = load("report/all_verified.json");
+  const row = r.reps[0].checks[0]; // r1:upper_arm_swing，規則沒標
+  Object.assign(row.model, {
+    question_id: "q_upper_arm_swing_level", choice: Object.entries(probs).sort((a, b) => b[1] - a[1])[0]![0],
+    probabilities: probs, probability: pYes, verdict,
+  });
+  row.cross_check = verdict === "no"
+    ? { status: "agree", reason_code: null, can_say: true }
+    : verdict === "yes"
+      ? { status: "disagree", reason_code: "rule_model_disagree", can_say: false }
+      : { status: "rule_only", reason_code: "model_uncertain", can_say: false };
+  row.outcome = verdict === "no" ? "ok" : "undecidable";
+  return r;
+}
+
+// 被擋時，要確定是指定的那條規則擋的（看 issue 路徑的最後兩段），不是剛好被別條擋
+function blockedAt(r: unknown, field: "model.verdict" | "model.probability"): boolean {
+  const res = parse(Report, r);
+  return !res.success && res.error.issues.some((i) => i.path.slice(-2).join(".") === field);
+}
+const blockedByVerdict = (r: unknown) => blockedAt(r, "model.verdict");
+
+test("單選題：cannot_tell 0.95 時 verdict 是 uncertain，不被擋（PR #20 ROY-606）", () => {
+  const r = withChoiceRow({ none: 0.03, slight: 0.01, large: 0.01, cannot_tell: 0.95 }, 0.01, "uncertain");
+  const res = parse(Report, r);
+  assert.equal(res.success, true, res.error?.issues.map((i) => i.message).join("\n"));
+});
+
+test("單選題：「沒有」加總 ≥ 0.7 是 no；「有」的加總沒到 0.7 卻寫 yes 就擋", () => {
+  assert.equal(parse(Report, withChoiceRow({ none: 0.9, slight: 0.04, large: 0.01, cannot_tell: 0.05 }, 0.01, "no")).success, true);
+  assert.equal(blockedByVerdict(withChoiceRow({ none: 0.3, slight: 0.1, large: 0.5, cannot_tell: 0.1 }, 0.5, "yes")), true);
+  assert.equal(blockedByVerdict(withChoiceRow({ none: 0.3, slight: 0.1, large: 0.5, cannot_tell: 0.1 }, 0.5, "no")), true);
+});
+
+test("單選題：「有」的加總 ≥ 0.7 卻寫 uncertain 或 no 就擋", () => {
+  const probs = { none: 0.1, slight: 0.1, large: 0.75, cannot_tell: 0.05 };
+  assert.equal(blockedByVerdict(withChoiceRow(probs, 0.75, "uncertain")), true, "寫 uncertain 要擋");
+  assert.equal(blockedByVerdict(withChoiceRow(probs, 0.75, "no")), true, "寫 no 要擋");
+});
+
+test("單選題門檻邊界：「有」剛好 0.7 寫 yes、剛好 0.3 寫 no 都過", () => {
+  for (const [probs, p, verdict] of [
+    [{ none: 0.2, slight: 0.1, large: 0.7, cannot_tell: 0 }, 0.7, "yes"],
+    [{ none: 0.6, slight: 0.1, large: 0.3, cannot_tell: 0 }, 0.3, "no"],
+  ] as const) {
+    const res = parse(Report, withChoiceRow(probs, p, verdict));
+    assert.equal(res.success, true, `${p} ${verdict}: ${res.error?.issues.map((i) => i.message).join("\n")}`);
+  }
+});
+
+test("單選題四捨五入：「沒有」0.70、「有」0.31（加總 1.01）寫 no 會擋，要填 uncertain", () => {
+  // C8：「沒有」＝none＋slight＝0.70、「有」＝large＝0.31
+  const probs = { none: 0.6, slight: 0.1, large: 0.31, cannot_tell: 0 };
+  assert.equal(blockedByVerdict(withChoiceRow(probs, 0.31, "no")), true, "寫 no 要擋");
+  const res = parse(Report, withChoiceRow(probs, 0.31, "uncertain"));
+  assert.equal(res.success, true, res.error?.issues.map((i) => i.message).join("\n"));
+});
+
+test("單選題 C8：只有 large 算「有」，slight 0.16＋large 0.15 不能算成「有」0.31", () => {
+  const probs = { none: 0.69, slight: 0.16, large: 0.15, cannot_tell: 0 };
+  assert.equal(blockedAt(withChoiceRow(probs, 0.31, "uncertain"), "model.probability"), true, "把 slight 算進「有」要擋");
+  // 只算 large：「有」0.15 ≤ 0.3、「沒有」（none＋slight）0.85 ≥ 0.7，是 no
+  const res = parse(Report, withChoiceRow(probs, 0.15, "no"));
+  assert.equal(res.success, true, res.error?.issues.map((i) => i.message).join("\n"));
+});
+
 test("決策模型結果範例：ok 的三種題型與逾時都過", () => {
   const files = ["noul_ok.json", "choice_ok.json", "score_null_confidence.json", "timeout.json"];
   for (const f of files) {
