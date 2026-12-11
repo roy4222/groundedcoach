@@ -507,6 +507,22 @@ def test_empty_env_values_mean_defaults():
 
 
 @pytest.mark.parametrize(
+    ("raw", "pins"),
+    [
+        # 審查建議 1：只鎖別家時，Clef 的預設鎖定不能被蓋掉（不然 X1b 的 Clef 數字會沒鎖）
+        ("jev=typesafe", {"clef": "cloudflare", "jev": "typesafe"}),
+        ("clef=deepinfra", {"clef": "deepinfra"}),
+        ("clef=none", {}),
+        ("clef=none,jev=typesafe", {"jev": "typesafe"}),
+        ("CLEF=None", {}),
+    ],
+)
+def test_pins_merge_with_default(raw, pins):
+    s = load_openrouter_settings({"GC_JUDGE_OPENROUTER_PINS": raw}, judge=_judge_settings())
+    assert s.pins == pins
+
+
+@pytest.mark.parametrize(
     ("name", "value"),
     [
         ("GC_JUDGE_OPENROUTER_MODEL", "gpt"),

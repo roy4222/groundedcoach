@@ -95,14 +95,20 @@ def _alias(name: str, raw: str) -> str:
 
 
 def _pins(raw: str) -> dict[str, str]:
+    """GC_JUDGE_OPENROUTER_PINS → {別名: 供應商}。和預設（DEFAULT_PINS）合併，不是整組換掉：
+    只寫 jev=typesafe 時 Clef 照樣鎖 cloudflare。別名=none 解掉那一家；整串 none 全部不鎖。"""
     if raw.strip().lower() == "none":
         return {}
-    pins = {}
+    pins = dict(DEFAULT_PINS)
     for item in filter(None, (s.strip() for s in raw.split(","))):
         alias, sep, slug = item.partition("=")
         if not sep or not slug.strip():
             raise GCError(f"GC_JUDGE_OPENROUTER_PINS 要寫成 別名=供應商,…，收到 {raw!r}")
-        pins[_alias("GC_JUDGE_OPENROUTER_PINS 的別名", alias)] = slug.strip()
+        name = _alias("GC_JUDGE_OPENROUTER_PINS 的別名", alias)
+        if slug.strip().lower() == "none":
+            pins.pop(name, None)
+        else:
+            pins[name] = slug.strip()
     return pins
 
 
