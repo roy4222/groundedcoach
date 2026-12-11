@@ -145,6 +145,13 @@ def test_bad_setting_fails_the_station(runs, tmp_path, monkeypatch):
     assert "GC_UPLOAD_MAX_SEC" in rec["ingest"].error
 
 
+@needs_ffmpeg
+def test_bad_max_bytes_does_not_fail_jobs(clips, runs, tmp_path, monkeypatch):
+    monkeypatch.setenv("GC_UPLOAD_MAX_BYTES", "100000000")  # D7a1 的變數；只影響 /api/limits
+    _, rec, _ = _run(tmp_path, _upload(runs, clips.h264_720p))
+    assert rec["ingest"].status == "done"
+
+
 def test_skipped_when_starting_from_session(runs, tmp_path):
     _, rec, _ = _run(tmp_path, None, start_from_session="s_x")
     assert rec["ingest"].status == "skipped"

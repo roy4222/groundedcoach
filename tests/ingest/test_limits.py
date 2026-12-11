@@ -11,7 +11,7 @@ from jsonschema import Draft202012Validator
 from groundedcoach.api.app import create_app
 from groundedcoach.api.settings import ApiSettings
 from groundedcoach.config import EXERCISES_DIR, REPO_ROOT
-from groundedcoach.ingest import IngestSettingsError, load_ingest_settings
+from groundedcoach.ingest import IngestSettingsError, load_ingest_settings, load_limits
 from tests.api.conftest import LiveServer
 
 VARS = ("GC_UPLOAD_MAX_SEC", "GC_INGEST_MAX_SIDE", "GC_INGEST_TIMEOUT_SEC",
@@ -49,13 +49,13 @@ def _clean_env(monkeypatch):
 
 def test_defaults():
     s = load_ingest_settings({})
-    assert (s.max_duration_sec, s.max_side, s.timeout_sec, s.keep_original, s.max_bytes) == (
+    assert (s.max_duration_sec, s.max_side, s.timeout_sec, s.keep_original) == (
         60.0,
         720,
         300.0,
         False,
-        95_000_000,
     )
+    assert load_limits({})["max_bytes"] == 95_000_000
 
 
 @pytest.mark.parametrize(
@@ -66,12 +66,19 @@ def test_defaults():
         ({"GC_INGEST_MAX_SIDE": "0"}, "GC_INGEST_MAX_SIDE"),
         ({"GC_INGEST_TIMEOUT_SEC": "-1"}, "GC_INGEST_TIMEOUT_SEC"),
         ({"GC_INGEST_KEEP_ORIGINAL": "maybe"}, "GC_INGEST_KEEP_ORIGINAL"),
-        ({"GC_UPLOAD_MAX_BYTES": "100000000"}, "GC_UPLOAD_MAX_BYTES"),  # 超過 Cloudflare 上限
     ],
 )
 def test_bad_values_are_rejected_not_defaulted(env, name):
     with pytest.raises(IngestSettingsError, match=name):
         load_ingest_settings(env)
+
+
+def test_max_bytes_only_matters_to_limits():
+    """D7a1 的變數設錯，只讓 /api/limits 回 500；05_ingest 站不讀它，工作照跑。"""
+    env = {"GC_UPLOAD_MAX_BYTES": "100000000"}  # 超過 C1c 的上限（Cloudflare 100 MB 再留表頭）
+    with pytest.raises(IngestSettingsError, match="GC_UPLOAD_MAX_BYTES"):
+        load_limits(env)
+    assert load_ingest_settings(env).max_duration_sec == 60.0
 
 
 class _NoJobs:

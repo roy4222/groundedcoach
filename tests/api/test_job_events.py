@@ -324,7 +324,7 @@ def test_required_station_failure_fails_job_without_running_stages(api_settings,
 def test_default_orchestrator_without_stations_fails_with_no_report(
     api_settings, tiny_mp4, monkeypatch
 ):
-    """D1f 之前 agents/stations/ 只有 05_ingest（D7a2）：轉完檔沒有報告，job 誠實地標 failed（no_report）。"""
+    """D1f 之前預設站沒有寫報告的站（只有 05_ingest、90_retention）：job 誠實地標 failed（no_report）。"""
     monkeypatch.setenv("GC_RUNS_DIR", str(api_settings.runs_dir))  # 05_ingest 照它找上傳檔
     settings = dataclasses.replace(api_settings, runner="orchestrator")
     with LiveServer(create_app(settings)) as srv:
@@ -332,10 +332,9 @@ def test_default_orchestrator_without_stations_fails_with_no_report(
         final = poll_job(srv.url, job_id)[-1]
         events = httpx.get(f"{srv.url}/api/jobs/{job_id}/events").json()
     assert final["state"] == "failed" and final["error"]["code"] == "no_report"
-    assert [e["step_id"] for e in events if e["phase"] != "progress"] == [
-        "upload", "ingest", "ingest", "done"
-    ]  # fmt: skip
-    assert [s["state"] for s in final["stages"]] == ["done", "done"]
+    assert events[0]["step_id"] == "upload" and events[-1]["step_id"] == "done"
+    stages = {s["id"]: s["state"] for s in final["stages"]}
+    assert stages["ingest"] == "done"  # 預設資料夾的其他站（例：90_retention）照各自結果
 
 
 def test_late_event_after_finish_is_dropped(tmp_path, capsys):

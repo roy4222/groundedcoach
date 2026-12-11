@@ -69,6 +69,7 @@ def test_transcode_reasons(kw, want):
         ({"width": 640, "height": 360, "rotation": 270}, (360, 640)),
         ({"width": 3840, "height": 2160}, (1280, 720)),
         ({"width": 1081, "height": 1921}, (720, 1278)),  # 寬高一律偶數
+        ({"width": 1284, "height": 2778}, (720, 1558)),  # 浮點誤差不能讓短邊掉到 718
     ],
 )
 def test_target_size_upright_720p_even(kw, want):
@@ -206,6 +207,34 @@ def test_rejected_inputs_have_clear_codes_and_leave_nothing(clips, tmp_path, cli
     assert e.value.code == code
     assert "/" not in e.value.message
     assert sorted(p.name for p in tmp_path.iterdir()) == []
+
+
+@needs_ffmpeg
+def test_mkv_with_longer_audio_is_not_short(clips, tmp_path):
+    """mkv 的聲音軌比影片長 0.8 秒：不能因為容器秒數較長就判成沒解完。"""
+    res, dst = _norm(clips.mkv_longer_audio, tmp_path)
+    assert res.source.duration_sec == pytest.approx(4.0, abs=0.05)
+    _assert_normalized(dst)
+
+
+def test_decoder_lookup_failure_is_not_remembered(tmp_path, monkeypatch):
+    """查解碼器清單失敗（例：Pi 忙到超時）不能記住，否則之後每份工作都失敗到重開。"""
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        if len(calls) == 1:
+            raise subprocess.TimeoutExpired(cmd, 30)
+        return subprocess.CompletedProcess(cmd, 0, stdout=" DEV.L. vp9   Google VP9\n", stderr="")
+
+    monkeypatch.setattr(normalize_mod.subprocess, "run", fake_run)
+    monkeypatch.setattr(normalize_mod, "_CODECS", {})
+    with pytest.raises(IngestError) as e:
+        normalize_mod.decodable_codecs("fake-ffmpeg")
+    assert e.value.code == "timeout"
+    assert normalize_mod.decodable_codecs("fake-ffmpeg") == frozenset({"vp9"})
+    assert normalize_mod.decodable_codecs("fake-ffmpeg") == frozenset({"vp9"})
+    assert len(calls) == 2  # 成功之後才記住
 
 
 @needs_ffmpeg

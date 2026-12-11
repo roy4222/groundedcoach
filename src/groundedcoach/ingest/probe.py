@@ -26,6 +26,7 @@ PROTOCOL_WHITELIST = "file"
 PROBE_TIMEOUT_SEC = 30.0
 
 _BIT_DEPTH_RE = re.compile(r"(\d{1,2})(?:le|be)$")
+_HMS_RE = re.compile(r"^(\d+):(\d{2}):(\d{2}(?:\.\d+)?)$")
 
 
 class IngestError(GCError):
@@ -90,6 +91,22 @@ def _rate(raw: Any) -> float | None:
     return round(n / d, 3) if n and d else None
 
 
+def _stream_duration(stream: dict[str, Any]) -> float | None:
+    """影片軌自己的秒數。mkv／webm 沒有 duration 欄位，寫在標籤 DURATION（00:00:04.000000000）。
+
+    不直接用容器的秒數：容器的秒數含聲音軌，聲音比影片長時會誤判成沒解完或太長。
+    """
+    sec = _float(stream.get("duration"))
+    if sec is not None:
+        return sec
+    tags = stream.get("tags") or {}
+    raw = tags.get("DURATION") or tags.get("duration")
+    m = _HMS_RE.match(str(raw or "").strip())
+    if not m:
+        return None
+    return _float(int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)))
+
+
 def _rotation(stream: dict[str, Any]) -> int:
     """display matrix 的 rotation 是逆時針角度（iPhone 直拍 -90）；舊版 ffprobe 只有 tags.rotate（順時針）。"""
     for sd in stream.get("side_data_list") or []:
@@ -136,7 +153,7 @@ def facts_from_ffprobe(info: dict[str, Any]) -> VideoFacts:
         width=width,
         height=height,
         fps=_rate(video.get("avg_frame_rate")) or _rate(video.get("r_frame_rate")),
-        duration_sec=_float(video.get("duration")) or _float(fmt.get("duration")),
+        duration_sec=_stream_duration(video) or _float(fmt.get("duration")),
         rotation=_rotation(video),
         bit_depth=_bit_depth(video),
         pix_fmt=video.get("pix_fmt"),

@@ -12,8 +12,8 @@ iPhone 直拍 1080×1920 縮成 720×1280）。票面原寫「長邊 ≤ 720」�
   4. 已經是 h264 8-bit 4:2:0、不超過 max_side、沒有旋轉 → 快速路徑：不重新編碼，只重新封裝，
      去掉聲音、字幕、資料軌與中繼資料（含定位資訊）。其他一律轉檔：照旋轉資訊轉正、縮小、轉 8-bit。
      不做 HDR 色調對應。
-  5. ffmpeg 帶 -xerror：遇到壞封包就以非 0 結束（截斷的檔）→ decode_failed；另外比對轉檔後的秒數，
-     比原本短太多也是 decode_failed（截在封包邊界時 ffmpeg 不會報錯）。
+  5. 沒解完 → decode_failed：比對轉檔後與 ffprobe 的秒數（截斷的檔 ffmpeg 照樣回 0，只解得出前段），
+     ffmpeg 以非 0 結束也算。不加 -xerror：它讓手機片常見的小解碼錯誤（例：開頭缺參考幀）也整支退回。
   6. 整個流程超過 timeout_sec → 砍掉 ffmpeg → timeout。被取消（站逾時）時也一定砍掉 ffmpeg。
 
 輸出先寫到同資料夾的暫存檔，成功才改名成 dst；失敗時不留半成品。原始檔要不要刪由呼叫端決定。
@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import functools
 import os
 import re
 import subprocess
@@ -117,14 +116,21 @@ def target_size(facts: VideoFacts, max_side: int) -> tuple[int, int]:
     scale = min(1.0, max_side / limited_side(w, h))
 
     def even(x: float) -> int:
-        return max(2, int(x * scale) // 2 * 2)
+        return max(2, round(x * scale) // 2 * 2)
 
     return even(w), even(h)
 
 
-@functools.lru_cache(maxsize=4)
+_CODECS: dict[str, frozenset[str]] = {}  # ffmpeg 路徑 → 解得了的編碼；只記成功的結果
+
+
 def decodable_codecs(ffmpeg: str = FFMPEG) -> frozenset[str]:
-    """這台 ffmpeg 解得了的編碼（`ffmpeg -codecs` 第一欄是 D 的）。ffmpeg 不在就回空集合。"""
+    """這台 ffmpeg 解得了的影片編碼（`ffmpeg -codecs` 第一欄是 D 的）。第一次查完就記住。
+
+    查不到（ffmpeg 不在、超時、列表是空的）丟 IngestError，不記住：下一份工作會再查一次。
+    """
+    if ffmpeg in _CODECS:
+        return _CODECS[ffmpeg]
     try:
         out = subprocess.run(
             [ffmpeg, "-hide_banner", "-codecs"],
@@ -133,21 +139,23 @@ def decodable_codecs(ffmpeg: str = FFMPEG) -> frozenset[str]:
             timeout=PROBE_TIMEOUT_SEC,
             stdin=subprocess.DEVNULL,
         )
-    except (FileNotFoundError, subprocess.TimeoutExpired):
-        return frozenset()
+    except FileNotFoundError:
+        raise IngestError("internal", "ffmpeg is not installed on this machine") from None
+    except subprocess.TimeoutExpired:
+        raise IngestError("timeout", "ffmpeg -codecs did not answer in time") from None
     names = set()
     for line in out.stdout.splitlines():
         parts = line.split()
         if len(parts) >= 2 and len(parts[0]) == 6 and parts[0][0] == "D" and parts[0][2] == "V":
             names.add(parts[1])
-    return frozenset(names)
+    if not names:
+        raise IngestError("internal", "ffmpeg did not list any video decoders")
+    _CODECS[ffmpeg] = frozenset(names)
+    return _CODECS[ffmpeg]
 
 
 def check_decodable(facts: VideoFacts, *, ffmpeg: str = FFMPEG) -> None:
-    codecs = decodable_codecs(ffmpeg)
-    if not codecs:
-        raise IngestError("internal", "ffmpeg is not installed on this machine")
-    if facts.codec not in codecs:
+    if facts.codec not in decodable_codecs(ffmpeg):
         raise IngestError("unsupported_codec", f"this server cannot decode {facts.codec} video")
 
 
@@ -181,7 +189,6 @@ def ffmpeg_command(
         "-v",
         "error",
         "-y",
-        "-xerror",  # 壞封包就以非 0 結束（預設會照樣回 0）
         "-protocol_whitelist",
         PROTOCOL_WHITELIST,
         "-format_whitelist",

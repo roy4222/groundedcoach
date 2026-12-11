@@ -53,6 +53,14 @@ def test_duration_prefers_video_stream_then_format_then_none():
     assert facts_from_ffprobe(_info({"duration": "N/A"}, {"duration": "N/A"})).duration_sec is None
 
 
+def test_matroska_duration_tag_beats_container_duration():
+    """mkv／webm 的影片軌秒數在標籤 DURATION；容器秒數含較長的聲音軌，不能拿來比。"""
+    info = _info({"tags": {"DURATION": "00:00:04.000000000"}}, {"duration": "4.808"})
+    assert facts_from_ffprobe(info).duration_sec == 4.0
+    info = _info({"tags": {"DURATION": "01:02:03.5"}})
+    assert facts_from_ffprobe(info).duration_sec == 3723.5
+
+
 def test_cover_art_is_not_a_video():
     """音樂檔的封面圖也是一條 video 軌（attached_pic），不能當成影片。"""
     info = _info({"disposition": {"attached_pic": 1}, "codec_name": "mjpeg"})

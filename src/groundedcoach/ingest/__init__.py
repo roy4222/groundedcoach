@@ -4,7 +4,7 @@
 - `normalize(src, dst, *, max_side=720, timeout_sec) -> NormalizeResult`（normalize.py）；
   在 event loop 裡用 `normalize_async`（流程的 05_ingest 站就是用它）。
 - 設定（settings.py）：GC_UPLOAD_MAX_SEC、GC_INGEST_MAX_SIDE、GC_INGEST_TIMEOUT_SEC、
-  GC_INGEST_KEEP_ORIGINAL，另讀 D7a1 的 GC_UPLOAD_MAX_BYTES（給 GET /api/limits）。
+  GC_INGEST_KEEP_ORIGINAL；`load_limits()` 另讀 D7a1 的 GC_UPLOAD_MAX_BYTES（給 GET /api/limits）。
 - 失敗一律丟 IngestError(code, message)，code 照 C1c 的錯誤代碼表。
 """
 
@@ -21,6 +21,7 @@ from groundedcoach.ingest.settings import (
     IngestSettings,
     IngestSettingsError,
     load_ingest_settings,
+    load_limits,
 )
 
 __all__ = [
@@ -32,6 +33,7 @@ __all__ = [
     "NormalizeResult",
     "VideoFacts",
     "load_ingest_settings",
+    "load_limits",
     "normalize",
     "normalize_async",
     "probe",

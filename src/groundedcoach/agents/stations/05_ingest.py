@@ -66,7 +66,12 @@ class IngestStation(Station):
         summary = result.summary()
         ctx.data["ingest"] = summary
         if not settings.keep_original and src != dst:
-            src.unlink(missing_ok=True)
+            try:
+                src.unlink(missing_ok=True)
+            except OSError as e:  # 轉檔已經成功：刪不掉只記 log，留給 D7a3 的到期清理
+                print(
+                    f"ingest: could not delete the original upload ({e.strerror})", file=sys.stderr
+                )
         print(
             f"ingest: {result.mode} job={ctx.job_id} {_describe(summary['source'])}"
             f" -> {_describe(summary['output'])} ({result.ms} ms)",

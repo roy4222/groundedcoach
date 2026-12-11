@@ -244,6 +244,14 @@ class Clips:
         return out
 
     @functools.cached_property
+    def mkv_longer_audio(self) -> Path:
+        """mkv：影片 4 秒、聲音 4.8 秒（容器秒數 4.8）。"""
+        out = self._path("longer_audio.mkv")
+        ff(*self._src("640x360", 4), "-f", "lavfi", "-i", "sine=duration=4.8", "-c:v", "libx264",
+           "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", str(out))  # fmt: skip
+        return out
+
+    @functools.cached_property
     def h264_720p(self) -> Path:
         """已是 H.264、1280×720、沒旋轉（像期中的 CC BY 彎舉片），另帶聲音軌與定位資訊。"""
         out = self._path("h264_720p.mp4")

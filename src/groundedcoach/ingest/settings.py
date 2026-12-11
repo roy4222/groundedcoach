@@ -1,7 +1,8 @@
 """上傳檢查與轉檔（D7a2）的設定：從環境變數（或 .env）讀，每次呼叫都重讀，測試用 monkeypatch 換值。
 
 變數與預設值的說明在 env.d/D7a2.env。`GC_UPLOAD_MAX_BYTES` 定義在 D7a1（大小上限由它擋 413），
-這裡只讀來給 GET /api/limits 回，兩邊同一個變數、同一個預設值。
+這裡只在 GET /api/limits 讀（load_limits），兩邊同一個變數、同一個預設值；05_ingest 站不讀它，
+所以它的值不合法只會讓 /api/limits 回 500，不會讓每份工作都失敗。
 值不合法就丟 IngestSettingsError，不默默用預設。
 """
 
@@ -39,16 +40,6 @@ class IngestSettings:
     max_side: int = DEFAULT_MAX_SIDE
     timeout_sec: float = DEFAULT_TIMEOUT_SEC
     keep_original: bool = False
-    max_bytes: int = DEFAULT_MAX_BYTES
-
-    def limits(self) -> dict:
-        """GET /api/limits 的回應（C1c 的 Limits）。"""
-        sec = self.max_duration_sec
-        return {
-            "max_bytes": self.max_bytes,
-            "max_duration_sec": int(sec) if float(sec).is_integer() else sec,
-            "accepted_types": list(ACCEPTED_TYPES),
-        }
 
 
 def _number(env: Mapping[str, str], name: str, default: float, lo: float, hi: float) -> float:
@@ -86,14 +77,29 @@ def _bool(env: Mapping[str, str], name: str) -> bool:
     raise IngestSettingsError(f"{name} 只能是 1 或 0，收到 {raw!r}")
 
 
+def _max_sec(env: Mapping[str, str]) -> float:
+    return _number(env, "GC_UPLOAD_MAX_SEC", DEFAULT_MAX_SEC, 1, MAX_SEC_CAP)
+
+
 def load_ingest_settings(env: Mapping[str, str] | None = None) -> IngestSettings:
-    """讀 GC_UPLOAD_MAX_SEC、GC_INGEST_MAX_SIDE、GC_INGEST_TIMEOUT_SEC、GC_INGEST_KEEP_ORIGINAL、
-    GC_UPLOAD_MAX_BYTES（D7a1 的變數）。"""
+    """05_ingest 站用：GC_UPLOAD_MAX_SEC、GC_INGEST_MAX_SIDE、GC_INGEST_TIMEOUT_SEC、
+    GC_INGEST_KEEP_ORIGINAL。"""
     env = os.environ if env is None else env
     return IngestSettings(
-        max_duration_sec=_number(env, "GC_UPLOAD_MAX_SEC", DEFAULT_MAX_SEC, 1, MAX_SEC_CAP),
+        max_duration_sec=_max_sec(env),
         max_side=_int(env, "GC_INGEST_MAX_SIDE", DEFAULT_MAX_SIDE, 64, 4096),
         timeout_sec=_number(env, "GC_INGEST_TIMEOUT_SEC", DEFAULT_TIMEOUT_SEC, 1, 86_400),
         keep_original=_bool(env, "GC_INGEST_KEEP_ORIGINAL"),
-        max_bytes=_int(env, "GC_UPLOAD_MAX_BYTES", DEFAULT_MAX_BYTES, 1, MAX_BYTES_CAP),
     )
+
+
+def load_limits(env: Mapping[str, str] | None = None) -> dict:
+    """GET /api/limits 的回應（C1c 的 Limits）：max_bytes（D7a1 的 GC_UPLOAD_MAX_BYTES）、
+    max_duration_sec（GC_UPLOAD_MAX_SEC）、accepted_types。"""
+    env = os.environ if env is None else env
+    sec = _max_sec(env)
+    return {
+        "max_bytes": _int(env, "GC_UPLOAD_MAX_BYTES", DEFAULT_MAX_BYTES, 1, MAX_BYTES_CAP),
+        "max_duration_sec": int(sec) if sec.is_integer() else sec,
+        "accepted_types": list(ACCEPTED_TYPES),
+    }

@@ -11,15 +11,14 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from groundedcoach.api.app import error_response
-from groundedcoach.ingest.settings import IngestSettingsError, load_ingest_settings
+from groundedcoach.ingest.settings import IngestSettingsError, load_limits
 
 
 async def limits(request: Request):
     try:
-        settings = load_ingest_settings()
+        return JSONResponse(load_limits())
     except IngestSettingsError as e:
         return error_response(500, "internal", str(e))
-    return JSONResponse(settings.limits())
 
 
 routes = [Route("/api/limits", limits, methods=["GET"])]
