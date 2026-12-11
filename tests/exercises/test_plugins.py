@@ -81,7 +81,12 @@ def toy_dir(tmp_path, monkeypatch) -> Path:
 
 
 def test_builtin_plugins_load():
-    assert list_exercises(EXERCISES_DIR) == ["bicep_curl", "shoulder_press", "squat"]
+    assert list_exercises(EXERCISES_DIR) == [
+        "bent_over_row",
+        "bicep_curl",
+        "shoulder_press",
+        "squat",
+    ]
     curl = load_plugin("bicep_curl", EXERCISES_DIR)
     assert curl.joints == ("shoulder", "elbow", "wrist", "hip")
     assert curl.counter_joints == ("shoulder", "elbow", "wrist")
@@ -99,7 +104,12 @@ def test_new_exercise_is_just_a_folder(toy_dir):
     plugin = load_plugin("toy_raise")
     assert plugin.folder == toy_dir / "toy_raise" and plugin.rules.exercise == "toy_raise"
     # 套件內的資料夾沒動
-    assert list_exercises(EXERCISES_DIR) == ["bicep_curl", "shoulder_press", "squat"]
+    assert list_exercises(EXERCISES_DIR) == [
+        "bent_over_row",
+        "bicep_curl",
+        "shoulder_press",
+        "squat",
+    ]
 
     rules = load_exercise("toy_raise", toy_dir)
     counter = RepCounter(rules)
