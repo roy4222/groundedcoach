@@ -2,6 +2,8 @@
 
 約定（ROY-627 工程細節＋PM 12/11 定案）：每一下結束時呼叫 `on_rep(row, now=偵測時間)`，回傳的每一則
 當 `cue` 事件送出；每組結束時 `set_end` 事件併上 `on_set_end()` 的內容（`cues_suppressed`），提示狀態歸零。
+發出的事件照 C1f（contracts/src/live.ts）：hello、rep_counted、cue、set_end；`seq`、`t`、`set`、`timing`
+由引擎補（timing 只在 GC_LIVE_TIMING=1 時有值，這裡是 null）。一個替身只跑一組。
 `run_frames` 走 ROY-684 的逐幀核心（`FrameProcessor.push`，D14a 也用它），不是寫死的事件清單。
 不掛登記的觀察者與把關（關鍵幀會寫檔；D2d 的把關合併後另外驗）。
 D14a 合併後，整合測試改接真引擎，這個替身刪掉。
@@ -18,7 +20,7 @@ from groundedcoach.analysis.frame_processor import FrameProcessor
 from groundedcoach.config import EXERCISES_DIR
 from groundedcoach.counting.rules import load_exercise
 
-EVENT_TYPES = ("rep_counted", "cue", "set_end")  # 這個替身會發的；C1f 的完整清單見 D7b1
+LIVE_ID = "0123456789abcdef0123456789abcdef"
 
 
 class StubEngine:
@@ -26,27 +28,28 @@ class StubEngine:
         self.policy = policy
         self.events: list[dict] = []
         self.count = 0
+        self.rep_t_end: dict[int, float] = {}  # 第幾下 → 那一下的 t_end（測試量延遲用，不是事件）
+        hello = {"type": "hello", "live_id": LIVE_ID, "exercise": policy.exercise,
+                 "transport": "ws", "resumed": False, "set": 1, "count": 0,
+                 "schema_version": "1.0"}  # fmt: skip
+        self._emit(hello, 0.0)
 
     def _emit(self, ev: dict, t: float) -> None:
-        assert ev.get("type") in EVENT_TYPES, ev
-        self.events.append({**ev, "t_emit": round(t, 3)})
+        t = max(round(t, 3), self.events[-1]["t"] if self.events else 0.0)  # t 不倒退
+        self.events.append({**ev, "seq": len(self.events) + 1, "t": t})
 
     def rep_done(self, row: dict, now: float) -> None:
         if row.get("counted", True):
             self.count += 1
-            rep = {
-                "type": "rep_counted",
-                "count": self.count,
-                "rep": row["rep"],
-                "t_end": row["t_end"],
-            }
-            self._emit(rep, now)
+            self.rep_t_end[self.count] = row["t_end"]
+            self._emit({"type": "rep_counted", "set": 1, "count": self.count, "timing": None}, now)
         for cue in self.policy.on_rep(row, now=now):
-            self._emit(cue, now)
+            self._emit({**cue, "set": 1, "timing": None}, now)
 
     def end_set(self, now: float) -> None:
-        self._emit({"type": "set_end", "count": self.count, **self.policy.on_set_end()}, now)
-        self.count = 0
+        ev = {"type": "set_end", "set": 1, "count": self.count, "session_id": "stub-set-1",
+              "reason": "end_set", **self.policy.on_set_end()}  # fmt: skip
+        self._emit(ev, now)
 
     def run_rows(self, rows: list[dict], *, lag: float = 0.2) -> StubEngine:
         """每一下在 t_end + lag 時結束（引擎偵測到一下完成的時間）。"""

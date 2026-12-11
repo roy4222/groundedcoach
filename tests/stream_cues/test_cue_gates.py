@@ -150,12 +150,12 @@ def test_cue_event_fields():
 
 
 def test_cue_keys_match_c1f():
-    """C1f 的 cue 是嚴格物件（contracts/src/live.ts 的 Cue）：引擎補 seq、t、set、timing；
-    本票另加 PM 12/11 同意的 rep、n_in_set。多一個鍵合約就驗不過。"""
+    """C1f 的 cue 是嚴格物件（contracts/src/live.ts 的 Cue）：策略給的鍵，加上引擎補的
+    seq、t、set、timing，剛好是合約的鍵。多一個、少一個都驗不過。"""
     (cue,) = run([row(1, "rule_a"), row(2, "rule_a")]).cues()
-    c1f = {"type", "reps", "severity", "rule_id", "feature", "op", "threshold", "value", "unit",
-           "text"}  # fmt: skip
-    assert set(cue) - {"t_emit"} == c1f | {"rep", "n_in_set"}
+    c1f = {"type", "seq", "t", "set", "reps", "severity", "rule_id", "feature", "op", "threshold",
+           "value", "unit", "text", "rep", "n_in_set", "timing"}  # fmt: skip
+    assert set(cue) == c1f
 
 
 def test_evidence_uses_rule_checks_value_and_or_condition():
@@ -210,11 +210,12 @@ def test_stale_cue_dropped_and_retried_next_rep():
     assert eng.suppressed("stale") == [{"rule_id": "rule_a", "reason": "stale", "reps": [2]}]
 
 
-def test_rejected_rep_ignored():
-    """沒算進次數的一下（counted=false）不判斷、也不打斷連續。"""
+def test_rejected_rep_ignored_and_reps_use_counted_numbering():
+    """沒算進次數的一下（counted=false）不判斷、也不打斷連續；第幾下照算進次數的編號
+    （和 rep_counted 的 count 同一套），不是每下資料的 rep（含被退的）。"""
     rows = [row(1, "rule_a"), row(2, counted=False, reject_reason="too_short"), row(3, "rule_a")]
     eng = run(rows)
-    assert cued(eng) == [("rule_a", 3)]
+    assert cued(eng) == [("rule_a", 2)] and eng.cues()[0]["reps"] == [1, 2]
     assert eng.suppressed() == []
 
 

@@ -17,6 +17,8 @@
   now − t_end 超過 max_lag_sec 也不說（stale）。
   這兩種不佔名額，連續中的下一下再試。
 - 提示文字是規則檔的中英訊息原文，不經 LLM。
+- 第幾下（cue 的 rep、reps，cues_suppressed 的 reps）用這一組「算進次數的第幾下」，和 rep_counted
+  的 count 同一套（C1f：提示只指已算到的下）；每下資料的 rep 含被退的那幾下，不能直接用。
 """
 
 from __future__ import annotations
@@ -137,6 +139,7 @@ class CuePolicy:
         self._reset()
 
     def _reset(self) -> None:
+        self._count = 0  # 這一組算進次數的下數
         self._streak: dict[str, list[int]] = {}  # 上一下有效觸發的規則 → 連續的那幾下
         self._cued: set[str] = set()
         self._suppressed: dict[tuple[str, str], list[int]] = {}
@@ -201,7 +204,8 @@ class CuePolicy:
             raise GCError(f"row exercise {r.get('exercise')!r} != policy {self.exercise!r}")
         if not r.get("counted", True):
             return []  # 沒算進次數的一下：不判斷，也不打斷連續
-        rep = r["rep"]
+        self._count += 1
+        rep = self._count
         checks = {c["rule_id"]: c for c in r.get("rule_checks") or []}
         flags = [f for f in r.get("flags") or [] if f != r.get("reject_reason")]
         flags += [rid for rid, c in checks.items() if c["status"] == "flagged"]

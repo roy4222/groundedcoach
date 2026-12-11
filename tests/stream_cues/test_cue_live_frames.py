@@ -81,8 +81,7 @@ def run(sway_from_rep: int | None, settings: CueSettings, *, symmetric=False) ->
 def test_body_sway_curl_gets_one_to_three_timely_cues():
     s = CueSettings()
     eng = run(sway_from_rep=3, settings=s)
-    reps = {e["rep"]: e for e in eng.events if e["type"] == "rep_counted"}
-    assert len(reps) == REPS
+    assert eng.count == REPS
     cues = eng.cues()
     assert 1 <= len(cues) <= 3
     assert [c["rule_id"] for c in cues] == ["trunk_swing"]
@@ -91,15 +90,14 @@ def test_body_sway_curl_gets_one_to_three_timely_cues():
     got = (cue["feature"], cue["op"], cue["threshold"], cue["unit"])
     assert got == ("trunk_swing_deg", ">", 10, "deg")
     assert cue["value"] > 10
-    t_end = reps[cue["rep"]]["t_end"]
-    assert 0 <= cue["t_emit"] - t_end <= s.max_lag_sec
+    assert 0 <= cue["t"] - eng.rep_t_end[cue["rep"]] <= s.max_lag_sec
     sup = {(x["rule_id"], x["reason"]) for x in eng.suppressed()}
     assert ("trunk_swing", "duplicate") in sup
 
 
 def test_steady_curl_gets_no_cue():
     eng = run(sway_from_rep=None, settings=CueSettings())
-    assert len([e for e in eng.events if e["type"] == "rep_counted"]) == REPS
+    assert eng.count == REPS
     assert eng.cues() == []
     assert all(x["rule_id"] != "trunk_swing" for x in eng.suppressed())
 
