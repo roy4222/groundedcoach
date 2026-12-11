@@ -94,6 +94,14 @@ describe('取樣器 sample', () => {
     expect(() => sample(motion, Number.NaN)).toThrow(RangeError);
   });
 
+  it('沒過格式檢查、進度亂掉的關鍵姿勢直接丟錯，不外插', () => {
+    const joints = { left_elbow: [-5, 0, 0] as [number, number, number] };
+    const bad = (...phases: number[]) => ({ keyframes: phases.map((phase) => ({ phase, joints })) });
+    expect(() => sample(bad(0.2, 0.6), 0.1)).toThrow(RangeError);
+    expect(() => sample(bad(0, 0.6, 0.4), 0.5)).toThrow(RangeError);
+    expect(() => sample(bad(0), 0.5)).toThrow(RangeError);
+  });
+
   it('關鍵姿勢上取樣，就是檔案寫的角度；沒列的關節是站姿', () => {
     const top = sample(curl(), 0.5);
     expect(top.left_elbow.angleTo(toQuaternion([-140, 0, 0]))).toBeLessThan(SAME);
@@ -189,5 +197,11 @@ describe('dev 頁的 ?pose=', () => {
     expect(() => parsePoseParam('left_pinky:0,0,0')).toThrow(/left_pinky/);
     expect(() => parsePoseParam('left_elbow:-140,0')).toThrow(/pose/);
     expect(() => parsePoseParam('left_elbow:-140.5,0,0')).toThrow(/pose/);
+  });
+
+  it('多一個冒號、同一個關節寫兩次、__proto__ 也丟錯', () => {
+    expect(() => parsePoseParam('left_elbow:-140,0,0:junk')).toThrow(/關節:x,y,z/);
+    expect(() => parsePoseParam('left_elbow:-10,0,0;left_elbow:-140,0,0')).toThrow(/兩次/);
+    expect(() => parsePoseParam('__proto__:0,0,0')).toThrow(/__proto__/);
   });
 });
