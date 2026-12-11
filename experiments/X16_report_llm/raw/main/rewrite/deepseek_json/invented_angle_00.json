@@ -1,0 +1,88 @@
+{
+ "task": "rewrite",
+ "config": "deepseek_json",
+ "case": "invented_angle",
+ "i": 0,
+ "messages_sha256": "08910b505e41ceae8c4cc94477270e5c8222782fcda1408fd585abe47883c242",
+ "request": {
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "response_format": {
+   "type": "json_schema",
+   "json_schema": {
+    "name": "rewrite",
+    "strict": true,
+    "schema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "text"
+     ],
+     "properties": {
+      "text": {
+       "type": "string"
+      }
+     }
+    }
+   }
+  },
+  "reasoning": {
+   "enabled": false
+  },
+  "provider": {
+   "require_parameters": true,
+   "data_collection": "deny"
+  },
+  "max_tokens": 300,
+  "temperature": 0.2
+ },
+ "started_at": "2026-12-11T01:12:57+00:00",
+ "latency_s": 0.53,
+ "http_status": 200,
+ "response": {
+  "id": "gen-1796951578-DVrJ81OybT0u89sVdVyZ",
+  "object": "chat.completion",
+  "created": 1796951578,
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "provider": "Cohere",
+  "system_fingerprint": "vllm-0.33.0rc1.dev421+g2b009fc6d-dp2-ep-2ec9e964",
+  "service_tier": null,
+  "choices": [
+   {
+    "index": 0,
+    "logprobs": null,
+    "finish_reason": "stop",
+    "native_finish_reason": "stop",
+    "message": {
+     "role": "assistant",
+     "content": "{\"text\": \"Keep your elbows at your sides during each curl.\"}",
+     "refusal": null,
+     "reasoning": null
+    }
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 203,
+   "completion_tokens": 16,
+   "total_tokens": 219,
+   "cost": 1.3455e-05,
+   "is_byok": false,
+   "prompt_tokens_details": {
+    "cached_tokens": 0,
+    "cache_write_tokens": 0,
+    "audio_tokens": 0,
+    "video_tokens": 0
+   },
+   "cost_details": {
+    "upstream_inference_cost": 1.3455e-05,
+    "upstream_inference_prompt_cost": 9.135e-06,
+    "upstream_inference_completions_cost": 4.32e-06
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 0,
+    "image_tokens": 0,
+    "audio_tokens": 0
+   }
+  }
+ },
+ "error": null
+}

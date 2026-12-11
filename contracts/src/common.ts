@@ -15,11 +15,14 @@ export const SchemaVersion = z.literal(SCHEMA_VERSION);
 export const MAX_STR_LEN = 2000;
 const NO_IMAGE = /^(?!\/9j\/|iVBOR)(?![\s\S]*base64,)[\s\S]*$/;
 
-/** 合約裡所有自由文字都用它：超過 2000 字、含 `base64,`、以 JPEG／PNG 的 base64 開頭就擋。 */
-export const Str = z
-  .string()
-  .max(MAX_STR_LEN, { error: `字串超過 ${MAX_STR_LEN} 字（疑似影像資料）` })
-  .regex(NO_IMAGE, { error: "不能放影像或 base64 資料" });
+/** 自由文字：超過 max 字、含 `base64,`、以 JPEG／PNG 的 base64 開頭就擋。 */
+export const strMax = (max: number) =>
+  z
+    .string()
+    .max(max, { error: `字串超過 ${max} 字（疑似影像資料）` })
+    .regex(NO_IMAGE, { error: "不能放影像或 base64 資料" });
+/** 合約裡的自由文字預設都用它（2000 字）。例外只有報告的 system1.text（8000 字）。 */
+export const Str = strMax(MAX_STR_LEN);
 export const Id = Str.min(1, { error: "不能是空字串" });
 
 /** 相對路徑：不以 / \ ~ 開頭、不帶 scheme（file:、C: 都算）、不含 `..` 段（只存參照，不洩漏主機目錄）。 */
