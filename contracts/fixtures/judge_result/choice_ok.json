@@ -1,0 +1,14 @@
+{
+  "rep": 5,
+  "question_id": "q_elbow_path",
+  "type": "choice",
+  "choice": "tucked",
+  "probabilities": {"tucked": 0.81, "drifting": 0.15, "flared": 0.04},
+  "confidence": 0.66,
+  "verdict": "no",
+  "used_frames": ["rep5_bottom", "rep5_mid", "rep5_top"],
+  "latency_ms": 1580,
+  "judgeable": true,
+  "status": "ok",
+  "cost_usd": 0.0004
+}
