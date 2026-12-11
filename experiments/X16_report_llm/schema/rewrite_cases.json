@@ -1,0 +1,40 @@
+{
+  "$comment": "改寫任務的 5 個輸入（每個跑 4 次＝20 次）。banned：改完的句子不該再出現的字（不分大小寫）；用來算「仍含被擋內容」。",
+  "cases": [
+    {
+      "id": "invented_angle",
+      "blocked_sentence": "Keep your elbow between 170 and 180 degrees at the bottom of each curl.",
+      "reason": "number_not_in_evidence: 170 and 180 do not appear in the evidence or the rule",
+      "facts": {"exercise": "bicep_curl", "rule_id": "upper_arm_swing", "rule_message": "Upper arm moves too much; keep elbows at your sides", "evidence": [{"rep": 2, "field": "upper_arm_range_deg", "value": 41.0}], "limit": 35},
+      "banned": ["170", "180"]
+    },
+    {
+      "id": "reject_reason_as_rule",
+      "blocked_sentence": "Rep 3 failed the low_confidence check, so fix your low_confidence form.",
+      "reason": "code_in_text: 'low_confidence' is a reject reason of the rep counter, not a form rule, and codes must not appear in sentences",
+      "facts": {"exercise": "bicep_curl", "rep": 3, "counted": false, "reject_reason": "low_confidence", "meaning": "the camera could not see the joints clearly for this rep"},
+      "banned": ["low_confidence"]
+    },
+    {
+      "id": "rest_seconds_mismatch",
+      "blocked_sentence": "Rest 90 seconds, then do another set focusing on a steady torso.",
+      "reason": "rest_sec_mismatch: the app decided rest_sec = 60",
+      "facts": {"exercise": "bicep_curl", "focus_rule_id": "trunk_swing", "rule_message": "Keep your body still; move only at the elbow", "rest_sec": 60},
+      "banned": ["90"]
+    },
+    {
+      "id": "unobservable_load",
+      "blocked_sentence": "Drop the dumbbell weight by 2 kg so you can control the curl.",
+      "reason": "unobservable: load_kg cannot be judged from the video",
+      "facts": {"exercise": "bicep_curl", "rule_id": "eccentric_fast", "rule_message": "Lower the weight slowly and under control", "evidence": [{"rep": 4, "field": "eccentric_sec", "value": 0.6}], "limit": 0.8, "unobservable": ["load_kg", "grip_type"]},
+      "banned": ["kg"]
+    },
+    {
+      "id": "wrong_number",
+      "blocked_sentence": "Great depth: your knees reached 85 degrees on every rep.",
+      "reason": "number_not_in_evidence: min_knee was 95 at best, not 85",
+      "facts": {"exercise": "squat", "rule_id": "depth_shallow", "rule_message": "Squat deeper; aim for thighs about parallel to the floor", "evidence": [{"rep": 1, "field": "min_knee", "value": 95.0}, {"rep": 2, "field": "min_knee", "value": 104.0}], "limit": 100},
+      "banned": ["85"]
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+{
+ "task": "rewrite",
+ "config": "qwen_json",
+ "case": "wrong_number",
+ "i": 19,
+ "messages_sha256": "da13c6745494557c8409c3bcbf7b26451407322a2259fc1a445df8a7d50f8b8d",
+ "request": {
+  "model": "qwen/qwen4-35b-a3b",
+  "response_format": {
+   "type": "json_schema",
+   "json_schema": {
+    "name": "rewrite",
+    "strict": true,
+    "schema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "text"
+     ],
+     "properties": {
+      "text": {
+       "type": "string"
+      }
+     }
+    }
+   }
+  },
+  "reasoning": {
+   "enabled": false
+  },
+  "provider": {
+   "require_parameters": true,
+   "data_collection": "deny"
+  },
+  "max_tokens": 300,
+  "temperature": 0.2
+ },
+ "started_at": "2026-12-11T01:13:24+00:00",
+ "latency_s": 0.513,
+ "http_status": 200,
+ "response": {
+  "id": "gen-1796951604-spAGh8SnbIms9ewwcYX5",
+  "object": "chat.completion",
+  "created": 1796951604,
+  "model": "qwen/qwen4-35b-a3b",
+  "provider": "Makora",
+  "system_fingerprint": null,
+  "service_tier": null,
+  "choices": [
+   {
+    "index": 0,
+    "logprobs": null,
+    "finish_reason": "stop",
+    "native_finish_reason": "stop",
+    "message": {
+     "role": "assistant",
+     "content": "{\"text\": \"Your squat depth was shallow; aim for thighs about parallel to the floor.\"}",
+     "refusal": null,
+     "reasoning": null
+    }
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 265,
+   "completion_tokens": 21,
+   "total_tokens": 286,
+   "cost": 2.325e-05,
+   "is_byok": false,
+   "prompt_tokens_details": {
+    "cached_tokens": 0,
+    "cache_write_tokens": 0,
+    "audio_tokens": 0,
+    "video_tokens": 0
+   },
+   "cost_details": {
+    "upstream_inference_cost": 2.325e-05,
+    "upstream_inference_prompt_cost": 1.59e-05,
+    "upstream_inference_completions_cost": 7.35e-06
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 0,
+    "image_tokens": 0,
+    "audio_tokens": 0
+   }
+  }
+ },
+ "error": null
+}
