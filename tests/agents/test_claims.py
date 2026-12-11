@@ -159,7 +159,7 @@ def test_contract_sample_has_four_sections_and_every_candidate_is_grounded(rules
         assert c.basis["kind"] in ("rule", "model", "both", "count")
         if c.basis["kind"] != "count":
             assert c.basis["rule"] and c.basis["rule"]["rule_id"] == c.rule_id or c.basis["model"]
-            assert c.evidence, c.id
+        assert c.evidence, c.id  # 次數事實也要有 evidence（審查第 1 輪必修 1）
         for ev in c.evidence:
             assert set(ev) == {"rep", "field", "value"}
             real = rows[ev["rep"]][ev["field"]]  # 證據就是數據列頂層欄位的值（flags 是清單）
@@ -450,6 +450,17 @@ def test_did_well_never_generic_praise_when_there_are_flags(rules, judge):
     # 合約範例沒有一條規則全程沒觸發又看得到 → 只能是次數的事實
     assert good.type == "count" and good.basis["kind"] == "count" and good.rule_id is None
     assert not any(w.lower() in good.text.lower() for w in PRAISE_WORDS)
+    # 次數事實的證據：每個計入的下都沒有退件原因（值是 null，合約與查核 C5 都認）
+    counted = [r["rep"] for r in contract_session()["reps"] if r["counted"]]
+    assert good.evidence == [{"rep": r, "field": "reject_reason", "value": None} for r in counted]
+    assert good.grounded
+
+
+def test_candidate_without_evidence_is_not_grounded(rules, judge):
+    d = build(contract_session(), rules, judge, policy("beginner"), rest())
+    for c in all_candidates(d):
+        c.evidence = []
+        assert not c.grounded, (c.id, c.basis["kind"])  # 次數事實也一樣：沒 evidence 不算有根據
 
 
 def test_did_well_points_to_a_rule_never_triggered_and_visible(rules):

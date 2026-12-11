@@ -529,11 +529,8 @@ class CoachSentence:
 
     @property
     def grounded(self) -> bool:
-        """有根據：basis 有規則或模型（或次數事實），而且至少一筆 evidence（次數事實除外）。"""
-        kind = self.basis["kind"]
-        if kind == "count":
-            return True
-        return kind in ("rule", "model", "both") and bool(self.evidence)
+        """有根據：basis 有規則或模型（或次數事實），而且至少一筆 evidence（次數事實也一樣）。"""
+        return self.basis["kind"] in ("rule", "model", "both", "count") and bool(self.evidence)
 
     def to_claim(self, verifier: Mapping[str, Any] | None = None) -> dict[str, Any]:
         out = {
@@ -1095,12 +1092,14 @@ def _did_well(
         if lang == "en"
         else f"這組完成 {n} 下有效次數。"
     )
+    # 證據：每個計入的下都沒有退件原因（null 對 null，合約與查核 C5 都認）；和概況句用被退的下對稱
+    reps = sorted(int(r["rep"]) for r in counted)
     return CoachSentence(
         id="",
         section="did_well",
         type="count",
         text=text,
-        evidence=[],
+        evidence=[{"rep": r, "field": "reject_reason", "value": None} for r in reps],
         basis=_basis("count"),
         facts={"reps_counted": n},
         allowed_numbers=_numbers([n]),
