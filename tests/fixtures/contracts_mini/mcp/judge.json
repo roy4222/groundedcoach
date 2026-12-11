@@ -1,0 +1,37 @@
+{
+  "namespace": "judge",
+  "description": "測試用：一個唯讀工具＋一個延後工具。",
+  "tools": [
+    {
+      "local_name": "ask_rep",
+      "mounted_name": "judge_ask_rep",
+      "description": "問某一下的固定選項題。",
+      "params": [
+        { "name": "session_id", "type": "string", "required": true, "description": "分析結果的代號" },
+        { "name": "rep", "type": "integer", "required": true, "description": "第幾下" },
+        { "name": "keyframe_ids", "type": "array", "items": "string", "required": true, "description": "關鍵幀" },
+        { "name": "question_ids", "type": "array", "items": "string", "required": false, "description": "題號" }
+      ],
+      "returns": "judge_result[]",
+      "read_only": true,
+      "example": "contracts/fixtures/judge_result/",
+      "owner_ticket": "ROY-606",
+      "verified": false,
+      "deferred": false
+    },
+    {
+      "local_name": "classify_rep",
+      "mounted_name": "judge_classify_rep",
+      "description": "延後項目：不比對、不起假站。",
+      "params": [{ "name": "session_id", "type": "string", "required": true, "description": "分析結果的代號" }],
+      "returns": "judge_result[]",
+      "read_only": true,
+      "example": "contracts/fixtures/judge_result/",
+      "owner_ticket": "X14",
+      "verified": false,
+      "deferred": true
+    }
+  ],
+  "resources": [],
+  "prompts": []
+}
