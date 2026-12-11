@@ -1,7 +1,8 @@
 """ROY-677（D1c）：scripts/mcp_names_check.py 和 names_diff（驗收第 2、3、5 條）。
 
 比的是名字，不是數量：同樣件數、名字差一個字也要紅。命名表從檔案讀，不寫死。
-腳本測試用子程序跑（照平常啟動的方式建主 server），合約用 tests/fixtures/contracts_mini 的複本。
+腳本測試用子程序跑（照平常啟動的方式建主 server），命名表用 repo 正本（contracts/mcp）的複本，
+要弄壞的測試只改複本。
 """
 
 from __future__ import annotations
@@ -16,10 +17,9 @@ from pathlib import Path
 import pytest
 
 from groundedcoach.config import REPO_ROOT
-from groundedcoach.contracts import NamingEntry
+from groundedcoach.contracts import NamingEntry, load_naming_table
 from groundedcoach.mcp.stubs import names_diff
 
-MINI = Path(__file__).resolve().parent.parent / "fixtures" / "contracts_mini"
 SCRIPT = REPO_ROOT / "scripts" / "mcp_names_check.py"
 
 
@@ -98,7 +98,7 @@ def test_read_only_hint_must_match_table():
 @pytest.fixture
 def env(tmp_path) -> dict:
     cdir = tmp_path / "contracts"
-    shutil.copytree(MINI, cdir)
+    shutil.copytree(REPO_ROOT / "contracts" / "mcp", cdir / "mcp")
     servers = tmp_path / "servers"
     servers.mkdir()
     e = {
@@ -135,7 +135,9 @@ def test_script_match_with_all_stubs(env):
     print(r.stdout)
     assert r.returncode == 0, r.stdout + r.stderr
     assert r.stdout.rstrip().endswith("names: MATCH")
-    assert "命名表：11 個名字要比（延後 1 個不比）；假站頂著 11 個" in r.stdout
+    table = load_naming_table(contracts_dir=env["GC_CONTRACTS_DIR"])
+    n, deferred = sum(not e.deferred for e in table), sum(e.deferred for e in table)
+    assert f"命名表：{n} 個名字要比（延後 {deferred} 個不比）；假站頂著 {n} 個" in r.stdout
     assert "  stub  judge_ask_rep" in r.stdout
 
 

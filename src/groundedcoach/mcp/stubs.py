@@ -11,7 +11,8 @@
   GC_MCP_STUBS=on|off          沒設＝on；off 時不補，缺的就是缺（names check 會紅）
   GC_MCP_STUB_DELAY_MS=<整數>   沒設＝0；假元件回應前先等這麼多毫秒（D1f 量平行與依序）
 
-每個元件的 meta 都帶 stub：假站 true、真的 false（MCP client 從 _meta 也看得到）。
+打開時每個元件的 meta 都帶 stub：假站 true、真的 false（MCP client 從 _meta 也看得到）。
+關掉時這張完全不動主 server（不補也不標；沒帶 stub＝真的）。
 假站另帶 owner_ticket 與 stub_example（回的是哪個範例）；找不到範例時回空物件並帶
 stub_no_example，範例檔壞掉另帶 stub_example_error（不擋啟動）。
 命名表的 audit（例 redact_args）照抄到 meta，稽核照樣遮。
@@ -20,16 +21,14 @@ stub_no_example，範例檔壞掉另帶 stub_example_error（不擋啟動）。
 
 from __future__ import annotations
 
-import asyncio
 import copy
 import json
 import os
 import re
-from collections.abc import Callable, Coroutine, Iterable, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any
 
 import anyio
 from fastmcp import FastMCP
@@ -46,6 +45,7 @@ from pydantic import Field
 from groundedcoach import contracts
 from groundedcoach.contracts import ExampleNotFound, NamingEntry
 from groundedcoach.errors import GCError
+from groundedcoach.mcp.main import list_components, mount, run_sync
 
 STUB_SOURCE = "stubs（D1c 假站）"  # list_components 的 namespaces[*].sources 裡看得到
 KIND_KEYS = {"tool": "tools", "resource": "resources", "template": "templates", "prompt": "prompts"}
@@ -58,8 +58,6 @@ _WRAP_OUTPUT = {
     "required": ["result"],
     "x-fastmcp-wrap-result": True,
 }
-
-T = TypeVar("T")
 
 
 # ---- 設定 -----------------------------------------------------------------------------
@@ -216,7 +214,7 @@ def stub_payload(entry: NamingEntry, *, contracts_dir: Path | str | None = None)
             continue
         if (entry.returns or "").endswith("[]") and not isinstance(data, list):
             data = [data]
-        return StubPayload(data, ref)
+        return StubPayload(data, ref, error)  # 命名表的範例壞了、改用同名備援時，原因照樣帶著
     return StubPayload({}, None, error)
 
 
@@ -459,26 +457,17 @@ class MarkReal(Transform):
 # ---- 安裝點（D1a 預先登記） -----------------------------------------------------------
 
 
-def _run_sync(factory: Callable[[], Coroutine[Any, Any, T]]) -> T:
-    """build_main 是同步的，但可能在 event loop 裡被呼叫（async 測試、async 啟動）。"""
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return asyncio.run(factory())
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        return pool.submit(lambda: asyncio.run(factory())).result()
-
-
 def install(main: FastMCP, state: Any) -> None:
-    """D1a 的 build_main 在掛完真的子 server（本機、別台）之後呼叫。"""
-    from groundedcoach.mcp.main import list_components, mount  # main 載完才會呼叫到這裡
+    """D1a 的 build_main 在掛完真的子 server（本機、別台）之後呼叫。
 
-    main.add_transform(MarkReal())
+    GC_MCP_STUBS=off 時完全不動主 server：不補、也不標 stub（沒帶 stub 的元件就是真的）。
+    """
     settings = load_stub_settings()
     if not settings.enabled:
         return
+    main.add_transform(MarkReal())
     table = contracts.load_naming_table()
-    present = listed_names(_run_sync(lambda: list_components(main)))
+    present = listed_names(run_sync(lambda: list_components(main)))
     todo = [e for e in table if not e.deferred and e.mounted not in present[KIND_KEYS[e.kind]]]
     for namespace, server in build_stub_servers(todo, delay_ms=settings.delay_ms).items():
         mount(main, server, namespace=namespace, source=STUB_SOURCE)
