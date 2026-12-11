@@ -157,3 +157,9 @@ uv run gc analyze "$out" --exercise lateral_raise
 驗過的影片照 `docs/standards/SOURCES.md` 的格式加一節「Lateral raise (lateral_raise/, ROY-615)」。
 csv 是期中固定的 18 欄：`min_elbow`、`max_elbow` 是計次那隻手的 2D 肘角，`shoulder_rise` 是聳肩量；
 `max_elbow_height`、`elbow_range_deg` 不在 csv，觸發哪條看 `flags`。
+
+側面拍那支要多看一件事：`raise_too_high` 也看另一隻手（70% 以上的幀信心 ≥ `conf_min` 就算），
+側面拍時遠側那隻手常被身體擋住、位置是模型猜的。被標 `raise_too_high` 的那幾下，對縮圖看靠近鏡頭那隻手有沒有真的高過肩膀；
+沒有就記下來回報到票上：那是遠側那隻手造成的誤報，要改成另一隻手的 `side_conf` 和計次那隻差不多才看。
+
+Mac mini 的 `yt-dlp` 若也要求登入，停下來在票上問 PM，不要用帳號 cookies 繞過。
