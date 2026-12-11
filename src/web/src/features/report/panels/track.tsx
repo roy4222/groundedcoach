@@ -11,10 +11,23 @@ function Track({ ctx }: PanelProps) {
   const lang = useLang()
   const track = ctx.series!.track
   const title = track.source === 'dumbbell' ? t.title_dumbbell : t.title_wrist
-  // 先紅：還沒處理 available 是 false（沒有軌跡）的情況
-  void fill
+  if (!track.available) {
+    const code = track.unavailable_reason ?? ''
+    const known = t[`reason_${code}` as keyof typeof t]
+    return (
+      <div data-testid="track-panel" data-available="false" className="flex flex-col gap-(--gc-space-1)">
+        <h2 className="font-semibold">{title}</h2>
+        <p data-testid="track-unavailable" className="text-(--gc-muted)">
+          {t.unavailable}
+        </p>
+        <p data-testid="track-reason" className="text-(length:--gc-text-sm) text-(--gc-muted)">
+          {fill(t.reason, { reason: known ?? code })}
+        </p>
+      </div>
+    )
+  }
   return (
-    <div data-testid="track-panel" data-available={String(track.available)} className="flex flex-col gap-(--gc-space-1)">
+    <div data-testid="track-panel" data-available="true" className="flex flex-col gap-(--gc-space-1)">
       <h2 className="font-semibold">{title}</h2>
       <table className="w-full text-(length:--gc-text-sm) tabular-nums">
         <thead className="text-(--gc-muted)">
