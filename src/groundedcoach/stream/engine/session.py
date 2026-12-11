@@ -5,14 +5,14 @@
   - 這一組「開始了沒」：第一組從場次一開始就算；之後的組要等第一下算進去才算開始
     （休息時手機再送一次 end_set，不會變成一個空組）；
   - 存檔：finish → write_session（原子寫入 $GC_RUNS_DIR/sessions/<session_id>.json）。
-push 會在工作執行緒裡跑（姿勢分析很重），其他方法在事件迴圈裡呼叫。
+push、save、discard 會在工作執行緒裡跑（姿勢分析很重）；引擎被取消時，工作執行緒裡的那一個還在跑，
+所以三個都拿同一把鎖，存了或丟了之後不能再 push，save 重複呼叫只寫一次（settle 用來等它們做完）。
 """
 
 from __future__ import annotations
 
 import importlib
 import threading
-from pathlib import Path
 
 import cv2
 
@@ -28,6 +28,7 @@ from groundedcoach.analysis.frame_processor import (
 from groundedcoach.config import Settings
 from groundedcoach.counting.rules import ExerciseRules
 from groundedcoach.counting.session import write_session
+from groundedcoach.errors import GCError
 
 KEYFRAMES_MODULE = "groundedcoach.vision.keyframes"  # D2a3：丟掉一組時清它寫的圖
 
@@ -52,10 +53,9 @@ class LiveSet:
         self.session_id = live_session_id()
         self.app_settings = app_settings
         self.opened = opened
-        self.closed = False  # 已經存了或丟了
-        self._lock = (
-            threading.Lock()
-        )  # push 在工作執行緒跑；取消時的 save 不能和它同時碰 FrameProcessor
+        self.closed = False  # 已經存了或丟了：之後不能再 push
+        self.saved = False  # session 已寫檔
+        self._lock = threading.Lock()  # push、save、discard 不能同時碰 FrameProcessor 與關鍵幀
         self.counted = 0
         self.n_frames = 0
         self.t0: float | None = None  # 第一幀的 t_recv
@@ -84,7 +84,14 @@ class LiveSet:
     def push(self, frame) -> FrameOutput:
         """一幀 → FrameOutput（在工作執行緒裡跑：解碼、轉 RGB、姿勢、計次）。"""
         with self._lock:
+            if self.closed:
+                raise GCError(f"live set {self.session_id} is already saved or discarded")
             return self._push(frame)
+
+    def settle(self) -> None:
+        """等工作執行緒裡進行中的 push、save 做完（引擎被取消時用：之後 counted、saved 才是最終值）。"""
+        with self._lock:
+            pass
 
     def _push(self, frame) -> FrameOutput:
         rgb = cv2.cvtColor(frame.as_bgr(), cv2.COLOR_BGR2RGB)
@@ -100,15 +107,21 @@ class LiveSet:
             self.opened = True
         return out
 
-    def save(self, user_id: str | None) -> tuple[dict, Path]:
-        """組 session 並寫檔（寫檔前 assert_no_image）。之後這一組不能再 push。"""
+    def save(self, user_id: str | None) -> None:
+        """組 session 並寫檔（寫檔前 assert_no_image）。已經存過就不再寫。之後這一組不能再 push。"""
         with self._lock:
-            res = self.proc.finish(live_source(), self.last_t, user_id=user_id)
-            path = write_session(res.session, self.app_settings.runs_dir)
-            return res.session, path
+            if not self.saved:
+                res = self.proc.finish(live_source(), self.last_t, user_id=user_id)
+                write_session(res.session, self.app_settings.runs_dir)
+                self.saved = True
+            self.closed = True
 
     def discard(self) -> None:
-        """不存檔：清掉觀察者在這一組寫的關鍵幀（D2a3 還沒裝就沒有要清的）。"""
+        """不存檔：清掉觀察者在這一組寫的關鍵幀（D2a3 還沒裝就沒有要清的）。已經存了就不清。"""
+        with self._lock:  # 等進行中的 push 做完，它寫的關鍵幀才清得到
+            self.closed = True
+            if self.saved:
+                return
         try:
             keyframes = importlib.import_module(KEYFRAMES_MODULE)
         except ModuleNotFoundError as e:

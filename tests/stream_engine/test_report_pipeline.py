@@ -42,7 +42,8 @@ def test_report_ready_then_report_is_served_and_passes_contract(tmp_path, monkey
         context_loader=no_context,
     )  # report_maker 用預設：pipeline_report（真的 JobStore＋runner）
     frames = curl_frames(3, 30, rep_sec=1.0, lead_sec=0.5, tail_sec=2.5)
-    ctx = asyncio.run(run_live(engine, [("frames", (frames, 30)), ("wait", 0.5)], timeout=180))
+    steps = [("frames", (frames, 30)), ("until", ("report_ready", 150))]
+    ctx = asyncio.run(run_live(engine, steps, timeout=180))
     types = ctx.types()
     assert types.count("set_end") == 1 and types.count("report_ready") == 1, ctx.events
     sid = ctx.of_type("report_ready")[0]["session_id"]

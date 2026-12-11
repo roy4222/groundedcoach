@@ -1,23 +1,28 @@
 """即時計次引擎（D14a）：邊做邊數次數，一組做完自動存成一場並交給固定流程產報告。
 
-實作 D7b1 的引擎插槽 `LiveEngine.run(ctx)`；總機用 GC_LIVE_ENGINE 指到這個模組，呼叫
-`create_engine()` 拿一個引擎。一場即時（一支手機的一次連線）裡可以做好幾組。
+實作 D7b1 的引擎插槽 `LiveEngine.run(ctx)`；總機用 GC_LIVE_ENGINE 指到這個模組，每一場呼叫一次
+`make_engine()` 拿一個引擎。一場即時（一支手機的一次連線）裡可以做好幾組。
 
 每一輪：處理手機的控制訊息 → 拿最新一幀（拿不到就等一下，順便看計時）→ 丟到工作執行緒做
 姿勢＋計次（D2a2 的 FrameProcessor，和上傳同一份）→ 完成一下就送 rep_counted、問提示插槽 →
-看這一組結束了沒（set_end.py）→ 每秒送一則 stats。逐幀不走 MCP（延遲）；一組開始時經 MCP 取標準
+看這一組結束了沒（set_end.py）。逐幀不走 MCP（延遲）；一組開始時經 MCP 取標準
 與個人化設定交給提示插槽；一組結束後的報告由固定流程自己經 MCP 呼叫各站（finalize.py）。
 
-下行事件（一則一個 dict，type 是事件名；欄位照 C1f 草稿，C1f 定案後以合約為準）：
-  rep_counted   set、count（這一組第幾下）、rep、t_start、t_end
-  cue           提示插槽回的每一則，加上 set
-  set_end       set、session_id、reason（timer｜end_set｜closed）、reps，加上插槽的 on_set_end()
-  report_ready  set、session_id、job_id
-  set_discarded set、reason（no_reps｜too_few_reps）、trigger、reps；不存檔
-  stats         received、dropped（總機的）、processed、fps、lag_ms_p95、set、reps
-  error         code（save_failed｜report_unavailable｜report_failed）、message、session_id
-引擎被取消時（總機關場）：進行中的一組夠下數就存，但不產報告、不送事件。
-GC_LIVE_TIMING=1 時 rep_counted 與 cue 多帶 timing：t_recv、t_pose_done、t_emit。
+下行事件（一則一個 dict，格式照 C1f 的 LiveEvent：contracts/src/live.ts；seq、t 由總機蓋）：
+  rep_counted   set、count（這一組第幾下）、timing
+  cue           提示插槽回的每一則，加上 set、timing
+  set_end       set、count、session_id、reason（idle｜end_set｜closed）、cues_suppressed（插槽的 on_set_end()）
+  report_ready  set、session_id
+  set_discarded set、count、reason（no_reps｜too_few_reps）；不存檔
+timing：GC_LIVE_TIMING=1 時是 {t_recv, t_pose_done, t_emit}，從 ctx.t0（建立場次）起算的秒數，和事件的 t
+同一條時間軸；沒開是 null。hello、stats、pong、stalled、closed 是總機送的。
+出錯：引擎不送 error（C1f 的 code 只有 bad_frame、bad_message、engine_error）。
+  存檔失敗 ⇒ 清掉那一組的關鍵幀並丟例外，總機送 error（engine_error）再 closed（error）。
+  產報告失敗或接不上 ⇒ 只記 log；session 已經存好，報告可以用一般的產報告端點另外觸發。
+引擎被取消時（總機結束這一場：手機按停止、閒置、被新場次取代…）：總機會等最多 2 秒再送 closed，
+這段時間同步收尾：進行中的一組照一般規則結束（夠下數就存檔並送 set_end，reason 是 closed；不夠送
+set_discarded）。產報告的工作不隨引擎取消，在背景做完（closed 之後的 report_ready 總機會丟掉，
+手機用 session_id 取報告）。
 時間一律用 time.monotonic（和傳輸蓋 Frame.t_recv 的時鐘相同；只拿來相減，不是牆上時間）。
 
 提示插槽（D14b 實作，本檔只定介面）：模組 `groundedcoach.stream.engine.cue_policy` 存在就載入，
@@ -25,9 +30,10 @@ GC_LIVE_TIMING=1 時 rep_counted 與 cue 多帶 timing：t_recv、t_pose_done、
   `on_rep(row: RepRow, now: float) -> list[dict]`：每一下（算進去的）結束時呼叫，回要送出的提示。
       now＝偵測到這一下的時間（這一幀姿勢＋計次做完時），和影格的 t_recv 同一個時鐘；
       D14b 用它擋掉太晚的提示（GC_LIVE_CUE_MAX_LAG_SEC）。
-  `on_set_end() -> dict`：每一組結束時呼叫（timer、end_set、closed 三種都算；丟掉的組也呼叫），
-      回的欄位併進 set_end（例：cues_suppressed）。呼叫後這一組的提示狀態歸零：引擎下一組另外
-      create 一個新的，插槽自己也要在這裡清掉跨組的狀態。
+  `on_set_end() -> dict`：每一組結束時呼叫（idle、end_set、closed 三種都算；丟掉的組也呼叫），
+      回 {"cues_suppressed": [...]}（C1f 的 SuppressedCue），引擎只取這個欄位放進 set_end（set_end 是
+      strict，其他欄位不送）。呼叫後這一組的提示狀態歸零：引擎下一組另外 create 一個新的，
+      插槽自己也要在這裡清掉跨組的狀態。
 模組不在 ⇒ 不提示（NullCuePolicy，兩個呼叫都接受）。
 """
 
@@ -36,7 +42,6 @@ from __future__ import annotations
 import asyncio
 import importlib
 import importlib.util
-import inspect
 import json
 import logging
 import sys
@@ -44,8 +49,6 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
-
-import numpy as np
 
 from groundedcoach.config import Settings, load_settings
 from groundedcoach.counting.rules import ExerciseRules, load_exercise
@@ -61,7 +64,7 @@ from groundedcoach.stream.engine.session import LiveSet
 from groundedcoach.stream.engine.set_end import (
     END_CLOSED,
     END_CONTROL,
-    END_TIMER,
+    END_IDLE,
     SetEndTimer,
     discard_reason,
 )
@@ -71,17 +74,18 @@ logger = logging.getLogger(__name__)
 
 CUE_POLICY_MODULE = "groundedcoach.stream.engine.cue_policy"
 POLL_SEC = 0.25  # 沒有新的一幀時，最多等多久就回頭看控制訊息與計時
-STATS_EVERY_SEC = 1.0
 CONTEXT_TIMEOUT_SEC = 10.0
-_CLOSED = object()
+# 產報告的背景工作。不隨引擎取消（做完一組馬上按停止，報告照樣做完）；放在模組層級留住參照，
+# 引擎物件不在了，工作也不會被回收。
+_REPORT_TASKS: set[asyncio.Task] = set()
 
 __all__ = [
     "CUE_POLICY_MODULE",
     "CueContext",
     "LiveCountEngine",
     "NullCuePolicy",
-    "create_engine",
     "load_cue_policy",
+    "make_engine",
     "mcp_set_context",
 ]
 
@@ -171,7 +175,6 @@ class LiveCountEngine:
         report_maker: ReportMaker | None = None,
         context_loader: Callable[[str, str | None], Awaitable[dict]] | None = None,
         clock: Callable[[], float] = time.monotonic,
-        stats_every_sec: float = STATS_EVERY_SEC,
         counter_mode: str = "hysteresis",
     ):
         self.settings = settings
@@ -179,17 +182,17 @@ class LiveCountEngine:
         self.backend_factory = backend_factory or _default_backend
         self.report_maker = report_maker or pipeline_report
         self.context_loader = context_loader or mcp_set_context
-        # 要和總機蓋 Frame.t_recv 的時鐘同一個：傳輸用 time.monotonic（PM 12/11，ROY-664）。
+        # 要和總機蓋 Frame.t_recv、ctx.t0 的時鐘同一個：傳輸用 time.monotonic（PM 12/11，ROY-664）。
         # 換成 time.time 的話兩者差約 17 億秒，計時一到第一下就結束、timing 全錯。
         self.clock = clock
-        self.stats_every_sec = stats_every_sec
         self.counter_mode = counter_mode
 
     async def run(self, ctx) -> None:
         await _LiveRun(self, ctx).main()
 
 
-def create_engine() -> LiveCountEngine:
+def make_engine() -> LiveCountEngine:
+    """D7b1 的入口（GC_LIVE_ENGINE 指到這個模組）：總機每一場呼叫一次。"""
     return LiveCountEngine()
 
 
@@ -203,18 +206,21 @@ class _LiveRun:
         self.app = eng.app_settings or load_settings()
         self.rules = load_exercise(ctx.exercise, self.app.exercises_dir)
         self.lang = getattr(ctx, "lang", None) or self.app.lang
+        t0 = getattr(ctx, "t0", None)  # D7b1：建立場次的 monotonic 時間，事件的 t 從這裡起算
+        self.t0 = self.clock() if t0 is None else float(t0)
         self.backend = None
         self.cur: LiveSet | None = None
         self.n_done = 0  # 已經結束（存了或丟了）的組數
+        self.set_context: dict = {}  # 一組開始時經 MCP 取的標準與個人化設定（整場共用）
+        self._reset_set_state()
+
+    def _reset_set_state(self) -> None:
         self.timer = SetEndTimer(self.settings.set_end_sec)
         self.policy = None
-        self.reports: set[asyncio.Task] = set()
-        self.set_context: dict = {}  # 一組開始時經 MCP 取的標準與個人化設定（整場共用）
-        self.processed = 0
-        self._win_n = 0
-        self._win_lags: list[float] = []
-        self._win_t0 = 0.0
-        self._next_stats = 0.0
+        self.announced = 0  # 這一組送出去的 rep_counted 數
+        self.ending: str | None = None  # 這一組正在結束（存檔中）：觸發是哪一種
+        self.suppressed: list = []  # 這一組的 cues_suppressed（on_set_end 每組只呼叫一次）
+        self.end_sent = False  # 這一組的 set_end 或 set_discarded 已經送出
 
     async def main(self) -> None:
         # 先取標準、建姿勢後端，再開始逐幀：冷啟動的 import 不和計次搶 CPU。這段時間進來的影格
@@ -225,81 +231,49 @@ class _LiveRun:
         except BaseException:
             context_task.cancel()
             raise
-        cancelled = False
         try:
             self.set_context = await context_task
             self.cur = self._new_set(opened=True)
-            self._win_t0 = self.clock()
-            self._next_stats = self._win_t0 + self.eng.stats_every_sec
             await self._loop()
         except asyncio.CancelledError:
-            cancelled = True
-            self._salvage()
+            # 總機要結束這一場：同步收尾，set_end（closed）才會在總機的 closed 之前送出
+            try:
+                self._end_set_on_cancel()
+            except Exception:
+                logger.exception("live: ending the set on cancel failed")
             raise
         finally:
-            if self.reports:
-                if cancelled:
-                    for t in self.reports:
-                        t.cancel()
-                await asyncio.gather(*list(self.reports), return_exceptions=True)
             try:  # 收尾的錯只記 log，不蓋掉原本的例外
                 self.backend.close()
-                if not cancelled:
-                    await self._emit_stats()
             except Exception:
-                logger.exception("live: cleanup failed")
-
-    def _salvage(self) -> None:
-        """引擎被取消（總機關場、程序要停）：進行中的一組夠下數就存（不產報告、不送事件），
-        不夠就清掉它的關鍵幀。在取消的路上，不 await，直接同步做。"""
-        cur = self.cur
-        if cur is None or cur.closed:
-            return
-        try:
-            if cur.opened and discard_reason(cur.counted, self.settings.min_reps) is None:
-                cur.save(self.ctx.user_id)
-                logger.warning(
-                    "live: engine cancelled; saved set %s without report", cur.session_id
-                )
-            else:
-                cur.discard()
-        except Exception:
-            logger.exception("live: could not save or discard set %s on cancel", cur.session_id)
+                logger.exception("live: closing the pose backend failed")
 
     # ---- 主迴圈 ----
     async def _loop(self) -> None:
         while True:
             await self._handle_controls()
             frame = await self._next_frame()
-            if frame is _CLOSED:
-                await self._end_set(END_CLOSED)
-                return
             now = self.clock()
             if frame is not None:
                 out = await asyncio.to_thread(self.cur.push, frame)
                 t_done = self.clock()
-                self.processed += 1
-                self._win_n += 1
-                self._win_lags.append(t_done - frame.t_recv)
                 if out.rep is not None and out.rep.counted:
-                    await self._on_rep(out.rep, frame.t_recv, t_done)
+                    self._on_rep(out.rep, frame.t_recv, t_done)
                 now = frame.t_recv
                 await self._maybe_recycle()
             if self.timer.due(now):
-                await self._end_set(END_TIMER)
-            if self.clock() >= self._next_stats:
-                await self._emit_stats()
+                await self._end_set(END_IDLE)
 
     async def _next_frame(self):
+        """最新一幀；等不到（最多 POLL_SEC，計時快到時更短）回 None，回頭看控制訊息與計時。"""
         timeout = POLL_SEC
         left = self.timer.remaining(self.clock())
         if left is not None:
             timeout = min(timeout, max(left, 0.01))
         try:
-            frame = await asyncio.wait_for(self.ctx.next_frame(), timeout)
+            return await asyncio.wait_for(self.ctx.next_frame(), timeout)
         except (asyncio.TimeoutError, TimeoutError):  # 3.10 的 asyncio.TimeoutError 是另一個類別
             return None
-        return _CLOSED if frame is None else frame
 
     async def _handle_controls(self) -> None:
         q = getattr(self.ctx, "controls", None)
@@ -314,26 +288,32 @@ class _LiveRun:
             # 其他訊息（ping 等）是總機或傳輸的事
 
     # ---- 每一下 ----
-    async def _on_rep(self, row, t_recv: float, t_done: float) -> None:
+    def _on_rep(self, row, t_recv: float, t_done: float) -> None:
         cur = self.cur
         self.timer.on_rep(t_recv)
-        timing = (t_recv, t_done)
-        ev = {
-            "type": "rep_counted",
-            "set": cur.index,
-            "count": cur.counted,
-            "rep": row.rep,
-            "t_start": row.t_start,
-            "t_end": row.t_end,
-        }
-        await self._emit(ev, timing)
+        self.announced = cur.counted
+        timing = self._timing(t_recv, t_done)
+        self._emit(
+            {"type": "rep_counted", "set": cur.index, "count": cur.counted, "timing": timing}
+        )
         try:
             cues = self._policy().on_rep(row, now=t_done) or []
         except Exception:  # 提示是附加功能：插槽壞了不能停掉計次
             logger.exception("live: cue policy on_rep failed")
             cues = []
         for cue in cues:
-            await self._emit({**cue, "type": "cue", "set": cur.index}, timing)
+            timing = self._timing(t_recv, t_done)
+            self._emit({**cue, "type": "cue", "set": cur.index, "timing": timing})
+
+    def _timing(self, t_recv: float, t_done: float) -> dict | None:
+        """C1f 的 timing：從 ctx.t0 起算，和事件的 t 同一條時間軸；沒開 GC_LIVE_TIMING 是 null。"""
+        if not self.settings.timing:
+            return None
+
+        def rel(t: float) -> float:
+            return round(max(t - self.t0, 0.0), 4)
+
+        return {"t_recv": rel(t_recv), "t_pose_done": rel(t_done), "t_emit": rel(self.clock())}
 
     def _policy(self):
         if self.policy is None:
@@ -361,8 +341,7 @@ class _LiveRun:
 
     # ---- 一組的開始與結束 ----
     def _new_set(self, *, opened: bool) -> LiveSet:
-        self.timer = SetEndTimer(self.settings.set_end_sec)
-        self.policy = None
+        self._reset_set_state()
         return LiveSet(
             index=self.n_done + 1,
             exercise=self.ctx.exercise,
@@ -392,56 +371,109 @@ class _LiveRun:
         except Exception:  # 清不掉關鍵幀不影響計次
             logger.exception("live: could not discard set %s", cur.session_id)
 
+    def _discard_now(self, cur: LiveSet) -> None:
+        try:
+            cur.discard()
+        except Exception:
+            logger.exception("live: could not discard set %s", cur.session_id)
+
     async def _end_set(self, trigger: str) -> None:
         cur = self.cur
         if not cur.opened:  # 上一組剛結束、下一組還沒開始：沒有東西可以結束
-            if trigger == END_CLOSED:
-                await self._discard_quietly(cur)
             return
-        try:  # 三種結束都呼叫；下一組 _new_set 會換新的插槽（提示狀態歸零）
-            extra = dict(self._policy().on_set_end() or {})
-        except Exception:
-            logger.exception("live: cue policy on_set_end failed")
-            extra = {}
+        self.ending = trigger
+        suppressed = self._cues_suppressed()
         reason = discard_reason(cur.counted, self.settings.min_reps)
         if reason is not None:
+            self._send_discarded(cur, reason)
             await self._discard_quietly(cur)
-            await self._emit(
-                {
-                    "type": "set_discarded",
-                    "set": cur.index,
-                    "reason": reason,
-                    "trigger": trigger,
-                    "reps": cur.counted,
-                }
-            )
         else:
             try:
                 await asyncio.to_thread(cur.save, self.ctx.user_id)
-            except Exception as e:  # 存不進去：告訴手機，這一場即時照樣往下一組走
-                logger.exception("live: saving set %s failed", cur.session_id)
-                await self._error("save_failed", e, cur.session_id, set=cur.index)
+            except Exception as e:
+                # C1f 沒有「這一組沒存成、照樣往下」的事件：讓這一場以 engine_error 結束（總機送）
                 await self._discard_quietly(cur)
-            else:
-                await self._emit(
-                    {
-                        **extra,
-                        "type": "set_end",
-                        "set": cur.index,
-                        "session_id": cur.session_id,
-                        "reason": trigger,
-                        "reps": cur.counted,
-                    }
-                )
-                task = asyncio.create_task(self._report(cur.index, cur.session_id))
-                self.reports.add(task)
-                task.add_done_callback(self.reports.discard)
-        cur.closed = True
+                raise GCError(f"saving set {cur.index} failed: {_one_line(e)}") from e
+            self._send_set_end(cur, trigger, suppressed)
         self.n_done += 1
-        if trigger != END_CLOSED:
-            self.cur = self._new_set(opened=False)
+        self.cur = self._new_set(opened=False)
+
+    def _end_set_on_cancel(self) -> None:
+        """引擎被取消時同步收尾（在取消的路上、總機只等 2 秒：不 await）。"""
+        cur = self.cur
+        if cur is None or self.end_sent:
+            return
+        cur.settle()  # 工作執行緒裡進行中的 push、save 做完，counted、saved 才是最終值
+        trigger = self.ending
+        if trigger is None:  # 不是在結束一組的途中被取消：這一組照一般規則以 closed 結束
+            self._announce_missing_reps()
+            if not cur.opened:
+                self._discard_now(cur)
+                return
+            trigger = END_CLOSED
+            suppressed = self._cues_suppressed()
+            reason = discard_reason(cur.counted, self.settings.min_reps)
+            if reason is not None:
+                self._send_discarded(cur, reason)
+                self._discard_now(cur)
+                return
+        else:  # 正在存檔時被取消（丟掉的那條路在 await 之前就送了 set_discarded）
+            suppressed = self.suppressed
+        try:
+            cur.save(self.ctx.user_id)  # 工作執行緒已經存好的不會再寫
+        except Exception:
+            logger.exception("live: saving set %s on cancel failed", cur.session_id)
+            self._discard_now(cur)
+            return
+        self._send_set_end(cur, trigger, suppressed)
+
+    def _announce_missing_reps(self) -> None:
+        """取消時工作執行緒正好算完一下：已經算進這一組、rep_counted 還沒送，補送（沒量到延遲，timing 是 null）。"""
+        cur = self.cur
+        while self.announced < cur.counted:
+            self.announced += 1
+            self._emit(
+                {"type": "rep_counted", "set": cur.index, "count": self.announced, "timing": None}
+            )
+
+    def _cues_suppressed(self) -> list:
+        """這一組結束：呼叫插槽的 on_set_end（每組一次），只取 cues_suppressed（C1f 的 set_end 是 strict）。"""
+        try:
+            got = self._policy().on_set_end() or {}
+        except Exception:
+            logger.exception("live: cue policy on_set_end failed")
+            got = {}
+        out = got.get("cues_suppressed", []) if isinstance(got, Mapping) else []
+        if not isinstance(out, list):
+            logger.warning("live: cue policy cues_suppressed is %s, not a list", type(out).__name__)
+            out = []
+        self.suppressed = out
+        return out
+
+    def _send_discarded(self, cur: LiveSet, reason: str) -> None:
+        self._emit(
+            {"type": "set_discarded", "set": cur.index, "count": cur.counted, "reason": reason}
+        )
+        self.end_sent = True
+
+    def _send_set_end(self, cur: LiveSet, trigger: str, suppressed: list) -> None:
+        self._emit(
+            {
+                "type": "set_end",
+                "set": cur.index,
+                "count": cur.counted,
+                "session_id": cur.session_id,
+                "reason": trigger,
+                "cues_suppressed": suppressed,
+            }
+        )
+        self.end_sent = True
+        task = asyncio.get_running_loop().create_task(self._report(cur.index, cur.session_id))
+        _REPORT_TASKS.add(task)
+        task.add_done_callback(_REPORT_TASKS.discard)
 
     async def _report(self, index: int, session_id: str) -> None:
+        """在背景產報告；做好送 report_ready。失敗只記 log（C1f 沒有對應的事件或錯誤代碼）。"""
         try:
             outcome: ReportOutcome = await self.eng.report_maker(
                 session_id=session_id,
@@ -450,71 +482,22 @@ class _LiveRun:
                 lang=self.lang,
             )
         except ReportUnavailable as e:
-            await self._error("report_unavailable", e, session_id)
+            logger.warning("live: report for %s not started (session is saved): %s",
+                           session_id, _one_line(e))  # fmt: skip
             return
-        except Exception as e:
+        except Exception:
             logger.exception("live: report for %s failed", session_id)
-            await self._error("report_failed", e, session_id)
             return
         if outcome.ok:
-            await self._emit(
-                {
-                    "type": "report_ready",
-                    "set": index,
-                    "session_id": session_id,
-                    "job_id": outcome.job_id,
-                }
-            )
+            self._emit({"type": "report_ready", "set": index, "session_id": session_id})
         else:
-            detail = outcome.error or {}
-            await self._error("report_failed", detail.get("message") or "report job failed",
-                              session_id, detail=detail)  # fmt: skip
+            logger.warning("live: report job %s for %s failed: %s",
+                           outcome.job_id, session_id, outcome.error)  # fmt: skip
 
     # ---- 送事件 ----
-    async def _emit(self, ev: dict, timing: tuple[float, float] | None = None) -> None:
-        if timing is not None and self.settings.timing:
-            ev["timing"] = {"t_recv": timing[0], "t_pose_done": timing[1], "t_emit": self.clock()}
-        r = self.ctx.emit(ev)
-        if inspect.isawaitable(r):
-            await r
-
-    async def _error(self, code: str, err: object, session_id: str, **more) -> None:
-        await self._emit(
-            {
-                "type": "error",
-                "code": code,
-                "message": _one_line(err),
-                "session_id": session_id,
-                **more,
-            }
-        )
-
-    async def _emit_stats(self) -> None:
-        hub = _hub_counts(self.ctx)
-        now = self.clock()
-        dt = max(now - self._win_t0, 1e-6)
-        lags = self._win_lags
-        await self._emit(
-            {
-                "type": "stats",
-                "received": hub.get("received"),
-                "dropped": hub.get("dropped"),
-                "processed": self.processed,
-                "fps": round(self._win_n / dt, 2),
-                "lag_ms_p95": round(float(np.percentile(lags, 95)) * 1000, 1) if lags else None,
-                "set": self.cur.index if self.cur is not None else None,
-                "reps": self.cur.counted if self.cur is not None else 0,
-            }
-        )
-        self._win_n, self._win_lags, self._win_t0 = 0, [], now
-        self._next_stats = now + self.eng.stats_every_sec
-
-
-def _hub_counts(ctx) -> dict:
-    """總機的收到幀數與丟幀數（D7b1 的最新一幀位置在算）；拿不到就是 None。"""
-    stats = getattr(ctx, "stats", None)
-    got = stats() if callable(stats) else stats
-    return dict(got) if isinstance(got, Mapping) else {}
+    def _emit(self, ev: dict) -> None:
+        """交給總機（蓋 seq、t 後送給手機）；場次已經 closed 時總機會丟掉。"""
+        self.ctx.emit(ev)
 
 
 def _one_line(err: object) -> str:

@@ -1,9 +1,10 @@
 """一組什麼時候算結束（D14a）。
 
-三種觸發（期中狀態機的 PAUSED 只在人不見時觸發，站著不動不會，所以另外判斷）：
-  timer    已經有至少一下，之後 GC_LIVE_SET_END_SEC 秒沒有新的一下
+三種觸發，名字就是 C1f set_end 的 reason（期中狀態機的 PAUSED 只在人不見時觸發，站著不動不會，
+所以另外判斷）：
+  idle     已經有至少一下，之後 GC_LIVE_SET_END_SEC 秒沒有新的一下
   end_set  手機送 {"type": "end_set"}
-  closed   連線閒置被關、或場次結束
+  closed   場次結束時收尾（總機取消引擎：手機按停止、閒置被關、被新場次取代…）
 結束時算進去的下數不到 GC_LIVE_MIN_REPS ⇒ 不存檔，送 set_discarded（原因見 discard_reason）。
 時間一律用影格收到的時間（t_recv）；沒有新的影格時用同一個時鐘（time.monotonic）的現在時間。
 """
@@ -12,7 +13,7 @@ from __future__ import annotations
 
 from groundedcoach.errors import GCError
 
-END_TIMER = "timer"
+END_IDLE = "idle"
 END_CONTROL = "end_set"
 END_CLOSED = "closed"
 

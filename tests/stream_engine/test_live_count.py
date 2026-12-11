@@ -55,7 +55,8 @@ def runs(tmp_path_factory):
         c["reports"] = FakeReports()
         c["runs_dir"] = c["dir"] / "live"
         engine = make_engine(c["runs_dir"], set_end_sec=SET_END_SEC, reports=c["reports"])
-        c["ctx"] = await run_live(engine, [("frames", (c["frames"], fps)), ("wait", 0.2)])
+        steps = [("frames", (c["frames"], fps)), ("until", ("report_ready", 5.0))]
+        c["ctx"] = await run_live(engine, steps)  # 也照 C1f 檢查整段事件
 
     async def all_fps():
         # 30 fps 每幀只有 33ms 空檔：單獨跑，不和別的幀率搶事件迴圈（機器負載高時同時跑會丟幀）
@@ -145,8 +146,8 @@ def test_engine_ends_the_set_by_itself_and_hands_off_report(runs, fps):
     ends, ready = ctx.of_type("set_end"), ctx.of_type("report_ready")
     assert len(ends) == 1 and len(ready) == 1, ctx.types()
     assert ctx.of_type("set_discarded") == []
-    assert ends[0]["reason"] == "timer"
-    assert ends[0]["reps"] == REPS
+    assert ends[0]["reason"] == "idle"
+    assert ends[0]["count"] == REPS
     sid = ends[0]["session_id"]
     assert ready[0]["session_id"] == sid
     order = ctx.types()

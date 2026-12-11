@@ -31,7 +31,7 @@ from groundedcoach.pipeline import analyze_video
 from groundedcoach.stream.engine import LiveCountEngine
 from groundedcoach.stream.engine.settings import LiveEngineSettings
 from groundedcoach.vision.video import iter_frames
-from tests.stream_engine.fakes import FakeLiveContext, Frame
+from tests.stream_engine.fakes import FakeLiveContext, Frame, stop
 from tests.stream_engine.helpers import FakeReports, no_context, saved_sessions
 
 _END = object()
@@ -85,8 +85,7 @@ async def live_run(video: Path, fps: float, runs_dir: Path, set_end_sec: float):
     await asyncio.sleep(3.0)  # 等引擎建好姿勢後端（這段時間不送幀）
     late = await feed_video(ctx, video, fps)
     await asyncio.sleep(0.5)
-    ctx.close()
-    await asyncio.wait_for(task, 120)
+    await stop(ctx, task)  # 照總機結束這一場：取消引擎，進行中的一組以 closed 收尾
     return ctx, late
 
 
@@ -135,7 +134,7 @@ def compare(alias: str, video: Path, fps: float = 15.0, set_end_sec: float = 60.
         "received": ctx.received,
         "dropped": ctx.dropped,
         "feed_late_max": round(max(late), 3) if late else None,
-        "events": [e["type"] for e in ctx.events if e["type"] != "stats"],
+        "events": ctx.types(),
     }
 
 

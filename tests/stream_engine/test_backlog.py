@@ -1,7 +1,7 @@
 """ROY-627 驗收 5：每幀處理拖慢到 150 毫秒、以每秒 15 幀輸入，落後時間不隨時間變大。
 
 引擎每次只拿最新一幀（舊的由總機的「最新一幀位置」蓋掉並記 dropped），
-姿勢分析丟到工作執行緒，不卡住收幀的事件迴圈。
+姿勢分析丟到工作執行緒，不卡住收幀的事件迴圈。落後時間看 rep_counted 的 timing（GC_LIVE_TIMING=1）。
 """
 
 from __future__ import annotations
@@ -43,24 +43,16 @@ def test_rep_lag_does_not_grow(slow_run):
     assert max(lags) < 0.6, lags
 
 
-def test_frame_lag_in_stats_does_not_grow(slow_run):
-    stats = [e for e in slow_run.of_type("stats") if e.get("lag_ms_p95") is not None]
-    assert len(stats) >= 8, len(stats)
-    series = [e["lag_ms_p95"] for e in stats]
-    k = len(series) // 3
-    assert _p95(series[-k:]) <= _p95(series[:k]) + 100, series
-    assert max(series) < 600, series
+def test_hub_counts_dropped_frames(slow_run):
+    """處理得比收得慢：舊的幀被最新一幀蓋掉、記在總機的 dropped，引擎只拿最新的。
 
-
-def test_stats_report_dropped_frames(slow_run):
+    stats 事件（received、dropped、fps）由總機送（D7b1，每 5 秒）；引擎不送自己的 stats。
+    stats 事件真的帶 dropped，用真總機驗：test_hub_integration.py。"""
     ctx = slow_run
-    stats = ctx.of_type("stats")
-    assert ctx.dropped > 0
-    assert max(e["dropped"] for e in stats) > 0
-    last = stats[-1]
-    assert last["received"] == ctx.received and last["dropped"] == ctx.dropped
-    # 處理得比收得慢：處理的幀數約為 1／(0.15 秒 × 15 幀)
-    assert last["processed"] < 0.7 * last["received"], last
+    assert ctx.dropped > 0 and ctx.stats()["dropped"] == ctx.dropped
+    assert ctx.of_type("stats") == []
+    # 處理的幀數約為 1／(0.15 秒 × 15 幀)
+    assert len(ctx.taken) < 0.7 * ctx.received, (len(ctx.taken), ctx.received)
 
 
 def test_feeding_is_not_blocked_by_slow_processing(slow_run):

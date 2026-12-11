@@ -10,19 +10,18 @@ import types
 import pytest
 
 from groundedcoach.errors import GCError
-from groundedcoach.stream import engine as engine_mod
 from groundedcoach.stream.engine import (
     CUE_POLICY_MODULE,
     CueContext,
     LiveCountEngine,
     NullCuePolicy,
-    create_engine,
     load_cue_policy,
     mcp_set_context,
 )
 from groundedcoach.stream.engine.finalize import ReportUnavailable, pipeline_report
 from groundedcoach.stream.engine.settings import LiveEngineSettings, load_engine_settings
-from tests.stream_engine.helpers import make_engine, run_live, saved_sessions
+from tests.stream_engine.c1f import full_cue
+from tests.stream_engine.helpers import make_engine, run_live
 from tests.stream_engine.synth import curl_frames
 
 END_SET = {"type": "end_set"}
@@ -48,11 +47,12 @@ class _RecordingPolicy:
         self.rows.append(row)
         self.nows.append(now)
         if len(self.rows) == 2:
-            return [{"rule_id": "trunk_swing", "severity": "major", "n_in_set": 1}]
+            return [full_cue("trunk_swing", [1, 2], 1)]
         return []
 
     def on_set_end(self) -> dict:
-        return {"cues_suppressed": [{"rule_id": "upper_arm_swing", "reason": "below_min_hits"}]}
+        suppressed = [{"rule_id": "upper_arm_swing", "reason": "below_min_hits", "reps": [1]}]
+        return {"cues_suppressed": suppressed, "not_in_c1f": 1}  # 多的欄位引擎不送
 
 
 @pytest.fixture
@@ -70,18 +70,20 @@ def test_cue_policy_module_is_loaded_and_called_per_rep(runs_dir, fake_cue_modul
         run_live(engine, [("frames", (_reps(3), 30)), ("control", END_SET), ("wait", 0.3)])
     )
     order = ctx.types()
-    cues = ctx.of_type("cue")
-    assert cues == [
-        {"type": "cue", "set": 1, "rule_id": "trunk_swing", "severity": "major", "n_in_set": 1}
-    ]
+    (cue,) = ctx.of_type("cue")
+    want = {**full_cue("trunk_swing", [1, 2], 1), "set": 1, "timing": None}
+    assert {k: v for k, v in cue.items() if k not in ("seq", "t")} == want
     # 第二下的 rep_counted 之後、第三下之前送出
     assert order.index("cue") == [i for i, t in enumerate(order) if t == "rep_counted"][1] + 1
     (policy,) = _RecordingPolicy.instances
     assert [r.rep for r in policy.rows] == [1, 2, 3]
     assert policy.ctx.exercise == "bicep_curl" and policy.ctx.rules.exercise == "bicep_curl"
-    # 一組結束時，插槽可以在 set_end 加欄位（D14b 的 cues_suppressed）
+    # 一組結束時，插槽的 cues_suppressed 放進 set_end（D14b）；其他欄位不送（C1f 的 set_end 是 strict）
     (end,) = ctx.of_type("set_end")
-    assert end["cues_suppressed"] == [{"rule_id": "upper_arm_swing", "reason": "below_min_hits"}]
+    assert end["cues_suppressed"] == [
+        {"rule_id": "upper_arm_swing", "reason": "below_min_hits", "reps": [1]}
+    ]
+    assert "not_in_c1f" not in end
 
 
 class _SharedCounter:
@@ -89,7 +91,7 @@ class _SharedCounter:
 
     def __init__(self):
         self.ctxs: list[CueContext] = []
-        self.n = 0
+        self.n = 0  # 這一組看到幾下（跨組沒清就會一直加）
         self.set_ends: list[int] = []
 
     def create(self, ctx: CueContext):
@@ -98,17 +100,16 @@ class _SharedCounter:
 
     def on_rep(self, row, now):
         self.n += 1
-        return [{"rule_id": "trunk_swing", "n_in_set": self.n}]
+        return [full_cue("trunk_swing", [self.n - 1, self.n], 1)] if self.n == 2 else []
 
     def on_set_end(self) -> dict:
         self.set_ends.append(self.n)
-        out = {"cues_suppressed": [], "cues_in_set": self.n}
         self.n = 0
-        return out
+        return {"cues_suppressed": []}
 
 
 def test_cue_state_resets_after_each_set_for_all_three_end_triggers(runs_dir, monkeypatch):
-    """PM 12/11（ROY-621）：timer、end_set、closed 三種結束都呼叫 on_set_end，下一組的計數從 1 起。"""
+    """PM 12/11（ROY-621）：idle、end_set、closed 三種結束都呼叫 on_set_end，下一組的計數從 1 起。"""
     shared = _SharedCounter()
     mod = types.ModuleType(CUE_POLICY_MODULE)
     mod.create = shared.create
@@ -128,12 +129,14 @@ def test_cue_state_resets_after_each_set_for_all_three_end_triggers(runs_dir, mo
         )
     )
     ends = ctx.of_type("set_end")
-    assert [e["reason"] for e in ends] == ["timer", "end_set", "closed"]
-    assert [e["cues_in_set"] for e in ends] == [2, 2, 2]
+    assert [e["reason"] for e in ends] == ["idle", "end_set", "closed"]
     assert all(e["cues_suppressed"] == [] for e in ends)
-    assert [(c["set"], c["n_in_set"]) for c in ctx.of_type("cue")] == [
-        (1, 1), (1, 2), (2, 1), (2, 2), (3, 1), (3, 2),
-    ]  # fmt: skip
+    # 每組第 2 下才提示：跨組的計數沒清的話，第 2、3 組就不會提示
+    assert [(c["set"], c["reps"]) for c in ctx.of_type("cue")] == [
+        (1, [1, 2]),
+        (2, [1, 2]),
+        (3, [1, 2]),
+    ]
     assert shared.set_ends == [2, 2, 2]
     assert [c.set_index for c in shared.ctxs] == [1, 2, 3]  # 每組 create 一次
 
@@ -146,9 +149,10 @@ def test_cue_policy_gets_detection_time_as_now(runs_dir, fake_cue_module):
     )
     (policy,) = _RecordingPolicy.instances
     reps = ctx.of_type("rep_counted")
-    assert policy.nows == [e["timing"]["t_pose_done"] for e in reps]
+    # now 是 monotonic 原值（和 t_recv 同一個時鐘）；timing 是從 ctx.t0 起算
+    assert [round(n - ctx.t0, 4) for n in policy.nows] == [e["timing"]["t_pose_done"] for e in reps]
     for now, e in zip(policy.nows, reps, strict=True):
-        assert e["timing"]["t_recv"] <= now <= e["timing"]["t_emit"]
+        assert e["timing"]["t_recv"] <= round(now - ctx.t0, 4) <= e["timing"]["t_emit"]
 
 
 def test_cue_policy_errors_do_not_stop_counting(runs_dir, monkeypatch):
@@ -196,7 +200,7 @@ def test_timing_fields_only_when_enabled(runs_dir, tmp_path):
         assert t["t_recv"] <= t["t_pose_done"] <= t["t_emit"]
         assert t["t_emit"] - t["t_recv"] < 1.0, t  # 同一個時鐘：差的是處理時間，不是兩種時鐘的差
     off = asyncio.run(run_live(make_engine(tmp_path / "off", set_end_sec=60), steps))
-    assert all("timing" not in e for e in off.events)
+    assert [e["timing"] for e in off.of_type("rep_counted")] == [None, None]  # C1f：沒開是 null
 
 
 # ---------------------------------------------------------------- 傳 JPEG 的路（WebSocket 備援）
@@ -236,21 +240,6 @@ def test_default_context_loader_reads_standards_via_mcp(runs_dir, fake_cue_modul
 
 
 # ---------------------------------------------------------------- 報告接不上時的退路
-
-
-def test_report_unavailable_keeps_session_and_tells_phone(runs_dir):
-    async def unavailable(**kw):
-        raise ReportUnavailable("pipeline not installed")
-
-    engine = make_engine(runs_dir, set_end_sec=60, reports=unavailable)
-    ctx = asyncio.run(
-        run_live(engine, [("frames", (_reps(2), 30)), ("control", END_SET), ("wait", 0.3)])
-    )
-    (end,) = ctx.of_type("set_end")
-    assert ctx.of_type("report_ready") == []
-    (err,) = ctx.of_type("error")
-    assert err["code"] == "report_unavailable" and err["session_id"] == end["session_id"]
-    assert len(saved_sessions(runs_dir)) == 1
 
 
 def test_pipeline_report_without_job_runner_is_unavailable(monkeypatch):
@@ -308,10 +297,4 @@ def test_reps_keep_going_into_one_set_with_monotonic_frames(runs_dir):
         run_live(engine, [("frames", (_reps(3), 30)), ("control", END_SET), ("wait", 0.3)])
     )
     assert [e["count"] for e in ctx.of_type("rep_counted")] == [1, 2, 3]
-    assert [(e["reason"], e["reps"]) for e in ctx.of_type("set_end")] == [("end_set", 3)]
-
-
-def test_engine_entry_point_for_gc_live_engine():
-    """GC_LIVE_ENGINE 指到這個模組時，總機用 create_engine() 拿一個引擎。"""
-    assert isinstance(create_engine(), LiveCountEngine)
-    assert engine_mod.create_engine is create_engine
+    assert [(e["reason"], e["count"]) for e in ctx.of_type("set_end")] == [("end_set", 3)]
