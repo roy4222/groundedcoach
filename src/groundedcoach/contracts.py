@@ -84,7 +84,7 @@ def snake(name: str) -> str:
 
 _README_ROW = re.compile(
     r"^\|\s*`?([a-z0-9_]+)`?\s*\|\s*`?(?:contracts/schema/)?([A-Za-z0-9_.-]+\.schema\.json)`?"
-    r"\s*\|\s*`?([A-Za-z0-9_]+)`?\s*\|"
+    r"\s*\|\s*`?([A-Za-z0-9_]+)`?[^|]*\|"  # 右欄後面可以有備註，例 Report（步驟 2 加）
 )
 
 
@@ -161,7 +161,9 @@ def _build_schemas(cdir_str: str, _sig: tuple) -> _Schemas:
             index.setdefault(stem, SchemaRef(file, f"/$defs/{next(iter(defs))}", primary=True))
     for file, doc in docs.items():
         for key in doc.get("$defs") or {}:
-            index.setdefault(snake(key), SchemaRef(file, f"/$defs/{key}", primary=False))
+            ref = SchemaRef(file, f"/$defs/{key}", primary=False)
+            index.setdefault(snake(key), ref)
+            index.setdefault(key, ref)  # 合約自己的 validate 也認 schema 名本身（JobCreated）
 
     resources = []
     for file, doc in docs.items():
@@ -283,11 +285,19 @@ def fixture_files(*, contracts_dir: Path | str | None = None) -> list[Path]:
 
 
 def fixture_schema_names(concept: str, *, contracts_dir: Path | str | None = None) -> list[str]:
-    """fixtures/<概念>/ 的檔該對哪些 schema：<概念>.schema.json 裡的主要 schema。"""
+    """fixtures/<概念>/ 的檔可能是 <概念>.schema.json 裡的哪些 schema（一個位置取一個名字）。
+
+    範例檔對哪個 schema 寫在合約的 TS 原始碼（contracts/src/<概念>.ts 的 fixtures），
+    Python 讀不到，所以 --all-fixtures 逐一試、對上一個就算過；匯出的物件都
+    additionalProperties: false，形狀不同的 schema 互相驗不過。
+    """
     index = _schemas(_dir(contracts_dir)).index
     file = f"{concept}{SCHEMA_SUFFIX}"
-    primary = [n for n, r in index.items() if r.file == file and r.primary]
-    return sorted(primary or [n for n, r in index.items() if r.file == file])
+    by_pointer: dict[str, str] = {}
+    for name, ref in index.items():
+        if ref.file == file:
+            by_pointer.setdefault(ref.pointer, name)
+    return list(by_pointer.values())
 
 
 # ---- MCP 命名表 -----------------------------------------------------------------------

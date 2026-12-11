@@ -84,8 +84,9 @@ def test_extra_key_and_wrong_enum_are_reported(cdir):
     assert problems[1].startswith("$.keyframes[1].role: 'peak' is not one of")
 
 
-def test_defs_are_reachable_by_snake_case_name(cdir):
+def test_defs_are_reachable_by_snake_case_and_own_name(cdir):
     assert contracts.validate("keyframe", {"id": "rep1_top", "rep": 1, "role": "top"}) == []
+    assert contracts.validate("Keyframe", {"id": "rep1_top", "rep": 1, "role": "top"}) == []
     assert contracts.validate("rep_row", {"rep": 1}) == ["$: 'min_elbow' is a required property"]
 
 
@@ -103,13 +104,16 @@ def test_readme_row_with_unknown_schema_is_not_mapped_to_the_whole_file(cdir):
     readme.write_text(
         readme.read_text(encoding="utf-8")
         + "| rep_row | `contracts/schema/session.schema.json` | Rep |\n"
-        + "| ghost | `contracts/schema/session.schema.json` | Ghost |\n",
+        + "| ghost | `contracts/schema/session.schema.json` | Ghost |\n"
+        + "| history_list | `contracts/schema/history.schema.json` | History（步驟 2 加） |\n",
         encoding="utf-8",
     )
     # Rep 不在 $defs：這一列不採用，rep_row 照 $defs 的 RepRow 對，不會對到整份 Session
     assert contracts.validate("rep_row", {"rep": 1, "min_elbow": 40.0}) == []
     with pytest.raises(SchemaNotFound, match="'ghost'"):
         contracts.validate("ghost", {})
+    # 右欄後面有備註照樣認
+    assert contracts.validate("history_list", []) == []
 
 
 def test_cross_file_ref_resolves(cdir):
@@ -205,8 +209,8 @@ def test_fixture_files_skip_invalid_and_concepts_map_to_schemas(cdir):
         "session/bicep_curl.json",
         "user_profile/default.json",
     ]
-    assert contracts.fixture_schema_names("job") == ["event", "job_status"]
-    assert contracts.fixture_schema_names("session") == ["session"]
+    assert contracts.fixture_schema_names("job") == ["job_status", "event"]
+    assert contracts.fixture_schema_names("session") == ["session", "rep_row", "keyframe"]
     assert contracts.fixture_schema_names("report") == []
 
 
