@@ -1,0 +1,14 @@
+{
+  "session_id": "demo-bicep-0001",
+  "seconds": 105,
+  "basis": {
+    "level": "beginner",
+    "velocity_loss_pct": 22.5,
+    "value_status": "proposed",
+    "source": null
+  },
+  "reason": {
+    "en": "Bar speed dropped about 22% by the last rep; take a longer rest before the next set.",
+    "zh": "最後幾下速度掉了約 22%，下一組前多休息一點。"
+  }
+}

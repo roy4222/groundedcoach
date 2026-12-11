@@ -19,7 +19,12 @@ npm --prefix contracts run export         # 重新產生 schema/*.schema.json（
 npm --prefix contracts run validate -- <名字> <檔案>   # 驗一個檔；結束碼 0 過、1 不合格、2 用法錯
 npm --prefix contracts test               # node:test 單元測試
 npm --prefix contracts run typecheck      # tsc --noEmit
+npm --prefix contracts run mock           # 本機 mock server（http://127.0.0.1:8787）
+npm --prefix contracts run api:check -- --base <網址>   # 照合約打每個端點；mock 和真後端同一支
+npm --prefix contracts run api:list       # 端點表、錯誤代碼、mock 情境
 ```
+
+API 的規則（非同步、上傳限制、錯誤代碼、守門、mock 情境）在 [`api.md`](api.md)。
 
 `validate` 的檔案路徑相對於你執行 npm 的目錄。
 
@@ -35,6 +40,16 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 | report | `contracts/schema/report.schema.json` | Report |
 | judge_result | `contracts/schema/judge_result.schema.json` | JudgeResult |
 | series | `contracts/schema/series.schema.json` | Series（`$defs.track`＝手腕軌跡） |
+| user_profile | `contracts/schema/user_profile.schema.json` | UserProfile（另有 ProfileUpdate：PUT 的 body） |
+| policy | `contracts/schema/policy.schema.json` | Policy |
+| catalog | `contracts/schema/catalog.schema.json` | Catalog |
+| standards | `contracts/schema/standards.schema.json` | Standards（＝MCP `gc://standards/rules/{exercise}`） |
+| questions | `contracts/schema/questions.schema.json` | Questions（＝MCP `gc://standards/questions/{exercise}`） |
+| history | `contracts/schema/history.schema.json` | History |
+| weekly_stats | `contracts/schema/weekly_stats.schema.json` | WeeklyStats |
+| rest_advice | `contracts/schema/rest_advice.schema.json` | RestAdvice |
+| limits | `contracts/schema/limits.schema.json` | Limits |
+| health | `contracts/schema/health.schema.json` | Health |
 | live_event | `contracts/schema/live_event.schema.json` | LiveEvent（即時的一則事件；來源檔 `src/live.ts`，前端 import `@groundedcoach/contracts/live`；端點與流程見 `api.md`「即時」） |
 
 `validate` 也認 schema 名本身（例：`ProgressEventList`、`JobCreated`、`ErrorResponse`）。`$defs` 另外放了給別處單獨引用的子定義：`rep_row`、`keyframe`（session）、`sentence`、`check_row`（report）、`track`（series）。
@@ -58,7 +73,7 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 ## 規則
 
 - **不適用填 null，不省略 key**（期中 `src/groundedcoach/schema/__init__.py:1` 的慣例）。例外只有合約明寫「選填」的鍵：stage 的 `name.zh`、session 的 `perf.pose_ms_total`、`perf.count_ms_total`，以及 series 的幾個選填鍵（見下面 Series）。
-- **物件不收多餘的鍵**（匯出檔帶 `additionalProperties: false`）。「名稱→值」的表除外：`metrics`、`set_metrics`、決策模型的 `probabilities`、series 的 `angles`。後端要多輸出一個鍵，先開「合約變更」。
+- **物件不收多餘的鍵**（匯出檔帶 `additionalProperties: false`）。「名稱→值」的表除外：`metrics`、`set_metrics`、決策模型的 `probabilities`、series 的 `angles`、standards 規則的 `extra`、選擇題的 `criteria`（選項→說明）、health 的 `namespaces`。後端要多輸出一個鍵，先開「合約變更」。
 - **無影像**：所有字串超過 2000 字（報告的 `system1.text` 是 8000）、含 `base64,`、或以 `/9j/`、`iVBOR` 開頭就擋（照期中 `counting/session.py:82-99`）。影像只存相對路徑參照。
 - **單位**：只用 `common.ts` 的 `Unit`（`deg`、`sec`、`deg_per_sec`、`pct`、`pct_of_first_rep`、`torso_len`、`count`、`ratio`）。沒有公尺、公分、毫米。不給總分。
 - **時間**：ISO 8601，要帶時區（`Z` 或 `+08:00`）。
@@ -111,24 +126,13 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 
 ## 端點
 
-| 方法 | 路徑 | 成功 | 回應 schema | 範例檔 |
-|---|---|---|---|---|
-| POST | `/api/jobs` | 202 | JobCreated | `job/created.json` |
-| GET | `/api/jobs/{job_id}` | 200 | JobStatus | `job/queued.json`、`running_judge.json`、`done.json`、`failed.json` |
-| GET | `/api/jobs/{job_id}/events?after=<seq>` | 200 | ProgressEventList | `job/events.json` |
-| GET | `/api/sessions/{session_id}` | 200 | Session | `session/bicep_curl.json` |
-| GET | `/api/sessions/{session_id}/series` | 200 | Series | `series/bicep_curl_6reps.json`、`track_unavailable.json` |
-| GET | `/api/sessions/{session_id}/keyframes/{keyframe_id}` | 200 | （JPEG） | — |
-| GET | `/api/sessions/{session_id}/video`（選配） | 200 | （影片） | — |
-| GET | `/api/sessions/{session_id}/report` | 200 | Report | `report/` 五份 |
-
-`POST /api/jobs` 的 multipart 欄位見 `src/job.ts` 的 `UPLOAD_FIELDS`。錯誤一律回 `{error:{code,message}}`（`ErrorResponse`）；錯誤碼與 HTTP 狀態碼的規則在 C1c。
+端點表不寫死在文件裡：`npm --prefix contracts run api:list` 從各概念的 `endpoints` 印出。`POST /api/jobs` 的 multipart 欄位見 `src/job.ts` 的 `UPLOAD_FIELDS`。錯誤一律回 `{error:{code,message}}`（`ErrorResponse`），代碼表在 `src/errors.ts` 與 [`api.md`](api.md)。
 
 ## 加一個概念
 
 只加檔，不改腳本：
 
-1. `src/<概念>.ts` 匯出 `schemas`（名稱→Zod）、`contractNames`（`--schema` 名→schema 名）、`endpoints`、`fixtures`（範例檔→schema 名；壞檔寫 `{schema, expect}`，`expect` 是擋下原因一定要出現的字）。
+1. `src/<概念>.ts` 匯出 `schemas`（名稱→Zod）、`contractNames`（`--schema` 名→schema 名）、`endpoints`（mock、`api:check`、`api:list` 自動用）、`fixtures`（範例檔→schema 名；壞檔寫 `{schema, expect}`，`expect` 是擋下原因一定要出現的字）。
    概念名預設是檔名；要不同時另外匯出 `concept`（例：`judge.ts` 匯出 `concept = "judge_result"`）。
 2. 範例檔放 `fixtures/<概念>/`，壞檔放 `fixtures/<概念>/invalid/`。`fixtures/` 底下沒列進 `fixtures` 的檔，`check` 會報 FAIL。
 3. 跑 `export`，提交 `schema/<概念>.schema.json`。
