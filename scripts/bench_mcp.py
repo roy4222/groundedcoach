@@ -342,6 +342,8 @@ async def open_targets(
             client = _client(url, http_token)
             prefix = "bench_"
         elif name == "proxy":
+            if opts.remote is None or token is None:  # bench() 已經擋過；讓型別檢查看得懂
+                raise UsageError("proxy 需要 --remote 與 token")
             client = _client(proxy_main(ws, opts.remote, token))
             prefix = "bench_"
         else:  # direct
@@ -388,7 +390,10 @@ def mode_order(round_no: int) -> tuple[str, str]:
 
 
 async def bench_targets(targets: dict[str, Target], opts: Options) -> list[dict]:
-    work = {"wait": {"ms": opts.wait_ms}, "cpu": {"iters": opts.cpu_iters}}
+    work: dict[str, dict[str, Any]] = {
+        "wait": {"ms": opts.wait_ms},
+        "cpu": {"iters": opts.cpu_iters},
+    }
     samples: list[dict] = []
     for r in range(opts.rounds + 1):  # 第 0 輪暖機
         for target in targets.values():
@@ -842,7 +847,15 @@ def main(argv: list[str] | None = None) -> int:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print_result(result, opts)
-    failed = [j for j in result["raw"]["table2_jobs"] if not job_ok(j)]
+    jobs = result["raw"]["table2_jobs"]
+    warmup_failed = [j for j in jobs if j["warmup"] and not job_ok(j)]
+    if warmup_failed:  # 暖機不進表，也不算失敗；照樣說一聲
+        print(
+            f"bench_mcp: note: {len(warmup_failed)} warm-up pipeline job(s) did not finish cleanly "
+            "(not counted)",
+            file=sys.stderr,
+        )
+    failed = [j for j in jobs if not j["warmup"] and not job_ok(j)]
     if failed:
         stations = sorted({n for j in failed for n in j.get("failed_stations", [])})
         print(

@@ -515,3 +515,34 @@ def test_sigterm_stops_the_local_http_child(tmp_path):
         for c in children:  # 父程序結束後子程序會轉給 init，只能用先記下的 PID 收
             if _alive(c):
                 os.kill(c, 15)
+
+
+def test_failed_warmup_job_is_noted_but_not_a_failure(tmp_path, monkeypatch, capsys):
+    """暖機的工作不進表：它沒收乾淨只提一聲，結束碼照表上的工作算。"""
+    servers = tmp_path / "servers"
+    servers.mkdir()
+    (servers / "bench.py").write_text(SERVER.read_text())
+    opts = bench_mcp.Options(
+        rounds=1,
+        targets=("inproc",),
+        calls=2,
+        wait_ms=5,
+        cpu_iters=20_000,
+        pipeline_jobs=1,
+        stations_dir=_station_dir(tmp_path, ["alpha"]),
+        pipeline_servers_dir=servers,
+        pipeline_required=(),
+    )
+    result = asyncio.run(bench_mcp.bench(opts))
+    for job in result["raw"]["table2_jobs"]:
+        if job["warmup"]:
+            job["failed_stations"] = ["alpha"]
+
+    async def fake_run(_opts):
+        return result
+
+    monkeypatch.setattr(bench_mcp, "run_with_deadline", fake_run)
+    assert bench_mcp.main(["--rounds", "1", "--targets", "inproc", *SMALL]) == 0
+    assert (
+        "2 warm-up pipeline job(s) did not finish cleanly (not counted)" in capsys.readouterr().err
+    )

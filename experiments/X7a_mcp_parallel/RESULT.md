@@ -37,7 +37,7 @@ What is measured (Table 1):
 - Paths:
   - `inproc`: client → main server built by `build_main()` in the same process (in-memory transport) → bench server mounted as namespace `bench`.
   - `http`: client → HTTP on 127.0.0.1 → the same main server in a child process (`python -m groundedcoach.mcp --transport http`) → mounted bench server.
-  - `proxy`: client → main server in the same process → fastmcp proxy → HTTP → bench server on the other machine.
+  - `proxy`: client → main server in the same process → D1g remote mount (`GC_MCP_REMOTE_BENCH` + `GC_MCP_REMOTE_BENCH_TOKEN`, installed by `build_main()` before the audit middleware and the read-only guard; a fastmcp proxy that opens a new backend connection for every request) → HTTP → bench server on the other machine.
   - `direct`: client → HTTP → bench server on the other machine.
 - The main server includes the audit middleware (one JSONL row per call, written to a temp folder). The bench server is the only mounted sub-server.
 - Derived columns:
@@ -61,8 +61,8 @@ Run 1: `raw/20261211T112302_local.json`, load average 5.68 at start, 6.69 at the
 | http | wait | parallel | 30 | 116.1 | 126.9 | 102.0 | | 3.53 | 3.71× |
 | http | cpu | sequential | 30 | 286.7 | 454.0 | 68.3 | 5.8 | | |
 | http | cpu | parallel | 30 | 299.6 | 461.0 | 68.1 | | 0.96 | 0.96× |
-| proxy | wait, cpu | both | 0 | TBD | TBD | TBD | TBD | TBD | TBD — not measured: needs the bench server on the Pi (ROY-658 step 2) and the D1g remote mount (ROY-642); neither is merged yet |
-| direct | wait, cpu | both | 0 | TBD | TBD | TBD | TBD | TBD | TBD — not measured: needs the bench server on the Pi (ROY-658 step 2) |
+| proxy | wait, cpu | both | 0 | TBD | TBD | TBD | TBD | TBD | TBD — not measured: needs a run from the Mac mini against the Pi (`run_remote.sh`); the D1g remote mount (ROY-642) is not merged yet |
+| direct | wait, cpu | both | 0 | TBD | TBD | TBD | TBD | TBD | TBD — not measured: needs a run from the Mac mini against the Pi (`run_remote.sh`) |
 
 ### All four runs (same command, back to back in pairs)
 
@@ -89,7 +89,7 @@ Concurrency of the parallel `cpu` batches: inproc 0.98, 1.21, 1.94, 2.03; http 0
 | sequential | 0 | TBD | TBD | TBD |
 | parallel | 0 | TBD | TBD | TBD |
 
-TBD — not measured: `src/groundedcoach/agents/stations/` has no stations on `main` yet; D1f (ROY-633) adds the pipeline. The script already runs this table (`--pipeline-jobs 10`, plus one warm-up job per mode, modes interleaved) and prints "not measured" until stations exist. The decision model will be labelled `FAKE` until the real models (ROY-607) are in.
+TBD — not measured: the analysis stations of the pipeline (`vision`, `judge`) are not on `main` yet; D1f (ROY-633) adds them. `main` already has the later stations (`rest`, `coach`, `verify`, `system1_compare`, `retention`). Without the analysis stations those fail at once and a "job" is only `retention` at 0 ms (a trial on 2026-12-11 gave 0.3 ms per job), which is not a pipeline time. So the script prints "not measured" until `vision` and `judge` exist and `--pipeline-video` is given, and it does not count any job in which a station failed or timed out (exit code 1, the failed stations are listed). The script runs this table with `--pipeline-jobs 10`, plus one warm-up job per mode, modes interleaved. The decision model will be labelled `FAKE` until the real models (ROY-607) are in.
 
 Raw files (environment, load averages, parameters, and every batch including the warm-up round):
 
@@ -123,5 +123,5 @@ Limits:
 
 Next:
 
-- After ROY-658 (Pi install, step 2) and ROY-642 (D1g remote mount) are merged: run the bench server on the Pi behind `tailscale serve` and measure `proxy` and `direct` (steps in README.md). Also run the local rows on the Pi. Then fill the cross-machine column of Setup and the TBD rows.
+- After ROY-642 (D1g remote mount) is merged and the Pi has the backend venv (ROY-658): on the Mac mini, `bash experiments/X7a_mcp_parallel/run_remote.sh --remote-machine "Raspberry Pi 5 8GB"`. It starts the bench server on the Pi behind `tailscale serve`, measures all four targets in one interleaved run, always cleans up only its own PID and serve port, and prints the cleanup evidence for the ticket (README.md). Also run the local rows on the Pi. Then fill the cross-machine column of Setup and the TBD rows.
 - After ROY-633 (D1f pipeline) is merged: run Table 2 with 10 jobs per mode. Rerun it with the real decision models after ROY-607.
