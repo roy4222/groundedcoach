@@ -35,6 +35,7 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 | report | `contracts/schema/report.schema.json` | Report |
 | judge_result | `contracts/schema/judge_result.schema.json` | JudgeResult |
 | series | `contracts/schema/series.schema.json` | Series（`$defs.track`＝手腕軌跡） |
+| live_event | `contracts/schema/live_event.schema.json` | LiveEvent（即時的一則事件；來源檔 `src/live.ts`，前端 import `@groundedcoach/contracts/live`；端點與流程見 `api.md`「即時」） |
 
 `validate` 也認 schema 名本身（例：`ProgressEventList`、`JobCreated`、`ErrorResponse`）。`$defs` 另外放了給別處單獨引用的子定義：`rep_row`、`keyframe`（session）、`sentence`、`check_row`（report）、`track`（series）。
 
