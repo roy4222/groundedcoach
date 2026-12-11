@@ -236,8 +236,12 @@ KIMMERLE = (
 
 @pytest.mark.slow
 @pytest.mark.parametrize("max_fps", [None, 10.0], ids=["all_frames", "max_fps10"])
-def test_real_video_frame_by_frame_equals_analyze_video(max_fps, video_path, settings, tmp_path):
+def test_real_video_frame_by_frame_equals_analyze_video(
+    max_fps, video_path, settings, tmp_path, monkeypatch
+):
     """真影片＋MoveNet：逐幀餵 FrameProcessor 和 analyze_video 逐下完全相同。"""
+    # 預設已改成 mediapipe（ROY-670），明講 movenet；MediaPipe 版在 tests/vision/test_mediapipe_backend.py
+    monkeypatch.setenv("GC_POSE_BACKEND", "movenet")
     video = video_path(KIMMERLE)
     s = dataclasses.replace(settings, runs_dir=tmp_path / "runs")
     reason = _real_video_skip_reason(s)  # 照實際載入的 onnx 判斷；不是 movenet 後端也 skip
