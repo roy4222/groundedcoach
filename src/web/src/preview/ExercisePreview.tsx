@@ -41,8 +41,11 @@ const strings = defineStrings({
   },
 })
 
-/** motions/ 底下的動作檔原文；不是 eager：用到哪個才載哪個。 */
-const MOTION_FILES = import.meta.glob<string>('@motions/*.json', { query: '?raw', import: 'default' })
+/** motions/ 底下的動作檔原文；不是 eager：用到哪個才載哪個。格式檔 motion.schema.json 不是動作，不收。 */
+const MOTION_FILES = import.meta.glob<string>(['@motions/*.json', '!@motions/motion.schema.json'], {
+  query: '?raw',
+  import: 'default',
+})
 
 function motionLoader(exerciseId: string): (() => Promise<string>) | null {
   if (!/^[a-z][a-z0-9_]*$/.test(exerciseId)) return null
