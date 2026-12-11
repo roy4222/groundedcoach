@@ -22,6 +22,7 @@ from groundedcoach.counting.session import build_session
 from groundedcoach.errors import GCError
 from groundedcoach.pipeline import analyze_video, make_pose_model
 from groundedcoach.schema import (
+    REP_ROW_FIELDS,
     SESSION_EXTRA_FIELDS,
     SESSION_FIELDS,
     SESSION_MEDIA_FIELDS,
@@ -188,9 +189,18 @@ def _processor(settings, observers=(), rep_gates=(), fps: float = 30.0) -> Frame
     )
 
 
+def _rep18(row) -> dict:
+    """一下的期中 18 欄（基準檔只有這些）。D13 起接在後面的新欄（metrics）先確認位置再拿掉，另外測。"""
+    d = row.to_dict() if hasattr(row, "to_dict") else dict(row)
+    assert list(d)[18:] == list(REP_ROW_FIELDS[18:])
+    return {k: d[k] for k in REP_ROW_FIELDS[:18]}
+
+
 def _midterm(session: dict) -> dict:
-    """這張負責的期中 10 鍵（去 session_id、perf）。別的模組掛上去多出的鍵不比。"""
-    return {k: session[k] for k in SESSION_FIELDS if k not in ("session_id", "perf")}
+    """這張負責的期中 10 鍵（去 session_id、perf）。別的模組掛上去多出的鍵不比；每一下只比期中 18 欄。"""
+    out = {k: session[k] for k in SESSION_FIELDS if k not in ("session_id", "perf")}
+    out["reps"] = [_rep18(r) for r in out["reps"]]
+    return out
 
 
 def _assert_layout(session: dict) -> None:
@@ -214,7 +224,7 @@ def test_frame_by_frame_equals_analyze_video(video13, fake_settings, golden):
     assert key == [(r.rep, r.counted, r.t_start, r.t_end, r.flags) for r in batch.rows]
     assert [r.to_dict() for r in res.rows] == [r.to_dict() for r in batch.rows]
     # 和期中程式產的基準檔逐下相同（起訖時間、flags、每個量測值），不是自己比自己
-    assert [r.to_dict() for r in res.rows] == golden["reps"]
+    assert [_rep18(r) for r in res.rows] == golden["reps"]
     assert _midterm(res.session) == golden == _midterm(batch.session)
     assert list(_midterm(batch.session)) == list(golden)  # 鍵的順序也一樣
     _assert_layout(batch.session)
@@ -227,8 +237,12 @@ KIMMERLE = (
 
 @pytest.mark.slow
 @pytest.mark.parametrize("max_fps", [None, 10.0], ids=["all_frames", "max_fps10"])
-def test_real_video_frame_by_frame_equals_analyze_video(max_fps, video_path, settings, tmp_path):
+def test_real_video_frame_by_frame_equals_analyze_video(
+    max_fps, video_path, settings, tmp_path, monkeypatch
+):
     """真影片＋MoveNet：逐幀餵 FrameProcessor 和 analyze_video 逐下完全相同。"""
+    # 預設已改成 mediapipe（ROY-670），明講 movenet；MediaPipe 版在 tests/vision/test_mediapipe_backend.py
+    monkeypatch.setenv("GC_POSE_BACKEND", "movenet")
     video = video_path(KIMMERLE)
     s = dataclasses.replace(settings, runs_dir=tmp_path / "runs")
     reason = _real_video_skip_reason(s)  # 照實際載入的 onnx 判斷；不是 movenet 後端也 skip
@@ -265,9 +279,9 @@ def test_live_push_gives_each_rep_row_without_finish(fake_settings, golden):
         assert out.frame_idx == i and out.state in ("TOP", "ATTEMPT", "BOTTOM", "PAUSED")
         if out.rep is not None:
             assert out.event is not None and out.rep.t_end == round(i / 30.0, 3)
-            got.append(out.rep.to_dict())
+            got.append(_rep18(out.rep))
     assert got == golden["reps"]
-    assert [r.to_dict() for r in proc.rows] == golden["reps"]
+    assert [_rep18(r) for r in proc.rows] == golden["reps"]
 
 
 def test_push_after_finish_is_an_error(fake_settings):
@@ -535,7 +549,7 @@ def test_plugins_come_from_settings_exercises_dir(video13, tmp_path, monkeypatch
         data_dir=tmp_path, runs_dir=tmp_path / "runs", pose_model="fake", exercises_dir=ex_dir
     )
     res = analyze_video(video13, "bicep_curl", settings=s, rep_gates=[])
-    assert [r.to_dict() for r in res.rows] == golden["reps"]
+    assert [_rep18(r) for r in res.rows] == golden["reps"]
 
 
 # 存檔那一站要補的（PM 12/11 回覆：分析核心不補）。值是合約允許的最小值，只為了驗核心自己產的部分
