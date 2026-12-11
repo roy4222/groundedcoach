@@ -69,6 +69,14 @@ test("user_profile：三位示範使用者＋一份沒填背景的預設（新�
   assert.ok(formatIssues(parse(UserProfile, d).error!).some((x) => x.includes("is_default 時是預設值")));
 });
 
+test("身高、體重要大於 0（PM 12/11）；沒填可以是 null", () => {
+  const p = load("user_profile/demo_novice.json");
+  for (const [k, v] of [["height_cm", 0], ["weight_kg", 0], ["height_cm", -170], ["weight_kg", -1]] as const) {
+    assert.ok(formatIssues(parse(UserProfile, { ...p, [k]: v }).error!).some((x) => x.startsWith(`$.${k}: ${k} 要大於 0`)), `${k}=${v}`);
+  }
+  assert.equal(parse(UserProfile, { ...p, height_cm: null, weight_kg: null }).success, true);
+});
+
 test("PUT 的 body（ProfileUpdate）只收使用者自己填的鍵", () => {
   const update = Object.keys(ProfileUpdate.shape);
   const profile = Object.keys(UserProfile.shape);

@@ -99,6 +99,10 @@ export type Endpoint = {
   fixtures: string[];
   /** 請求 body：JSON 填 schema 名（同一個概念的 schemas 裡）；上傳檔案填 "multipart"；沒有 body 不填。 */
   request?: string;
+  /** 回二進位時的 Content-Type（例 "image/*"、"video/*"）；api:check 照它驗。 */
+  content_type?: string;
+  /** 選配端點：後端可以不做（回 404），api:check 記 SKIP 不算失敗。 */
+  optional?: boolean;
   note?: string;
 };
 

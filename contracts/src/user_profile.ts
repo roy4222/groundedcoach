@@ -28,8 +28,10 @@ const editable = {
   /** 每週運動幾次。 */
   weekly_frequency: z.int().min(0).max(14).nullable(),
   sex: z.enum(["female", "male", "other"]).nullable(),
-  height_cm: z.number().min(80).max(250).nullable(),
-  weight_kg: z.number().min(20).max(300).nullable(),
+  /** 自填；要大於 0（PM 12/11）。 */
+  height_cm: z.number().gt(0, { error: "height_cm 要大於 0" }).max(250).nullable(),
+  /** 自填；要大於 0（PM 12/11）。 */
+  weight_kg: z.number().gt(0, { error: "weight_kg 要大於 0" }).max(300).nullable(),
   injuries: z.array(Injury),
   lang: Lang,
 };
