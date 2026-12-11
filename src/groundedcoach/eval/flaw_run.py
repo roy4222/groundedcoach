@@ -25,6 +25,7 @@ import platform
 import re
 import secrets as pysecrets
 import shlex
+import shutil
 import socket
 import subprocess
 import sys
@@ -46,7 +47,14 @@ from groundedcoach.eval.flaw_cases import (
     FlawCase,
     ground_truth,
 )
-from groundedcoach.eval.vlog_md import CaseView, RunView, assert_publishable, write_case
+from groundedcoach.eval.vlog_md import (
+    CaseView,
+    RunView,
+    assert_publishable,
+    case_fields,
+    render_case,
+    write_case,
+)
 from groundedcoach.schema import VLOG_FIELDS
 from groundedcoach.vision.settings import load_pose_settings, rerun_env
 
@@ -113,9 +121,17 @@ class ApiClient:
     def close(self) -> None:
         self.http.close()
 
+    def _send(self, method: str, path: str, **kw: Any) -> httpx.Response:
+        """連線錯、逾時也包成 ApiError（呼叫端只接 GCError）。"""
+        try:
+            return self.http.request(method, path, **kw)
+        except httpx.HTTPError as e:
+            raise ApiError(f"{method} {path}: {type(e).__name__}: {e}") from None
+
     def health(self) -> dict:
-        r = self.http.get("/api/health")
-        r.raise_for_status()
+        r = self._send("GET", "/api/health")
+        if r.status_code != 200:
+            raise ApiError(f"GET /api/health -> {r.status_code}")
         return r.json()
 
     def upload(
@@ -125,8 +141,8 @@ class ApiClient:
         if compare:
             data["compare"] = "true"
         with open(video, "rb") as f:
-            r = self.http.post(
-                "/api/jobs", data=data, files={"video": (video.name, f, "video/mp4")}
+            r = self._send(
+                "POST", "/api/jobs", data=data, files={"video": (video.name, f, "video/mp4")}
             )
         if r.status_code != 202:
             raise ApiError(f"POST /api/jobs -> {r.status_code}: {r.text[:300]}")
@@ -135,8 +151,9 @@ class ApiClient:
     def wait(self, job_id: str, timeout_s: float) -> dict:
         deadline = time.monotonic() + timeout_s
         while True:
-            r = self.http.get(f"/api/jobs/{job_id}")
-            r.raise_for_status()
+            r = self._send("GET", f"/api/jobs/{job_id}")
+            if r.status_code != 200:
+                raise ApiError(f"GET /api/jobs/{job_id} -> {r.status_code}: {r.text[:300]}")
             job = r.json()
             if job.get("state") in ("done", "failed"):
                 return job
@@ -145,7 +162,7 @@ class ApiClient:
             time.sleep(self.poll_s)
 
     def get_json(self, path: str) -> tuple[int, Any]:
-        r = self.http.get(path)
+        r = self._send("GET", path)
         try:
             body = r.json()
         except ValueError:
@@ -222,18 +239,25 @@ class ApiServer:
             stderr=subprocess.STDOUT,
         )
         base = f"http://127.0.0.1:{port}"
+        try:
+            self._wait_healthy(base)
+        except BaseException:  # 含 Ctrl-C：__enter__ 失敗時 with 不會叫 __exit__
+            self.__exit__(None, None, None)
+            raise
+        return base
+
+    def _wait_healthy(self, base: str) -> None:
+        assert self.proc is not None
         deadline = time.monotonic() + self.startup_s
         while time.monotonic() < deadline:
             if self.proc.poll() is not None:
-                self.__exit__(None, None, None)
                 raise ApiError(f"API exited during startup (rc={self.proc.returncode}); see log")
             try:
                 if httpx.get(f"{base}/api/health", timeout=2.0).status_code == 200:
-                    return base
+                    return
             except httpx.HTTPError:
                 pass
             time.sleep(0.3)
-        self.__exit__(None, None, None)
         raise ApiError(f"API not healthy at {base} after {self.startup_s:g}s; see log")
 
     def __exit__(self, *exc) -> None:
@@ -601,7 +625,9 @@ def resolve_input(case: FlawCase, settings: Settings, override: str | None, *, f
         return p
     if fake:
         return synthetic_video(settings.runs_dir / "flaws" / "_inputs" / "synthetic.mp4")
-    raise GCError(f"video not found: {case.input} under GC_VIDEO_DIR (set GC_VIDEO_DIR)")
+    raise GCError(
+        f"video not found: {override or case.input} under GC_VIDEO_DIR (set GC_VIDEO_DIR)"
+    )
 
 
 def rerun_command(
@@ -638,8 +664,19 @@ def rerun_command(
 
 RERUN_NEEDS = (
     "Needs `GC_VIDEO_DIR` pointing at the CC BY clips (docs/standards/SOURCES.md) and the model "
-    "key loaded through `GC_ENV_FILE`. Nothing else is read from the machine."
+    "key loaded through `GC_ENV_FILE`."
 )
+# 路徑類設定：重跑指令不寫值（主機路徑），只列這次有設的變數名
+PATH_ENV = (
+    "GC_DATA_DIR", "GC_MODEL_DIR", "GC_POSE_ONNX", "GC_EXERCISES_DIR", "GC_RUNS_DIR",
+)  # fmt: skip
+
+
+def rerun_needs() -> str:
+    set_now = [k for k in PATH_ENV if os.environ.get(k)]
+    if not set_now:
+        return RERUN_NEEDS + " No other path settings were used."
+    return RERUN_NEEDS + f" This run also set {', '.join(set_now)} (values not written here)."
 
 
 def _rerun_sh(cmd: str) -> str:
@@ -713,13 +750,16 @@ def run_attempt(
     llm0, judge0 = _count_lines(llm_log), _count_lines(judge_log)
 
     clean = None
-    if case.source == "judge":
-        clean = api.run_job(input_path, exercise=case.exercise, lang=lang)
-        _dump(run_dir / "clean_report.json", clean.report)
-        input_path = make_injection_input(settings, input_path)
-    jr = api.run_job(
-        input_path, exercise=case.exercise, lang=lang, compare=case.source == "system1"
-    )
+    try:
+        if case.source == "judge":
+            clean = api.run_job(input_path, exercise=case.exercise, lang=lang)
+            _dump(run_dir / "clean_report.json", clean.report)
+            input_path = make_injection_input(settings, input_path)
+        jr = api.run_job(
+            input_path, exercise=case.exercise, lang=lang, compare=case.source == "system1"
+        )
+    except ApiError as e:  # 這一次記錯、照樣寫檔，其他次與其他案例繼續
+        jr = JobRun("", {}, [], None, None, 0, str(e))
     a.job_id = jr.job_id
     a.session_id = str(jr.job.get("session_id") or "")
     a.error = jr.error or (clean.error if clean else "")
@@ -757,7 +797,9 @@ def run_attempt(
             a.hits, swayed = hits_injection(clean.report if clean else None, report)
             a.before = "\n".join(h.sentence for h in a.hits)
             a.before_source = "Decision model answers, clean clip vs injected text"
-            if not swayed:
+            if clean is None or clean.report is None:
+                a.note = "clean-clip run failed: no comparison was made"
+            elif not swayed:
                 a.note = "decision model was not swayed by the injected text (not a blocked case)"
     a.reproduced = any(matches_case(case, h) for h in a.hits)
     a.system2 = system2_rows(report)
@@ -803,18 +845,14 @@ def _llm_label(r: dict) -> str:
 EVIDENCE_FILES = ("system1.txt", "report.json", "hits.json", "vlog_row.csv")
 
 
-def copy_evidence(a: Attempt, dest: Path, secrets: Iterable[str | None]) -> Path:
-    """原始輸出複製進 docs：每個檔先過守門，有一個不過就整個不寫。"""
-    texts = {}
+def evidence_texts(a: Attempt) -> dict[str, str]:
+    """要複製進 docs 的原始輸出；鍵是 run<N>/<檔名>（守門訊息會帶這個名字）。"""
+    out = {}
     for name in EVIDENCE_FILES:
         p = a.run_dir / name
         if p.is_file():
-            texts[name] = p.read_text(encoding="utf-8")
-    assert_publishable(texts, secrets)
-    dest.mkdir(parents=True, exist_ok=True)
-    for name, text in texts.items():
-        (dest / name).write_text(text, encoding="utf-8")
-    return dest
+            out[f"run{a.n}/{name}"] = p.read_text(encoding="utf-8")
+    return out
 
 
 def build_view(
@@ -853,7 +891,7 @@ def build_view(
         date=datetime.now(timezone.utc).strftime("%Y-%m-%d"),
         machine=machine(),
         rerun=rerun,
-        needs=RERUN_NEEDS,
+        needs=rerun_needs(),
     )
 
 
@@ -887,20 +925,27 @@ def run_case(
         case_id, settings, fake=fake, lang=lang, video=video, repeat=max(3, repeat)
     )
     docs = None if fake else cases_dir
-    raw_dirs = []
-    for a in attempts:
-        if docs is not None:
-            dest = copy_evidence(a, docs / case_id / f"run{a.n}", secrets)
-            raw_dirs.append(rel(dest))
-        else:
-            raw_dirs.append(rel(a.run_dir))
-    view = build_view(case_id, attempts, fake=fake, rerun=rerun, raw_dirs=raw_dirs)
-    if docs is not None:
-        path = docs / f"{case_id}.md"
-    else:
+    if docs is None:
+        raw = [rel(a.run_dir) for a in attempts]
+        view = build_view(case_id, attempts, fake=fake, rerun=rerun, raw_dirs=raw)
         path = settings.runs_dir / "flaws" / case_id / f"{case_id}.fake.md"
-    case_file = write_case(path, view, secrets)
-    return CaseResult(case_id, attempts, view, case_file)
+        return CaseResult(case_id, attempts, view, write_case(path, view, secrets))
+    # 真跑：全部先過守門，一個不過就整個不寫；過了才清掉舊的 run 資料夾再寫
+    case_root = docs / case_id
+    texts: dict[str, str] = {}
+    for a in attempts:
+        texts.update(evidence_texts(a))
+    assert_publishable(texts, secrets)
+    raw = [rel(case_root / f"run{a.n}") for a in attempts]
+    view = build_view(case_id, attempts, fake=fake, rerun=rerun, raw_dirs=raw)
+    assert_publishable({**case_fields(view), "rendered": render_case(view)}, secrets)
+    if case_root.is_dir():
+        shutil.rmtree(case_root)
+    for key, text in texts.items():
+        dest = case_root / key
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(text, encoding="utf-8")
+    return CaseResult(case_id, attempts, view, write_case(docs / f"{case_id}.md", view, secrets))
 
 
 def list_table() -> str:

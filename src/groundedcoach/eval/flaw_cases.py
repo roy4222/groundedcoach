@@ -86,7 +86,7 @@ FLAW_CASES: dict[str, FlawCase] = {
         "logic", "system1", KIMMERLE,
         checks=("evidence", "view"),
         reasons=("evidence_unsupported", "evidence_contradicted", "view_unobservable"),
-        pattern=r"\b34\s*(°|º|degrees?|deg)\b|\b34-degree",
+        pattern=r"\b34\s*(?:°|º|(?:degrees?|deg)\b)|\b34-degree",
         fake_before="Your torso leaned 34 degrees during the set.",
     ),
     "L2": FlawCase(

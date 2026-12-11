@@ -262,6 +262,11 @@ class Runner:
         self.runs.mkdir(parents=True, exist_ok=True)
         self.out.mkdir(parents=True, exist_ok=True)
         self.results: list[VideoRun] = []
+        # API 與 gc analyze 用同一個姿勢後端，次數才比得起來（GC_POSE_MODEL 清空，擋掉 .env 的舊值）
+        self.pose = os.environ.get("GC_POSE_BACKEND") or args.pose_backend
+        self.pose_env = (
+            dict(FAKE_ENV) if self.mock else {"GC_POSE_BACKEND": self.pose, "GC_POSE_MODEL": ""}
+        )
 
     # 寫進 out 的東西：在 repo 裡就先過守門（主機路徑、金鑰）
     def write(self, name: str, obj: Any) -> None:
@@ -273,9 +278,7 @@ class Runner:
         path.write_text(text, encoding="utf-8")
 
     def env(self, extra: dict[str, str] | None = None, *, drop_keys: bool = False) -> dict:
-        base = {"GC_RUNS_DIR": str(self.runs)}
-        if self.mock:
-            base.update(FAKE_ENV)
+        base = {"GC_RUNS_DIR": str(self.runs), **self.pose_env}
         return api_env({**base, **(extra or {})}, drop_keys=drop_keys or self.mock)
 
     def _log_len(self, name: str) -> int:
@@ -322,9 +325,7 @@ class Runner:
         vr.checks.append(Check("contract", not errs, "; ".join(errs) or "report passes"))
         vr.report, vr.session = jr.report, jr.session
         if analyze:
-            env = {**os.environ, **(FAKE_ENV if self.mock else {})}
-            if not self.mock:
-                env.setdefault("GC_POSE_BACKEND", self.a.pose_backend)
+            env = {**os.environ, **self.pose_env}
             vr.reps_analyze, why = analyze_reps(video, env)
             if why:
                 vr.notes.append(f"gc analyze: {why}")
@@ -509,7 +510,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--broken", action="store_true", help="also run the three known-broken inputs")
     ap.add_argument("--allow-fake", action="store_true", help="MOCK: synthetic clips, fake parts")
-    ap.add_argument("--pose-backend", default="mediapipe", help="backend for gc analyze")
+    ap.add_argument(
+        "--pose-backend", default="mediapipe", help="pose backend for the API and gc analyze"
+    )
     ap.add_argument("--lang", default="en", choices=["en", "zh"])
     ap.add_argument("--timeout", type=float, default=600.0, help="seconds per job")
     a = ap.parse_args(argv)

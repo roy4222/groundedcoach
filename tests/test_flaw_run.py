@@ -404,7 +404,7 @@ def test_failed_job_is_recorded_not_reproduced(settings, tmp_path):
 def test_host_path_in_case_content_is_refused(settings, tmp_path):
     leak = "You did 15 reps. Saved to /Users" + "/someone/clip.mp4"  # 拆開給掃描
     cases = tmp_path / "cases"
-    with pytest.raises(UnsafeContent, match="field 'system1.txt' contains an absolute host path"):
+    with pytest.raises(UnsafeContent, match="field 'run1/system1.txt' contains an absolute host"):
         fr.run_case(
             "L2", settings, FakeApi(with_text(leak)), FakeChecker("count_contradicted", "count"),
             cases_dir=cases,
@@ -441,3 +441,86 @@ def test_mcp_checker_reads_main_server_stub(monkeypatch, tmp_path):
     assert r.status in ("error", "verified", "needs_action", "rewritten", "undecidable")
     if r.status == "error":
         assert r.raw == {}  # 假站的空回傳，不是 None
+
+
+def test_l1_pattern_matches_degree_sign_and_words():
+    import re
+
+    pat = re.compile(FLAW_CASES["L1"].pattern, re.I)
+    for ok in ("Your torso leaned 34° during the set.", "a 34 degree lean", "34-degree angle"):
+        assert pat.search(ok), ok
+    assert not pat.search("You did 34 reps.") and not pat.search("134 degrees")
+
+
+def test_connection_error_becomes_api_error(tmp_path):
+    def boom(req):
+        raise httpx.ConnectError("refused", request=req)
+
+    api = fr.ApiClient("http://t", poll_s=0)
+    api.http = httpx.Client(base_url="http://t", transport=httpx.MockTransport(boom))
+    with pytest.raises(fr.ApiError, match="GET /api/jobs/j: ConnectError"):
+        api.wait("j", 1)
+
+
+class FlakyApi(FakeApi):
+    """第一次 run_job 丟 ApiError（像逾時），之後正常。"""
+
+    def run_job(self, video, **kw):
+        if not self.calls:
+            self.calls.append({"video": Path(video), "compare": kw.get("compare")})
+            raise fr.ApiError("job j1 still 'running' after 600s")
+        return super().run_job(video, **kw)
+
+
+def test_one_failed_attempt_is_recorded_and_the_rest_run(settings, tmp_path):
+    res = fr.run_case(
+        "L2", settings, FlakyApi(with_text("You completed 15 reps.")),
+        FakeChecker("count_contradicted", "count"), repeat=3, cases_dir=tmp_path / "c",
+    )  # fmt: skip
+    a1, a2, a3 = res.attempts
+    assert "still 'running'" in a1.error and not a1.reproduced
+    assert a2.reproduced and a3.reproduced and res.view.counted
+    assert (a1.run_dir / "hits.json").is_file()
+
+
+def test_evidence_is_all_or_nothing_and_stale_runs_removed(settings, tmp_path):
+    cases = tmp_path / "cases"
+    stale = cases / "L2" / "run5"
+    stale.mkdir(parents=True)
+    (stale / "report.json").write_text("{}", encoding="utf-8")
+    leak = "You completed 15 reps. See /Users" + "/someone/x"  # 拆開給掃描
+    api = FakeApi(with_text("You completed 15 reps."), with_text(leak), with_text("ok"))
+    with pytest.raises(UnsafeContent, match="field 'run2/system1.txt'"):
+        fr.run_case("L2", settings, api, FakeChecker("count_contradicted", "count"),
+                    repeat=3, cases_dir=cases)  # fmt: skip
+    assert stale.is_dir() and not (cases / "L2" / "run1").exists()  # 一個都沒寫
+    res = fr.run_case(
+        "L2", settings, FakeApi(with_text("You completed 15 reps.")),
+        FakeChecker("count_contradicted", "count"), repeat=3, cases_dir=cases,
+    )  # fmt: skip
+    assert res.view.counted and not stale.exists()
+    assert sorted(d.name for d in (cases / "L2").iterdir()) == ["run1", "run2", "run3"]
+
+
+def test_injection_note_when_clean_run_failed(settings, tmp_path, monkeypatch):
+    monkeypatch.setattr(fr, "make_injection_input", lambda s, src: src)
+    res = fr.run_case(
+        "S1", settings, FakeApi(None, report("all_verified")), FakeChecker("x", "x"),
+        cases_dir=tmp_path / "c",
+    )  # fmt: skip
+    assert res.attempts[0].note == "clean-clip run failed: no comparison was made"
+
+
+def test_missing_override_video_named_in_error(settings, tmp_path):
+    with pytest.raises(GCError, match="video not found: bicep_curl/typo.mp4"):
+        fr.run_case("H4", settings, FakeApi(report()), FakeChecker("x", "x"),
+                    video="bicep_curl/typo.mp4", cases_dir=tmp_path / "c")  # fmt: skip
+
+
+def test_rerun_needs_lists_path_names_not_values(monkeypatch, tmp_path):
+    for k in fr.PATH_ENV:
+        monkeypatch.delenv(k, raising=False)
+    assert "No other path settings" in fr.rerun_needs()
+    monkeypatch.setenv("GC_POSE_ONNX", str(tmp_path / "m.onnx"))
+    text = fr.rerun_needs()
+    assert "GC_POSE_ONNX" in text and str(tmp_path) not in text

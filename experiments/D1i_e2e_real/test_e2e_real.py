@@ -254,3 +254,21 @@ def test_evidence_inside_repo_is_guarded(fake_api, tmp_path, monkeypatch, capsys
     err = capsys.readouterr().err
     assert rc == 2 and "field 'video1/report.json' contains an absolute host path" in err
     assert UnsafeContent.__name__ in err
+
+
+def test_real_mode_api_and_analyze_share_pose_backend(fake_api, tmp_path, monkeypatch, capsys):
+    vd = tmp_path / "vd"
+    (vd / "bicep_curl").mkdir(parents=True)
+    lst = tmp_path / "v.txt"
+    lst.write_text("bicep_curl/a.mp4\n", encoding="utf-8")
+    (vd / "bicep_curl" / "a.mp4").write_bytes(b"x")
+    monkeypatch.setenv("GC_VIDEO_DIR", str(vd))
+    monkeypatch.delenv("GC_POSE_BACKEND", raising=False)
+    seen = []
+    monkeypatch.setattr(e2e, "analyze_reps", lambda video, env: (seen.append(env), (6, ""))[1])
+    rc = e2e.main(["--videos", str(lst), "--out", str(tmp_path / "o")])
+    out = capsys.readouterr().out
+    assert rc == 1  # 假 API：session.model.pose 是 fake ⇒ real_parts 紅
+    assert "FAIL  real_parts" in out
+    assert fake_api[0]["GC_POSE_BACKEND"] == "mediapipe" == seen[0]["GC_POSE_BACKEND"]
+    assert fake_api[0]["GC_POSE_MODEL"] == "" == seen[0]["GC_POSE_MODEL"]
