@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import json
+import shutil
 import time
 
 import httpx
@@ -319,15 +320,22 @@ def test_required_station_failure_fails_job_without_running_stages(api_settings,
     assert events[-1]["error"] == final["error"]
 
 
-def test_default_orchestrator_without_stations_fails_with_no_report(api_settings, tiny_mp4):
-    """D1f 之前 agents/stations/ 是空的：跑完沒有報告，job 誠實地標 failed（no_report）。"""
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="05_ingest 要 ffmpeg（CI 有裝）")
+def test_default_orchestrator_without_stations_fails_with_no_report(
+    api_settings, tiny_mp4, monkeypatch
+):
+    """D1f 之前 agents/stations/ 只有 05_ingest（D7a2）：轉完檔沒有報告，job 誠實地標 failed（no_report）。"""
+    monkeypatch.setenv("GC_RUNS_DIR", str(api_settings.runs_dir))  # 05_ingest 照它找上傳檔
     settings = dataclasses.replace(api_settings, runner="orchestrator")
     with LiveServer(create_app(settings)) as srv:
         job_id = post_job(srv.url, tiny_mp4).json()["job_id"]
         final = poll_job(srv.url, job_id)[-1]
         events = httpx.get(f"{srv.url}/api/jobs/{job_id}/events").json()
     assert final["state"] == "failed" and final["error"]["code"] == "no_report"
-    assert [e["step_id"] for e in events] == ["upload", "done"]
+    assert [e["step_id"] for e in events if e["phase"] != "progress"] == [
+        "upload", "ingest", "ingest", "done"
+    ]  # fmt: skip
+    assert [s["state"] for s in final["stages"]] == ["done", "done"]
 
 
 def test_late_event_after_finish_is_dropped(tmp_path, capsys):
