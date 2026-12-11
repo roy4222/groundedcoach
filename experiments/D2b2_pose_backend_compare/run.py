@@ -177,8 +177,10 @@ def _commit() -> str:
             ["git", "rev-parse", "--short", "HEAD"],
             capture_output=True, text=True, check=True, cwd=REPO_ROOT,
         ).stdout.strip()  # fmt: skip
+        # raw/ 是這支腳本自己的輸出（完整重跑會先清掉），不算 dirty
+        raw_rel = RAW.relative_to(REPO_ROOT).as_posix()
         dirty = subprocess.run(
-            ["git", "status", "--porcelain", "--untracked-files=no"],
+            ["git", "status", "--porcelain", "--untracked-files=no", "--", ".", f":!{raw_rel}"],
             capture_output=True, text=True, check=True, cwd=REPO_ROOT,
         ).stdout.strip()  # fmt: skip
     except (OSError, subprocess.CalledProcessError):

@@ -178,6 +178,55 @@ def test_fake_pose_synth_loaded_by_path():
     assert fake_pose.SYNTH_PATH.is_file()
 
 
+def _real_video_skip_reason(s: Settings) -> str | None:
+    """真影片冒煙要不要 skip：回原因，不用 skip 回 None。
+
+    照實際要載入的 onnx 檢查（conftest 的 pose_onnx 只看 GC_POSE_MODEL，沒設＝Lightning）。
+    """
+    ps = load_pose_settings(s)
+    if ps.backend != "movenet":  # fake 後端看不到真影片，跑了只會 0 下
+        return f"真影片冒煙要 movenet 後端，現在是 {ps.backend}"
+    onnx = dataclasses.replace(s, pose_model=ps.movenet_variant).resolved_pose_onnx  # 同 movenet.py
+    if not onnx.is_file():
+        return f"pose onnx not found: {onnx}（設 GC_DATA_DIR／GC_MODEL_DIR 指到資料）"
+    return None
+
+
+@pytest.mark.parametrize(
+    ("env", "has_115t", "want"),
+    [
+        ({"GC_POSE_MODEL": "fake"}, True, "要 movenet 後端，現在是 fake"),
+        ({"GC_POSE_BACKEND": "fake"}, True, "要 movenet 後端，現在是 fake"),
+        ({}, True, "要 movenet 後端，現在是 mediapipe"),  # ROY-670：預設改成 mediapipe
+        ({"GC_POSE_BACKEND": "movenet"}, False, "115T/model_float32.onnx"),
+        ({"GC_POSE_MODEL": "lightning"}, True, "115L/model_float32.onnx"),
+        ({"GC_POSE_BACKEND": "movenet"}, True, None),
+    ],
+    ids=[
+        "legacy-fake",
+        "backend-fake",
+        "default-mediapipe",
+        "no-115t",
+        "lightning-missing",
+        "thunder-present",
+    ],
+)
+def test_real_video_smoke_skip_reason(monkeypatch, tmp_path, env, has_115t, want):
+    """選了 fake 後端時，真影片冒煙要 skip，不能拿 fake 跑真影片再 fail。"""
+    for k in ("GC_POSE_BACKEND", "GC_POSE_MODEL", "GC_MOVENET_VARIANT", "GC_POSE_ONNX"):
+        monkeypatch.delenv(k, raising=False)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    if has_115t:
+        (tmp_path / "115T").mkdir()
+        (tmp_path / "115T" / "model_float32.onnx").write_bytes(b"")
+    reason = _real_video_skip_reason(Settings(data_dir=tmp_path, model_dir=tmp_path))
+    if want is None:
+        assert reason is None
+    else:
+        assert reason is not None and want in reason
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize(
     ("rel", "exercise"),
@@ -189,10 +238,10 @@ def test_real_video_smoke(rel, exercise, video_path, settings, tmp_path, monkeyp
     # GC_POSE_MODEL 有設時照舊以它為準。MediaPipe 的真影片冒煙在 tests/vision/test_mediapipe_backend.py。
     monkeypatch.setenv("GC_POSE_BACKEND", "movenet")
     s = dataclasses.replace(settings, runs_dir=tmp_path / "runs")
+    reason = _real_video_skip_reason(s)
+    if reason:
+        pytest.skip(reason)
     variant = load_pose_settings(s).movenet_variant  # 預設 thunder；GC_POSE_MODEL=lightning ⇒ 115L
-    onnx = dataclasses.replace(s, pose_model=variant).resolved_pose_onnx  # 同 backends/movenet.py
-    if not onnx.is_file():  # 照實際要載入的版本檢查（conftest 的 pose_onnx 固定看 Lightning）
-        pytest.skip(f"pose onnx not found: {onnx}（設 GC_DATA_DIR／GC_MODEL_DIR 指到資料）")
     res = analyze_video(video_path(rel), exercise, settings=s)
     text = res.json_path.read_text()
     sess = json.loads(text)

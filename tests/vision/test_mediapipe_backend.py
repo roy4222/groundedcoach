@@ -456,3 +456,29 @@ def test_real_frame_left_right_match_movenet(clean_pose_env, video_path, tmp_pat
     # 正面拍：被拍的人的左肩在畫面右邊（x 比右肩大），兩個後端都一樣
     for name in ("mediapipe", "movenet"):
         assert r[name]["x"]["left_shoulder"] > r[name]["x"]["right_shoulder"], r
+
+
+@pytest.mark.slow
+def test_real_video_frame_by_frame_equals_analyze_video(clean_pose_env, video_path, tmp_path):
+    """預設後端 MediaPipe：逐幀餵 FrameProcessor（即時）和 analyze_video（上傳）逐下完全相同（ROY-684 的等價）。"""
+    from groundedcoach.analysis.frame_processor import FrameProcessor
+    from groundedcoach.counting.rules import load_exercise
+    from groundedcoach.pipeline import analyze_video
+    from groundedcoach.vision.video import iter_frames, probe
+
+    s = _real_settings(tmp_path)
+    video = video_path(KIMMERLE)
+    batch = analyze_video(video, "bicep_curl", settings=s, rep_gates=[])
+    assert batch.session["model"]["pose"] == "mediapipe_full"
+
+    backend = make_backend(settings=load_pose_settings(s), fps=probe(video).fps)
+    rules = load_exercise("bicep_curl", s.exercises_dir)
+    proc = FrameProcessor("bicep_curl", rules, backend, "hysteresis", (), ())
+    try:
+        for idx, t, rgb in iter_frames(video):
+            proc.push(rgb, idx, t)
+    finally:
+        backend.close()
+    res = proc.finish(batch.session["source"], batch.session["summary"]["duration_sec"])
+    assert res.session["summary"]["reps_counted"] >= 1
+    assert [r.to_dict() for r in res.rows] == [r.to_dict() for r in batch.rows]
