@@ -32,6 +32,14 @@ test("Session：期中 10 鍵在最前面、順序不變，新鍵接在後面", 
   assert.ok(keys.length > 10);
 });
 
+// schema/session.py:19 SESSION_PERF_FIELDS ＋ D2a2（ROY-684）的兩欄
+test("perf：期中 3 欄在前，後面接 pose_ms_total、count_ms_total", () => {
+  assert.deepEqual(Object.keys(Session.shape.perf.shape), [
+    "e2e_fps", "pose_ms_p50", "pose_ms_p95", "pose_ms_total", "count_ms_total",
+  ]);
+  assert.deepEqual(Object.keys(load("session/bicep_curl.json").perf).slice(3), ["pose_ms_total", "count_ms_total"]);
+});
+
 test("RepRow：期中 18 欄在最前面、順序不變，metrics、rule_checks 接在後面", () => {
   assert.deepEqual(Object.keys(RepRow.shape), [...MIDTERM_REP_ROW, "metrics", "rule_checks"]);
 });

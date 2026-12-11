@@ -198,7 +198,7 @@
     }
   ],
   "unobservable": ["wrist_flexion", "grip_type", "scapular_elevation_detail", "load_kg"],
-  "perf": {"e2e_fps": 27.4, "pose_ms_p50": 11.8, "pose_ms_p95": 16.3},
+  "perf": {"e2e_fps": 27.4, "pose_ms_p50": 11.8, "pose_ms_p95": 16.3, "pose_ms_total": 7560.4, "count_ms_total": 95.2},
   "schema_version": "1.0",
   "user_id": "demo-user",
   "created_at": "2026-12-11T09:30:00+08:00",

@@ -575,12 +575,36 @@
                   "type": "null"
                 }
               ]
+            },
+            "pose_ms_total": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "count_ms_total": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
             "e2e_fps",
             "pose_ms_p50",
-            "pose_ms_p95"
+            "pose_ms_p95",
+            "pose_ms_total",
+            "count_ms_total"
           ],
           "additionalProperties": false
         },
