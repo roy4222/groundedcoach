@@ -10,9 +10,7 @@ import { expect, type Page } from '@playwright/test'
 /**
  * 分析畫面 e2e 的共用資料：讀合約範例檔（contracts/fixtures/），用 page.route 回給畫面。
  * 每支測試拿一份新的深拷貝，可以自己改（加指標、改單位、把角度改成 null），程式不用改。
- *
- * C1 的 session 範例（21 秒、7 下）和 series 範例（13.5 秒、6 下）時間對不上（已在 ROY-676 問 PM）：
- * 這裡把 session 每一下的起訖、關鍵幀時間、總長對到 series，第 7 下（沒計入）放在 series 第 6 下之後。
+ * session 和 series 範例是同一場（C1 已對齊每下起訖、關鍵幀時間、影片長度），直接用。
  */
 const FIXTURES = fileURLToPath(new URL('../../../contracts/fixtures/', import.meta.url))
 const read = (path: string) => JSON.parse(readFileSync(join(FIXTURES, path), 'utf8'))
@@ -27,19 +25,6 @@ export function makeData(): Data {
   const series = read('series/bicep_curl_6reps.json')
   const report = read('report/all_verified.json')
   const catalog = read('catalog/exercises.json')
-  const byRep = new Map(series.reps.map((r: any) => [r.rep, r]))
-  const last = series.reps[series.reps.length - 1]
-  for (const rep of session.reps) {
-    const s: any = byRep.get(rep.rep)
-    if (s) Object.assign(rep, { t_start: s.t_start, t_end: s.t_end })
-    else Object.assign(rep, { t_start: last.t_end + 0.15, t_end: series.duration_sec - 0.1 })
-  }
-  for (const kf of session.keyframes) {
-    const s: any = byRep.get(kf.rep)
-    if (s?.key_times[kf.role] != null) kf.t_sec = s.key_times[kf.role]
-  }
-  session.summary.duration_sec = series.duration_sec
-  session.set_bounds = { ...session.set_bounds, t_start: series.reps[0].t_start, t_end: last.t_end }
   return { session, series, report, catalog }
 }
 

@@ -13,16 +13,17 @@ const clipStore = Object.values(
   import.meta.glob<{ getClipForSession?: (sessionId: string) => unknown }>('/src/lib/clipStore.ts'),
 )[0]
 
+const fromUrl = (videoUrl: string | null): VideoSource => {
+  if (!videoUrl) return { kind: 'none' }
+  return { kind: 'url', src: videoUrl.startsWith('/api/') ? `${currentSource().base()}${videoUrl}` : videoUrl }
+}
+
 /** 影片來源依序：瀏覽器裡剛上傳的那份 → session 的 media.video_url → 都沒有（播骨架動畫）。影片不上傳第二次。 */
 function useVideoSource(sessionId: string, videoUrl: string | null): [VideoSource | null, () => void] {
   const [source, setSource] = useState<VideoSource | null>(null)
   useEffect(() => {
     let alive = true
     let objectUrl: string | null = null
-    const fromUrl = (): VideoSource => {
-      if (!videoUrl) return { kind: 'none' }
-      return { kind: 'url', src: videoUrl.startsWith('/api/') ? `${currentBase()}${videoUrl}` : videoUrl }
-    }
     void (async () => {
       let clip: unknown = null
       try {
@@ -35,17 +36,21 @@ function useVideoSource(sessionId: string, videoUrl: string | null): [VideoSourc
         objectUrl = URL.createObjectURL(clip)
         setSource({ kind: 'clip', src: objectUrl })
       } else if (typeof clip === 'string' && clip) setSource({ kind: 'clip', src: clip })
-      else setSource(fromUrl())
+      else setSource(fromUrl(videoUrl))
     })()
     return () => {
       alive = false
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
   }, [sessionId, videoUrl])
-  return [source, () => setSource({ kind: 'none', failed: true })]
+  // 播不出來就退到下一順位：瀏覽器裡的那份 → video_url → 骨架動畫
+  const onError = () =>
+    setSource((prev) => {
+      const next = prev?.kind === 'clip' ? fromUrl(videoUrl) : { kind: 'none' as const }
+      return next.kind === 'none' ? { kind: 'none', failed: true } : next
+    })
+  return [source, onError]
 }
-
-const currentBase = () => currentSource().base()
 
 function Panels({ data, sessionId }: { data: AnalysisData; sessionId: string }) {
   const t = useStrings(strings)

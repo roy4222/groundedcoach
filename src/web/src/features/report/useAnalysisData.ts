@@ -4,7 +4,7 @@ import type { Catalog } from '@contracts/catalog'
 import type { Report as ReportSchema } from '@contracts/report'
 import type { Series as SeriesSchema } from '@contracts/series'
 import { Session as SessionSchema } from '@contracts/session'
-import { api } from '@/lib/api/client'
+import { api, TIMEOUT_MS } from '@/lib/api/client'
 import { ApiError, ContractError } from '@/lib/api/errors'
 import { currentSource } from '@/lib/api/source'
 import { isKnownUnit } from './format'
@@ -67,7 +67,9 @@ async function loadSession(sessionId: string): Promise<{ session: Session; warni
     const source = currentSource()
     const res = await (source.fetch ?? fetch)(`${source.base()}/api/sessions/${encodeURIComponent(sessionId)}`, {
       headers: { Accept: 'application/json', ...source.headers() },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
     })
+    if (!res.ok) throw err
     const { session, warnings } = dropUnknownUnits(await res.json())
     const parsed = SessionSchema.safeParse(session)
     if (!warnings.length || !parsed.success) throw err

@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { DASH, formatValue } from './format'
-import { containRect, frameAt, nearestFrame, phaseAt, repAt } from './frames'
+import { containRect, frameAt, jointVisible, nearestFrame, phaseAt, repAt } from './frames'
 import { collectLayers, layers, type LayerDef } from './layers'
 import { collectPanels, panels, type PanelDef } from './panels'
 import { countingAngle, linePath } from './panels/angle_chart'
+import { createPlayhead } from './playhead'
 import { dropUnknownUnits, type Series } from './useAnalysisData'
 
 const kp = (y: number, x: number, s = 0.9) => Array.from({ length: 17 }, () => [y, x, s] as [number, number, number])
@@ -126,5 +127,45 @@ describe('外掛點：只加檔就多一塊', () => {
     expect(layers.map((l) => [l.id, l.defaultOn])).toEqual([['skeleton', true], ['markers', true]])
     const bad = { id: 'x' } as unknown as LayerDef
     expect(() => collectLayers({ './x.ts': bad })).toThrow(/預設匯出/)
+  })
+})
+
+describe('自查修正', () => {
+  it('整組都是 null 的角度不會被當成計次角度', () => {
+    const s = {
+      ...series,
+      angle_meta: [{ key: 'z', label: 'Z', unit: 'deg', marker: null, anchor: null, side: null }, ...series.angle_meta],
+      frames: series.frames.map((f) => ({ ...f, angles: { ...f.angles, z: null } })),
+    } as unknown as Series
+    expect(countingAngle(s)).toBe('a')
+  })
+  it('in_frame 是 false 的關節看不到；內插時兩幀都在才算在', () => {
+    const all = Array.from({ length: 17 }, () => true)
+    const out8 = all.map((_, i) => i !== 8)
+    const s = { ...series, frames: series.frames.map((f, i) => ({ ...f, in_frame: i === 1 ? out8 : all })) } as unknown as Series
+    expect(jointVisible(frameAt(s, 0)!, 8)).toBe(true)
+    expect(jointVisible(frameAt(s, 0.5)!, 8)).toBe(false)
+    expect(jointVisible(frameAt(s, 0.5)!, 7)).toBe(true)
+    expect(jointVisible(frameAt(s, 1)!, 8)).toBe(false)
+  })
+  it('影片拔掉後不會卡在播放中，長度回到序列的長度，按播放就會走', () => {
+    vi.stubGlobal('requestAnimationFrame', () => 1)
+    vi.stubGlobal('cancelAnimationFrame', () => {})
+    try {
+      const store = createPlayhead({ duration: 2, reps: [] })
+      const el = Object.assign(new EventTarget(), {
+        paused: false, ended: false, currentTime: 5, duration: 13.5, playbackRate: 1, readyState: 1,
+        requestVideoFrameCallback: () => 1, cancelVideoFrameCallback: () => {},
+      }) as unknown as HTMLVideoElement
+      store.attachVideo(el)
+      expect(store.getSnapshot()).toMatchObject({ playing: true, duration: 13.5, t: 5 })
+      store.attachVideo(null)
+      expect(store.getSnapshot()).toMatchObject({ playing: false, duration: 2, t: 2 })
+      store.play()
+      expect(store.getSnapshot()).toMatchObject({ playing: true, t: 0 })
+      store.dispose()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

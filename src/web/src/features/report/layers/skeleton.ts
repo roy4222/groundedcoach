@@ -1,4 +1,4 @@
-import { MIN_SCORE, toCanvas } from '../frames'
+import { jointVisible, toCanvas } from '../frames'
 import type { Drawn, LayerDef } from './index'
 
 /** MoveNet 17 點（COCO 順序）的連線。 */
@@ -9,8 +9,8 @@ const EDGES: [number, number][] = [
   [11, 13], [13, 15], [12, 14], [14, 16],
 ]
 
-const ok = (p: readonly number[] | undefined): p is [number, number, number] =>
-  !!p && p[2]! >= MIN_SCORE && p[0]! >= 0 && p[0]! <= 1 && p[1]! >= 0 && p[1]! <= 1
+/** 座標在 0–1 裡面（後端有時把畫面外的點夾在邊上，所以另外看 in_frame，見 jointVisible）。 */
+const inside = (p: readonly number[]) => p[0]! >= 0 && p[0]! <= 1 && p[1]! >= 0 && p[1]! <= 1
 
 /** 骨架：17 點連線；信心低或在畫面外的點不畫，連到它的線也不畫。 */
 export default {
@@ -19,7 +19,7 @@ export default {
   defaultOn: true,
   label: { en: 'Skeleton', zh: '骨架' },
   draw(ctx, frame, vp) {
-    const pts = frame.kp.map((p) => (ok(p) ? toCanvas(vp, p[0], p[1]) : null))
+    const pts = frame.kp.map((p, i) => (jointVisible(frame, i) && inside(p) ? toCanvas(vp, p[0], p[1]) : null))
     ctx.lineCap = 'round'
     for (const [width, color] of [[6, 'rgba(0,0,0,0.55)'], [3, '#5eead4']] as const) {
       ctx.lineWidth = width

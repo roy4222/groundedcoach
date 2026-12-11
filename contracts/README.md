@@ -90,10 +90,11 @@ API 的規則（非同步、上傳限制、錯誤代碼、守門、mock 情境�
 
 **Series**（`src/series.ts`，逐幀序列）＝`session_id`、`fps`、`sample_fps`、`duration_sec`、`keypoint_names`、`frames[]`、`angle_meta[]`、`reps[]`、`track`。
 
-- `keypoint_names`：剛好是期中 17 點、順序不變。`frames[].kp`：17 個 `[y, x, score]`，y／x 是畫面相對座標 0–1（期中 `unletterbox` 沒夾，後端寫入前要夾到 0–1）。所有時間都不能超過 `duration_sec`。
+- `keypoint_names`：剛好是期中 17 點、順序不變。`frames[].kp`：17 個 `[y, x, score]`，y／x 是畫面相對座標 0–1（期中 `unletterbox` 沒夾，後端寫入前要夾到 0–1）。所有時間都不能超過 `duration_sec`（容許半幀誤差；`duration_sec` 不小於最後一幀的 `t_sec`）。
 - 選填（可以不出現，是「不省略 key」的例外）：`frames[]` 的 `frame_idx`、`in_frame`、`counter_value`、`phase`，`reps[]` 的 `t_peak`。`angles` 裡的每個鍵都要在 `angle_meta` 有一筆。
-- `reps[].phases[]`：名稱只有 ascent、top、descent、bottom（照動作的意思；期中狀態機的 TOP／BOTTOM 是照角度大小取名，後端要依動作方向對應）。每段照時間順序、不重疊、名稱不重複；每段、`key_times`、`t_peak` 都要在這一下的起訖內。
-- `track`：座標是畫面相對座標 0–1，不放公尺。還沒做好時 `available: false`＋`unavailable_reason`，`points`、`rep_times` 是空陣列。
+- `reps[].phases[]`：名稱只有 ascent、top、descent、bottom（照動作的意思；期中狀態機的 TOP／BOTTOM 是照角度大小取名，後端要依動作方向對應）。每段照時間順序、不重疊、名稱不重複（`frames[].phase` 在兩段交界那一幀歸前一段）；`reps[]` 照 `t_start` 排、彼此不重疊；每段、`key_times`、`t_peak` 都要在這一下的起訖內。
+- `track`：座標是畫面相對座標 0–1，不放公尺。還沒做好時 `available: false`＋`unavailable_reason`，`points`、`rep_times` 是空陣列；`available: true` 時至少要有一個點。
+- 範例 `series/bicep_curl_6reps.json` 和 `session/bicep_curl.json` 是同一場（`demo-bicep-0001`）：每下起訖、關鍵幀時間、影片長度一致，測試會檢查。
 
 **JobStatus、ProgressEvent**（`src/job.ts`）
 

@@ -7,7 +7,7 @@ import { containRect, frameAt } from './frames'
 import { layers } from './layers'
 import { RATES, usePlayhead, type PlayheadStore } from './playhead'
 import strings from './strings'
-import type { AnalysisData } from './useAnalysisData'
+import type { AnalysisData, DataWarning } from './useAnalysisData'
 
 export type VideoSource = { kind: 'clip' | 'url'; src: string } | { kind: 'none'; failed?: boolean }
 
@@ -87,6 +87,7 @@ export function VideoStage({
     canvas.dataset.drawn = JSON.stringify(drawn)
   }, [p.t, enabled, vp, box, series])
 
+  const seriesError = data.warnings.find((w): w is Extract<DataWarning, { kind: 'series' }> => w.kind === 'series')
   const reps = session.reps
   const i = reps.findIndex((r) => r.rep === p.rep)
   const currentKeyframes = session.keyframes.filter((k) => k.rep === p.rep)
@@ -154,8 +155,13 @@ export function VideoStage({
           </ul>
         )}
         {!series && (
-          <p className="absolute inset-x-0 bottom-0 bg-black/60 px-(--gc-space-3) py-(--gc-space-1) text-(length:--gc-text-xs) text-white">
-            {t.noSeries}
+          <p
+            role="status"
+            data-testid="no-series"
+            className="absolute inset-x-0 bottom-0 bg-black/60 px-(--gc-space-3) py-(--gc-space-1) text-(length:--gc-text-xs) break-words text-white"
+          >
+            {seriesError ? t.seriesFailed : t.noSeries}
+            {seriesError && <span className="block opacity-80">{seriesError.message}</span>}
           </p>
         )}
       </div>
