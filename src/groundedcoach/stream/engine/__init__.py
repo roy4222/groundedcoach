@@ -371,12 +371,17 @@ class _LiveRun:
         )
 
     async def _maybe_recycle(self) -> None:
-        """下一組還沒開始、而且休息超過 GC_LIVE_SET_END_SEC：換一個新的，session 不會從休息算起。"""
+        """這一組一下都還沒算進去、又已經過了 GC_LIVE_SET_END_SEC：換一個新的 FrameProcessor。
+
+        兩個目的：session 不會從休息時間算起；FrameProcessor 的逐幀累計（ratios、confs、pose_ms）
+        不會在沒人做動作時一直長（ROY-684 審查建議 3）。有算進去的組會被計時結束，所以每一組都有上限。
+        「開始了沒」照舊：第一組換了還是算開始，沒人入鏡時按 end_set 照樣送 set_discarded。
+        """
         cur = self.cur
-        if cur.opened or cur.last_t < self.settings.set_end_sec or cur.state not in (TOP, PAUSED):
+        if cur.counted or cur.last_t < self.settings.set_end_sec or cur.state not in (TOP, PAUSED):
             return
         await self._discard_quietly(cur)
-        self.cur = self._new_set(opened=False)
+        self.cur = self._new_set(opened=cur.opened)
 
     async def _discard_quietly(self, cur: LiveSet) -> None:
         try:

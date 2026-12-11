@@ -26,6 +26,7 @@ class Frame:
     t_capture: float | None = None
     jpeg: bytes | None = None
     bgr: np.ndarray | None = None
+    k: int | None = None  # 測試用：送出時的序號（D7b1 的 Frame 沒有這欄）
 
     def as_bgr(self) -> np.ndarray:
         if self.bgr is None:
@@ -45,6 +46,7 @@ class FakeLiveContext:
         self.received = 0
         self.dropped = 0
         self.late: list[float] = []  # 送幀比排定晚了幾秒（run_live 填）
+        self.taken: list[Frame] = []  # 引擎實際拿走的幀（沒被蓋掉的那些）
         self._slot: Frame | None = None
         self._new = asyncio.Event()
         self._closed = False
@@ -73,6 +75,7 @@ class FakeLiveContext:
             self._new.clear()
             await self._new.wait()
         frame, self._slot = self._slot, None
+        self.taken.append(frame)
         return frame
 
     def emit(self, event: dict) -> None:
@@ -113,9 +116,9 @@ async def feed(
         if jpeg:
             ok, buf = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, 90])
             assert ok
-            ctx.push(Frame(t_recv=now, t_capture=due, jpeg=buf.tobytes()))
+            ctx.push(Frame(t_recv=now, t_capture=due, jpeg=buf.tobytes(), k=k))
         else:
-            ctx.push(Frame(t_recv=now, t_capture=due, bgr=bgr))
+            ctx.push(Frame(t_recv=now, t_capture=due, bgr=bgr, k=k))
     return late
 
 

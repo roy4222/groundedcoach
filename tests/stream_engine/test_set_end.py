@@ -264,3 +264,29 @@ def test_cancelled_engine_still_saves_the_set_in_progress(runs_dir):
     (path,) = saved_sessions(runs_dir)
     assert json.loads(path.read_text(encoding="utf-8"))["summary"]["reps_counted"] == 3
     assert ctx.of_type("set_end") == [] and reports.calls == []
+
+
+def test_long_idle_without_reps_is_recycled_so_a_set_stays_bounded(runs_dir, monkeypatch):
+    """ROY-684 審查建議 3：一直沒人做動作時，FrameProcessor 不會一直累積；end_set 照樣丟掉這一組。"""
+    frames_per_set: list[int] = []
+    real_discard = LiveSet.discard
+
+    def spy(self):
+        frames_per_set.append(self.n_frames)
+        real_discard(self)
+
+    monkeypatch.setattr(LiveSet, "discard", spy)
+    engine = make_engine(runs_dir, set_end_sec=0.5)
+    ctx = asyncio.run(
+        run_live(
+            engine,
+            [("frames", (empty_frames(15, 3.0), 15)), ("control", END_SET), ("wait", 0.4)],
+        )
+    )
+    assert len(frames_per_set) >= 4, frames_per_set  # 3 秒裡換了好幾次（最後一次是 end_set 丟掉）
+    assert max(frames_per_set) <= 15, frames_per_set  # 每一組最多約 0.5 秒的幀（15 fps）＋一點餘裕
+    discarded = ctx.of_type("set_discarded")
+    assert [(d["reason"], d["trigger"], d["set"]) for d in discarded] == [
+        (DISCARD_NO_REPS, "end_set", 1)
+    ]
+    assert saved_sessions(runs_dir) == []
