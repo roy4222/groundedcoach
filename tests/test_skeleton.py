@@ -20,7 +20,7 @@ def test_settings_defaults(tmp_path, monkeypatch):
     monkeypatch.delenv("GC_MODEL_DIR", raising=False)
     monkeypatch.delenv("GC_POSE_ONNX", raising=False)
     s = Settings()
-    assert s.resolved_pose_onnx == tmp_path / "models" / "models" / "115T" / "model_float32.onnx"
+    assert s.resolved_pose_onnx == tmp_path / "models" / "models" / "115L" / "model_float32.onnx"
     assert s.resolved_video_dir == tmp_path / "test_videos"
 
 
