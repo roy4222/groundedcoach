@@ -45,7 +45,7 @@ echo "exit=$?"
 ```
 
 - 沒給 `--remote` 時，proxy、direct 兩列印 `not measured` 加原因，結束碼照樣是 0。
-- 約 1–2 分鐘。印出的表和 RESULT.md 同一列的 p50 應該差不到 20%（這台同時有別的工作在跑時會飄，JSON 的 `env.load_avg_1_5_15` 有記開始時的負載）。
+- 約 1–2 分鐘（機器很忙時 2–3 分鐘）。這台同時有別的工作在跑時數字會飄：JSON 的 `env.load_avg_1_5_15`、`env.load_avg_end` 記開始與結束時的負載，核對方法見文末。
 
 | 結束碼 | 意思 |
 |---|---|
@@ -106,5 +106,10 @@ echo "exit=$?"
 
 1. checkout 這個分支，`uv sync`。
 2. 跑「本機兩組」那段，記下指令、結束碼、輸出全文。
-3. 核對：表裡 inproc、http 各 8 列、n 都是 30；p50 和 RESULT.md 同一列差不到 20%；proxy、direct 寫 not measured 或（量過跨機器後）有數字。
+3. 核對：
+   - 表裡 inproc、http 各 4 列、n 都是 30；proxy、direct 寫 not measured 或（量過跨機器後）有數字。
+   - 第一行會印開始與結束時的負載（`load_avg_start`、`load_avg_end`）。拿 RESULT.md「All four runs」裡負載最接近的那一次比 p50：
+     - `wait` 列與 Speed-up 不太受負載影響，應該差不到 20%。
+     - `cpu` 列的絕對時間跟負載走（同樣的圈數，負載 6 時每次 66 毫秒、負載 17–40 時 178–249 毫秒）。負載差很多時，`cpu` 列只比 Speed-up。
+   - 結果頁的數字可以直接從原始檔重印：`uv run python scripts/bench_mcp.py --summarize experiments/X7a_mcp_parallel/raw/<檔名>.json`。
 4. 離線測試：`uv run pytest tests/test_bench_mcp.py -q`（用本機另一個程序當「別台」，驗 proxy、direct 的程式路徑；那不是跨機器的數字）。

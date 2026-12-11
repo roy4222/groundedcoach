@@ -194,6 +194,20 @@ def test_internal_timeout_is_not_reported_as_deadline(monkeypatch, capsys):
     assert "FAIL TimeoutError: one call timed out" in err and "max-seconds" not in err
 
 
+def test_summarize_reprints_the_same_table(tmp_path, capsys):
+    out = tmp_path / "x7a.json"
+    assert bench_mcp.main(["--rounds", "2", "--targets", "inproc", *SMALL, "--out", str(out)]) == 0
+    measured = capsys.readouterr().out
+    assert bench_mcp.main(["--summarize", str(out)]) == 0
+    reprinted = capsys.readouterr().out
+
+    def table(text: str) -> list[str]:
+        return [line for line in text.splitlines() if line.startswith("| inproc")]
+
+    assert table(reprinted) == table(measured) and len(table(measured)) == 4
+    assert bench_mcp.main(["--summarize", str(tmp_path / "missing.json")]) == 2
+
+
 def test_bad_targets_is_usage_error(capsys):
     assert bench_mcp.main(["--targets", "inproc,nope"]) == 2
     assert "--targets" in capsys.readouterr().err

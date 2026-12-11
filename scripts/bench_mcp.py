@@ -91,6 +91,7 @@ class Options:
     remote_machine: str | None = None
     network: str | None = None
     max_seconds: float = 1800.0
+    summarize: Path | None = None  # --summarize：只重印原始 JSON 的表
     # 測試用：換掉站與子 server 的資料夾（None＝產品預設）
     stations_dir: Path | None = None
     pipeline_servers_dir: Path | None = None
@@ -704,6 +705,12 @@ def parse_args(argv: list[str] | None) -> tuple[Options, Path | None]:
     ap.add_argument("--network", help="網路路徑，例 'tailnet direct via tailscale serve (TLS)'")
     ap.add_argument("--max-seconds", type=float, default=1800.0, help="整次量測的上限（秒）")
     ap.add_argument("--out", type=Path, help="結果 JSON 寫到這裡")
+    ap.add_argument(
+        "--summarize",
+        type=Path,
+        metavar="RAW_JSON",
+        help="不量測：用現在的程式重印一份原始 JSON 的表（核對結果頁用）",
+    )
     a = ap.parse_args(argv)
     if a.rounds < 1 or a.calls < 2 or a.pipeline_jobs < 0:
         raise UsageError("--rounds 要 ≥ 1、--calls 要 ≥ 2、--pipeline-jobs 要 ≥ 0")
@@ -725,7 +732,43 @@ def parse_args(argv: list[str] | None) -> tuple[Options, Path | None]:
         network=a.network,
         max_seconds=a.max_seconds,
     )
+    opts.summarize = a.summarize
     return opts, a.out
+
+
+def resummarize(path: Path) -> dict:
+    """從原始 JSON 的每批數字重算表一、表二（不量測）。"""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    params = data["params"]
+    opts = Options(
+        rounds=params["rounds"],
+        targets=tuple(params["targets"]),
+        calls=params["calls_per_batch"],
+        wait_ms=params["wait_ms"],
+        cpu_iters=params["cpu_iters"],
+    )
+    skipped = {r["target"]: r["not_measured"] for r in data["table1"] if "not_measured" in r}
+    table2 = dict(data["table2"])
+    if data["raw"]["table2_jobs"]:
+        table2["rows"] = summarize_table2(data["raw"]["table2_jobs"])
+    return {
+        **data,
+        "opts": opts,
+        "table1": summarize_table1(data["raw"]["table1_samples"], opts, skipped),
+        "table2": table2,
+    }
+
+
+def print_result(result: dict, opts: Options) -> None:
+    env = result["env"]
+    print(
+        f"x7a: {env['date']} commit={env['commit']} machine={env['machine']} "
+        f"fastmcp={env['fastmcp']} mcp={env['mcp']} python={env['python']} "
+        f"load_avg_start={env.get('load_avg_1_5_15')} load_avg_end={env.get('load_avg_end')}"
+    )
+    print(format_table1(result["table1"], opts))
+    print()
+    print(format_table2(result["table2"]))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -734,6 +777,14 @@ def main(argv: list[str] | None = None) -> int:
     except UsageError as e:
         print(f"bench_mcp: {e}", file=sys.stderr)
         return 2
+    if opts.summarize is not None:
+        try:
+            result = resummarize(opts.summarize)
+        except (OSError, ValueError, KeyError) as e:
+            print(f"bench_mcp: 讀不了 {opts.summarize}：{type(e).__name__}: {e}", file=sys.stderr)
+            return 2
+        print_result(result, result["opts"])
+        return 0
     sigs = [x for x in (signal.SIGTERM, getattr(signal, "SIGHUP", None)) if x is not None]
     previous = {sig: signal.signal(sig, _interrupt) for sig in sigs}
     try:
@@ -758,14 +809,7 @@ def main(argv: list[str] | None = None) -> int:
     if out is not None:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    env = result["env"]
-    print(
-        f"x7a: {env['date']} commit={env['commit']} machine={env['machine']} "
-        f"fastmcp={env['fastmcp']} mcp={env['mcp']} python={env['python']}"
-    )
-    print(format_table1(result["table1"], opts))
-    print()
-    print(format_table2(result["table2"]))
+    print_result(result, opts)
     failed = [j for j in result["raw"]["table2_jobs"] if j["state"] != "done"]
     if failed:
         print(f"bench_mcp: {len(failed)} pipeline job(s) did not finish as done", file=sys.stderr)
