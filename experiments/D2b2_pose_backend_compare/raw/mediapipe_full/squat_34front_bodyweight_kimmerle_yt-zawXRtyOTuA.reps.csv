@@ -1,0 +1,11 @@
+rep,exercise,side,t_start,t_end,counted,reject_reason,min_elbow,max_elbow,shoulder_rise,trunk_swing_deg,body_line_deg,min_knee,keypoint_conf,view,view_confidence,visible_joints,flags
+1,squat,right,1.126,2.961,True,,,,,40.565,127.707,58.278,0.983,front,0.409,right_shoulder;right_hip;right_knee;right_ankle,
+2,squat,right,4.254,6.048,True,,,,,38.979,128.88,63.875,0.983,front,0.469,right_shoulder;right_hip;right_knee;right_ankle,
+3,squat,right,7.507,9.218,True,,,,,39.361,128.815,62.36,0.983,front,0.507,right_shoulder;right_hip;right_knee;right_ankle,
+4,squat,right,10.719,12.429,True,,,,,41.964,127.343,68.095,0.981,front,0.498,right_shoulder;right_hip;right_knee;right_ankle,
+5,squat,right,13.931,15.557,True,,,,,37.109,131.306,65.692,0.981,front,0.537,right_shoulder;right_hip;right_knee;right_ankle,
+6,squat,right,17.017,18.56,True,,,,,39.037,132.507,69.958,0.982,front,0.82,right_shoulder;right_hip;right_knee;right_ankle,
+7,squat,right,20.103,21.688,True,,,,,40.634,130.866,73.474,0.981,front,0.837,right_shoulder;right_hip;right_knee;right_ankle,knee_valgus
+8,squat,right,23.19,24.65,True,,,,,43.112,127.612,66.657,0.981,front,0.503,right_shoulder;right_hip;right_knee;right_ankle,
+9,squat,right,26.151,27.694,True,,,,,41.741,129.986,69.371,0.981,front,0.646,right_shoulder;right_hip;right_knee;right_ankle,knee_valgus
+10,squat,right,29.029,30.656,True,,,,,42.934,130.199,76.788,0.981,front,0.742,right_shoulder;right_hip;right_knee;right_ankle,knee_valgus

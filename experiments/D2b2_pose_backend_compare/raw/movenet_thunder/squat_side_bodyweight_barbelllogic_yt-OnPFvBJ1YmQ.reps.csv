@@ -1,0 +1,15 @@
+rep,exercise,side,t_start,t_end,counted,reject_reason,min_elbow,max_elbow,shoulder_rise,trunk_swing_deg,body_line_deg,min_knee,keypoint_conf,view,view_confidence,visible_joints,flags
+1,squat,left,15.432,16.433,True,,,,,20.114,131.23,94.566,0.887,34,0.253,left_shoulder;left_hip;left_knee;left_ankle,
+2,squat,left,16.558,18.143,True,,,,,20.462,118.997,67.29,0.862,front,0.685,left_shoulder;left_hip;left_knee;left_ankle,
+3,squat,left,19.728,21.271,True,,,,,25.939,121.205,68.488,0.877,front,0.161,left_shoulder;left_hip;left_knee;left_ankle,
+4,squat,left,21.271,21.73,False,too_fast,,,,11.639,122.068,69.866,0.844,front,0.206,left_shoulder;left_hip;left_knee;left_ankle,too_fast
+5,squat,left,23.482,24.233,True,,,,,11.309,136.902,102.499,0.895,34,0.024,left_shoulder;left_hip;left_knee;left_ankle,depth_shallow
+6,squat,left,24.399,24.983,True,,,,,9.134,120.072,73.127,0.854,front,0.792,left_shoulder;left_hip;left_knee;left_ankle,
+7,squat,left,25.108,34.159,False,too_slow,,,,38.122,100.586,60.721,0.823,side,1.0,left_shoulder;left_hip;left_knee;left_ankle,too_slow
+8,squat,right,35.577,38.121,True,,,,,41.569,107.925,57.342,0.817,side,1.0,right_shoulder;right_hip;right_knee;right_ankle,
+9,squat,right,40.165,42.292,True,,,,,37.644,107.376,55.773,0.761,side,1.0,right_shoulder;right_hip;right_knee;right_ankle,
+10,squat,left,43.543,44.211,True,,,,,18.724,125.918,84.83,0.81,front,0.025,left_shoulder;left_hip;left_knee;left_ankle,
+11,squat,right,44.753,45.087,False,partial_range,,,,5.646,156.082,178.186,0.814,front,0.909,right_shoulder;right_hip;right_knee;right_ankle,partial_range
+12,squat,left,47.297,48.173,True,,,,,26.942,115.768,71.28,0.823,front,1.0,left_shoulder;left_hip;left_knee;left_ankle,
+13,squat,left,48.257,49.049,True,,,,,32.172,116.796,73.657,0.841,front,1.0,left_shoulder;left_hip;left_knee;left_ankle,
+14,squat,left,51.051,52.177,True,,,,,17.903,121.352,73.285,0.823,front,1.0,left_shoulder;left_hip;left_knee;left_ankle,
