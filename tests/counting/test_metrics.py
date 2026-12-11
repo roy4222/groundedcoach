@@ -229,6 +229,36 @@ def test_rom_does_not_depend_on_lowering_speed(curl_rules):
     assert max(roms.values()) - min(roms.values()) <= 0.01
 
 
+def _together(right_bottom: float, right_lag: int = 0, reps: int = 2):
+    """兩手一起做：左手彎到 40°、右手彎到 right_bottom，各 1 秒舉、1 秒放；右手可以晚幾幀。"""
+    left, right = [], []
+    for _ in range(reps):
+        left += _rep(_ease(170, 40, FPS), _ease(40, 170, FPS)) + [170.0] * 10
+        right += _rep(_ease(170, right_bottom, FPS), _ease(right_bottom, 170, FPS)) + [170.0] * 10
+    right = ([170.0] * right_lag + right)[: len(left)]
+    lead = [(170.0, 170.0)] * FPS
+    return lead + list(zip(left, right, strict=True)) + lead
+
+
+@pytest.mark.parametrize(
+    ("right_bottom", "lag", "want"),
+    [(60.0, 0, 20.0), (80.0, 0, 40.0), (40.0, 3, 0.0)],
+)
+def test_lr_diff_together_through_rep_counter(curl_rules, right_bottom, lag, want):
+    """審查 r2 必修：兩手一起做時，同一個視窗裡兩手都比，而且要用同一個基準。
+
+    - 右手只彎到 80°（沒過 enter 70°）也算有做：判斷看另一手有沒有離開休息區（exit 門檻）。
+    - 右手晚幾幀不能量出左右差：兩手各自從視窗第一幀的角度量起，上端就不一樣。"""
+    rows = _counted_rows(_together(right_bottom, lag), curl_rules, "front")
+    _observe(rows, curl_rules)
+    got = [(r.side, r.metrics["lr_diff_deg"], r.metric_reasons.get("lr_diff_deg")) for r in rows]
+    print(f"r2 must-fix: together right {right_bottom}° lag {lag} -> {got}")
+    assert len(rows) == 2
+    for r in rows:
+        assert r.metrics["lr_diff_deg"] is not None, r.metric_reasons
+        assert abs(r.metrics["lr_diff_deg"] - want) <= 2, r.rep
+
+
 def _alternating(left_bottom: float, right_bottom: float, pairs: int = 2):
     """交替式彎舉：左手做一下時右手垂著（170°），再換右手。每側每秒 100 度等速。"""
     frames = [(170.0, 170.0)] * FPS

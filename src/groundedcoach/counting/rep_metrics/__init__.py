@@ -113,9 +113,8 @@ def _import(path: Path, package: str, package_dir: Path):
         if spec is None or spec.loader is None:
             raise ImportError("no loader")
         mod = importlib.util.module_from_spec(spec)
-        sys.modules[mod_name] = (
-            mod  # dataclass 等要從 sys.modules 找得到自己的模組（同 exercises._exec）
-        )
+        # dataclass 等要從 sys.modules 找得到自己的模組（同 exercises._exec）
+        sys.modules[mod_name] = mod
         try:
             spec.loader.exec_module(mod)
         except BaseException:
@@ -351,12 +350,3 @@ def turn_range(pts: list[tuple[float, float]], rules, plugin) -> float | None:
         return None
     vals = [v for seg in phases for _, v in seg]
     return max(vals) - min(vals)
-
-
-def passes_enter(pts: list[tuple[float, float]], rules) -> bool:
-    """這一側在視窗裡有沒有做到一下的深度：角度越過 enter 門檻（down_then_up 低於、up_then_down 高於）。"""
-    enter = float(rules.counter["enter_threshold"])
-    vals = [v for _, v in pts]
-    if rules.counter.get("direction", "down_then_up") == "up_then_down":
-        return max(vals) > enter
-    return min(vals) < enter

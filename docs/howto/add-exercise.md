@@ -109,7 +109,9 @@ difference, use `Metric(..., compute=..., other_side_of="<per-rep metric
 name>")`: `compute` compares both sides inside the rep window and returns
 `(None, "too_few_reps")` when the other side did not do the rep in that window
 (alternating reps). The set observer then compares this rep with the latest
-counted front-view rep of the other side.
+counted front-view rep of the other side. Its `UNIT` must be the same as the
+unit of the metric it names; otherwise the analysis stops at start-up with an
+error.
 
 What happens on bad input:
 
@@ -141,6 +143,11 @@ than the full movement. Example, the fake pose used by the tests (curl from 40
 to 170 degrees, 1 second down and 1 second up): `rom_deg` is 112.9 (from 153.3
 down to 40.4), not 130, and each tempo phase is 0.77 seconds, not 1. Both
 phases lose the same part, so their ratio is still right.
+
+The start of the window is the last frame above the threshold, so its angle is
+somewhere between the threshold and one frame of motion past it. `rom_deg` can
+therefore move by a few degrees with frame timing and lifting speed (about 3
+degrees either way on synthetic reps).
 
 Use these three numbers to compare reps within a set (`rom_pct_of_first`,
 `lr_diff_deg`, `velocity_loss_pct`), not as the full range or full duration.
