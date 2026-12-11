@@ -22,6 +22,7 @@ from groundedcoach.api.jobs import (
 )
 from groundedcoach.api.run_log import EventRejected, RunLog
 from tests.agents.conftest import ServerProbe, make_server, station_source
+from tests.api import fake_report_store
 from tests.api.conftest import (
     LiveServer,
     contract_errors,
@@ -355,7 +356,12 @@ def test_late_event_after_finish_is_dropped(tmp_path, capsys):
     store.finish("job_z", "failed", error={"code": "pose_failed", "message": "x"})
     assert store.on_event("job_z", make_event("job_z", "late", "Late", "start", "running")) is None
     assert "late event dropped" in capsys.readouterr().err
-    assert [e["step_id"] for e in store.events("job_z")] == ["pose", "done"]
+    # 收尾替還在跑的 pose 補一則 end（failed），再寫 done
+    assert [(e["step_id"], e["phase"], e["state"]) for e in store.events("job_z")] == [
+        ("pose", "start", "running"),
+        ("pose", "end", "failed"),
+        ("done", "end", "failed"),
+    ]
     assert [s["state"] for s in store.get("job_z")["stages"]] == ["failed"]
 
 
@@ -410,11 +416,6 @@ def test_required_failure_passes_zod_contract(api_settings, tiny_mp4, stations, 
 
 
 @needs_zod
-@pytest.mark.xfail(
-    strict=True,
-    reason="C1c（ROY-650）的合約變更合併前，合約還規定 done 時每站都要是 done 或 skipped；"
-    "PM 12/11 已決定放寬成 done 時不能有 running／pending。合併後這條會 XPASS，拿掉 xfail",
-)
 def test_optional_failure_done_job_passes_zod_contract(api_settings, tiny_mp4, stations, tmp_path):
     report = json.loads(
         (api_settings.contracts_dir / "fixtures/report/all_verified.json").read_text("utf-8")
@@ -431,5 +432,119 @@ def test_optional_failure_done_job_passes_zod_contract(api_settings, tiny_mp4, s
     assert final["state"] == "done"
     assert {s["id"]: s["state"] for s in final["stages"]}["persist"] == "failed"
     assert not {s["state"] for s in final["stages"]} & {"running", "pending"}
-    # 合約正本（Zod）還沒跟上 → 這裡現在會紅，所以整條標 xfail
+    # 合約（contracts/api.md §1）：done 時失敗的非必要站記 failed，Zod 要過
     assert zod_errors("job_status", final, tmp_path / "zod") == []
+
+
+# ---- 收尾防呆：done 時沒收到 end 的站、done 沒報告、run log 半行、mcp_call 的 stub ----
+
+
+def _store_with_job(runs_dir, job_id: str = "job_w") -> JobStore:
+    store = JobStore(runs_dir)
+    sid = "s_" + job_id.removeprefix("job_")
+    store.create(JobRequest(job_id, sid, "demo", "bicep_curl", "en", f"uploads/{job_id}/source",
+                            now_iso()))  # fmt: skip
+    return store
+
+
+@needs_zod
+def test_done_closes_stage_without_end_and_trace_matches(api_settings, tmp_path):
+    report = json.loads(
+        (api_settings.contracts_dir / "fixtures/report/all_verified.json").read_text("utf-8")
+    )
+    store = _store_with_job(tmp_path / "runs")
+    store.on_event("job_w", make_event("job_w", "upload", "Upload", "end", "done", ms=1))
+    store.on_event("job_w", make_event("job_w", "coach", "Coach", "start", "running"))  # end 沒到
+    final = store.finish("job_w", "done", report=report)
+    assert final["state"] == "done" and final["session_id"] == "s_w"
+    coach = next(s for s in final["stages"] if s["id"] == "coach")
+    assert coach["state"] == "failed" and coach["error"]["code"] == "internal"
+    assert coach["ms"] is not None
+    assert zod_errors("job_status", final, tmp_path / "zod") == []
+    assert store.report("s_w")["trace"]["stages"] == final["stages"]  # trace 和步驟清單一致
+
+
+def test_done_without_report_becomes_failed_no_report(tmp_path):
+    store = _store_with_job(tmp_path)
+    final = store.finish("job_w", "done")
+    assert final["state"] == "failed" and final["session_id"] is None
+    assert final["error"]["code"] == "no_report"
+    assert contract_errors("job_status", final) == []
+    assert "job_w" not in store._seq  # 收尾後不留 seq 快取
+
+
+def test_truncated_run_log_line_is_skipped_and_restart_still_works(tmp_path, capsys):
+    store = _store_with_job(tmp_path)
+    store.on_event("job_w", make_event("job_w", "upload", "Upload", "end", "done", ms=1))
+    store.on_event("job_w", make_event("job_w", "pose", "Pose", "start", "running"))
+    with open(store.run_log.path("job_w"), "ab") as f:
+        f.write('{"seq":3,"step_name":"姿'.encode()[:-1])  # 寫到一半當機：連中文字都切一半
+
+    fresh = JobStore(tmp_path)  # 重啟
+    assert fresh.recover_interrupted() == ["job_w"]
+    events = fresh.events("job_w")
+    assert [e["seq"] for e in events] == [1, 2, 3, 4]  # 半行不佔 seq
+    assert [(e["step_id"], e["phase"]) for e in events[2:]] == [("pose", "end"), ("done", "end")]
+    assert all(e["error"]["code"] == "interrupted" for e in events[2:])
+    assert "unreadable line skipped" in capsys.readouterr().err
+    assert fresh.get("job_w")["state"] == "failed"
+
+
+def test_mcp_call_event_stub_goes_to_tool_calls(tmp_path):
+    store = _store_with_job(tmp_path)
+    for stub in (True, None):
+        ev = make_event("job_w", "pose", "Pose", "mcp_call", "done", ms=3, kind="tool",
+                        name="vision_pose", ok=True)  # fmt: skip
+        if stub is not None:
+            ev["stub"] = stub  # D1d 從 MCP 回應 meta 帶進來（PM 12/11）
+        store.on_event("job_w", ev)
+    calls = store.get("job_w")["stages"][0]["tool_calls"]
+    assert [c["stub"] for c in calls] == [True, False]
+
+
+@needs_zod
+def test_end_event_with_image_is_dropped_but_done_job_passes_zod(
+    api_settings, tiny_mp4, stations, tmp_path
+):
+    """某站的 end 帶 data:image 被拒寫：job 照樣 done，但那站不能停在 running（合約 C1c）。"""
+    report = json.loads(
+        (api_settings.contracts_dir / "fixtures/report/all_verified.json").read_text("utf-8")
+    )
+    stations("10_profile.py", 'await ctx.mcp.call_tool("slow_read", {"tag": "p"})')
+    stations("65_report.py", f"import json\nctx.report.update(json.loads({json.dumps(report)!r}))")
+    stations("70_persist.py", 'raise StationError("persist_down", "data:image/png;base64,AAAA")',
+             required=False)  # fmt: skip
+    runner = OrchestratorRunner(stations_dir=stations.dir, open_mcp=_open_mcp(ServerProbe()))
+    with LiveServer(create_app(api_settings, runner=runner)) as srv:
+        job_id = post_job(srv.url, tiny_mp4).json()["job_id"]
+        final = poll_job(srv.url, job_id)[-1]
+        events = httpx.get(f"{srv.url}/api/jobs/{job_id}/events").json()
+    assert final["state"] == "done"
+    persist = next(s for s in final["stages"] if s["id"] == "persist")
+    assert persist["state"] == "failed" and persist["error"]["code"] == "internal"
+    assert zod_errors("job_status", final, tmp_path / "zod") == []
+    # 事件流：被拒的那則換成收尾補的 end（failed），每站 start、end 各一則
+    persist_phases = [e["phase"] for e in events if e["step_id"] == "persist"]
+    assert persist_phases == ["start", "end"]
+    assert zod_errors("ProgressEventList", events, tmp_path / "zod") == []
+    log = (api_settings.runs_dir / "jobs" / f"{job_id}.events.jsonl").read_text("utf-8")
+    assert "data:image" not in log
+
+
+def test_saved_report_user_id_is_the_uploader(api_settings, tiny_mp4, stations, tmp_path):
+    """站回的報告帶別人的 user_id（例：合約範例的 demo-user）：存下來的要換成上傳的人。"""
+    report = json.loads(
+        (api_settings.contracts_dir / "fixtures/report/all_verified.json").read_text("utf-8")
+    )
+    assert report["user_id"] != "demo"  # 前提：範例報告不是這個使用者的
+    stations("10_profile.py", 'await ctx.mcp.call_tool("slow_read", {"tag": "p"})')
+    stations("65_report.py", f"import json\nctx.report.update(json.loads({json.dumps(report)!r}))")
+    runner = OrchestratorRunner(stations_dir=stations.dir, open_mcp=_open_mcp(ServerProbe()))
+    with LiveServer(create_app(api_settings, runner=runner)) as srv:
+        job_id = post_job(srv.url, tiny_mp4).json()["job_id"]  # user_id=demo
+        final = poll_job(srv.url, job_id)[-1]
+        rep = httpx.get(f"{srv.url}/api/sessions/{final['session_id']}/report")
+    assert final["state"] == "done", final["error"]
+    assert rep.status_code == 200 and rep.json()["user_id"] == "demo"
+    if fake_report_store.is_active():  # 替身看得到存檔呼叫：參數和內容都是上傳的人
+        assert fake_report_store.calls == [("demo", final["session_id"])]

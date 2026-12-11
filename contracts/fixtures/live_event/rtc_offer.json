@@ -1,0 +1,6 @@
+{
+  "live_id": "9f2c4e6a8b0d1f3e5a7c9e1b3d5f7a90",
+  "type": "offer",
+  "sdp": "v=0\r\no=- 4611731400430051336 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0 1\r\na=msid-semantic: WMS\r\nm=video 9 UDP/TLS/RTP/SAVPF 96 97\r\nc=IN IP4 0.0.0.0\r\na=ice-ufrag:exmp\r\na=ice-pwd:exampleicepwdexampleicepw\r\na=fingerprint:sha-256 00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF\r\na=setup:actpass\r\na=mid:0\r\na=sendonly\r\na=rtcp-mux\r\na=rtpmap:96 VP8/90000\r\na=rtpmap:97 H264/90000\r\na=fmtp:97 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f\r\na=candidate:1 1 udp 2122260223 3f0c2a1e-5b7d-4c9e-8a1f-2d3c4b5a6e7f.local 52011 typ host generation 0\r\na=candidate:2 1 udp 1686052607 203.0.113.24 52011 typ srflx raddr 0.0.0.0 rport 0 generation 0\r\na=end-of-candidates\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\nc=IN IP4 0.0.0.0\r\na=mid:1\r\na=sctp-port:5000\r\n",
+  "rotate": null
+}
