@@ -1,7 +1,7 @@
 """ROY-613 啞鈴肩推：規則、題庫、目錄、計次與四條規則（合成關鍵點）、經 MCP 讀。
 
 合成關鍵點：在 3D 擺一個站著推啞鈴的人，再投影成正面或側面的 2D 畫面（大小同 Mendeley
-的直式影片 810×1440、15 fps）。只拿來驗程式；真影片的驗收寫在票上（這台沒有影片）。
+的直式影片 810×1440、15 fps）。只拿來驗程式；真影片的慢測試在 test_shoulder_press_real.py。
 """
 
 from __future__ import annotations
@@ -71,13 +71,18 @@ def _rot_x(v: np.ndarray, deg: float) -> np.ndarray:
 
 
 def _arm(sigma: float, p: float, top_elbow: float, elbows_fwd: float, drift: float):
-    """一隻手推到進度 p（0＝啞鈴在肩膀高度，1＝推到頂）時，上臂與前臂的單位向量。
+    """一隻手推到進度 p（0＝啞鈴在肩膀高度，1＝推到頂；-1＝手垂在身體兩側）時，上臂與前臂的單位向量。
 
     上臂偏離正上方 95→(5 或更多) 度，肘角 85→top_elbow 度；整隻手所在的平面往前轉 elbows_fwd 度
     （ACE 說手肘略朝前）；drift 是推到頂時整隻手再往前倒的角度（啞鈴前飄），隨 p 增加。
+    p < 0 是拿起啞鈴前後：上臂從 95 度垂到 180 度（正下方），手肘伸直到 175 度。
     """
-    elbow = 85.0 + (top_elbow - 85.0) * p
-    up_from = 95.0 + (max(5.0, (180.0 - top_elbow) * 0.67) - 95.0) * p  # 上臂偏離正上方
+    if p < 0:
+        elbow = 85.0 + (175.0 - 85.0) * -p
+        up_from = 95.0 + (180.0 - 95.0) * -p
+    else:
+        elbow = 85.0 + (top_elbow - 85.0) * p
+        up_from = 95.0 + (max(5.0, (180.0 - top_elbow) * 0.67) - 95.0) * p  # 上臂偏離正上方
     fore_from = up_from - (180.0 - elbow)
     side = np.array(
         [sigma * math.cos(math.radians(elbows_fwd)), 0.0, math.sin(math.radians(elbows_fwd))]
@@ -134,14 +139,35 @@ def press_pose(
     return kp
 
 
-def press_set(reps: int = 5, rep_sec: float = 2.5, lag: float = 1.0, **pose_kw):
-    """reps 下，每下 p 照餘弦 0→1→0；前後各停 1 秒。lag > 1 ⇒ 右手落後（p 的 lag 次方）。"""
+def press_set(
+    reps: int = 5,
+    rep_sec: float = 2.5,
+    lag: float = 1.0,
+    reach: float = 1.0,
+    reach_right: float | None = None,
+    lean: float = 0.0,
+    pickup: bool = False,
+    **pose_kw,
+):
+    """reps 下，每下 p 照餘弦 0→1→0；前後各停 1 秒。
+
+    lag > 1 ⇒ 右手落後（p 的 lag 次方）；reach < 1 ⇒ 只推到那個進度（reach_right 只管右手）；
+    lean 隨 p 變大（推到頂時後仰最多）；pickup ⇒ 前後加「手垂著 → 拿到肩膀」的 1 秒。
+    """
     n_rest, n_rep = round(FPS), round(rep_sec * FPS)
     ps = [0.0] * n_rest
     for _ in range(reps):
         ps += [(1 - math.cos(2 * math.pi * i / n_rep)) / 2 for i in range(n_rep)]
     ps += [0.0] * (n_rest + 1)
-    return [(k / FPS, press_pose(p, p**lag, **pose_kw)) for k, p in enumerate(ps)]
+    if pickup:
+        lift = [-1.0 + i / n_rest for i in range(n_rest)]
+        ps = [-1.0] * n_rest + lift + ps + lift[::-1] + [-1.0] * n_rest
+    rr = reach if reach_right is None else reach_right
+    out = []
+    for k, p in enumerate(ps):
+        pl, pr = (p, p) if p < 0 else (reach * p, rr * p**lag)
+        out.append((k / FPS, press_pose(pl, pr, lean=lean * max(p, 0.0), **pose_kw)))
+    return out
 
 
 def analyze(frames):
@@ -177,19 +203,20 @@ def rep_feats(ev):
 def test_plugin_loads_as_up_then_down():
     plugin = load_plugin(EX, EXERCISES_DIR)
     assert plugin.joints == ("shoulder", "elbow", "wrist", "hip")
-    assert plugin.counter_joints == ("shoulder", "elbow", "wrist")
+    assert plugin.counter_joints == ("shoulder", "elbow")  # 手腕常出畫面，計次不靠它
     assert plugin.concentric == "increasing"
     c = plugin.rules.counter
-    assert (c["feature"], c["direction"], c["mode"]) == (
-        "elbow_angle",
+    assert (c["feature"], c["direction"], c["mode"], c["side_policy"]) == (
+        "arm_raise",
         "up_then_down",
         "hysteresis",
+        "min",
     )
     assert c["enter_threshold"] > c["exit_threshold"]  # up_then_down：enter 是推到頂那端
 
 
 def test_rules_have_sources_and_value_status():
-    """驗收：規則檔每條有出處和 value_status；正面規則只寫 front，其他同時含 side 與 34。"""
+    """驗收：規則檔每條有出處和 value_status；角度不是只寫 front 就要同時含 side 與 34。"""
     std = load_standards(EX, EXERCISES_DIR)
     assert [r.rule_id for r in std.rules] == RULE_IDS
     by_id = {r.rule_id: r for r in std.rules}
@@ -203,9 +230,24 @@ def test_rules_have_sources_and_value_status():
         assert r.value_status in VALUE_STATUS and r.source.read_at == "2026-12-11"
         views = set(r.applicable_views)
         assert views == {"front"} or {"side", "34"} <= views, (r.rule_id, views)
-    assert by_id["no_lockout"].applicable_views == ("front",)
-    assert by_id["uneven_arms"].applicable_views == ("front",)
+    # 正面才量得到的兩條，由特徵自己判斷人是不是面對鏡頭（真片的正面常被判成 34）
+    assert by_id["no_lockout"].applicable_views == ("front", "side", "34")
+    assert by_id["uneven_arms"].applicable_views == ("front", "side", "34")
     assert by_id["uneven_arms"].extra == {"min_duration_sec": 0.2}
+
+
+def test_calibration_record_matches_the_rules():
+    """calibration.json（PM 12/11 格式）：每條規則一筆、順序同 rules.json；proposed_value 等於
+    rules.json 的 value；還沒正式校正（X2），calibrated 都是 null，rules.json 也都是 proposed。"""
+    rules = json.loads((FOLDER / "rules.json").read_text(encoding="utf-8"))
+    cal = json.loads((FOLDER / "calibration.json").read_text(encoding="utf-8"))
+    assert set(cal) == {"exercise", "rules_version", "rules"}
+    assert (cal["exercise"], cal["rules_version"]) == (EX, rules["rules_version"])
+    assert [r["rule_id"] for r in cal["rules"]] == [fc["id"] for fc in rules["form_checks"]]
+    for rec, fc in zip(cal["rules"], rules["form_checks"], strict=True):
+        assert set(rec) == {"rule_id", "proposed_value", "calibrated"}
+        assert rec["proposed_value"] == fc["value"] and rec["calibrated"] is None
+        assert fc["value_status"] == "proposed"
 
 
 def test_questions_pass_the_d4_check_and_follow_the_judge_shape():
@@ -218,10 +260,13 @@ def test_questions_pass_the_d4_check_and_follow_the_judge_shape():
     rules = {r.rule_id: r for r in std.rules}
     judged = [q for q in std.questions if q.maps_to_rule is not None]
     assert [q.maps_to_rule for q in judged] == RULE_IDS
-    for q in judged:  # 題目問的角度和規則一樣；出處也和規則一樣
+    for q in judged:  # 題目只在規則判得到、而且一張圖看得出來的角度問；出處和規則一樣
         rule = rules[str(q.maps_to_rule)]
-        assert set(q.applicable_views) == set(rule.applicable_views)
+        assert set(q.applicable_views) <= set(rule.applicable_views)
         assert q.source == rule.source
+    views = {q.maps_to_rule: set(q.applicable_views) for q in judged}
+    assert views["no_lockout"] == views["uneven_arms"] == {"front", "34"}
+    assert views["lean_back"] == views["drift_forward"] == {"side", "34"}
 
 
 def test_required_joints_are_keypoints():
@@ -291,18 +336,42 @@ def test_good_press_counts_five_without_flags(view):
         assert 1.0 <= ev.t_end - ev.t_start <= 3.0
 
 
-def test_partial_lockout_counts_but_flags_no_lockout_from_the_front():
-    _, rows = analyze(press_set(view="front", top_elbow=150.0))
+def test_short_press_counts_but_flags_no_lockout_from_the_front():
+    """只推到上臂約 120 度（手肘過肩但沒推到頭頂）：算一下，但標 no_lockout。"""
+    events, rows = analyze(press_set(view="front", reach=0.35))
     assert [r.counted for r in rows] == [True] * 5
     assert all(r.flags == ["no_lockout"] for r in rows)
+    assert all(110 < rep_feats(ev)["top_arm_raise"] < 125 for ev in events)
+    events, _ = analyze(press_set(view="front"))
+    assert all(rep_feats(ev)["top_arm_raise"] > 150 for ev in events)
+
+
+def test_no_lockout_looks_at_the_worse_arm():
+    """左手推到頂、右手只推到一半：看比較差的那隻（審查 S2）。"""
+    events, rows = analyze(press_set(view="front", reach_right=0.35))
+    assert [r.counted for r in rows] == [True] * 5
+    assert all("no_lockout" in r.flags for r in rows)
+    assert all(rep_feats(ev)["top_arm_raise"] < 125 for ev in events)
 
 
 def test_side_view_cannot_see_lockout():
-    """側面拍時同一個沒推直的動作，2D 肘角仍接近 180 度：no_lockout 只在正面判。"""
-    _, rows = analyze(press_set(view="side_right", top_elbow=150.0))
+    """側面拍時手肘朝兩側，2D 上臂一過肩就接近 180 度：top_arm_raise 是 None，不判 no_lockout。"""
+    events, rows = analyze(press_set(view="side_right", reach=0.35))
     assert [r.counted for r in rows] == [True] * 5
-    assert all(r.max_elbow is not None and r.max_elbow > 160 for r in rows)
+    assert all(rep_feats(ev)["top_arm_raise"] is None for ev in events)
     assert all("no_lockout" not in r.flags for r in rows)
+
+
+def test_picking_up_the_dumbbells_is_not_a_rep():
+    """手垂著時肘角也接近 180 度（0.1.0 把拿啞鈴算成一下）；上臂角這時約 0 度，不會過門檻。"""
+    _, rows = analyze(press_set(reps=3, view="front", pickup=True))
+    assert [r.counted for r in rows] == [True] * 3
+
+
+def test_elbows_that_never_pass_the_shoulders_are_not_counted():
+    """手肘沒抬過肩膀（上臂不到 100 度）：沒有一下算數。"""
+    _, rows = analyze(press_set(view="front", reach=0.1))
+    assert not any(r.counted for r in rows)
 
 
 def test_uneven_arms_from_the_front():
@@ -316,6 +385,7 @@ def test_uneven_arms_from_the_front():
 
 @pytest.mark.parametrize("view", ["side_right", "side_left"])
 def test_lean_back_from_the_side(view):
+    """後仰隨推起變大，推到頂時 25 度。"""
     events, rows = analyze(press_set(view=view, lean=25.0))
     assert [r.counted for r in rows] == [True] * 5
     assert all(r.flags == ["lean_back"] for r in rows)
@@ -363,10 +433,18 @@ def test_front_view_has_no_facing_so_no_lean_or_drift_numbers():
     assert all(not {"lean_back", "drift_forward"} & set(r.flags) for r in rows)
 
 
-def test_half_press_is_not_counted():
-    """只推到一半（肘角沒過 enter_threshold）：狀態機判 partial_range，不算一下。"""
-    _, rows = analyze(press_set(view="front", top_elbow=135.0))
-    assert rows and all(not r.counted and r.reject_reason == "partial_range" for r in rows)
+def test_lean_and_drift_from_the_34_view():
+    """斜側面看到的前後角度只有實際的 tan 除以 √2（審查 S3）：後仰 35 度看到約 26 度、
+    前飄 30 度看到約 22 度才觸發；後仰 25 度看到約 18 度，不觸發（斜側面的門檻偏鬆）。"""
+    events, rows = analyze(press_set(view="34", lean=35.0))
+    assert [r.counted for r in rows] == [True] * 5
+    assert all("lean_back" in r.flags for r in rows)
+    assert all(rep_feats(ev)["lean_back_max_deg"] == pytest.approx(26.3, abs=1.5) for ev in events)
+    _, rows = analyze(press_set(view="34", lean=25.0))
+    assert all("lean_back" not in r.flags for r in rows)
+    events, rows = analyze(press_set(view="34", drift=30.0))
+    assert all("drift_forward" in r.flags for r in rows)
+    assert all(rep_feats(ev)["drift_forward_deg"] > 15 for ev in events)
 
 
 # ---- 經 MCP 讀 ------------------------------------------------------------------------
@@ -447,7 +525,7 @@ def _judge(
     [
         ("front", {"press_visible", "no_lockout", "uneven_arms"}),
         ("side", {"press_visible", "lean_back", "drift_forward"}),
-        ("34", {"press_visible", "lean_back", "drift_forward"}),
+        ("34", {"press_visible", *RULE_IDS}),
     ],
 )
 def test_form_judge_asks_only_the_questions_for_that_view(monkeypatch, tmp_path, view, judged):
