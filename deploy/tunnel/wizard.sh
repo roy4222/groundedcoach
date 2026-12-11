@@ -29,9 +29,15 @@ GC_PUBLIC_HOST=${GC_PUBLIC_HOST:-}
 # Protocol: the environment wins, else what step 6 saved last time (read here, never sourced).
 GC_TUNNEL_PROTOCOL=${GC_TUNNEL_PROTOCOL:-}
 if [ -z "$GC_TUNNEL_PROTOCOL" ] && [ -r "$GC_DEPLOY_ROOT/tunnel/tunnel.env" ]; then
-  while IFS= read -r line || [ -n "$line" ]; do
+  while IFS= read -r line || [ -n "$line" ]; do # same forms as render.sh: export, quotes, CRLF
+    line=${line%$'\r'}
+    line=${line#export }
     case "$line" in GC_TUNNEL_PROTOCOL=*) GC_TUNNEL_PROTOCOL=${line#GC_TUNNEL_PROTOCOL=} ;; esac
   done < "$GC_DEPLOY_ROOT/tunnel/tunnel.env"
+  case "$GC_TUNNEL_PROTOCOL" in
+    \"*\") GC_TUNNEL_PROTOCOL=${GC_TUNNEL_PROTOCOL#\"}; GC_TUNNEL_PROTOCOL=${GC_TUNNEL_PROTOCOL%\"} ;;
+    \'*\') GC_TUNNEL_PROTOCOL=${GC_TUNNEL_PROTOCOL#\'}; GC_TUNNEL_PROTOCOL=${GC_TUNNEL_PROTOCOL%\'} ;;
+  esac
 fi
 case "$GC_TUNNEL_PROTOCOL" in
   "" | auto | http2 | quic) ;;
@@ -58,7 +64,9 @@ add "The backend answers on this machine" "you" "" \
 
 # The release notes list a SHA-256 per file: take the tag and the sum from the same release, download
 # that tag's .deb, and install only when sha256sum -c passes. The temp folder goes either way.
+# A subshell with set -e, so a copy pasted into a normal shell stops the same way and leaves no trap.
 read -r -d '' INSTALL_CLOUDFLARED << 'EOF'
+( set -e
 arch=$(dpkg --print-architecture); deb=cloudflared-linux-$arch.deb
 dl=$(mktemp -d); trap 'rm -rf "$dl"' EXIT
 curl -fsSL -o "$dl/release.json" https://api.github.com/repos/cloudflare/cloudflared/releases/latest
@@ -66,13 +74,13 @@ tag=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["tag_na
 sum=$(python3 -I -c 'import json,re,sys; m=re.search(r"^\s*"+re.escape(sys.argv[2])+r":\s*([0-9a-f]{64})\s*$", json.load(open(sys.argv[1]))["body"], re.M); print(m.group(1)) if m else sys.exit("no SHA-256 for "+sys.argv[2]+" in the release notes")' "$dl/release.json" "$deb")
 curl -fL -o "$dl/$deb" "https://github.com/cloudflare/cloudflared/releases/download/$tag/$deb"
 echo "$sum  $dl/$deb" | sha256sum -c -
-sudo dpkg -i "$dl/$deb"
+sudo dpkg -i "$dl/$deb" )
 EOF
 
 add "Install cloudflared" "you (sudo)" "$INSTALL_CLOUDFLARED" \
   'cloudflared --version' \
   'sha256sum prints "...deb: OK", dpkg installs it, then a line like "cloudflared version 2026.x.y"' \
-  'Download failed: check the network and retry. "FAILED" or "no SHA-256": nothing was installed; do not install that file by hand, retry later and tell Roy if it stays. dpkg failed: read its message; nothing else on the Pi depends on this package.' \
+  'Download failed: check the network and retry; 403 from api.github.com is GitHub'"'"'s hourly limit for this address (common on phone hotspots): wait an hour or use another uplink. "FAILED" or "no SHA-256": nothing was installed; do not install that file by hand, retry later and tell Roy if it stays. dpkg failed: read its message; nothing else on the Pi depends on this package.' \
   skip_if_ok
 
 add "Outbound port 7844 is reachable" "you" "" \
@@ -103,15 +111,16 @@ mkdir -p "$GC_DEPLOY_ROOT/tunnel"
   'No tunnel listed: redo step 5. Credentials file missing: the tunnel was created on another machine; delete it in the dashboard and redo step 5 here.'
 
 add "Render the config; only /api/ may reach the backend" "you" \
-  'env -u GC_TUNNEL_ID -u GC_TUNNEL_CREDENTIALS bash "$GC_APP/deploy/tunnel/render.sh" --env-file "$GC_DEPLOY_ROOT/tunnel/tunnel.env" > "$GC_DEPLOY_ROOT/tunnel/config.yml.new"
-mv "$GC_DEPLOY_ROOT/tunnel/config.yml.new" "$GC_DEPLOY_ROOT/tunnel/config.yml"' \
+  'env -u GC_TUNNEL_ID -u GC_TUNNEL_CREDENTIALS -u GC_TUNNEL_PROTOCOL bash "$GC_APP/deploy/tunnel/render.sh" --env-file "$GC_DEPLOY_ROOT/tunnel/tunnel.env" > "$GC_DEPLOY_ROOT/tunnel/config.yml.new" &&
+  mv "$GC_DEPLOY_ROOT/tunnel/config.yml.new" "$GC_DEPLOY_ROOT/tunnel/config.yml"' \
   'cfg="$GC_DEPLOY_ROOT/tunnel/config.yml"
 cloudflared tunnel --config "$cfg" ingress validate
 cloudflared tunnel --config "$cfg" ingress rule "https://$GC_PUBLIC_HOST/api/health" | grep -q "Matched rule #0"
 cloudflared tunnel --config "$cfg" ingress rule "https://$GC_PUBLIC_HOST/mcp" | grep -q "Matched rule #1"
+test "$(sed -n "s/^protocol: //p" "$cfg")" = "$GC_TUNNEL_PROTOCOL"   # the protocol step 6 saved
 echo "ingress ok: /api/health -> backend (rule #0), /mcp -> 404 (rule #1)"' \
   '"OK", then "ingress ok: ..." (ingress rule always exits 0, so the check reads its text)' \
-  'render.sh names what is missing or wrong. Never delete the "path:" line to make something work: that would expose /mcp and every other path.'
+  'render.sh names what is missing or wrong. Never delete the "path:" line to make something work: that would expose /mcp and every other path. Everything but the hostname comes from tunnel.env: if you changed GC_TUNNEL_PROTOCOL but skipped step 6, quit and run the wizard again, answering y at step 6.'
 
 add "Point DNS at the tunnel" "you" \
   'cloudflared tunnel route dns "$GC_TUNNEL_NAME" "$GC_PUBLIC_HOST"' \
@@ -158,8 +167,9 @@ indent() { printf '     %s\n' "${1//$'\n'/$'\n'     }"; }
 
 # quoted "$1" with a leading $HOME written as the variable: pastes anywhere, shows no user name
 q_home() {
-  if [ -n "${HOME:-}" ] && [ "$HOME" != / ] && [ "${1#"$HOME"/}" != "$1" ]; then
-    printf '"$HOME/%s"' "${1#"$HOME"/}"
+  local h=${HOME%/}
+  if [ -n "$h" ] && [ "${1#"$h"/}" != "$1" ]; then
+    printf '"$HOME/%s"' "${1#"$h"/}"
   else
     printf '"%s"' "$1"
   fi

@@ -68,13 +68,15 @@ fi
 creds=${GC_TUNNEL_CREDENTIALS:-}
 if [ -z "$creds" ]; then
   [ -n "${HOME:-}" ] || die "HOME is not set; set GC_TUNNEL_CREDENTIALS to the credentials JSON path"
-  creds=$HOME/.cloudflared/$id.json
+  creds=${HOME%/}/.cloudflared/$id.json
 fi
 [[ $creds =~ ^/[A-Za-z0-9._/+-]+$ ]] || die "GC_TUNNEL_CREDENTIALS must be an absolute path without spaces or quotes: '$creds'"
 if [ ! -e "$creds" ]; then
   shown=$creds # $HOME as ~ (like gc_tilde in deploy/pi/lib.sh): this may get pasted into a PR
+  h=${HOME:-}
+  h=${h%/}
   # shellcheck disable=SC2088 # a literal ~ on purpose
-  [ -n "${HOME:-}" ] && [ "$HOME" != / ] && [ "${creds#"$HOME"/}" != "$creds" ] && shown="~/${creds#"$HOME"/}"
+  [ -n "$h" ] && [ "${creds#"$h"/}" != "$creds" ] && shown="~/${creds#"$h"/}"
   echo "render: note: credentials file not there yet ($shown); fine for 'ingress validate', 'tunnel run' needs it" >&2
 fi
 

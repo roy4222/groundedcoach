@@ -56,11 +56,13 @@ cloudflared tunnel --config "$T/nopath.yml" ingress rule "https://$GC_PUBLIC_HOS
 
 `render.sh --env-file <file>` fills unset variables from `KEY=VALUE` lines of that file. It reads
 only the names above and never sources the file, so pointing it at a shared env file does not run
-or print anything else in it. The wizard ignores `GC_TUNNEL_ID` and `GC_TUNNEL_CREDENTIALS` from the
-environment: the ID always comes from the `tunnel.env` it wrote, and it refuses placeholder
-hostnames (`example.com`/`.net`/`.org`, `.example`, `.invalid`, `.test`, `.localhost`) unless
-`--dry-run`. Bad or missing input exits 2 with an empty stdout, so
+or print anything else in it. Bad or missing input exits 2 with an empty stdout, so
 `render.sh > config.yml.new && mv config.yml.new config.yml` never leaves a broken config behind.
+
+The wizard is stricter: it refuses placeholder hostnames (`example.com`/`.net`/`.org`, `.example`,
+`.invalid`, `.test`, `.localhost`) unless `--dry-run`, and its step 7 ignores `GC_TUNNEL_ID`,
+`GC_TUNNEL_CREDENTIALS` and `GC_TUNNEL_PROTOCOL` from the environment: the ID and protocol come
+from the `tunnel.env` that step 6 wrote, the credentials from the default path.
 
 ## Set up the real tunnel (Boss, on the Pi)
 
@@ -113,8 +115,9 @@ answers errors as JSON `{"error": {...}}`, the edge answers with its own HTML pa
 2. **Outbound port 7844.** The tunnel needs TCP or UDP 7844 outbound (wizard step 3 checks TCP).
    If only UDP is blocked the foreground run logs QUIC errors: stop it, `export
    GC_TUNNEL_PROTOCOL=http2`, run the wizard again (step 6 saves it in `tunnel.env`, so later runs
-   and the boot unit keep it; step 7 re-renders the config) and start it again. If TCP is blocked
-   too, this network cannot run a tunnel; use another uplink.
+   and the boot unit keep it; step 7 re-renders the config) and start it again. To go back to the
+   default later, do the same with `GC_TUNNEL_PROTOCOL=auto`. If TCP is blocked too, this network
+   cannot run a tunnel; use another uplink.
 3. **Tailscale `--set-path`** strips the path prefix: see `deploy/tailscale/README.md` (added with
    the Tailscale step of D7a4).
 4. **The 100 MB request limit is inferred from Cloudflare's docs** (it depends on the zone's plan).

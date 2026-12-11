@@ -95,9 +95,10 @@ def test_render_only_api_path_reaches_backend(tmp_path: Path):
     assert "credentials file not there yet" in r.stderr  # 提醒，但不擋 validate
 
 
-def test_render_note_writes_home_as_tilde(tmp_path: Path):
-    # 輸出可能被貼進 PR：路徑裡不能有使用者名稱
-    r = _render(tmp_path)
+@pytest.mark.parametrize("slash", ["", "/"])
+def test_render_note_writes_home_as_tilde(tmp_path: Path, slash: str):
+    # 輸出可能被貼進 PR：路徑裡不能有使用者名稱（HOME 尾巴多一個 / 也一樣）
+    r = _render(tmp_path, HOME=f"{tmp_path / 'home'}{slash}")
     assert r.returncode == 0, r.stderr
     assert f"(~/.cloudflared/{TID}.json)" in r.stderr
     assert str(tmp_path) not in r.stderr
@@ -494,11 +495,44 @@ def test_wizard_keeps_the_protocol_in_tunnel_env_for_later_runs(tmp_path: Path):
     assert "protocol: http2" in _config_lines((tdir / "config.yml").read_text())
 
 
-def test_wizard_export_line_writes_home_as_a_variable(tmp_path: Path):
-    # export 那行要能直接貼到第二個終端機，又不能帶出使用者名稱
+def test_wizard_step7_does_not_confirm_a_protocol_that_step6_did_not_save(tmp_path: Path):
+    # 換了 GC_TUNNEL_PROTOCOL 卻跳過第 6 步：第 7 步照 tunnel.env 產生設定，檢查要擋下來，
+    # 不能讓這次的設定有 http2、下次換個 shell 重跑又不見。
+    r, _, _, tdir = _wizard_to_step_8(tmp_path)
+    assert r.returncode == 1, r.stdout + r.stderr
+    r, _, _, tdir = _wizard_to_step_8(
+        tmp_path, again=True, stdin="s\ny\nq\n", GC_TUNNEL_PROTOCOL="http2"
+    )
+    assert r.returncode == 1, r.stdout + r.stderr
+    step7 = r.stdout.split("== Step 7/12")[1]
+    assert "not confirmed" in step7 and "-> OK" not in step7
+    assert "stopped at step 7/12" in r.stdout
+    assert "protocol:" not in (tdir / "config.yml").read_text()
+
+
+def test_wizard_reads_the_saved_protocol_like_render_does(tmp_path: Path):
+    # 手改過的 tunnel.env（export、引號、CRLF）：render.sh 讀得懂，wizard 也要讀得懂
+    bin_dir, log = _stub_bin(tmp_path)
+    tdir = tmp_path / "root" / "tunnel"
+    tdir.mkdir(parents=True)
+    (tdir / "tunnel.env").write_bytes(b'GC_PUBLIC_HOST=x\r\nexport GC_TUNNEL_PROTOCOL="http2"\r\n')
+    r = _run(WIZARD, "--dry-run", env=_wizard_env(tmp_path, bin_dir))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert 'GC_TUNNEL_PROTOCOL="http2"' in r.stdout
+    assert not log.exists()
+
+
+@pytest.mark.parametrize("slash", ["", "/"])
+def test_wizard_export_line_writes_home_as_a_variable(tmp_path: Path, slash: str):
+    # export 那行要能直接貼到第二個終端機，又不能帶出使用者名稱（HOME 尾巴多一個 / 也一樣）
     bin_dir, log = _stub_bin(tmp_path)
     home = tmp_path / "home"
-    env = _wizard_env(tmp_path, bin_dir, GC_DEPLOY_ROOT=str(home / "fitness_coach" / "gc-final"))
+    env = _wizard_env(
+        tmp_path,
+        bin_dir,
+        HOME=f"{home}{slash}",
+        GC_DEPLOY_ROOT=str(home / "fitness_coach" / "gc-final"),
+    )
     r = _run(WIZARD, "--dry-run", env=env)
     assert r.returncode == 0, r.stdout + r.stderr
     line = next(ln for ln in r.stdout.splitlines() if ln.lstrip().startswith("export "))
@@ -517,12 +551,9 @@ case "$url" in
 esac"""
 
 
-@pytest.mark.parametrize("notes", ["match", "mismatch", "missing"])
-def test_wizard_installs_cloudflared_only_when_the_release_checksum_matches(
-    tmp_path: Path, notes: str
-):
-    # 第 2 步：從同一個 release 拿 tag 和 release notes 上的 SHA-256，下載那個 tag 的 .deb，
-    # sha256sum -c 過了才 sudo dpkg -i；下載的暫存資料夾不管成敗都刪掉。
+def _release_stubs(tmp_path: Path, notes: str) -> tuple[Path, Path, Path]:
+    """GitHub 的替身：release.json（tag 2026.12.0，release notes 上的 arm64 SHA-256 相符／不符／缺）
+    和一個假的 .deb；dpkg 說自己是 arm64；cloudflared 還沒裝。回傳 (bin_dir, log, TMPDIR)。"""
     fix = tmp_path / "fix"
     fix.mkdir()
     deb = b"not really a deb\n"
@@ -544,9 +575,41 @@ def test_wizard_installs_cloudflared_only_when_the_release_checksum_matches(
     )
     tmp = tmp_path / "tmp"
     tmp.mkdir()
+    return bin_dir, log, tmp
+
+
+def _printed_run(stdout: str, step: int) -> str:
+    """dry-run 印的第 step 步「Run:」那段，去掉縮排：Boss 複製去貼的就是這段。"""
+    block = stdout.split(f"== Step {step}/12")[1]
+    run = block.split("   Run:\n", 1)[1].split("   Confirm", 1)[0]
+    return "\n".join(ln[5:] for ln in run.splitlines())
+
+
+@pytest.mark.parametrize("how", ["wizard", "pasted"])
+@pytest.mark.parametrize("notes", ["match", "mismatch", "missing"])
+def test_wizard_installs_cloudflared_only_when_the_release_checksum_matches(
+    tmp_path: Path, notes: str, how: str
+):
+    # 第 2 步：從同一個 release 拿 tag 和 release notes 上的 SHA-256，下載那個 tag 的 .deb，
+    # sha256sum -c 過了才 sudo dpkg -i；下載的暫存資料夾不管成敗都刪掉。
+    # pasted：把 dry-run 印的指令貼進一般的 shell（沒有 -e）也一樣擋得住，trap 也不會留在那個 shell。
+    bin_dir, log, tmp = _release_stubs(tmp_path, notes)
     env = _wizard_env(tmp_path, bin_dir, GC_PUBLIC_HOST=WIZ_HOST, TMPDIR=str(tmp))
-    r = _run(WIZARD, env=env, stdin="y\nq\n")
-    assert r.returncode == 1, r.stdout + r.stderr
+    if how == "wizard":
+        r = _run(WIZARD, env=env, stdin="y\nq\n")
+        assert r.returncode == 1, r.stdout + r.stderr
+    else:
+        text = _printed_run(_run(WIZARD, "--dry-run", env=env).stdout, 2)
+        assert not log.exists()
+        r = subprocess.run(
+            ["bash"],
+            input=text + "\ntrap -p EXIT\necho pasted-end\n",
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert "pasted-end" in r.stdout and "trap --" not in r.stdout, r.stdout + r.stderr
     calls = log.read_text().splitlines()
     sudo = [c for c in calls if c.startswith("sudo")]
     if notes == "match":
@@ -555,7 +618,8 @@ def test_wizard_installs_cloudflared_only_when_the_release_checksum_matches(
         assert "cloudflared-linux-arm64.deb: OK" in r.stdout
     else:
         assert sudo == [], calls
-        assert "the command failed" in r.stdout.split("== Step 2/12")[1]
+        if how == "wizard":
+            assert "the command failed" in r.stdout.split("== Step 2/12")[1]
         assert ("FAILED" in r.stdout) if notes == "mismatch" else ("no SHA-256" in r.stderr)
     assert list(tmp.iterdir()) == []  # 暫存資料夾刪掉了
 
