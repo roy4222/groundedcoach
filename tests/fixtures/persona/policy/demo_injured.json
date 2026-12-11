@@ -1,0 +1,24 @@
+{
+  "user_id": "demo_injured",
+  "exercise": "bicep_curl",
+  "level": "intermediate",
+  "max_to_fix": 3,
+  "tone": "standard",
+  "report_min_severity": "low",
+  "escalate_joints": [
+    "shoulder"
+  ],
+  "cautions": [
+    {
+      "text": "肩膀不要聳起或往前推；肩痛就停下來。",
+      "basis": "injury:shoulder"
+    },
+    {
+      "text": "上臂晃動的提醒優先報，避免肩關節代償。",
+      "basis": "injury:shoulder"
+    }
+  ],
+  "rest_multiplier": 1.0,
+  "fallback": false,
+  "value_status": "proposed"
+}
