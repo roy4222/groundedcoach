@@ -28,6 +28,7 @@ from groundedcoach.config import EXERCISES_DIR
 from groundedcoach.counting.rules import load_exercise
 from groundedcoach.verifier import arbitration
 from groundedcoach.verifier.rep_checks import _unit, build_rep_checks, rep_status
+from groundedcoach.verifier.rules_verifier import verify_claim
 from groundedcoach.verifier.settings import load_xcheck_settings
 from tests.agents import coach_data
 
@@ -627,6 +628,32 @@ def test_choice_probability_keeps_every_digit_of_the_model_answer():
     reps = _build(questions=BANK, judges=judges)
     m = _row(reps, "r1:trunk_swing")["model"]
     assert m["probability"] == 0.15853555188993046
+
+
+def test_verifier_sees_the_same_model_answer_as_the_rows():
+    # 40 站（D1f）放進 ctx.data 的 judge_results 是 {第幾下: [judge_result]}。60 站查句子（C8）和
+    # 62 站組列都拿這一份：同一下同一條規則要看到同一個模型說法，不然句子留著、列卻是 can_say false，
+    # 報告過不了合約（說出口的句子不拿 can_say: false 的列當根據）。12/10 的案例：規則有旗標、模型說沒有。
+    session, rules = _read(SESSION_EXAMPLE), load_exercise("bicep_curl", EXERCISES_DIR)
+    by_rep = {4: [_service(4, "torso_swing", _choice(0.85, 0.1, 0.03, 0.02))]}
+    claim = {
+        "id": "s9",
+        "text": "Your torso swung on rep 4; keep your body still.",
+        "type": "form",
+        "section": "to_fix",
+        "evidence": [{"rep": 4, "field": "trunk_swing_deg", "value": 12.6}],
+        "rule_id": "trunk_swing",
+        "joint": "torso",
+        "required_view": ["side", "34"],
+    }
+    row = _row(build_rep_checks(session, rules, by_rep), "r4:trunk_swing")
+    assert (row["cross_check"]["status"], row["cross_check"]["can_say"]) == ("disagree", False)
+    v = verify_claim(claim, session, rules, judge_results=by_rep)  # 60 站用的同一個函式
+    assert (v.verdict, v.check, v.reason_code) == (
+        "unsupported",
+        "cross_model",
+        "rule_model_disagree",
+    )
 
 
 def _row_session(tilt: float) -> dict:
