@@ -1,4 +1,5 @@
 import { Unit } from '@contracts/common'
+import type { z } from 'zod'
 import type { Lang } from '@/lib/i18n'
 
 /** 合約認得的單位（沒有公尺、公分、毫米：單一鏡頭量不準）。 */
@@ -10,7 +11,8 @@ export const DASH = '—'
 
 const round = (v: number, digits: number) => Number(v.toFixed(digits))
 
-const FORMAT: Record<string, (v: number, lang: Lang) => string> = {
+/** 每個合約單位一種排版；合約多一個單位時這裡少一鍵，tsc 就會紅。 */
+const FORMAT: Record<z.infer<typeof Unit>, (v: number, lang: Lang) => string> = {
   deg: (v) => `${round(v, 1)}°`,
   sec: (v) => `${round(v, 2)} s`,
   deg_per_sec: (v) => `${round(v, 0)}°/s`,
@@ -24,7 +26,7 @@ const FORMAT: Record<string, (v: number, lang: Lang) => string> = {
 /** 後端給的數字照單位排版；前端不算新數字。值是 null 或單位不認得 → 「—」。 */
 export function formatValue(value: number | null | undefined, unit: string, lang: Lang = 'en'): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return DASH
-  const fmt = isKnownUnit(unit) ? FORMAT[unit] : undefined
+  const fmt = isKnownUnit(unit) ? FORMAT[unit as keyof typeof FORMAT] : undefined
   return fmt ? fmt(value, lang) : DASH
 }
 
