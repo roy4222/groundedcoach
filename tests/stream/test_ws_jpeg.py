@@ -25,6 +25,7 @@ from starlette.routing import WebSocketRoute
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
+from groundedcoach import contracts
 from groundedcoach.api.routes import live, live_ws
 from groundedcoach.errors import GCError
 from groundedcoach.stream import LiveHub, LiveSettings, load_transports
@@ -38,9 +39,14 @@ from groundedcoach.stream.transports.ws_jpeg import (
     WsJpegTransport,
     WsSettings,
     load_ws_settings,
+    parse_control,
 )
 
-PING = json.dumps({"type": "ping"})
+TEST_HEARTBEAT_SEC = 0.1  # 測試裡心跳（stats）0.1 秒一則；正式是 HEARTBEAT_SEC
+
+
+def ping(t_client: float) -> str:
+    return json.dumps({"type": "ping", "t_client": t_client})
 
 
 def make_jpeg(i: int) -> bytes:
@@ -111,9 +117,14 @@ class Phone:
         return self.of(type_)[n - 1]
 
     async def stats(self) -> dict:
-        n = len(self.of("stats")) + 1
-        await self.ws.send(PING)
-        return await self.wait("stats", n)
+        """先 ping 等 pong（後端照順序處理：pong 回來表示之前送的幀都收進去了），再等下一則心跳。"""
+        await self.ping(0)
+        return await self.wait("stats", len(self.of("stats")) + 1)
+
+    async def ping(self, t_client: float) -> dict:
+        n = len(self.of("pong")) + 1
+        await self.ws.send(ping(t_client))
+        return await self.wait("pong", n)
 
     async def closed(self, timeout: float = 3.0) -> tuple[int | None, str]:
         await asyncio.wait_for(asyncio.shield(self._task), timeout)
@@ -143,7 +154,7 @@ async def serve(hub: LiveHub):
 
 
 def run(
-    scenario, *, live_settings=None, ws_settings=None, heartbeat_sec=HEARTBEAT_SEC, engine=None
+    scenario, *, live_settings=None, ws_settings=None, heartbeat_sec=TEST_HEARTBEAT_SEC, engine=None
 ):
     """開真的伺服器、跑 scenario(hub, ws_url, http_url)、關掉。"""
 
@@ -280,6 +291,18 @@ BAD_TEXT = [
     json.dumps({"type": []}),
     json.dumps({"type": {}}),
     "[" * 100_000,  # 巢狀太深：json.loads 丟 RecursionError
+    json.dumps({"type": "ping"}),  # C1f：ping 要帶 t_client
+    json.dumps({"type": "ping", "t_client": -1}),
+    json.dumps({"type": "ping", "t_client": "12"}),
+    json.dumps({"type": "ping", "t_client": True}),
+    json.dumps({"type": "ping", "t_client": 1, "extra": 1}),
+    json.dumps({"type": "end_set", "now": True}),
+]
+GOOD_CONTROLS = [
+    {"type": "ping", "t_client": 0},
+    {"type": "ping", "t_client": 12.5},
+    {"type": "ping", "t_client": 10**400},
+    {"type": "end_set"},
 ]
 
 
@@ -298,18 +321,23 @@ def test_non_jpeg_binary_gets_an_error_event_is_dropped_and_the_connection_stays
             for text in BAD_TEXT:
                 await ws.send(text)
             await ws.send(json.dumps({"type": "end_set"}))
+            pong = await phone.ping(12.5)
             stats = await phone.stats()
             text_errors = phone.of("error")[len(bad) :]
             still_open = phone.code is None
-        return errors, stats, text_errors, still_open, s.controls.get_nowait()
+        return errors, stats, text_errors, still_open, s.controls.get_nowait(), pong
 
-    errors, stats, text_errors, still_open, control = run(scenario)
-    print(f"[ws] bad binary → {[e['code'] for e in errors]}; stats={stats}; open={still_open}")
+    errors, stats, text_errors, still_open, control, pong = run(scenario)
+    print(
+        f"[ws] bad binary → {[e['code'] for e in errors]}; bad text → "
+        f"{[e['code'] for e in text_errors]}; then pong={pong}; stats={stats}; open={still_open}"
+    )
     assert [e["code"] for e in errors] == ["bad_frame"] * len(bad)
     assert stats["received"] == 1  # 只有正常的 JPEG 進得去
     assert still_open
     assert [e["code"] for e in text_errors] == ["bad_message"] * len(BAD_TEXT)
     assert control == {"type": "end_set"}  # 控制訊息轉給引擎
+    assert pong["t_client"] == 12.5
 
 
 # 驗收 3：不堆積 --------------------------------------------------------------
@@ -348,7 +376,7 @@ def test_flooding_30_fps_into_a_200_ms_engine_keeps_at_most_one_frame_and_report
         f"slot peak={peak}; stats={stats}; slot dropped={slot_dropped}"
     )
     assert peak <= 1
-    assert stats["received"] == 90 and stats["dropped"] > 0 and slot_dropped > 0
+    assert stats["received"] == 90 and stats["dropped"] == slot_dropped > 0  # dropped＝被蓋掉的
     assert engine.decoded <= 25  # 每秒約 5 張，沒有排隊補做
     assert engine.last.t_recv == newest  # 引擎最後拿到的是最新那張
 
@@ -362,12 +390,14 @@ def test_frames_over_gc_ws_max_fps_are_dropped_not_queued():
             for f in FRAMES:  # 30 張一口氣送
                 await ws.send(f)
             stats = await phone.stats()
-            return stats, time.monotonic() - t0
+            over = hub.transports["ws"]._links[s.live_id].over_fps
+            return stats, time.monotonic() - t0, over
 
-    stats, burst = run(scenario, ws_settings=WsSettings(max_fps=10))
-    print(f"[ws] max_fps=10, burst of 30 in {burst:.3f}s → {stats}")
+    stats, burst, over = run(scenario, ws_settings=WsSettings(max_fps=10))
+    print(f"[ws] max_fps=10, burst of 30 in {burst:.3f}s → {stats}; over_fps={over}")
     assert 10 <= stats["received"] <= 10 * (int(burst) + 1)  # 一秒內送完就剛好 10 張
-    assert stats["dropped"] >= 30 - stats["received"]
+    assert over == 30 - stats["received"]  # 其餘的在傳輸就丟了，沒進總機
+    assert stats["dropped"] <= stats["received"]  # C1f：dropped 只算進了總機又被蓋掉的
 
 
 # 驗收 4：心跳與閒置 ------------------------------------------------------------
@@ -381,14 +411,14 @@ def test_server_sends_heartbeats_and_closes_a_silent_client_after_gc_ws_idle_sec
             t_silent = time.monotonic()
             for _ in range(6):  # 1.5 秒內每 0.25 秒送一次 ping：不會被關
                 await asyncio.sleep(0.25 - (time.monotonic() - t_silent))
-                await ws.send(PING)
+                await ws.send(ping(time.time() * 1000))
                 t_silent = time.monotonic()  # 最後一次送訊息的時間
             open_while_talking = phone.code is None
             code, reason = await phone.closed()
             beats = sum(
                 1
                 for m, t in zip(phone.msgs, phone.times, strict=True)
-                if m["type"] == "stats" and t > t_silent + 0.05  # ping 的回覆不算
+                if m["type"] == "stats" and t > t_silent + 0.05
             )
             silence = phone.closed_at - t_silent
         return open_while_talking, code, reason, silence, beats, s.state
@@ -396,6 +426,7 @@ def test_server_sends_heartbeats_and_closes_a_silent_client_after_gc_ws_idle_sec
     talking, code, reason, silence, beats, state = run(
         scenario, ws_settings=WsSettings(idle_sec=0.6), heartbeat_sec=0.15
     )
+    assert HEARTBEAT_SEC == 15.0
     print(
         f"[ws] idle_sec=0.6: open while pinging={talking}; silent {silence:.2f}s → {code} {reason}; "
         f"heartbeats while silent={beats}"
@@ -416,6 +447,7 @@ def test_reconnecting_with_the_same_live_id_within_resume_sec_keeps_counting():
             phone = Phone(ws)
             await send_paced(ws, 20, 15)
             first = await phone.stats()
+            msgs1 = phone.msgs
         await asyncio.sleep(0.1)
         detached = (await get_session(http, s.live_id))["state"]
         async with connect(phone_url(url, s.live_id), ping_interval=None) as ws:
@@ -423,15 +455,18 @@ def test_reconnecting_with_the_same_live_id_within_resume_sec_keeps_counting():
             hello = await phone.wait("hello")
             await send_paced(ws, 20, 15)
             second = await phone.stats()
+            msgs2 = phone.msgs
         got = await get_session(http, s.live_id)
         await asyncio.sleep(1.2)  # 超過續接時間
         async with connect(phone_url(url, s.live_id), ping_interval=None) as ws:
             late = await Phone(ws).closed()
-        return first, detached, hello, second, got, late
+        return first, detached, hello, second, got, late, msgs1, msgs2
 
-    first, detached, hello, second, got, late = run(
+    first, detached, hello, second, got, late, msgs1, msgs2 = run(
         scenario, live_settings=LiveSettings(resume_sec=0.8)
     )
+    seqs = [m["seq"] for m in msgs1 + msgs2]
+    ts = [m["t"] for m in msgs1 + msgs2]
     print(
         f"[ws] first conn stats={first}; state after drop={detached}; hello={hello}; "
         f"second conn stats={second}; GET frames_received={got['frames_received']}; late resume → {late}"
@@ -440,6 +475,9 @@ def test_reconnecting_with_the_same_live_id_within_resume_sec_keeps_counting():
     assert hello["resumed"] is True
     assert second["received"] == 40 and got["frames_received"] == 40  # 接著往上加，不歸零
     assert late == (CLOSE_NO_LIVE, "live_closed")
+    # C1f：seq 續接後接著編（斷線時送了沒收到的可以跳號）、t 不倒退
+    assert seqs == sorted(set(seqs)) and msgs2[0]["seq"] > msgs1[-1]["seq"]
+    assert ts == sorted(ts)
 
 
 # 總機關掉這一場、同一個 live_id 被新連線接走 ---------------------------------------
@@ -463,8 +501,78 @@ def test_new_connection_replaces_the_old_one_and_a_superseded_session_sends_clos
     replaced, hello_b, ended, last = run(scenario)
     print(f"[ws] old conn → {replaced}; new conn hello={hello_b}; superseded → {last} then {ended}")
     assert replaced == (CLOSE_REPLACED, "replaced") and hello_b["resumed"] is True
-    assert last == {"type": "closed", "reason": "superseded"}
+    assert (last["type"], last["reason"], set(last)) == (
+        "closed",
+        "superseded",
+        {"type", "reason", "seq", "t"},
+    )
     assert ended == (CLOSE_NORMAL, "superseded")
+
+
+# C1f：pong 帶回 t_client、每則下行訊息帶 seq 和 t ---------------------------------------
+
+
+async def _talk(hub, url) -> list[dict]:
+    """接上、ping 三次、送一則壞的二進位和一則壞的文字、等一則心跳，最後這一場被取代。"""
+    s = await hub.create("bicep_curl", "demo")
+    await asyncio.sleep(0.3)  # 建立到接上中間隔一段
+    async with connect(phone_url(url, s.live_id), ping_interval=None) as ws:
+        phone = Phone(ws)
+        await phone.wait("hello")
+        for t in PING_TIMES:
+            await phone.ping(t)
+        await ws.send(b"not a jpeg")
+        await ws.send("not json")
+        await phone.wait("error", 2)
+        await phone.stats()
+        await hub.create("bicep_curl", "demo")
+        await phone.closed()
+        return list(phone.msgs)
+
+
+PING_TIMES = [0, 1733900000123.5, 42, 10**400]  # 很大的整數也照合約（number ≥ 0）帶回
+
+
+def test_ping_gets_pong_with_t_client_and_every_message_has_seq_and_t():
+    msgs = run(lambda hub, url, http: _talk(hub, url))
+    pongs = [m for m in msgs if m["type"] == "pong"]
+    print(f"[ws] pongs={pongs}; seq={[m['seq'] for m in msgs]}; types={[m['type'] for m in msgs]}")
+    assert [p["t_client"] for p in pongs] == [
+        *PING_TIMES,
+        0,
+    ]  # 原樣帶回（最後的 0 是 stats() 送的）
+    assert [m["seq"] for m in msgs] == list(range(1, len(msgs) + 1))  # 同一條連線不跳號
+    ts = [m["t"] for m in msgs]
+    assert ts == sorted(ts) and ts[0] >= 0 and all(isinstance(t, float) for t in ts)
+    assert ts[-1] < 10  # 從這一場起算的秒數，不是開機以來的 monotonic
+    assert {m["type"] for m in msgs} == {"hello", "pong", "error", "stats", "closed"}
+    assert msgs[-1]["type"] == "closed"
+
+
+def test_transport_messages_match_the_c1f_live_event_schema():
+    if not contracts.has_schema("live_event"):
+        pytest.skip("C1f（ROY-623）還沒合併到 main：合約匯出 live_event 後再驗")
+    msgs = run(lambda hub, url, http: _talk(hub, url))
+    # 傳輸自己產生的 pong、stats、error，和經傳輸蓋上 seq、t 的 closed；
+    # hello 的欄位（transport、set、count、schema_version）由總機與引擎補，不在本票
+    mine = [m for m in msgs if m["type"] != "hello"]
+    problems = {f"{m['type']}#{m['seq']}": contracts.validate("live_event", m) for m in mine}
+    print(f"[ws] C1f live_event check: {len(mine)} messages, problems={problems}")
+    assert not any(problems.values()), problems
+    assert {m["type"] for m in mine} == {"pong", "stats", "error", "closed"}
+
+
+def test_parse_control_takes_exactly_what_the_c1f_live_control_schema_takes():
+    if not contracts.has_schema("live_control"):
+        pytest.skip("C1f（ROY-623）還沒合併到 main：合約匯出 LiveControl 後再驗")
+    samples = [json.dumps(c) for c in GOOD_CONTROLS] + BAD_TEXT
+    for text in samples:
+        try:
+            obj = json.loads(text)
+        except (ValueError, RecursionError):
+            continue
+        ok_by_schema = not contracts.validate("live_control", obj)
+        assert (parse_control(text) is not None) == ok_by_schema, text[:80]
 
 
 # 接口與設定 ----------------------------------------------------------------

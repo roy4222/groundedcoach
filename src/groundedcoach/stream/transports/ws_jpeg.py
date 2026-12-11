@@ -1,14 +1,17 @@
 """WebSocket 傳 JPEG（ROY-649 D7b3）：WebRTC 連不上時的備援傳輸。
 
-一條連線 `WS /api/live/ws?live_id=<id>`（端點在 api/routes/live_ws.py），訊息照 C1f 合約草稿：
+一條連線 `WS /api/live/ws?live_id=<id>`（端點在 api/routes/live_ws.py），訊息照 C1f（ROY-623）：
 - 上行二進位：一則一張 JPEG（沒有時間前綴）。原封不動進總機的最新一幀和環形緩衝，
   這裡不解碼、不重新編碼，引擎要用那一幀才解。開頭不是 FF D8 FF、結尾不是 FF D9 的
   → error 事件（bad_frame），這一則丟掉、連線不斷。每秒超過 GC_WS_MAX_FPS 張的直接丟、不排隊。
-- 上行文字：控制用 JSON。`ping` → 回一則 stats；CONTROL_TYPES 裡的 → 轉給引擎；
-  其他 → error 事件（bad_message）。
-- 下行文字：總機的即時事件，加上每 HEARTBEAT_SEC 秒一則 stats 當心跳（經 Cloudflare 的
-  WebSocket 閒置會被關）。stats：received＝總機收到幾幀；dropped＝沒進引擎的幀
-  （被新的蓋掉＋超過 GC_WS_MAX_FPS 被丟；GET 場次的 frames_dropped 只算前者）。
+- 上行文字：C1f 的 LiveControl。`{"type":"ping","t_client":數字}` → 回 pong（原樣帶回 t_client）；
+  `{"type":"end_set"}` → 轉給引擎；其他（含多了或少了欄位）→ error 事件（bad_message）。
+- 下行文字：C1f 的 LiveEvent。總機的事件、pong、error，加上每 HEARTBEAT_SEC 秒一則 stats
+  當心跳（經 Cloudflare 的 WebSocket 閒置會被關）。stats 的 received、dropped、fps 和
+  GET 場次的 frames_received、frames_dropped、fps 是同一份（dropped＝被較新的蓋掉的）。
+- 每則下行訊息送出前蓋 seq、t（_Link.stamp）：seq 這一場從 1 起每則加 1，續接後接著編；
+  t 是秒數。總機還沒有「建立場次的時間」，t 先從這個傳輸第一次接上這一場起算；
+  總機補上後改成從建立起算（同一條時間軸，pong 對時不受影響）。
 - 關閉碼：4404 live_id 沒帶、不存在或已結束；1009 單則超過 GC_WS_MAX_BYTES；
   4408 超過 GC_WS_IDLE_SEC 沒收到任何訊息；4409 同一個 live_id 有新連線接上；
   1000 這一場結束（closed 事件先送出，關閉原因是結束原因）。
@@ -39,7 +42,6 @@ from groundedcoach.stream.hub import LiveError, LiveHandle, LiveHub, LiveSession
 NAME = "ws"
 HEARTBEAT_SEC = 15.0
 CLOSE_GRACE_SEC = 1.0  # 總機要關一場時，等這條連線把 closed 送出去最多幾秒
-CONTROL_TYPES = frozenset({"end_set"})  # 轉給引擎的上行控制訊息（ping 由傳輸自己回）
 
 CLOSE_NORMAL = 1000
 CLOSE_TOO_BIG = 1009
@@ -97,13 +99,20 @@ def is_jpeg(data: bytes) -> bool:
 
 @dataclass
 class _Link:
-    """一場的計數，跨重連延續。"""
+    """一場跨重連延續的狀態：下行的 seq 與 t 的起點、每秒上限的視窗。"""
 
     session: LiveSession
     max_fps: int
-    over_fps: int = 0
+    t0: float = field(default_factory=time.monotonic)
+    seq: int = 0
+    over_fps: int = 0  # 超過 GC_WS_MAX_FPS 丟掉的張數（C1f 的 stats 沒有這欄，只留在後端）
     conn: _Conn | None = None
     _recent: deque[float] = field(default_factory=deque)
+
+    def stamp(self, ev: dict) -> dict:
+        """C1f：每則下行事件帶 seq（從 1 起、每則加 1）和 t（秒，不倒退）。"""
+        self.seq += 1
+        return {**ev, "seq": self.seq, "t": round(time.monotonic() - self.t0, 3)}
 
     def allow(self, now: float) -> bool:
         """最近一秒內收滿 max_fps 張就不收。"""
@@ -114,6 +123,27 @@ class _Link:
             return False
         self._recent.append(now)
         return True
+
+
+def parse_control(text: str) -> dict | None:
+    """C1f 的 LiveControl；不合（不是 JSON、型別不認得、多了或少了欄位）回 None。"""
+    try:
+        msg = json.loads(text)
+    except (ValueError, RecursionError):  # 巢狀太深的 JSON 是 RecursionError
+        return None
+    if not isinstance(msg, dict):
+        return None
+    kind = msg.get("type")
+    if kind == "ping" and msg.keys() == {"type", "t_client"}:
+        t = msg["t_client"]
+        if isinstance(t, bool) or not isinstance(t, (int, float)):
+            return None
+        # 很大的整數轉不成 float（isfinite 會丟 OverflowError），合約只要求 ≥ 0
+        ok = t >= 0 if isinstance(t, int) else math.isfinite(t) and t >= 0
+        return msg if ok else None
+    if kind == "end_set" and msg.keys() == {"type"}:
+        return msg
+    return None
 
 
 Outcome = tuple[int, str] | None  # 要用的關閉碼與原因；None＝手機那邊已經斷了
@@ -175,13 +205,13 @@ class _Conn:
                 t.cancel()
 
     async def send(self, ev: dict) -> None:
-        async with self._send_lock:
-            await self.ws.send_text(json.dumps(ev, ensure_ascii=False))
+        async with self._send_lock:  # 在鎖裡蓋 seq：送出的順序就是 seq 的順序
+            await self.ws.send_text(json.dumps(self.link.stamp(ev), ensure_ascii=False))
 
     def stats(self) -> dict:
-        s = self.handle.session
+        c = self.handle.session.counts()
         return event(
-            "stats", received=s.frames_received, dropped=s.slot.dropped + self.link.over_fps
+            "stats", received=c["frames_received"], dropped=c["frames_dropped"], fps=c["fps"]
         )
 
     async def _pump(self) -> Outcome:
@@ -226,20 +256,15 @@ class _Conn:
             self.handle.push(Frame(t_recv=now, jpeg=data))
 
     async def _on_text(self, text: str) -> None:
-        try:
-            msg = json.loads(text)
-        except (ValueError, RecursionError):  # 巢狀太深的 JSON 是 RecursionError
-            msg = None
-        kind = msg.get("type") if isinstance(msg, dict) else None
-        kind = kind if isinstance(kind, str) else None
-        if kind == "ping":
-            await self.send(self.stats())
-        elif kind in CONTROL_TYPES:
-            self.handle.control(msg)
-        else:
-            allowed = ", ".join(["ping", *sorted(CONTROL_TYPES)])
-            message = f"text message must be JSON with type in: {allowed}"
+        msg = parse_control(text)
+        if msg is None:
+            message = 'text must be {"type":"ping","t_client":<number >= 0>} or {"type":"end_set"}'
             await self.send(event("error", code="bad_message", message=message))
+        elif msg["type"] == "ping":
+            # pong 在 C1f 裡，總機的 EVENT_TYPES 還沒列，所以不經 event() 檢查
+            await self.send({"type": "pong", "t_client": msg["t_client"]})
+        else:
+            self.handle.control(msg)
 
 
 class WsJpegTransport:
@@ -273,8 +298,6 @@ class WsJpegTransport:
                 link.conn = None
             if not handle.ended:
                 await handle.detach()
-            if handle.session.transport != self.name:  # 改走別的傳輸了
-                self._links.pop(live_id, None)
 
     async def close(self, live_id: str) -> None:
         link = self._links.pop(live_id, None)
