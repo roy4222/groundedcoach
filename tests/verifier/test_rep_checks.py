@@ -26,7 +26,7 @@ from groundedcoach.agents.orchestrator import load_stations
 from groundedcoach.config import EXERCISES_DIR
 from groundedcoach.counting.rules import load_exercise
 from groundedcoach.verifier import arbitration
-from groundedcoach.verifier.rep_checks import build_rep_checks, rep_status
+from groundedcoach.verifier.rep_checks import _unit, build_rep_checks, rep_status
 from groundedcoach.verifier.settings import load_xcheck_settings
 
 REPO = Path(__file__).resolve().parents[2]
@@ -358,6 +358,29 @@ def test_rule_part_label_unit_source_and_keyframes(rules):
     next(f for f in dated.form_checks if f["id"] == "trunk_swing")["source_read_at"] = "2026-10-29"
     row = _row(_build(rules=dated), "r1:trunk_swing")
     assert row["source"] == {"title": fc["source"], "url": fc["source"], "accessed": "2026-10-29"}
+
+
+@pytest.mark.parametrize("exercise", ["bicep_curl", "squat"])
+def test_every_rule_feature_gets_a_contract_unit(exercise):
+    """規則檔還沒寫單位：照特徵名推，兩個動作的每條規則都要推得出合理的單位。"""
+    want = {
+        "upper_arm_range_deg": "deg",
+        "trunk_swing_deg": "deg",
+        "elbow_hip_dx_norm_max": "torso_len",
+        "eccentric_sec": "sec",
+        "min_knee": "deg",
+        "max_trunk_tilt": "deg",
+        "trunk_shin_diff_deg": "deg",
+        "hip_shoulder_rise_ratio": "ratio",
+        "knee_ankle_ratio_min": "ratio",
+    }
+    fcs = load_exercise(exercise, EXERCISES_DIR).form_checks
+    assert {fc["feature"]: _unit(fc, fc["feature"], {}) for fc in fcs} == {
+        fc["feature"]: want[fc["feature"]] for fc in fcs
+    }
+    assert _unit({}, "peak_velocity_deg_s", {}) == "deg_per_sec"
+    assert _unit({}, "rom_deg", {"rom_deg": "pct"}) == "pct"  # metrics_meta 優先
+    assert _unit({"unit": "sec"}, "rom_deg", {"rom_deg": "pct"}) == "sec"  # 規則檔寫了就用
 
 
 def test_rep_without_keyframes_gets_an_empty_list():
