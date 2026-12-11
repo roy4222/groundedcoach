@@ -33,3 +33,15 @@ export function defaultComponent<P>(mod: unknown): ComponentType<P> | null {
   const value = (mod as { default?: unknown } | null)?.default
   return typeof value === 'function' ? (value as ComponentType<P>) : null
 }
+
+/**
+ * 頁面給 cues／overlays 的相機（ROY-655 加，選填）：
+ * - `track()`：目前的相機影像軌（重開相機後是新的一條；沒開是 null）
+ * - `video()`：顯示相機的 `<video>`（疊圖用它的實際大小換算 object-cover 後的座標）
+ * - `restart()`：重開相機並接回這一組（跟切背景回來一樣，算一次重連）；沒在進行中就不做事
+ */
+export type LiveCamera = {
+  track(): MediaStreamTrack | null
+  video(): HTMLVideoElement | null
+  restart(): Promise<void>
+}

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { LiveEvent } from '@contracts/live'
 import { setSetting } from '@/lib/settings'
 import type { Lang } from '@/lib/i18n'
+import type { FeedEvent } from '../protocol'
 import { VoiceCoach, WATCH_MS, type VoiceDeps } from './voice'
 
 class FakeUtterance {
@@ -46,10 +46,10 @@ function setup({ stored = {}, lang }: { stored?: Record<string, string>; lang?: 
     pending: false,
   }
   const tracks = [new FakeTrack()]
-  const restartCamera = vi.fn(() => void tracks.push(new FakeTrack()))
+  const restartCamera = vi.fn(async () => void tracks.push(new FakeTrack()))
   const storage = memoryStorage(stored)
   const coach = new VoiceCoach(
-    { videoTrack: () => tracks.at(-1) as unknown as MediaStreamTrack, restartCamera },
+    { track: () => tracks.at(-1) as unknown as MediaStreamTrack, restart: restartCamera },
     {
       synth: synth as unknown as VoiceDeps['synth'],
       Utterance: FakeUtterance as unknown as typeof SpeechSynthesisUtterance,
@@ -61,19 +61,13 @@ function setup({ stored = {}, lang }: { stored?: Record<string, string>; lang?: 
   return { coach, synth, spoken, texts, tracks, restartCamera, storage }
 }
 
-let seq = 0
+// D8d1（ROY-632）的事件格式：第幾組由頁面的 snapshot.setNo 給（coach.beginSet），事件本身不帶。
 const ev = {
-  rep: (count: number, set = 1): LiveEvent => ({ type: 'rep_counted', seq: ++seq, t: seq, set, count, timing: null }),
-  // n 超過 3 是故意的：後端多送時前端也要擋
-  cue: (n: number, set = 1): LiveEvent => ({
-    type: 'cue', seq: ++seq, t: seq, set, rep: n + 1, n_in_set: n, severity: 'major', rule_id: `rule_${n}`,
-    text: { en: `fix ${n}`, zh: `改 ${n}` },
-    evidence: { feature: 'trunk_swing_deg', op: '>', threshold: 10, value: 13, source: 'https://example.org/x', reps: [n, n + 1] },
-    timing: null,
+  rep: (count: number): FeedEvent => ({ type: 'rep_counted', count }),
+  cue: (n: number): FeedEvent => ({
+    type: 'cue', severity: 'major', rule_id: `rule_${n}`, text: { en: `fix ${n}`, zh: `改 ${n}` }, value: 13,
   }),
-  setEnd: (count: number, set = 1): LiveEvent => ({
-    type: 'set_end', seq: ++seq, t: seq, set, count, session_id: 's1', reason: 'idle', cues_suppressed: [],
-  }),
+  setEnd: (): FeedEvent => ({ type: 'set_end', session_id: 's1' }),
 }
 
 describe('語音提示（cues/voice）', () => {
@@ -81,7 +75,7 @@ describe('語音提示（cues/voice）', () => {
     const { coach, synth } = setup()
     expect(coach.enabled).toBe(false)
     coach.unlock()
-    for (const e of [ev.rep(1), ev.cue(1), ev.rep(2), ev.setEnd(2)]) coach.onEvent(e)
+    for (const e of [ev.rep(1), ev.cue(1), ev.rep(2), ev.setEnd()]) coach.onEvent(e)
     coach.setEnabled(false)
     coach.dispose()
     expect(synth.speak).not.toHaveBeenCalled()
@@ -91,31 +85,42 @@ describe('語音提示（cues/voice）', () => {
   it('使用者點開後唸次數、提示、一組結束', () => {
     const { coach, texts } = setup()
     coach.setEnabled(true)
-    for (const e of [ev.rep(1), ev.rep(2), ev.cue(1), ev.setEnd(2)]) coach.onEvent(e)
+    coach.beginSet(1)
+    for (const e of [ev.rep(1), ev.rep(2), ev.cue(1), ev.setEnd()]) coach.onEvent(e)
     expect(texts()).toEqual(['Voice on', '1', '2', 'fix 1', 'Set done. 2 reps.'])
   })
 
   it('一組最多播 3 則錯誤提示；下一組重新算', () => {
     const { coach, texts } = setup()
     coach.setEnabled(true)
+    coach.beginSet(1)
+    // 超過 3 則是故意的：狀態機或後端多送時，語音也要擋
     for (let i = 1; i <= 5; i++) coach.onEvent(ev.cue(i))
     expect(texts().filter((t) => t.startsWith('fix'))).toEqual(['fix 1', 'fix 2', 'fix 3'])
-    coach.onEvent(ev.setEnd(6))
-    for (let i = 1; i <= 4; i++) coach.onEvent(ev.cue(i, 2))
-    expect(texts().filter((t) => t.startsWith('fix'))).toHaveLength(6)
+    coach.onEvent(ev.setEnd())
+    coach.beginSet(1) // 同一組重複通知不重算
+    coach.onEvent(ev.cue(6))
+    expect(texts().filter((t) => t.startsWith('fix'))).toHaveLength(3)
+    coach.beginSet(2)
+    for (let i = 1; i <= 4; i++) coach.onEvent(ev.cue(i))
+    expect(texts().filter((t) => t.startsWith('fix'))).toEqual(['fix 1', 'fix 2', 'fix 3', 'fix 1', 'fix 2', 'fix 3'])
   })
 
   it('語言跟著介面：中文介面唸中文、用 zh-TW 的聲音；切回英文就換回來', () => {
     let lang: Lang = 'zh'
     const { coach, spoken } = setup({ lang: () => lang })
     coach.setEnabled(true)
+    coach.beginSet(1)
     coach.onEvent(ev.cue(1))
-    coach.onEvent(ev.setEnd(3))
+    coach.onEvent(ev.rep(3))
+    coach.onEvent(ev.setEnd())
     lang = 'en'
-    coach.onEvent(ev.cue(1, 2))
+    coach.beginSet(2)
+    coach.onEvent(ev.cue(1))
     expect(spoken.map((u) => [u.lang, u.text])).toEqual([
       ['zh-TW', '語音開了'],
       ['zh-TW', '改 1'],
+      ['zh-TW', '3'],
       ['zh-TW', '這組結束，3 下。'],
       ['en-US', 'fix 1'],
     ])

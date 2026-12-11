@@ -282,5 +282,24 @@ export function useLiveSession() {
     }
   }, [session])
 
-  return { snapshot, feed: session.feed, start, stop: session.stop, stats: session.stats }
+  /**
+   * 重開相機並接回這一組（ROY-655：語音讓相機軌被靜音時用）：停掉傳輸、重開相機、開新的傳輸，
+   * 跟切背景回來一樣（算一次重連）。沒在進行中、重開失敗、或重開好時已經不需要了都不接回。
+   */
+  const restartCamera = useCallback(async () => {
+    const reopen = reopenRef.current
+    if (!reopen) return
+    session.suspend()
+    if (!session.needsResume()) return
+    const stream = await reopen().catch(() => null)
+    if (!stream) return
+    if (!session.needsResume() || document.visibilityState === 'hidden') {
+      stream.getTracks().forEach((t) => t.stop())
+      return
+    }
+    streamRef.current = stream
+    session.resume(stream)
+  }, [session])
+
+  return { snapshot, feed: session.feed, start, stop: session.stop, stats: session.stats, restartCamera }
 }

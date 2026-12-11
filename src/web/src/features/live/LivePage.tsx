@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { PATHS, toPath } from '@/app/paths'
 import { useSetting } from '@/app/user'
@@ -7,6 +7,7 @@ import { cues } from './cues'
 import strings from './live.strings'
 import { useLiveSettings } from './liveSettings'
 import { overlays } from './overlays'
+import type { LiveCamera } from './plugins'
 import { pickTransport, transports, type TransportStats } from './transports'
 import { useLiveSession, type LiveSnapshot } from './useLiveSession'
 
@@ -38,7 +39,7 @@ export default function LivePage() {
   const mode = useSetting('mode')
   const settings = useLiveSettings()
   const def = pickTransport(transports, settings.transport, mode)
-  const { snapshot, feed, start, stop, stats } = useLiveSession()
+  const { snapshot, feed, start, stop, stats, restartCamera } = useLiveSession()
   const running = RUNNING.includes(snapshot.state)
 
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -58,6 +59,16 @@ export default function LivePage() {
     if (videoRef.current) videoRef.current.srcObject = stream
     return stream
   }, [releaseCamera])
+
+  // 給 cues／overlays 的相機（ROY-655）：語音看相機軌有沒有被靜音、疊圖看影片實際大小
+  const camera = useMemo<LiveCamera>(
+    () => ({
+      track: () => streamRef.current?.getVideoTracks()[0] ?? null,
+      video: () => videoRef.current,
+      restart: restartCamera,
+    }),
+    [restartCamera],
+  )
 
   const onStart = async () => {
     if (!def) return
@@ -88,7 +99,7 @@ export default function LivePage() {
   const transportStats = stats()
 
   const stateText = snapshot.state === 'ended' ? t[`end_${snapshot.endReason ?? 'stopped'}`] : t[`state_${snapshot.state}`]
-  const pluginProps = { feed, snapshot, exercise }
+  const pluginProps = { feed, snapshot, exercise, camera }
 
   return (
     <section data-testid="live-page" className="flex flex-col gap-(--gc-space-3)">

@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react'
-import { collectPlugins, defaultComponent, fileId } from '../plugins'
+import { collectPlugins, defaultComponent, fileId, type LiveCamera } from '../plugins'
 import type { LiveFeed, LiveSnapshot } from '../useLiveSession'
 
 /**
@@ -7,7 +7,7 @@ import type { LiveFeed, LiveSnapshot } from '../useLiveSession'
  * `export const order = 數字`：小的先畫（在下面），預設 50。
  * 疊圖檔只能 `import type` 這個檔（這個檔會 import 所有疊圖檔）。
  */
-export type OverlayProps = { feed: LiveFeed; snapshot: LiveSnapshot; exercise: string }
+export type OverlayProps = { feed: LiveFeed; snapshot: LiveSnapshot; exercise: string; camera?: LiveCamera }
 export type OverlayDef = { id: string; order: number; Component: ComponentType<OverlayProps> }
 
 export function collectOverlays(modules: Record<string, unknown>): OverlayDef[] {

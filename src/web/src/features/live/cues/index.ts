@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react'
-import { collectPlugins, defaultComponent, fileId } from '../plugins'
+import { collectPlugins, defaultComponent, fileId, type LiveCamera } from '../plugins'
 import type { LiveFeed, LiveSnapshot } from '../useLiveSession'
 
 /**
@@ -8,7 +8,7 @@ import type { LiveFeed, LiveSnapshot } from '../useLiveSession'
  * 一組超過 MAX_CUES_PER_SET 的提示在狀態機就擋掉了，不會送到這裡。
  * 提示檔只能 `import type` 這個檔（這個檔會 import 所有提示檔）。
  */
-export type CueProps = { feed: LiveFeed; snapshot: LiveSnapshot; exercise: string }
+export type CueProps = { feed: LiveFeed; snapshot: LiveSnapshot; exercise: string; camera?: LiveCamera }
 export type CueDef = { id: string; Component: ComponentType<CueProps> }
 
 export function collectCues(modules: Record<string, unknown>): CueDef[] {
