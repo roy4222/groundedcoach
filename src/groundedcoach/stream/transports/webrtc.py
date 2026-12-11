@@ -1,8 +1,11 @@
 """WebRTC 傳輸（ROY-640 D7b2）：手機鏡頭經 aiortc 收進總機，事件從同一條連線的資料通道回去。
 
 信令（`api/routes/live_rtc.py`）把手機的整份連線提案交給 `accept()`，拿回整份回覆；不做
-trickle（aiortc 不支援，瀏覽器等候選位址收集完再送）。手機建資料通道 `gc-events`：總機的事件
-一則一個 JSON 字串往下送；手機往上送的 JSON 物件交給引擎（`handle.control`）。
+trickle（aiortc 不支援，瀏覽器等候選位址收集完再送）。手機建資料通道 `gc-events`，格式照 C1f：
+  下行  總機的事件一則一個 JSON 字串。送出前才蓋 `seq`（這一場從 1 起、續接後接著編）和 `t`
+        （從這一場起算的秒數，monotonic）；總機（ROY-619）還沒蓋這兩個欄位，所以由傳輸蓋。
+  上行  `ping{t_client}` 由傳輸直接回 `pong{t_client}`；`end_set` 交給引擎（`handle.control`）；
+        不合格的回 `error{code: bad_message}`，連線不斷。
 
 每條連線三個工作，收流迴圈不做運算：
   收流  `track.recv()` 加逾時，只把畫面放進這條連線自己的「最新一張」，蓋掉的記 dropped。
@@ -27,8 +30,10 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import json
+import math
 import sys
 import time
+import weakref
 
 import numpy as np
 
@@ -90,13 +95,53 @@ def rtc_ice_servers(entries: list[dict]) -> list:
     return [RTCIceServer(**{k: e[k] for k in ICE_SERVER_KEYS if k in e}) for e in entries]
 
 
+class EventClock:
+    """一場的事件編號與時間（C1f）：seq 從 1 起、每則加 1，續接後接著編；t 不倒退。
+
+    總機沒給建立場次的時間，起點用這個傳輸第一次看到這一場的時候（手機建好場次就送提案）。
+    """
+
+    def __init__(self) -> None:
+        self.t0 = time.monotonic()
+        self.seq = 0
+
+    def stamp(self, ev: dict) -> dict:
+        self.seq += 1
+        return {**ev, "seq": self.seq, "t": round(time.monotonic() - self.t0, 3)}
+
+
+def parse_control(raw) -> dict:
+    """上行訊息 → C1f 的 LiveControl（ping、end_set）。不合格丟 ValueError（訊息不帶原文）。"""
+    if not isinstance(raw, str) or len(raw.encode()) > MAX_CONTROL_BYTES:
+        raise ValueError(f"control message must be text up to {MAX_CONTROL_BYTES} bytes")
+    try:
+        msg = json.loads(raw)
+    except ValueError:
+        raise ValueError("control message is not JSON") from None
+    if not isinstance(msg, dict):
+        raise ValueError("control message must be a JSON object")
+    kind = msg.get("type")
+    if kind == "ping":
+        t = msg.get("t_client")
+        ok = isinstance(t, int | float) and not isinstance(t, bool) and math.isfinite(t) and t >= 0
+        if not ok or set(msg) != {"type", "t_client"}:
+            raise ValueError("ping needs only t_client, a number >= 0")
+    elif kind == "end_set":
+        if set(msg) != {"type"}:
+            raise ValueError("end_set takes no other fields")
+    else:
+        raise ValueError("unknown control type")
+    return msg
+
+
 class Connection:
     """一支手機的一條連線。`received`、`dropped` 算的是傳輸這一層（還沒進總機）。"""
 
-    def __init__(self, live_id: str, pc, rotate: int) -> None:
+    def __init__(self, live_id: str, pc, rotate: int, clock: EventClock | None = None) -> None:
         self.live_id = live_id
         self.pc = pc
         self.rotate = rotate
+        self.clock = clock or EventClock()
         self.handle = None  # 總機給的 LiveHandle；attach 之後才有
         self.channel = None
         self.reason: str | None = None  # 為什麼關；None＝還開著
@@ -144,12 +189,14 @@ class Connection:
         self._tasks[name] = asyncio.get_running_loop().create_task(coro)
 
     def _send(self, ev: dict) -> bool:
+        """蓋 seq、t 後送出；送不出去的不佔號（seq 照送出的順序遞增）。"""
         ch = self.channel
         if ch is None or ch.readyState != "open":
             return False
         try:
-            ch.send(json.dumps(ev, ensure_ascii=False))
-        except Exception:  # 通道剛好在關
+            ch.send(json.dumps(self.clock.stamp(ev), ensure_ascii=False))
+        except Exception:  # 通道剛好在關，或事件轉不成 JSON
+            self.clock.seq -= 1
             return False
         return True
 
@@ -173,6 +220,7 @@ class WebRTCTransport:
             print(f"[live] webrtc disabled: {e}", file=sys.stderr)
         self.jpeg_quality = jpeg_quality
         self.connections: list[Connection] = []  # 還開著的；一次只會有一條
+        self._clocks: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()  # 每一場一個
         self._accept_lock = asyncio.Lock()
 
     async def ice_servers(self) -> list[dict]:
@@ -197,7 +245,13 @@ class WebRTCTransport:
         async with self._accept_lock:
             servers = rtc_ice_servers(await self.ice_servers())
             pc = RTCPeerConnection(RTCConfiguration(iceServers=servers))
-            conn = Connection(live_id, pc, rotate)
+            session = hub.get(live_id)  # 不存在的話下面 attach 會丟 LiveError
+            clock = (
+                self._clocks.setdefault(session, EventClock())
+                if session is not None
+                else EventClock()
+            )
+            conn = Connection(live_id, pc, rotate, clock)
             self._wire(hub, conn)
             try:
                 await pc.setRemoteDescription(RTCSessionDescription(sdp=sdp, type=type_))
@@ -260,17 +314,18 @@ class WebRTCTransport:
             conn.channel = channel
 
             @channel.on("message")
-            def _on_message(msg) -> None:
-                if not isinstance(msg, str) or len(msg.encode()) > MAX_CONTROL_BYTES:
-                    return
-                if conn.handle is None:
+            def _on_message(raw) -> None:
+                if conn.handle is None or conn.reason is not None:
                     return
                 try:
-                    data = json.loads(msg)
-                except ValueError:
+                    msg = parse_control(raw)
+                except ValueError as e:
+                    conn._send(event("error", code="bad_message", message=str(e)))
                     return
-                if isinstance(data, dict):
-                    conn.handle.control(data)
+                if msg["type"] == "ping":  # 心跳：傳輸自己回，不進引擎
+                    conn._send({"type": "pong", "t_client": msg["t_client"]})
+                else:
+                    conn.handle.control(msg)
 
             self._start_if_ready(conn)
 

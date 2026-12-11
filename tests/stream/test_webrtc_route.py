@@ -17,6 +17,7 @@ import pytest
 from starlette.applications import Starlette
 
 from groundedcoach.api.routes import live_rtc
+from groundedcoach.config import REPO_ROOT
 from groundedcoach.errors import GCError
 from groundedcoach.stream import ice_providers
 from groundedcoach.stream.hub import LiveHub
@@ -26,6 +27,19 @@ from groundedcoach.stream.transports import load_transports, webrtc
 CODE = "test-code-640"
 HAS_AIORTC = importlib.util.find_spec("aiortc") is not None
 HAS_GUARD = importlib.util.find_spec("groundedcoach.api.security") is not None
+C1F_SCHEMA = REPO_ROOT / "contracts" / "schema" / "live_event.schema.json"
+
+
+def c1f(name: str):
+    """C1f（ROY-623）匯出的 JSON Schema 裡的一個定義；合約還沒合併就 skip。"""
+    if not C1F_SCHEMA.is_file():
+        pytest.skip("C1f contract (contracts/schema/live_event.schema.json) is not merged yet")
+    import json
+
+    from jsonschema import Draft202012Validator
+
+    defs = json.loads(C1F_SCHEMA.read_text(encoding="utf-8"))["$defs"]
+    return Draft202012Validator({"$ref": f"#/$defs/{name}", "$defs": defs})
 
 
 async def _offer_sdp(video: bool = True) -> tuple[object, str]:
@@ -304,3 +318,83 @@ def test_extra_ice_fields_are_not_passed_to_aiortc():
         "u",
         "c",
     )
+
+
+# ---- C1f 的上行控制與事件編號（不需要 aiortc）----
+
+
+def test_parse_control_follows_c1f():
+    assert webrtc.parse_control('{"type": "ping", "t_client": 12.5}') == {
+        "type": "ping",
+        "t_client": 12.5,
+    }
+    assert webrtc.parse_control('{"type": "ping", "t_client": 0}')["t_client"] == 0
+    assert webrtc.parse_control('{"type": "end_set"}') == {"type": "end_set"}
+    bad = [
+        b"binary",
+        "not json",
+        "[1]",
+        '{"type": "set_end"}',  # 下行事件名，不是上行控制
+        '{"type": "ping"}',
+        '{"type": "ping", "t_client": -1}',
+        '{"type": "ping", "t_client": true}',
+        '{"type": "ping", "t_client": "1"}',
+        '{"type": "ping", "t_client": NaN}',
+        '{"type": "ping", "t_client": 1, "x": 1}',
+        '{"type": "end_set", "now": true}',
+        '{"type": "ping", "t_client": 1, "pad": "' + "x" * webrtc.MAX_CONTROL_BYTES + '"}',
+    ]
+    for raw in bad:
+        with pytest.raises(ValueError):
+            webrtc.parse_control(raw)
+
+
+def test_event_clock_numbers_events_and_never_goes_back():
+    clock = webrtc.EventClock()
+    out = [clock.stamp({"type": "stats", "n": i}) for i in range(5)]
+    assert [e["seq"] for e in out] == [1, 2, 3, 4, 5]
+    assert all(e["n"] == i and e["type"] == "stats" for i, e in enumerate(out))
+    ts = [e["t"] for e in out]
+    assert ts == sorted(ts) and ts[0] >= 0
+
+
+def test_control_parser_agrees_with_c1f_schema():
+    """parse_control 收的和合約的 LiveControl 一樣（大小上限是傳輸自己加的，不在比對內）。"""
+    import json
+
+    schema = c1f("LiveControl")
+    samples = [
+        '{"type": "ping", "t_client": 12.5}',
+        '{"type": "ping", "t_client": 0}',
+        '{"type": "end_set"}',
+        '{"type": "ping"}',
+        '{"type": "ping", "t_client": -1}',
+        '{"type": "ping", "t_client": "1"}',
+        '{"type": "ping", "t_client": 1, "x": 1}',
+        '{"type": "end_set", "now": true}',
+        '{"type": "set_end"}',
+        "[1]",
+    ]
+    for raw in samples:
+        try:
+            webrtc.parse_control(raw)
+            ours = True
+        except ValueError:
+            ours = False
+        assert ours == schema.is_valid(json.loads(raw)), raw
+
+
+def test_transport_made_events_match_c1f_schema():
+    """傳輸自己產生的事件（pong、bad_message、superseded 的 closed）蓋好 seq、t 後要過合約。"""
+    from groundedcoach.stream.engine_api import event
+
+    schema = c1f("LiveEvent")
+    clock = webrtc.EventClock()
+    for ev in (
+        {"type": "pong", "t_client": 1234.5},
+        event("error", code="bad_message", message="ping needs only t_client, a number >= 0"),
+        event("closed", reason="superseded"),
+    ):
+        stamped = clock.stamp(ev)
+        errors = [e.message for e in schema.iter_errors(stamped)]
+        assert not errors, (stamped, errors)

@@ -31,6 +31,7 @@ from aiortc import (  # noqa: E402
 from starlette.applications import Starlette  # noqa: E402
 
 from groundedcoach.api.routes import live_rtc  # noqa: E402
+from groundedcoach.config import REPO_ROOT  # noqa: E402
 from groundedcoach.stream.hub import LiveHub  # noqa: E402
 from groundedcoach.stream.settings import LiveSettings  # noqa: E402
 from groundedcoach.stream.transports.webrtc import EVENTS_LABEL, WebRTCTransport  # noqa: E402
@@ -97,6 +98,12 @@ class Phone:
 
     def types(self) -> list[str]:
         return [e.get("type") for e in self.events]
+
+    def has(self, **fields) -> bool:
+        return any(all(e.get(k) == v for k, v in fields.items()) for e in self.events)
+
+    def send(self, msg) -> None:
+        self.channel.send(msg if isinstance(msg, str) else json.dumps(msg))
 
     async def close(self) -> None:
         await self.pc.close()
@@ -208,8 +215,16 @@ async def _frames_in_events_out(capsys) -> None:
         phone.cam.pause()
         await asyncio.sleep(1.0)  # 讓路上的幀收完
         sent = phone.cam.sent  # 停送之後才數：pause 那一刻可能還有一張在路上
-        phone.channel.send(json.dumps({"type": "ping"}))
-        assert await wait_until(lambda: {"type": "stats", "control": "ping"} in phone.events, 3)
+        # 上行照 C1f：ping 由傳輸回 pong（帶回 t_client），end_set 進引擎，不合格的回 bad_message
+        phone.send({"type": "ping", "t_client": 1234.5})
+        phone.send({"type": "end_set"})
+        phone.send("not json")
+        phone.send({"type": "ping"})  # 少了 t_client
+        assert await wait_until(lambda: phone.has(type="pong", t_client=1234.5), 3)
+        assert await wait_until(lambda: phone.has(type="stats", control="end_set"), 3)
+        assert await wait_until(lambda: phone.types().count("error") == 2, 3), phone.events
+        assert not phone.has(type="stats", control="ping")  # ping 不進引擎
+        assert all(e["code"] == "bad_message" for e in phone.events if e["type"] == "error")
 
         engine = rig.engines[0]
         ratio = conn.received / sent
@@ -227,6 +242,20 @@ async def _frames_in_events_out(capsys) -> None:
         assert engine.bg_ok >= 0.8 * engine.seen  # 解出來的是送出去的那張畫面
         assert phone.events[0]["type"] == "hello" and phone.events[0]["resumed"] is False
         assert "stats" in phone.types()  # 引擎的事件從資料通道回來
+        # 每則都有 seq（從 1 起、每則加 1）和 t（秒、不倒退）
+        assert [e["seq"] for e in phone.events] == list(range(1, len(phone.events) + 1))
+        ts = [e["t"] for e in phone.events]
+        assert ts == sorted(ts) and ts[0] >= 0 and ts[-1] >= SEND_SEC
+        # 傳輸自己產生的 pong、error 照 C1f 匯出的 schema 驗（合約還沒合併就跳過這一段）
+        schema_file = REPO_ROOT / "contracts" / "schema" / "live_event.schema.json"
+        if schema_file.is_file():
+            from jsonschema import Draft202012Validator
+
+            defs = json.loads(schema_file.read_text(encoding="utf-8"))["$defs"]
+            v = Draft202012Validator({"$ref": "#/$defs/LiveEvent", "$defs": defs})
+            for e in phone.events:
+                if e["type"] in ("pong", "error"):
+                    assert not [x.message for x in v.iter_errors(e)], e
         assert len(session.ring) > 0  # 環形緩衝收得到 JPEG
     finally:
         await rig.aclose()
@@ -268,6 +297,9 @@ async def _stall(capsys) -> None:
         assert await wait_until(lambda: conn2.received >= 15, 15), conn2.public()
         assert await wait_until(lambda: again.types()[:1] == ["hello"], 5)
         assert again.events[0]["resumed"] is True
+        # 續接後 seq 接著編、t 不倒退（同一場同一個時鐘）
+        assert again.events[0]["seq"] == phone.events[-1]["seq"] + 1
+        assert again.events[0]["t"] >= phone.events[-1]["t"]
         assert session.state == "live"
     finally:
         await rig.aclose()
@@ -318,7 +350,7 @@ async def _second_phone(capsys) -> None:
         assert conn_b is not conn_a and rig.transport.connections == [conn_b]
         assert await wait_until(lambda: conn_b.received >= 10, 15), conn_b.public()
         assert conn_a.reason == "superseded"
-        assert {"type": "closed", "reason": "superseded"} in a.events
+        assert a.has(type="closed", reason="superseded")
         assert await wait_until(lambda: a.pc.connectionState == "closed", 5), a.pc.connectionState
 
         # 總機換一場（建立新的即時場次）：手上那支收到 closed 後被關
@@ -329,7 +361,7 @@ async def _second_phone(capsys) -> None:
                 f"\n[loopback] one phone: A closed ({conn_a.reason}, A events {a.types()}); "
                 f"B closed by new session ({conn_b.reason}, B events {b.types()})"
             )
-        assert {"type": "closed", "reason": "superseded"} in b.events
+        assert b.has(type="closed", reason="superseded")
         assert rig.transport.connections == []
     finally:
         await rig.aclose()
