@@ -14,7 +14,7 @@ from pathlib import Path
 
 import anyio
 import pytest
-from fastmcp import Client
+from fastmcp import Client, FastMCP
 from fastmcp.exceptions import ToolError
 
 from groundedcoach import contracts
@@ -23,6 +23,7 @@ from groundedcoach.errors import GCError
 from groundedcoach.mcp import build_main, list_components
 from groundedcoach.mcp.stubs import (
     STUB_SOURCE,
+    build_stub_servers,
     listed_names,
     names_diff,
     stub_payload,
@@ -112,15 +113,17 @@ def test_every_missing_name_is_stubbed(stubs_on, servers):
     for e in table:
         if e.kind == "tool" and not e.deferred:
             assert items[e.mounted]["annotations"]["readOnlyHint"] is e.read_only, e.mounted
-    save = _entry(table, "profile_save")
-    assert items["profile_save"]["meta"]["audit"] == save.audit == "redact_args"
-    assert items["profile_save"]["meta"]["owner_ticket"] == save.owner_ticket
-    # 命名表 example: null → stub_no_example；有範例檔的記用了哪一份
-    assert _entry(table, "verifier_check_claim").example is None
-    assert items["verifier_check_claim"]["meta"]["stub_no_example"] is True
-    session = _entry(table, "session_get_session")
-    assert items["session_get_session"]["meta"]["stub_example"] == session.example
-    assert "stub_no_example" not in items["session_get_session"]["meta"]
+    # 每個元件：負責票、audit 照抄；用了哪份範例（或沒有範例）和 stub_payload 一致
+    for e in table:
+        if e.deferred:
+            continue
+        meta = items[e.mounted]["meta"]
+        assert meta["owner_ticket"] == e.owner_ticket, e.mounted
+        assert meta.get("audit") == e.audit, e.mounted
+        if e.kind != "prompt":
+            payload = stub_payload(e)
+            assert meta.get("stub_example") == payload.example, e.mounted
+            assert meta.get("stub_no_example", False) is (payload.example is None), e.mounted
 
 
 def test_stubs_return_contract_examples(stubs_on, servers):
@@ -143,7 +146,7 @@ def test_stubs_return_contract_examples(stubs_on, servers):
     reps, keyframes, claim, profile, prompt = anyio.run(go)
     assert reps == contracts.load_example(_entry(table, "session_get_rep_table").example)
     assert keyframes == contracts.load_example(_entry(table, "vision_get_keyframes").example)
-    assert claim == {}  # 命名表 example: null → 空物件
+    assert claim == stub_payload(_entry(table, "verifier_check_claim")).data
     template = _entry(table, "user://profile/{user_id}")
     assert json.loads(profile[0].text) == stub_payload(template).data
     assert profile[0].mime_type == "application/json"
@@ -174,6 +177,23 @@ def _tool(mounted: str, local: str, returns: str | None, example: str | None) ->
         deferred=False,
         source="t.json",
     )
+
+
+def test_null_example_returns_empty_object_and_is_flagged(tmp_path):
+    """命名表 example: null、也沒有同名範例檔 → 回空物件，清單標 stub_no_example。"""
+    entry = _tool("verifier_check_claim", "check_claim", None, None)
+    main = FastMCP("t")
+    for namespace, server in build_stub_servers([entry], contracts_dir=tmp_path).items():
+        main.mount(server, namespace=namespace)
+
+    async def go():
+        async with Client(main) as c:
+            tools = {t.name: t for t in await c.list_tools()}
+            return tools, _json(await c.call_tool("verifier_check_claim", {}))
+
+    tools, data = anyio.run(go)
+    assert data == {}
+    assert tools["verifier_check_claim"].meta["stub_no_example"] is True
 
 
 def test_stub_payload_wraps_single_example_for_array_returns(tmp_path):
@@ -290,7 +310,57 @@ def _snapshot(*roots: Path) -> dict[str, tuple[int, int] | None]:
     }
 
 
-def test_write_stubs_return_examples_and_write_nothing(stubs_on, servers, tmp_path, monkeypatch):
+def _write_tool(namespace: str, local: str, params: list[dict], example: str, **extra) -> dict:
+    return {
+        "namespace": namespace,
+        "tools": [
+            {
+                "local_name": local,
+                "mounted_name": f"{namespace}_{local}",
+                "params": params,
+                "returns": None,
+                "read_only": False,
+                "example": example,
+                "owner_ticket": "ROY-0",
+                "verified": False,
+                "deferred": False,
+                **extra,
+            }
+        ],
+        "resources": [],
+        "prompts": [],
+    }
+
+
+_USER = {"name": "user_id", "type": "string", "required": True, "pattern": "^[a-z0-9_-]{3,64}$"}
+
+
+def test_write_stubs_return_examples_and_write_nothing(servers, tmp_path, monkeypatch):
+    """寫入類假工具回範例、不落檔；合約用暫存的迷你命名表，所以合約資料夾也在快照裡。"""
+    cdir = tmp_path / "contracts"
+    profile_example = {"user_id": "demo_user", "level": "beginner", "is_default": True}
+    report_example = {"session_id": "s1", "summary": "示範報告"}
+    _write(cdir / "fixtures/user_profile/default.json", profile_example)
+    _write(cdir / "fixtures/report/demo.json", report_example)
+    profile = {"name": "profile", "type": "object", "required": True}
+    _write(
+        cdir / "mcp/profile.json",
+        _write_tool(
+            "profile",
+            "save",
+            [_USER, profile],
+            "contracts/fixtures/user_profile/",
+            audit="redact_args",
+        ),
+    )
+    report = {"name": "report", "type": "object", "required": True}
+    _write(
+        cdir / "mcp/session.json",
+        _write_tool("session", "save_report", [_USER, report], "contracts/fixtures/report/"),
+    )
+    monkeypatch.setenv("GC_CONTRACTS_DIR", str(cdir))
+    monkeypatch.delenv("GC_MCP_STUBS", raising=False)
+    monkeypatch.delenv("GC_MCP_STUB_DELAY_MS", raising=False)
     runs = tmp_path / "runs"
     runs.mkdir()
     work = tmp_path / "work"
@@ -307,16 +377,15 @@ def test_write_stubs_return_examples_and_write_nothing(stubs_on, servers, tmp_pa
             saved = await c.call_tool(
                 "profile_save", {"user_id": "demo_user", "profile": {"level": "advanced"}}
             )
-            analyzed = await c.call_tool(
-                "vision_analyze_set",
-                {"user_id": "demo_user", "exercise": "bicep_curl", "video_ref": "uploads/a.mp4"},
+            stored = await c.call_tool(
+                "session_save_report",
+                {"user_id": "demo_user", "report": {"session_id": "s9", "summary": "傳進來的"}},
             )
-            return _json(saved), _json(analyzed)
+            return _json(saved), _json(stored)
 
-    saved, analyzed = anyio.run(go)
-    # 回範例，不是回傳進來的值（profile_save 的範例檔還不在時是空物件）
-    assert saved == stub_payload(_entry(stubs_on, "profile_save")).data
-    assert analyzed == contracts.load_example(_entry(stubs_on, "vision_analyze_set").example)
+    saved, stored = anyio.run(go)
+    assert saved == profile_example  # 回範例，不是回傳進來的值
+    assert stored == report_example
     after = _snapshot(tmp_path)
     after.pop(str(audit))
     assert after == before  # 稽核檔以外（含 runs、工作目錄、合約）一個檔都沒變
@@ -325,7 +394,7 @@ def test_write_stubs_return_examples_and_write_nothing(stubs_on, servers, tmp_pa
     rows = [json.loads(line) for line in text.splitlines()]
     assert [(r["name"], r["ok"]) for r in rows] == [
         ("profile_save", True),
-        ("vision_analyze_set", True),
+        ("session_save_report", True),
     ]  # 稽核檔正好多 2 列
     assert rows[0]["args"] == ["profile", "user_id"]  # 命名表 audit: redact_args → 只記鍵名
     assert "advanced" not in text  # profile 的值不進稽核檔
