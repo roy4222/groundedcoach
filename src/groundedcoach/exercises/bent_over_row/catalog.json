@@ -1,0 +1,51 @@
+{
+  "id": "bent_over_row",
+  "name": {"en": "Dumbbell row", "zh": "啞鈴划船"},
+  "status": "available",
+  "camera": {
+    "views": ["side", "34"],
+    "must_include": ["head", "hips"],
+    "tips": {
+      "en": "Turn side-on to the phone with the arm holding the dumbbell closest to it. Prop the phone up at about hip height and step back until your head, hips and the dumbbell stay in frame. Filmed from the front, the app cannot judge the row.",
+      "zh": "側身對著手機，拿啞鈴的那隻手靠近手機。手機架在約髖的高度，往後退到頭、髖和啞鈴都入鏡。從正面拍的話，App 判斷不了划船。"
+    }
+  },
+  "cues": [
+    {
+      "en": "Hold a dumbbell in one hand. Put the other hand and the same-side knee on a bench, or stand with your knees slightly bent.",
+      "zh": "一手拿啞鈴，另一手和同側膝蓋撐在板凳上；或雙腳站著、膝蓋微彎。"
+    },
+    {
+      "en": "Hinge at the hips until your torso is nearly parallel to the floor, with your back flat and your head in line with your body.",
+      "zh": "從髖往前彎，讓上身接近與地面平行；背打平，頭和身體成一直線。"
+    },
+    {
+      "en": "Pull your shoulders down and back, away from your ears, and keep them there.",
+      "zh": "肩膀往下、往後收，遠離耳朵，整組都保持住。"
+    },
+    {
+      "en": "Pull the dumbbell up with your elbow close to your side until the elbow is above your back and the dumbbell reaches your ribs.",
+      "zh": "手肘貼著身體把啞鈴往上拉，拉到手肘比背高、啞鈴靠到肋骨旁。"
+    },
+    {
+      "en": "Keep your torso still: don't swing your body to lift the weight.",
+      "zh": "上身固定，不要擺動身體借力。"
+    },
+    {
+      "en": "Lower the dumbbell slowly until your arm is straight.",
+      "zh": "慢慢放下，直到手臂伸直。"
+    },
+    {
+      "en": "Don't twist your torso or round your back. This is a reminder only: the app cannot check it from a phone video.",
+      "zh": "不要轉身、不要拱背。這條只提醒：手機影片看不出來，App 不判斷。"
+    }
+  ],
+  "common_errors": [
+    {"rule_id": "torso_upright", "label": {"en": "Torso too upright", "zh": "上身太直"}},
+    {"rule_id": "trunk_swing", "label": {"en": "Swinging the body to lift", "zh": "擺動身體借力"}},
+    {"rule_id": "short_pull", "label": {"en": "Not pulling high enough", "zh": "拉得不夠高"}},
+    {"rule_id": "shrug", "label": {"en": "Shrugging the shoulders", "zh": "聳肩"}}
+  ],
+  "rest_sec_by_level": {"beginner": 90, "intermediate": 75, "advanced": 60},
+  "motion_id": null
+}

@@ -31,6 +31,7 @@ POSE_ENV = (
     "GC_MOVENET_VARIANT",
     "GC_FAKE_REPS",
     "GC_POSE_ONNX",
+    "GC_MEDIAPIPE_MODEL",
 )
 
 
@@ -50,9 +51,10 @@ def _pose(monkeypatch, **env) -> PoseSettings:
 # ---- 設定 ----
 
 
-def test_default_is_movenet_thunder(clean_pose_env):
+def test_default_is_mediapipe_and_movenet_variant_thunder(clean_pose_env):
+    """ROY-670 把預設後端改成 mediapipe；MoveNet 備援的版本仍預設 thunder。"""
     ps = _pose(clean_pose_env)
-    assert (ps.backend, ps.movenet_variant, ps.fake_reps) == ("movenet", "thunder", 5)
+    assert (ps.backend, ps.movenet_variant, ps.fake_reps) == ("mediapipe", "thunder", 5)
 
 
 def test_backend_and_variant_from_env(clean_pose_env):
@@ -98,14 +100,14 @@ def test_bad_settings_are_gcerror(clean_pose_env, env, msg):
 
 
 def test_available_backends():
-    assert available_backends() == ["fake", "movenet"]
+    assert available_backends() == ["fake", "mediapipe", "movenet"]
 
 
 def test_unknown_backend_lists_available(clean_pose_env):
     with pytest.raises(GCError) as ei:
         make_backend("nope", settings=_pose(clean_pose_env))
     assert str(ei.value) == (
-        "unknown pose backend: nope (available: fake, movenet; set GC_POSE_BACKEND)"
+        "unknown pose backend: nope (available: fake, mediapipe, movenet; set GC_POSE_BACKEND)"
     )
 
 
@@ -226,7 +228,7 @@ def test_cli_unknown_backend_one_line_exit_2(tmp_path, synth13):
     assert r.returncode == 2
     lines = [ln for ln in r.stderr.splitlines() if ln.strip() and "onnxruntime" not in ln]
     assert lines == [
-        "GCError: unknown pose backend: nope (available: fake, movenet; set GC_POSE_BACKEND)"
+        "GCError: unknown pose backend: nope (available: fake, mediapipe, movenet; set GC_POSE_BACKEND)"
     ]
 
 
@@ -241,13 +243,14 @@ def _require_onnx(path: Path) -> None:
 @pytest.mark.slow
 @pytest.mark.parametrize(
     ("env", "pose", "onnx"),
-    [({}, "movenet_thunder", "115T/model_float32.onnx"),
-     ({"GC_MOVENET_VARIANT": "lightning"}, "movenet_lightning", "115L/model_float32.onnx"),
+    [({"GC_POSE_BACKEND": "movenet"}, "movenet_thunder", "115T/model_float32.onnx"),
+     ({"GC_POSE_BACKEND": "movenet", "GC_MOVENET_VARIANT": "lightning"}, "movenet_lightning",
+      "115L/model_float32.onnx"),
      ({"GC_POSE_MODEL": "lightning"}, "movenet_lightning", "115L/model_float32.onnx")],
     ids=["default-thunder", "variant-lightning", "legacy-lightning"],
 )  # fmt: skip
 def test_movenet_backend_variants(clean_pose_env, env, pose, onnx):
-    """不設 GC_POSE_MODEL ⇒ movenet_thunder；兩種切到 lightning 的寫法都行。"""
+    """選 movenet、不設 GC_POSE_MODEL ⇒ movenet_thunder；兩種切到 lightning 的寫法都行。"""
     for k, v in env.items():
         clean_pose_env.setenv(k, v)
     base = load_settings()  # 不設 GC_POSE_MODEL 時 pose_model 是期中預設 "lightning"
@@ -277,13 +280,18 @@ def _rerun_pose_env(cmd: str) -> dict[str, str]:
 @pytest.mark.parametrize(
     ("env", "want"),
     [
-        ({}, {"GC_POSE_MODEL": "thunder"}),  # 新預設；期中這裡寫死 lightning
+        # ROY-670 的新預設 mediapipe：後端自己帶 GC_MEDIAPIPE_MODEL
+        ({}, {"GC_POSE_MODEL": "", "GC_POSE_BACKEND": "mediapipe", "GC_MEDIAPIPE_MODEL": "full"}),
+        ({"GC_POSE_BACKEND": "movenet"}, {"GC_POSE_MODEL": "thunder"}),  # 期中這裡寫死 lightning
         ({"GC_POSE_BACKEND": "fake"}, {"GC_POSE_MODEL": "fake", "GC_FAKE_REPS": "5"}),
         (
             {"GC_POSE_BACKEND": "fake", "GC_FAKE_REPS": "3"},
             {"GC_POSE_MODEL": "fake", "GC_FAKE_REPS": "3"},
         ),
-        ({"GC_MOVENET_VARIANT": "lightning"}, {"GC_POSE_MODEL": "lightning"}),
+        (
+            {"GC_POSE_BACKEND": "movenet", "GC_MOVENET_VARIANT": "lightning"},
+            {"GC_POSE_MODEL": "lightning"},
+        ),
         ({"GC_POSE_MODEL": "fake"}, {"GC_POSE_MODEL": "fake", "GC_FAKE_REPS": "5"}),
     ],
 )
