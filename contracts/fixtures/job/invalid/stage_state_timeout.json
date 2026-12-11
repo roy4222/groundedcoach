@@ -1,0 +1,76 @@
+{
+  "job_id": "job-demo-0001",
+  "state": "done",
+  "created_at": "2026-12-11T09:29:20+08:00",
+  "total_ms": 23975,
+  "session_id": "demo-bicep-0001",
+  "error": null,
+  "stages": [
+    {"id": "upload", "name": {"en": "Upload", "zh": "上傳"}, "state": "done", "started_at": "2026-12-11T09:29:20.000+08:00", "ms": 820, "progress": null, "mcp_tool": null, "tool_calls": [], "error": null},
+    {"id": "ingest", "name": {"en": "Read video", "zh": "讀影片"}, "state": "done", "started_at": "2026-12-11T09:29:20.820+08:00", "ms": 310, "progress": null, "mcp_tool": null, "tool_calls": [], "error": null},
+    {
+      "id": "pose",
+      "name": {"en": "Pose", "zh": "骨架"},
+      "state": "timeout",
+      "started_at": "2026-12-11T09:29:21.130+08:00",
+      "ms": 8420,
+      "progress": null,
+      "mcp_tool": "vision_pose_video",
+      "tool_calls": [{"kind": "tool", "name": "vision_pose_video", "ms": 8300, "ok": true, "stub": false}],
+      "error": null
+    },
+    {"id": "count", "name": {"en": "Count reps", "zh": "計次"}, "state": "done", "started_at": "2026-12-11T09:29:29.550+08:00", "ms": 95, "progress": null, "mcp_tool": null, "tool_calls": [], "error": null},
+    {
+      "id": "standards",
+      "name": {"en": "Standards", "zh": "動作標準"},
+      "state": "done",
+      "started_at": "2026-12-11T09:29:29.645+08:00",
+      "ms": 140,
+      "progress": null,
+      "mcp_tool": "standards_get_rules",
+      "tool_calls": [{"kind": "resource", "name": "standards://bicep_curl/rules", "ms": 35, "ok": true, "stub": false}],
+      "error": null
+    },
+    {
+      "id": "judge",
+      "name": {"en": "Form judge", "zh": "決策模型"},
+      "state": "done",
+      "started_at": "2026-12-11T09:29:29.785+08:00",
+      "ms": 9650,
+      "progress": {"current": 6, "total": 6},
+      "mcp_tool": "judge_ask",
+      "tool_calls": [
+        {"kind": "tool", "name": "judge_ask", "ms": 1580, "ok": true, "stub": false},
+        {"kind": "tool", "name": "judge_ask", "ms": 1580, "ok": true, "stub": false},
+        {"kind": "tool", "name": "judge_ask", "ms": 1580, "ok": true, "stub": false},
+        {"kind": "tool", "name": "judge_ask", "ms": 1580, "ok": true, "stub": false},
+        {"kind": "tool", "name": "judge_ask", "ms": 1580, "ok": true, "stub": false},
+        {"kind": "tool", "name": "judge_ask", "ms": 1580, "ok": true, "stub": false}
+      ],
+      "error": null
+    },
+    {
+      "id": "coach",
+      "name": {"en": "Coach", "zh": "教練"},
+      "state": "done",
+      "started_at": "2026-12-11T09:29:39.435+08:00",
+      "ms": 4100,
+      "progress": null,
+      "mcp_tool": "coach_write_report",
+      "tool_calls": [{"kind": "prompt", "name": "coach_report_prompt", "ms": 12, "ok": true, "stub": false}, {"kind": "tool", "name": "coach_write_report", "ms": 4020, "ok": true, "stub": false}],
+      "error": null
+    },
+    {
+      "id": "verify",
+      "name": {"en": "Verify", "zh": "查核"},
+      "state": "done",
+      "started_at": "2026-12-11T09:29:43.535+08:00",
+      "ms": 380,
+      "progress": null,
+      "mcp_tool": "verifier_check_claims",
+      "tool_calls": [{"kind": "tool", "name": "verifier_check_claims", "ms": 340, "ok": true, "stub": false}],
+      "error": null
+    },
+    {"id": "persist", "name": {"en": "Save"}, "state": "done", "started_at": "2026-12-11T09:29:43.915+08:00", "ms": 60, "progress": null, "mcp_tool": null, "tool_calls": [], "error": null}
+  ]
+}

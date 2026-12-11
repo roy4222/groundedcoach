@@ -1,0 +1,24 @@
+{
+  "$comment": "壞檔：寫入工具（read_only: false）沒有 user_id 也沒有 session_id 參數。其他欄位都合法。",
+  "namespace": "profile",
+  "description": "使用者背景。",
+  "tools": [
+    {
+      "local_name": "save",
+      "mounted_name": "profile_save",
+      "description": "存使用者背景。",
+      "params": [
+        { "name": "profile", "type": "object", "required": true, "description": "UserProfile 內容" }
+      ],
+      "returns": "user_profile",
+      "read_only": false,
+      "example": "contracts/fixtures/user_profile/",
+      "owner_ticket": "ROY-675",
+      "verified": false,
+      "deferred": false,
+      "audit": "redact_args"
+    }
+  ],
+  "resources": [],
+  "prompts": []
+}
