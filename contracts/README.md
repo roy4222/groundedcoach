@@ -102,7 +102,7 @@ API 的規則（非同步、上傳限制、錯誤代碼、守門、mock 情境�
 
 - stage 的 `state` 沒有 timeout：總管回的 timeout 轉成 failed＋`error.code`＝timeout。
 - 事件的 `kind`、`name`、`ok`、`stub` 只有 `phase`＝mcp_call 有值，其他 phase 填 null。mcp_call 成功時 `state` 是 done，失敗是 failed。
-- mcp_call 的 `stub`：這次 MCP 回應的 meta 標了 `stub: true`（D1c 假站回的是合約範例）就是 true，沒標是 false。D1d 從回應 meta 帶進事件，D1e 照它填 JobStatus 的 `tool_calls[].stub`。
+- mcp_call 的 `stub`：這次 MCP 回應的 meta 標了 `stub: true`（D1c 假站回的是合約範例）就是 true，沒標是 false。D1d 從回應 meta 帶進事件，D1e 照它填 JobStatus 的 `tool_calls[].stub`。呼叫失敗丟例外時沒有回應可讀，記 false；要確定是不是假站，另看 MCP 元件清單的 `meta.stub`。
 - `ms`：只有 end 與 mcp_call 有值。`error`：`state` 是 failed／timeout 才有。
 
 **Report**（`src/report.ts`）＝期中 coach 輸出 5 鍵＋`schema_version`、`session_id`、`user_id`、`exercise`、`trace`、`system1`、`removed`、`omitted`、`errors`、`meta`、`policy`、`sections`、`reps`。

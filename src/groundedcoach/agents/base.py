@@ -170,6 +170,8 @@ def response_is_stub(result: Any) -> bool:
     """MCP 回應的 meta 有沒有標 stub＝true（D1c 假站會標）。
 
     工具、prompt 的結果看 .meta；resource 回的是內容清單，看每一段的 .meta。沒標或讀不到＝false。
+    已知限制：呼叫失敗丟例外（例：假站擋下參數不合的呼叫）時沒有回應可讀，stub 記 false；
+    要確定是不是假站，另看 list_components 裡元件的 meta.stub。
     """
     parts = result if isinstance(result, list) else [result]
     return any(
