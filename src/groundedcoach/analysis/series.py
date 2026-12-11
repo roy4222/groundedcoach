@@ -42,7 +42,7 @@ NDIGITS = 4  # 數字四捨五入到小數 4 位
 PEAK_BAND = 0.10  # 停在極值的範圍：這一下幅度的 10%
 PEAK_BAND_MIN_DEG = 1.0  # 幅度很小時至少 1 度
 # 極值範圍的下限照計次值的單位：軀幹長倍數的幅度約 0.5，下限若照 1（度）整下都會算成停在極值
-PEAK_BAND_MIN = {"deg": PEAK_BAND_MIN_DEG, "torso_len": 0.01}
+PEAK_BAND_MIN = {"deg": PEAK_BAND_MIN_DEG, "torso_len": 0.01, "ratio": 0.01}
 # 合約 Unit 裡角度說明可用的單位（contracts/src/common.ts）
 ANGLE_META_UNITS = ("deg", "torso_len", "ratio")
 TRACK_SOURCE = "wrist"

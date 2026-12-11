@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Annotated, Literal
 
@@ -62,7 +62,8 @@ _REP_DEFAULTS = {"metrics": dict, "rule_checks": list}  # D13、D2d 步驟 2
 
 
 def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    """帶本機時區（和 D5a 的 local_now_iso 一樣）：訓練紀錄拿 created_at 的日期當當地的訓練日。"""
+    return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
 def complete_session(session: dict, *, user_id: str, created_at: str | None = None) -> dict:

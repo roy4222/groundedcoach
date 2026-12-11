@@ -105,6 +105,25 @@ def test_analyze_set_returns_real_session_that_fits_contract(runs):
     ]
 
 
+@pytest.fixture
+def taipei_tz(monkeypatch):
+    """程序的本機時區換成台北（+08:00）；測完換回來。"""
+    monkeypatch.setenv("TZ", "Asia/Taipei")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+def test_created_at_carries_the_local_timezone(runs, taipei_tz):
+    """訓練紀錄（D5a）拿 created_at 的日期當使用者當地的訓練日：要帶本機時區，不能寫 UTC，
+    不然台灣 00:00–07:59 練的組會算到前一天。"""
+    s = analyze()
+    assert s["created_at"].endswith("+08:00"), s["created_at"]
+    saved = json.loads((runs / "sessions" / f"{s['session_id']}.json").read_text("utf-8"))
+    assert saved["created_at"] == s["created_at"]
+
+
 def test_fake_reps_env_changes_the_count(runs, monkeypatch):
     monkeypatch.setenv("GC_FAKE_REPS", "3")
     s = analyze()
