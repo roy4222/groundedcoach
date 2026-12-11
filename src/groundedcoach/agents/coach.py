@@ -56,8 +56,9 @@ RULES_URI = "gc://standards/rules/{exercise}"
 REPORT_PROMPT = "coach_report"
 # ctx.data 的兩個鍵：前面的站放、Coach 只讀。格式（審查第 1 輪必修 2）：
 #
-# DATA_JUDGE（40 站，決策模型）：list，每筆＝合約 judge_result（contracts/src/judge.ts；
-#   judge/models.py 的 JudgeResult.to_dict() 也可以）再加：
+# DATA_JUDGE（40 站，決策模型）：{第幾下: judge_result[]}（D1f 定；那一下呼叫失敗是 None），
+#   或 judge_result 的 list。每筆＝合約 judge_result（contracts/src/judge.ts；
+#   judge/models.py 的 JudgeResult.to_dict() 也可以；沒帶 rep 時用鍵補）再加：
 #   - maps_to_rule：從 exercises/<動作>/questions.json 那一題照抄（null＝只有模型的題，例 whole_body_in_frame）。
 #     一定要帶：真的題號是題庫原名（torso_swing 對到 trunk_swing），沒帶就對不到規則。
 #     沒帶時只認「題號＝規則代號」或「q_<規則代號>」；其他對不到的題記 errors 的 judge_unmapped。
@@ -444,7 +445,7 @@ async def write_report(
     user_id: str,
     exercise: str | None = None,
     lang: str = "en",
-    judge_results: Sequence[Mapping[str, Any]] | None = None,
+    judge_results: Sequence[Mapping[str, Any]] | Mapping[Any, Any] | None = None,
     rest_advice: Mapping[str, Any] | None = None,
     job_id: str = "local",
 ) -> CoachResult:

@@ -15,6 +15,7 @@ import pytest
 from groundedcoach import contracts
 from groundedcoach.agents.claims import (
     PENDING_VERIFIER,
+    ClaimsError,
     CoachDraft,
     build_candidates,
     main,
@@ -236,6 +237,29 @@ def test_model_only_question_with_null_maps_to_rule_is_not_an_error(rules):
     assert unmapped(d) == []
     codes = {c["topic"]: c["reason_code"] for c in d.cannot_judge}
     assert codes["top_range"] == "model_cannot_see" and "whole_body_in_frame" not in codes
+
+
+def test_judge_results_keyed_by_rep_from_station_40(rules):
+    """40 站（D1f）放的是 {第幾下: judge_result[]}，那一下呼叫失敗是 None。"""
+    by_rep = {
+        4: [real_judge(4, "torso_swing", "large", TORSO, maps_to_rule="trunk_swing")],
+        5: [real_judge(5, "upper_arm_swing", "true", YES, maps_to_rule="upper_arm_swing")],
+        "6": [{k: v for k, v in real_judge(6, "torso_swing", "none", TORSO).items() if k != "rep"}
+              | {"maps_to_rule": "trunk_swing"}],
+        3: None,
+    }  # fmt: skip
+    d = build(contract_session(), rules, by_rep, policy("advanced"), rest())
+    kinds = {c.rule_id: c.basis["kind"] for c in d.to_fix}
+    assert kinds["trunk_swing"] == "both" and kinds["upper_arm_swing"] == "both"
+    trunk = next(c for c in d.to_fix if c.rule_id == "trunk_swing")
+    assert trunk.basis["model"]["choice"] == "large"  # 第 4 下（最前面那一下）的答案
+    assert unmapped(d) == []
+    assert_report_ok(d.to_report(), d)
+
+
+def test_judge_results_of_another_shape_is_an_input_error(rules):
+    with pytest.raises(ClaimsError):
+        build(contract_session(), rules, "torso_swing", policy("advanced"), rest())
 
 
 def test_empty_maps_to_rule_is_an_error_not_a_model_only_question(rules):

@@ -833,6 +833,31 @@ def _judge_rule(jr: Mapping[str, Any], rs: RuleSet) -> str | None:
     return guess if qid.startswith("q_") and guess in rs.rules else None
 
 
+def _flatten_judge(judge_results: Any) -> list[Mapping[str, Any]]:
+    """judge_results 收兩種形狀：judge_result 的清單，或 40 站（D1f）的 {第幾下: judge_result[]}
+    （那一下呼叫失敗是 None）。每筆沒帶 rep 時用鍵補上。"""
+    if judge_results is None:
+        return []
+    if isinstance(judge_results, list | tuple):
+        items = list(judge_results)
+    elif isinstance(judge_results, Mapping):
+        items = []
+        for key, results in judge_results.items():
+            if results is None:
+                continue
+            for jr in results if isinstance(results, list | tuple) else [results]:
+                rep = int(key) if str(key).isdigit() else None
+                if isinstance(jr, Mapping) and "rep" not in jr and rep is not None:
+                    jr = {**jr, "rep": rep}
+                items.append(jr)
+    else:
+        raise ClaimsError(
+            "judge_results must be a list of judge_result or {rep: [judge_result]}, "
+            f"got {type(judge_results).__name__}"
+        )
+    return [j for j in items if isinstance(j, Mapping) and j.get("question_id")]
+
+
 def _check_judge_mapping(ctx: _Ctx, judge: Sequence[Mapping[str, Any]]) -> None:
     """對不到規則的題目記 errors（同一題只記一次、照題號排，同一份輸入順序固定），不默默丟掉模型那一欄。"""
     seen: set[str] = set()
@@ -1014,7 +1039,7 @@ class CoachDraft:
 def build_candidates(
     session: Mapping[str, Any],
     rules: Any,
-    judge_results: Sequence[Mapping[str, Any]] | None,
+    judge_results: Sequence[Mapping[str, Any]] | Mapping[Any, Any] | None,
     policy: Mapping[str, Any] | None,
     rest_advice: Mapping[str, Any] | None = None,
     lang: str = "en",
@@ -1036,7 +1061,7 @@ def build_candidates(
     keyframes = session.get("keyframes") or []
 
     by_rule = _findings(ctx, counted)
-    judge = [j for j in judge_results or [] if isinstance(j, Mapping) and j.get("question_id")]
+    judge = _flatten_judge(judge_results)
     _check_judge_mapping(ctx, judge)
 
     # ---- 要改的候選 ----
