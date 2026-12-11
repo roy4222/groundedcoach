@@ -1,0 +1,184 @@
+{
+  "$comment": "D5a3（ROY-647）個人化策略表：使用者背景只改「報幾個錯、口吻、報到哪個嚴重度、注意事項、休息倍率」，不改任何規則門檻（12/10 決定 13）。每條調整都要有 basis：出處網址（要列在 sources 並附原文），或 proposed（提案值，還沒有出處）。why 寫這個值是怎麼來的。載入時檢查：缺 basis、多了表沒定義的鍵、出現門檻類的鍵（threshold、value、規則 id…）一律報錯。",
+  "sources": [],
+  "value_status": "proposed",
+  "fallback_level": "beginner",
+  "levels": {
+    "beginner": {
+      "max_to_fix": 2,
+      "tone": "plain",
+      "report_min_severity": "medium",
+      "rest_multiplier": 1.2,
+      "cautions": [
+        {
+          "exercises": "*",
+          "text": {
+            "zh": "先用輕重量練熟動作，再加重。",
+            "en": "Learn the movement with a light weight before adding load."
+          },
+          "basis": "proposed",
+          "why": "新手先求動作正確（提案）"
+        }
+      ],
+      "basis": "proposed",
+      "why": "使用者回饋：新手一次只看得下 2–3 個重大錯誤；Boss 定新手報 2 個、白話（12/10 決定 2）。休息倍率 1.2 是提案值。"
+    },
+    "intermediate": {
+      "max_to_fix": 3,
+      "tone": "standard",
+      "report_min_severity": "low",
+      "rest_multiplier": 1.0,
+      "cautions": [],
+      "basis": "proposed",
+      "why": "新手以外報 3 個（12/10 決定 2）；休息不加減。"
+    },
+    "advanced": {
+      "max_to_fix": 3,
+      "tone": "technical",
+      "report_min_severity": "low",
+      "rest_multiplier": 0.9,
+      "cautions": [],
+      "basis": "proposed",
+      "why": "老手從草稿的不限條數改成 3（ROY-647 票面）；用術語；休息倍率 0.9 是提案值。"
+    }
+  },
+  "injuries": {
+    "neck": {
+      "escalate_joints": [],
+      "cautions": [
+        {
+          "exercises": "*",
+          "text": {
+            "zh": "脖子有舊傷：頭保持中立、不要往前伸；會痛就停下來。",
+            "en": "Neck injury: keep your head neutral, do not push it forward; stop if it hurts."
+          },
+          "basis": "proposed",
+          "why": "提案"
+        }
+      ],
+      "basis": "proposed",
+      "why": "17 點骨架沒有脖子關節，不往上報任何關節；只加一句提醒。"
+    },
+    "shoulder": {
+      "escalate_joints": ["shoulder"],
+      "cautions": [
+        {
+          "exercises": "*",
+          "text": {
+            "zh": "肩膀不要聳起或往前推；肩痛就停下來。",
+            "en": "Do not shrug or roll your shoulders forward; stop if your shoulder hurts."
+          },
+          "basis": "proposed",
+          "why": "提案；文字同合約 C1c 的 policy 範例 demo_injured"
+        },
+        {
+          "exercises": ["bicep_curl"],
+          "text": {
+            "zh": "上臂晃動的提醒優先報，避免肩關節代償。",
+            "en": "Upper-arm swing is reported first, to keep the shoulder from compensating."
+          },
+          "basis": "proposed",
+          "why": "提案；彎舉的上臂晃動會帶到肩關節"
+        }
+      ],
+      "basis": "proposed",
+      "why": "有傷病時相關的錯優先報並加一句提醒（12/10 決定 2）"
+    },
+    "elbow": {
+      "escalate_joints": ["elbow"],
+      "cautions": [
+        {
+          "exercises": "*",
+          "text": {
+            "zh": "手肘有舊傷：動作放慢、不要甩；會痛就停下來。",
+            "en": "Elbow injury: move slowly and do not swing the weight; stop if it hurts."
+          },
+          "basis": "proposed",
+          "why": "提案"
+        }
+      ],
+      "basis": "proposed",
+      "why": "有傷病時相關的錯優先報並加一句提醒（12/10 決定 2）"
+    },
+    "wrist": {
+      "escalate_joints": ["wrist"],
+      "cautions": [
+        {
+          "exercises": "*",
+          "text": {
+            "zh": "手腕有舊傷：手腕保持打直；會痛就停下來。",
+            "en": "Wrist injury: keep your wrist straight; stop if it hurts."
+          },
+          "basis": "proposed",
+          "why": "提案"
+        }
+      ],
+      "basis": "proposed",
+      "why": "有傷病時相關的錯優先報並加一句提醒（12/10 決定 2）"
+    },
+    "lower_back": {
+      "escalate_joints": ["hip"],
+      "cautions": [
+        {
+          "exercises": "*",
+          "text": {
+            "zh": "下背有舊傷：身體不要前後晃；會痛就停下來。",
+            "en": "Lower-back injury: do not rock your torso; stop if it hurts."
+          },
+          "basis": "proposed",
+          "why": "提案"
+        }
+      ],
+      "basis": "proposed",
+      "why": "骨架沒有下背關節，用髖代表軀幹晃動（提案）"
+    },
+    "hip": {
+      "escalate_joints": ["hip"],
+      "cautions": [
+        {
+          "exercises": "*",
+          "text": {
+            "zh": "髖有舊傷：動作範圍先縮小；會痛就停下來。",
+            "en": "Hip injury: start with a smaller range of motion; stop if it hurts."
+          },
+          "basis": "proposed",
+          "why": "提案"
+        }
+      ],
+      "basis": "proposed",
+      "why": "有傷病時相關的錯優先報並加一句提醒（12/10 決定 2）"
+    },
+    "knee": {
+      "escalate_joints": ["knee"],
+      "cautions": [
+        {
+          "exercises": "*",
+          "text": {
+            "zh": "膝蓋有舊傷：膝蓋對準腳尖、不要內夾；會痛就停下來。",
+            "en": "Knee injury: keep your knees in line with your toes; stop if it hurts."
+          },
+          "basis": "proposed",
+          "why": "提案"
+        }
+      ],
+      "basis": "proposed",
+      "why": "有傷病時相關的錯優先報並加一句提醒（12/10 決定 2）"
+    },
+    "ankle": {
+      "escalate_joints": ["ankle"],
+      "cautions": [
+        {
+          "exercises": "*",
+          "text": {
+            "zh": "腳踝有舊傷：站穩再開始；會痛就停下來。",
+            "en": "Ankle injury: get a stable stance before you start; stop if it hurts."
+          },
+          "basis": "proposed",
+          "why": "提案"
+        }
+      ],
+      "basis": "proposed",
+      "why": "有傷病時相關的錯優先報並加一句提醒（12/10 決定 2）"
+    }
+  }
+}
