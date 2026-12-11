@@ -37,7 +37,7 @@ class InvalidProfile(GCError):
 
     def __init__(self, problems: list[str]):
         self.problems = problems
-        super().__init__("invalid profile: " + "；".join(problems))
+        super().__init__("invalid profile: " + "; ".join(problems))  # HTTP 錯誤訊息是一行英文
 
 
 def _ordered(profile: dict) -> dict:
@@ -62,7 +62,7 @@ def prepare_profile(user_id: str, profile: Any, *, now: str | None = None) -> di
     補上後端管的欄位後再照 UserProfile 驗一次。不合格丟 InvalidProfile，什麼都不寫。"""
     check_user_id(user_id)
     if not isinstance(profile, dict):
-        raise InvalidProfile([f"$: profile 要是 JSON 物件，拿到 {type(profile).__name__}"])
+        raise InvalidProfile([f"$: profile must be a JSON object, got {type(profile).__name__}"])
     update = {k: v for k, v in profile.items() if k not in SERVER_FIELDS}
     problems = contracts.validate(UPDATE_SCHEMA_NAME, update)
     if problems:

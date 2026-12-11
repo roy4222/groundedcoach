@@ -54,13 +54,13 @@ class NotFound(GCError, LookupError):
 
 def check_user_id(user_id: Any) -> str:
     if not isinstance(user_id, str) or not USER_ID_RE.match(user_id):
-        raise GCError(f"invalid user_id {user_id!r}（格式 {USER_ID_PATTERN}）")
+        raise GCError(f"invalid user_id {user_id!r} (must match {USER_ID_PATTERN})")
     return user_id
 
 
 def check_session_id(session_id: Any) -> str:
     if not isinstance(session_id, str) or not SESSION_ID_RE.match(session_id):
-        raise GCError(f"invalid session_id {session_id!r}（只收英數、底線、連字號，1–64 字）")
+        raise GCError(f"invalid session_id {session_id!r} (1-64 letters, digits, _ or -)")
     return session_id
 
 

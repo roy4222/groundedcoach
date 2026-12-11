@@ -170,5 +170,5 @@ def test_bad_user_id_is_rejected_without_touching_disk(store, cdir, user_id):
 
 
 def test_non_object_profile_is_rejected(store):
-    with pytest.raises(InvalidProfile, match="profile 要是 JSON 物件"):
+    with pytest.raises(InvalidProfile, match="profile must be a JSON object"):
         store.save("user_aaa", ["not", "an", "object"])
