@@ -14,6 +14,8 @@ export default defineConfig({
   testDir: './e2e',
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
+  // D8d4：對真後端跑時一次一支（後端同時只有一場，並行會互相把對方的場次關掉）
+  ...(process.env.GC_E2E_BACKEND_URL ? { workers: 1 } : {}),
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: { trace: 'retain-on-failure' },
   projects: [

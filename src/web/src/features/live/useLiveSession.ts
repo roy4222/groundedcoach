@@ -156,6 +156,8 @@ export function createLiveSession(opts: { now?: () => number; tickMs?: number } 
   const now = opts.now ?? (() => performance.now())
   let snapshot: LiveSnapshot = INITIAL_SNAPSHOT
   let transport: LiveTransport | null = null
+  /** 切背景停掉的傳輸：這一組沒回前景就結束時，再叫它 stop() 收掉後端的場次（D8d4） */
+  let suspended: LiveTransport | null = null
   let createTransport: (() => LiveTransport) | null = null
   /** 這一組已經關掉的傳輸的數字 */
   let carried: TransportStats | null = null
@@ -165,9 +167,15 @@ export function createLiveSession(opts: { now?: () => number; tickMs?: number } 
 
   /** `suspend`：切到背景，傳輸只關連線、後端的場次留著，回前景續接同一場（D8d4）。 */
   function closeTransport(reason?: 'suspend') {
-    if (!transport) return
+    if (!transport) {
+      if (reason === 'suspend') return
+      suspended?.stop()
+      suspended = null
+      return
+    }
     carried = addStats(carried, transport.stats())
     transport.stop(reason)
+    suspended = reason === 'suspend' ? transport : null
     transport = null
   }
 
@@ -185,6 +193,7 @@ export function createLiveSession(opts: { now?: () => number; tickMs?: number } 
   }
 
   function openTransport(stream: MediaStream) {
+    suspended = null // 新的傳輸接手同一場
     try {
       const t = createTransport!()
       transport = t

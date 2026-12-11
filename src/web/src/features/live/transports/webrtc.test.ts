@@ -231,6 +231,9 @@ describe('webrtc 傳輸', () => {
     expect(posts).toHaveLength(1)
     const offers = t.backend.calls.filter((c) => c.url.endsWith('/rtc/offer'))
     expect(offers.map((c) => (c.body as { live_id: string }).live_id)).toEqual([liveId, liveId])
+    expect(t.transport.stats().reconnects).toBe(0)
+    FakePC.all[1]!.channel.open()
+    FakePC.all[1]!.channel.receive({ ...hello, resumed: true })
     expect(t.transport.stats().reconnects).toBe(1)
   })
 
@@ -338,6 +341,60 @@ describe('webrtc 傳輸', () => {
     expect(del.url).toBe(`https://pi.example/api/live/sessions/${liveId}`)
     expect(del.keepalive).toBe(true)
     expect(slot.liveId).toBeNull()
+  })
+})
+
+describe('webrtc 傳輸：自查補的情況', () => {
+  it('切背景後才真的結束：再 stop() 一次補刪場次，只刪一次', async () => {
+    const t = setup()
+    t.start()
+    await flush()
+    t.transport.stop('suspend')
+    expect(t.backend.calls.some((c) => c.method === 'DELETE')).toBe(false)
+    t.transport.stop()
+    t.transport.stop()
+    expect(t.backend.calls.filter((c) => c.method === 'DELETE')).toHaveLength(1)
+  })
+
+  it('重連次數只算真的接回的（重試好幾次才接回算一次）', async () => {
+    const t = setup()
+    t.start()
+    await flush()
+    FakePC.all[0]!.channel.open()
+    FakePC.all[0]!.channel.receive(hello)
+    t.backend.state.offerError = new TypeError('Failed to fetch')
+    FakePC.all[0]!.setState('failed')
+    await vi.advanceTimersByTimeAsync(600) // 第 1 次重試：offer 送不出去
+    await vi.advanceTimersByTimeAsync(1100) // 第 2 次重試
+    expect(t.transport.stats().reconnects).toBe(0)
+    t.backend.state.offerError = null
+    await vi.advanceTimersByTimeAsync(2100)
+    FakePC.all.at(-1)!.channel.open()
+    FakePC.all.at(-1)!.channel.receive(hello)
+    expect(t.transport.stats().reconnects).toBe(1)
+  })
+
+  it('ICE 設定壞掉（RTCPeerConnection 建不起來）：送 rtc_bad_ice_config，不無限重試', async () => {
+    const Broken = class {
+      constructor() {
+        throw new DOMException('bad turn url', 'InvalidAccessError')
+      }
+    } as unknown as typeof RTCPeerConnection
+    const backend = fakeBackend()
+    const events: FeedEvent[] = []
+    const transport = createWebRtc({
+      exercise: 'bicep_curl',
+      fps: 10,
+      longEdge: 480,
+      params: new URLSearchParams(),
+      api: { base: '', headers: {}, fetch: backend.fetch },
+      userId: 'user_1',
+      PeerConnection: Broken,
+      now: () => Date.now(),
+    })
+    transport.start(fakeStream().stream, (e) => events.push(e))
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(events).toEqual([{ type: 'error', code: 'rtc_bad_ice_config', message: expect.stringContaining('bad turn url') }])
   })
 })
 

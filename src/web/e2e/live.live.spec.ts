@@ -20,7 +20,7 @@ import {
  * - GC_E2E_EXPECT_REPS：預期次數，預設 6。
  * - GC_E2E_BACKEND_PID：後端程序的 PID（要在同一台機器）；有給才跑「後端停 5 秒再開」。
  * WebSocket 那一輪用「自動」並擋掉 offer：退回的 ws_jpeg 帶 C1f 的 live_id。
- * 後端同時只有一場（新的一場會把舊的關掉）：這支和 live-webrtc.spec.ts 要分開跑，或加 --workers=1。
+ * 後端同時只有一場（新的一場會把舊的關掉）：設了 GC_E2E_BACKEND_URL 時 playwright 一次只跑一支。
  */
 test.skip(!BACKEND, SKIP_REASON)
 test.use({ permissions: ['camera'], launchOptions: { args: fakeCameraArgs() } })

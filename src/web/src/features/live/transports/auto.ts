@@ -20,7 +20,9 @@ import { createWsJpeg } from './ws_jpeg'
  * - 一開始：WebRTC 回報連不上（offer 送不出去、後端沒有 WebRTC），或 FALLBACK_MS 內沒收到 hello，就退回。
  *   這段還算「連線中」，WebRTC 的 link_lost 不交給畫面。
  * - WebRTC 連上後斷了：畫面顯示重連中，WebRTC 自己重連；FALLBACK_MS 內沒接回也退回。
- * - 退回後這一組都走 WebSocket（ws_jpeg 自己重連）。畫面從 `stats().transport` 看目前走哪一條。
+ * - 退回後這一組都走 WebSocket（ws_jpeg 自己重連；切背景再回來也直接走 WebSocket）。
+ * - 後端說場次不在了（404／410）或沒有鏡頭：不退回（退回也接不上同一場），把錯誤交給畫面結束這一組。
+ * 畫面從 `stats().transport` 看目前走哪一條。
  */
 export const FALLBACK_MS = 5_000
 const SESSION_RETRY_MS = [500, 1000, 2000]
@@ -67,6 +69,9 @@ export function createAuto(opts: AutoOptions): LiveTransport {
   let stream: MediaStream | null = null
   let onEvent: (event: FeedEvent) => void = () => {}
   let stopped = false
+  /** 真的結束（不是切背景）：場次要刪 */
+  let ended = false
+  const aborter = new AbortController()
   /** WebRTC 收到過 hello */
   let committed = false
   let fallbackTimer: ReturnType<typeof setTimeout> | null = null
@@ -89,11 +94,20 @@ export function createAuto(opts: AutoOptions): LiveTransport {
       sleepTimer = setTimeout(resolve, ms)
     })
 
+  /** 結束這一場（DELETE）；只刪一次 */
+  function closeIfEnded() {
+    if (ended && slot.liveId) {
+      closeSession(opts.api, slot.liveId)
+      slot.liveId = null
+    }
+  }
+
   /** 確保有場次；後端連不上就送 link_lost 重試，通行碼錯這類就送 error。回 false＝不用再做了。 */
   async function ensureSession(): Promise<boolean> {
     for (let attempt = 0; !stopped && !slot.liveId; attempt += 1) {
       try {
-        slot.liveId = await openSession(opts.api, opts.exercise, opts.userId)
+        slot.liveId = await openSession(opts.api, opts.exercise, opts.userId, aborter.signal)
+        closeIfEnded() // 建好之前就按了停止：建好就刪
       } catch (error) {
         if (stopped) return false
         if (isFatal(error)) {
@@ -115,8 +129,8 @@ export function createAuto(opts: AutoOptions): LiveTransport {
     } else if (event.type === 'link_lost') {
       if (!committed) return void fallBack() // 還沒連上過：不讓畫面跳重連中，直接改走 WebSocket
       arm()
-    } else if (event.type === 'error' && event.code.startsWith('rtc_')) {
-      return void fallBack() // WebRTC 這條不能用（例：後端沒裝 aiortc 回 503）
+    } else if (event.type === 'error' && event.code.startsWith('rtc_') && slot.liveId && event.code !== 'rtc_no_video') {
+      return void fallBack() // WebRTC 這條不能用（例：offer 被擋、ICE 設定壞掉），場次還在：改走 WebSocket
     }
     onEvent(event)
   }
@@ -124,6 +138,7 @@ export function createAuto(opts: AutoOptions): LiveTransport {
   async function fallBack() {
     if (stopped || via !== 'webrtc') return
     via = 'ws_jpeg'
+    slot.ws = true
     disarm()
     carried = inner?.stats() ?? null
     inner?.stop('suspend')
@@ -142,6 +157,7 @@ export function createAuto(opts: AutoOptions): LiveTransport {
       onEvent = handler
       void ensureSession().then((ok) => {
         if (!ok || via !== 'webrtc') return
+        if (slot.ws) return void fallBack() // 這一組先前已退回 WebSocket（切背景再回來）
         const rtc = makeRtc(slot)
         inner = rtc
         arm()
@@ -149,16 +165,20 @@ export function createAuto(opts: AutoOptions): LiveTransport {
       })
     },
     stop(reason) {
-      if (stopped) return
-      stopped = true
-      disarm()
-      if (sleepTimer) clearTimeout(sleepTimer)
-      inner?.stop('suspend')
-      inner = null
-      if (reason !== 'suspend' && slot.liveId) {
-        closeSession(opts.api, slot.liveId)
-        slot.liveId = null
+      // 切背景之後才真的結束：再呼叫一次 stop() 補刪場次
+      if (!stopped) {
+        stopped = true
+        disarm()
+        if (sleepTimer) clearTimeout(sleepTimer)
+        if (reason !== 'suspend') aborter.abort() // 切背景時讓建到一半的場次建完，回前景沿用
+        inner?.stop('suspend')
+        inner = null
       }
+      if (reason !== 'suspend') {
+        ended = true
+        slot.ws = false
+      }
+      closeIfEnded()
     },
     stats() {
       const merged = sum(carried, inner?.stats() ?? null) ?? {

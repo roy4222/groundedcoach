@@ -44,8 +44,11 @@ export type LiveApi = {
   fetch?: typeof fetch
 }
 
-/** 同一組（LivePage 按一次開始）建出來的傳輸共用一個場次：切背景再回來用同一個 live_id 續接。 */
-export type SessionSlot = { liveId: string | null }
+/**
+ * 同一組（LivePage 按一次開始）建出來的傳輸共用的狀態：切背景再回來用同一個 live_id 續接；
+ * `ws`＝這一組已經退回 WebSocket（自動挑選的傳輸回前景時直接走 WebSocket，不再等 WebRTC）。
+ */
+export type SessionSlot = { liveId: string | null; ws?: boolean }
 const slots = new WeakMap<TransportOptions, SessionSlot>()
 
 /** 同一個 opts（同一組）拿到同一個 slot。 */
@@ -55,10 +58,10 @@ export function slotFor(opts: TransportOptions): SessionSlot {
   return slot
 }
 
-/** 重試也沒用的錯（場次不在、通行碼錯、後端沒有 WebRTC、沒有鏡頭）：不再重連。 */
+/** 重試也沒用的錯（場次不在、通行碼錯、ICE 設定壞掉、沒有鏡頭）：不再重連。 */
 export function isFatal(error: unknown): error is ApiError {
   if (!(error instanceof ApiError)) return false
-  if (error.code === 'no_video') return true
+  if (error.code === 'no_video' || error.code === 'bad_ice_config') return true
   const s = error.status
   return s !== null && s >= 400 && s < 500 && s !== 408 && s !== 429
 }
@@ -218,17 +221,16 @@ export type WebRtcOptions = TransportOptions & {
   now?: () => number
 }
 
-/** 鏡頭軌的複本，限 640×480、每秒 15 張（停止時只停複本，畫面上的預覽不受影響）。 */
-function sendTrack(stream: MediaStream): MediaStreamTrack | null {
+/** 鏡頭軌的複本，限每秒 15 張（停止時只停複本，畫面上的預覽不受影響）。尺寸交給 addVideo 縮。 */
+async function sendTrack(stream: MediaStream): Promise<MediaStreamTrack | null> {
   const source = stream.getVideoTracks()[0]
   if (!source || source.readyState === 'ended') return null
   const track = source.clone()
-  track
-    .applyConstraints({ width: { max: VIDEO.width }, height: { max: VIDEO.height }, frameRate: { max: VIDEO.frameRate } })
-    .catch(() => {}) // 做不到就交給 sendEncodings 限
+  await track.applyConstraints({ frameRate: { max: VIDEO.frameRate } }).catch(() => {}) // 做不到就交給 maxFramerate
   return track
 }
 
+/** 長邊縮到 640（直拍、橫拍都一樣）：照套用限制之後的實際尺寸算。 */
 function addVideo(pc: RTCPeerConnection, track: MediaStreamTrack): void {
   const { width = VIDEO.width, height = VIDEO.height } = track.getSettings?.() ?? {}
   const encoding: RTCRtpEncodingParameters = {
@@ -250,6 +252,10 @@ export function createWebRtc(opts: WebRtcOptions): LiveTransport {
   let onEvent: (event: FeedEvent) => void = () => {}
   let stream: MediaStream | null = null
   let stopped = false
+  /** 真的結束（不是切背景）：場次要刪 */
+  let ended = false
+  /** 斷過線、還沒收到新的 hello（接回才算一次重連） */
+  let relinking = false
   /** 重連也沒用的錯發生過：不再重連（stop 照樣刪場次） */
   let dead = false
   /** 每次連線加 1；舊連線的回呼看到編號不同就不理 */
@@ -312,16 +318,23 @@ export function createWebRtc(opts: WebRtcOptions): LiveTransport {
   function lost(reason: string) {
     if (stopped || dead) return
     teardown()
+    relinking = true
     onEvent({ type: 'link_lost', reason })
     if (retry) return
     const delay = RETRY_MS[Math.min(attempt, RETRY_MS.length - 1)]
     attempt += 1
     retry = setTimeout(() => {
       retry = null
-      if (stopped || dead) return
-      counts.reconnects += 1
-      void connect()
+      if (!stopped && !dead) void connect()
     }, delay)
+  }
+
+  /** 結束這一場（DELETE）；只刪一次 */
+  function closeIfEnded() {
+    if (ended && slot.liveId) {
+      closeSession(opts.api, slot.liveId)
+      slot.liveId = null
+    }
   }
 
   function onMessage(message: MessageEvent) {
@@ -338,6 +351,8 @@ export function createWebRtc(opts: WebRtcOptions): LiveTransport {
     if (parsed.data.type === 'hello') {
       hello = true
       attempt = 0
+      if (relinking) counts.reconnects += 1
+      relinking = false
     }
     onEvent(parsed.data)
   }
@@ -349,12 +364,20 @@ export function createWebRtc(opts: WebRtcOptions): LiveTransport {
     aborter = ctrl
     connectStarted = now()
     try {
-      if (!slot.liveId) slot.liveId = await openSession(opts.api, opts.exercise, opts.userId, ctrl.signal)
+      if (!slot.liveId) {
+        slot.liveId = await openSession(opts.api, opts.exercise, opts.userId, ctrl.signal)
+        closeIfEnded() // 建好之前就按了停止：建好就刪
+      }
       if (stale()) return
-      const liveId = slot.liveId
+      const liveId = slot.liveId!
       const iceServers = parseIceServers(await request(opts.api, 'GET', '/api/live/rtc/ice', { auth: true, signal: ctrl.signal }))
       if (stale()) return
-      const conn = new PC({ iceServers })
+      let conn: RTCPeerConnection
+      try {
+        conn = new PC({ iceServers })
+      } catch (error) {
+        throw new ApiError('bad_ice_config', `RTCPeerConnection: ${String(error)}`, null, { cause: error })
+      }
       pc = conn
       // 資料通道要在 createOffer 之前建，才會寫進 SDP
       const ch = conn.createDataChannel(DATA_CHANNEL_LABEL)
@@ -375,7 +398,9 @@ export function createWebRtc(opts: WebRtcOptions): LiveTransport {
         else if (state === 'disconnected') disconnectedSince ??= now()
         else if (state === 'connected') disconnectedSince = null
       }
-      track = stream ? sendTrack(stream) : null
+      const sending = stream ? await sendTrack(stream) : null
+      if (stale()) return sending?.stop()
+      track = sending
       if (!track) throw new ApiError('no_video', 'no camera track to send')
       addVideo(conn, track)
       await conn.setLocalDescription(await conn.createOffer())
@@ -431,14 +456,14 @@ export function createWebRtc(opts: WebRtcOptions): LiveTransport {
       timers.push(setInterval(heartbeat, PING_MS), setInterval(watchdog, 250), setInterval(pollStats, STATS_POLL_MS))
     },
     stop(reason) {
-      if (stopped) return
-      stopped = true
-      stopTimers()
-      teardown()
-      if (reason !== 'suspend' && slot.liveId) {
-        closeSession(opts.api, slot.liveId)
-        slot.liveId = null
+      // 切背景之後才真的結束（例：背景太久這組被判斷線）：再呼叫一次 stop() 補刪場次
+      if (!stopped) {
+        stopped = true
+        stopTimers()
+        teardown()
       }
+      if (reason !== 'suspend') ended = true
+      closeIfEnded()
     },
     stats() {
       return {

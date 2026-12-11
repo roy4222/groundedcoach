@@ -19,7 +19,7 @@ import {
  *   GC_E2E_BACKEND_URL=<後端> npm --prefix src/web run e2e -- e2e/live-webrtc.spec.ts
  * 後端要有計次引擎（D14a）才看得到次數；沒有姿勢模型的機器用假姿勢（GC_POSE_BACKEND=fake）。
  * 這支只驗「連得上、影格到後端、事件從資料通道回來、連不上會退回」；次數對不對看 live.live.spec.ts。
- * 後端同時只有一場（新的一場會把舊的關掉）：這支和 live.live.spec.ts 要分開跑，或加 --workers=1。
+ * 後端同時只有一場（新的一場會把舊的關掉）：設了 GC_E2E_BACKEND_URL 時 playwright 一次只跑一支。
  */
 test.skip(!BACKEND, SKIP_REASON)
 test.use({ permissions: ['camera'], launchOptions: { args: fakeCameraArgs() } })

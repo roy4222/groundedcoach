@@ -73,7 +73,33 @@ function setup(opts: { sessionStatus?: number; sessionError?: Error } = {}) {
     },
   })
   const start = () => transport.start({} as MediaStream, (e) => events.push(e))
-  return { transport, rtcs, wss, slot, events, calls, start }
+  return { transport, rtcs, wss, slot, events, calls, start, fetch: fetch as unknown as typeof globalThis.fetch }
+}
+
+/** 同一組（同一個 slot）回前景再建一個自動傳輸，兩條假傳輸記在同一處。 */
+function createAgain(t: ReturnType<typeof setup>) {
+  return createAuto({
+    exercise: 'bicep_curl',
+    fps: 10,
+    longEdge: 480,
+    params: new URLSearchParams(),
+    api: { base: 'https://pi.example', headers: {}, fetch: t.fetch },
+    userId: 'user_1',
+    slot: t.slot,
+    origin: 'https://app.example',
+    createRtc: (s) => {
+      const r = fake('rtc', 0)
+      r.slot = s
+      t.rtcs.push(r)
+      return r
+    },
+    createWs: (url) => {
+      const w = fake('ws', 0)
+      w.url = url
+      t.wss.push(w)
+      return w
+    },
+  })
 }
 
 const hello: FeedEvent = { type: 'hello', live_id: 'live_abcdefghijklmnop' }
@@ -181,6 +207,65 @@ describe('自動（WebRTC，連不上退回 WebSocket）', () => {
     await flush()
     expect(b.events).toEqual([{ type: 'error', code: 'live_unauthorized', message: expect.stringContaining('401') }])
     expect(b.rtcs).toHaveLength(0)
+  })
+})
+
+describe('自動：切背景、停止、場次不在', () => {
+  it('退回過 WebSocket 的這一組，切背景再回來直接走 WebSocket（不再等 5 秒 WebRTC）', async () => {
+    const a = setup()
+    a.start()
+    await flush()
+    a.rtcs[0]!.emit({ type: 'link_lost', reason: 'offer failed' })
+    await flush()
+    expect(a.wss).toHaveLength(1)
+    a.transport.stop('suspend')
+    const again = createAgain(a)
+    again.start({} as MediaStream, () => {})
+    await flush()
+    expect(a.rtcs).toHaveLength(1) // 沒有再開 WebRTC
+    expect(a.wss).toHaveLength(2)
+    expect(a.wss[1]!.url).toContain(`live_id=${a.slot.liveId}`)
+  })
+
+  it('切背景後這一組就結束（背景太久、離開頁面）：再 stop() 一次補刪場次', async () => {
+    const t = setup()
+    t.start()
+    await flush()
+    t.transport.stop('suspend')
+    expect(t.calls.some((c) => c.method === 'DELETE')).toBe(false)
+    t.transport.stop()
+    expect(t.calls.filter((c) => c.method === 'DELETE')).toHaveLength(1)
+    t.transport.stop()
+    expect(t.calls.filter((c) => c.method === 'DELETE')).toHaveLength(1) // 只刪一次
+  })
+
+  it('建場次還沒回來就按停止：請求中止；後端剛好已建好也會刪掉', async () => {
+    const t = setup()
+    t.start()
+    t.transport.stop() // POST 還在路上
+    await flush()
+    expect(t.rtcs).toHaveLength(0)
+    expect(t.slot.liveId).toBeNull()
+  })
+
+  it('WebRTC 回報場次不在了（rtc_not_found）或沒有鏡頭：不退回、不開新場次，錯誤交給畫面', async () => {
+    const t = setup()
+    t.start()
+    await flush()
+    t.slot.liveId = null // webrtc 遇到 404／410 會清掉
+    t.rtcs[0]!.emit({ type: 'error', code: 'rtc_not_found', message: '404' })
+    await flush()
+    expect(t.wss).toHaveLength(0)
+    expect(t.events).toEqual([{ type: 'error', code: 'rtc_not_found', message: '404' }])
+    expect(t.calls.filter((c) => c.method === 'POST')).toHaveLength(1)
+
+    const u = setup()
+    u.start()
+    await flush()
+    u.rtcs[0]!.emit({ type: 'error', code: 'rtc_no_video', message: 'no camera' })
+    await flush()
+    expect(u.wss).toHaveLength(0)
+    expect(u.events.at(-1)).toMatchObject({ type: 'error', code: 'rtc_no_video' })
   })
 })
 
