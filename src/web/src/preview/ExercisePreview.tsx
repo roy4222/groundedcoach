@@ -14,8 +14,13 @@ export interface ExercisePreviewProps {
   mode?: PreviewMode
   /** error 模式播哪一個錯誤版：動作檔 errors[].id 或 rule_id；不給就第一個。 */
   errorId?: string
-  /** 縮小時的邊長（CSS px，正方形），預設 240。點一下放大成全畫面，再點縮回。 */
-  size?: number
+  /** 同 errorId；動作說明頁的 PreviewSlot（D8a3）用這個名字傳 rule_id。兩個都給時 errorId 優先。 */
+  ruleId?: string
+  /**
+   * 縮小時的邊長（正方形），預設 240。數字是 CSS px；`sm`／`md`／`lg` 是 PreviewSlot 的尺寸代號，
+   * 對到它外框的高度，並在外框裡置中。點一下放大成全畫面，再點縮回。
+   */
+  size?: number | PreviewSize
   /** 引擎掛好、第一張要畫了時呼叫（示範頁拿它讀更新率）。 */
   onReady?: (engine: PreviewEngine) => void
 }
@@ -53,6 +58,13 @@ function motionLoader(exerciseId: string): (() => Promise<string>) | null {
   return entry ? entry[1] : null
 }
 
+/**
+ * PreviewSlot（`src/components/PreviewSlot.tsx`）的尺寸代號 → 邊長（CSS px）。
+ * 對到它外框的 Tailwind 高度 h-40／h-64／h-80（10／16／20rem，根字級 16px）；畫面之間不互相 import，這裡各放一份。
+ */
+const SLOT_SIZE_PX = { sm: 160, md: 256, lg: 320 } as const
+type PreviewSize = keyof typeof SLOT_SIZE_PX
+
 /** 頁面底色跟引擎的背景一致（engine.ts 的 BACKGROUND_COLOR），載入前不會閃。 */
 const STAGE_BG = 'bg-[#f1f0ec]'
 
@@ -60,7 +72,19 @@ const STAGE_BG = 'bg-[#f1f0ec]'
  * 3D 動作示範元件。動作說明頁的 PreviewSlot（D8a3）、錄影畫面都用它；`/preview` 是它的獨立示範頁。
  * 一個元件只開一個 WebGL 畫面：放大是同一個畫布改用 CSS 蓋滿畫面（不用 Fullscreen API，iOS 只部分支援）。
  */
-export default function ExercisePreview({ exerciseId, mode = 'demo', errorId, size = 240, onReady }: ExercisePreviewProps) {
+export default function ExercisePreview({
+  exerciseId,
+  mode = 'demo',
+  errorId: errorIdProp,
+  ruleId,
+  size: sizeProp = 240,
+  onReady,
+}: ExercisePreviewProps) {
+  const errorId = errorIdProp ?? ruleId
+  // 不認得的代號退回預設 240：寬高不會變成無效的 CSS 而塌掉。
+  const size = typeof sizeProp === 'number' ? sizeProp : (SLOT_SIZE_PX[sizeProp] ?? 240)
+  // 用代號的是 PreviewSlot：它的外框是整列寬，正方形放中間。
+  const center = typeof sizeProp === 'string' ? 'mx-auto' : ''
   const t = useStrings(strings)
   const lang = useLang()
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -130,7 +154,7 @@ export default function ExercisePreview({ exerciseId, mode = 'demo', errorId, si
         data-testid="exercise-preview"
         data-state={state}
         style={{ width: size, height: size }}
-        className="flex items-center justify-center rounded-(--gc-radius) border border-dashed border-(--gc-border) bg-(--gc-surface) p-(--gc-space-4) text-center text-(length:--gc-text-sm) text-(--gc-muted)"
+        className={`${center} flex items-center justify-center rounded-(--gc-radius) border border-dashed border-(--gc-border) bg-(--gc-surface) p-(--gc-space-4) text-center text-(length:--gc-text-sm) text-(--gc-muted)`}
       >
         {state === 'missing' ? t.missing : t.failed}
       </div>
@@ -139,7 +163,7 @@ export default function ExercisePreview({ exerciseId, mode = 'demo', errorId, si
 
   return (
     // 外框固定佔 size×size，放大時裡面的舞台改成 fixed 蓋滿畫面，版面不會跳。
-    <div style={{ width: size, height: size }} className="shrink-0">
+    <div style={{ width: size, height: size }} className={`${center} shrink-0`}>
       <button
         type="button"
         data-testid="exercise-preview"
