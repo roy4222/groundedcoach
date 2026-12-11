@@ -141,6 +141,8 @@ def test_upload_to_contract_report_through_the_api(tmp_path, monkeypatch):
         report = client.get(f"/api/sessions/{job['session_id']}/report").json()
 
     assert contracts.validate("report", report) == []
+    # 存的報告是這個工作的（user_id 以送出工作的使用者為準，不是範例資料的）
+    assert (report["session_id"], report["user_id"]) == (job["session_id"], "e2e_user")
     # Coach（50）寫、Verifier（60）查過；65 報告保底沒觸發（Coach 失敗時才會是 fixture）
     assert report["meta"]["source"] == "coach"
     assert report["meta"]["verified_by"] == "verifier"

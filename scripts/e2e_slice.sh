@@ -139,8 +139,9 @@ API_CMD=("$PY" -m groundedcoach.api)
 export E2E_FAKE_REPORT_STORE=0
 if ! "$PY" -c '
 import importlib.util, sys
+from groundedcoach.api.jobs import REPORT_STORE_MODULE  # D1e 找存檔層用的模組名
 try:
-    found = importlib.util.find_spec("groundedcoach.store.sessions") is not None
+    found = importlib.util.find_spec(REPORT_STORE_MODULE) is not None
 except ModuleNotFoundError:
     found = False
 sys.exit(0 if found else 1)
@@ -206,7 +207,7 @@ fi
 "$PY" scripts/contract_check.py --schema report "$WORK/report.json"
 
 # 7. 步驟清單、MCP 呼叫、judge 進度、時間；--require-real 時查哪些還是假的
-"$PY" - "$WORK" "$REQUIRE_REAL" "$session_code" <<'PY'
+"$PY" - "$WORK" "$REQUIRE_REAL" "$session_code" "$USER_ID" <<'PY'
 import json
 import os
 import sys
@@ -216,6 +217,7 @@ from groundedcoach.mcp.main import build_main, list_components, run_sync
 from groundedcoach.mcp.stubs import stubbed_names
 
 work, require_real, session_code = Path(sys.argv[1]), sys.argv[2] == "1", sys.argv[3]
+user_id = sys.argv[4]
 runs = Path(os.environ["GC_RUNS_DIR"])
 mode = os.environ["GC_ORCH_MODE"]
 delay = int(os.environ.get("GC_MCP_STUB_DELAY_MS") or 0)
@@ -271,6 +273,12 @@ for step in EXPECTED:
     if step in MCP_NAMES:
         check(MCP_NAMES[step] <= set(names), f"{step}: called {sorted(MCP_NAMES[step])} via MCP")
         check(all(c["ok"] for c in calls), f"{step}: every MCP call ok")
+
+# 存的報告是這個工作的：session_id、user_id 以送出工作的為準（站回的報告可能帶範例的 user_id）
+check(
+    report.get("session_id") == job["session_id"] and report.get("user_id") == user_id,
+    f"saved report is this job's: session_id={report.get('session_id')} user_id={report.get('user_id')}",
+)
 
 # 其他票的站（50 Coach、60 Verifier）在時：報告是 Coach 寫、Verifier 查過的，65 報告保底跳過
 others = [s["id"] for s in job["stages"] if s["id"] not in EXPECTED]
