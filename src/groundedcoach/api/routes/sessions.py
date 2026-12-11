@@ -1,20 +1,39 @@
 """GET /api/sessions/{session_id}（合約 Session，讀 $GC_RUNS_DIR/sessions）、
 GET /api/sessions/{session_id}/report（合約 Report，經 ROY-675 的存檔層讀）。
+
+回 session 時現場補 media（D8b1，ROY-620）：有上傳的影片就給有時效的簽名網址
+`/api/sessions/{id}/video?exp=…&sig=…` 與到期時間；存檔裡的 session 不改。
 """
 
 from __future__ import annotations
 
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from groundedcoach.api.app import error_response
+from groundedcoach.api.media_urls import iso_utc, signer_for, video_path
+
+
+def with_media(sid: str, session: dict, store, signer) -> dict:
+    """session 的 media 換成這次簽的網址；沒有影片就照存檔原樣（通常兩欄 null）。"""
+    video = video_path(store, sid)
+    if video is None:
+        return session
+    exp = signer.expiry()
+    media = dict(session.get("media") or {})
+    media["video_url"] = signer.sign(f"/api/sessions/{sid}/video", exp)
+    media["expires_at"] = iso_utc(exp)
+    return {**session, "media": media}
 
 
 async def get_session(request: Request):
-    session = request.app.state.jobs.session(request.path_params["session_id"])
+    store, sid = request.app.state.jobs, request.path_params["session_id"]
+    session = store.session(sid)
     if session is None:
         return error_response(404, "not_found", "session not found")
+    session = await run_in_threadpool(with_media, sid, session, store, signer_for(request.app))
     return JSONResponse(session)
 
 
