@@ -32,7 +32,7 @@ from typing import Any
 from groundedcoach.config import Settings, load_settings
 from groundedcoach.counting.rules import load_exercise
 from groundedcoach.errors import GCError
-from groundedcoach.evalkit.cache import FrameBackend, PoseTrack, load_or_compute
+from groundedcoach.evalkit.cache import FrameBackend, PoseTrack, load_or_compute, video_sha256
 from groundedcoach.evalkit.manifest import (
     SUPPORTED_EXERCISES,
     VideoEntry,
@@ -57,10 +57,10 @@ VIDEO_FIELDS = (
     "pose_compute_sec",
     "wall_sec",
     "reason",
-    "excluded",
+    "excluded",  # duplicate_content：內容和別支完全相同（標籤互相矛盾），整組不進計次與 X2（PM 12/11）
     "count_status",  # counted／no_plugin（還沒有動作外掛）／excluded／failed
     "n_reps",  # 切出幾下（含被退的）
-    "n_counted",  # duplicate_content：內容和別支完全相同（標籤互相矛盾），整組不進計次與 X2（PM 12/11）
+    "n_counted",
 )
 
 
@@ -145,7 +145,9 @@ def main(argv: list[str] | None = None, *, settings: Settings | None = None) -> 
         backend_name: str = like.name
         manifest = scan(root)
         selected = manifest.select(exercises)
-        split = split_by_subject(selected, test_frac=args.test_frac, seed=args.seed)
+        # 切分與重複片都看整份清單的四個支援動作，不隨 --exercises／--limit 改變（審查 r1 必修 1、2）
+        universe = manifest.select(SUPPORTED_EXERCISES)
+        split = split_by_subject(universe, test_frac=args.test_frac, seed=args.seed)
     except GCError as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
@@ -163,10 +165,15 @@ def main(argv: list[str] | None = None, *, settings: Settings | None = None) -> 
         [{"rel": r, "reason": w} for r, w in manifest.rejects],
     )
 
+    by_sha: dict[str, list[str]] = {}  # 內容一樣、檔名不同 ⇒ 標籤互相矛盾（只讀檔，不跑模型）
+    for u in universe:
+        try:
+            by_sha.setdefault(video_sha256(u.path), []).append(u.rel)
+        except OSError:
+            continue  # 讀不到的檔在下面處理時會記成 failed
     todo = selected[: args.limit] if args.limit else selected
     videos: list[dict[str, Any]] = []
     tracks: dict[str, PoseTrack] = {}
-    by_sha: dict[str, list[str]] = {}  # 內容一樣、檔名不同 ⇒ 標籤可能有問題
     for i, e in enumerate(todo, 1):
         row = {**_manifest_row(e, split), "reason": ""}
         t_video = time.perf_counter()
@@ -184,7 +191,6 @@ def main(argv: list[str] | None = None, *, settings: Settings | None = None) -> 
                 mean_kp_conf=round(float(track.keypoints[..., 2].mean()), 3),
                 pose_compute_sec=track.meta["compute_sec"],
             )
-            by_sha.setdefault(track.meta["key"]["video_sha256"], []).append(e.rel)
             tracks[e.rel] = track
         row["wall_sec"] = round(time.perf_counter() - t_video, 3)
         videos.append(row)
@@ -211,9 +217,13 @@ def main(argv: list[str] | None = None, *, settings: Settings | None = None) -> 
             v["count_status"] = "no_plugin"
         else:
             e = by_rel[v["rel"]]
-            rows = count_reps(
-                tracks[e.rel], e.exercise, rules[e.exercise], like, settings.exercises_dir
-            )
+            try:
+                rows = count_reps(
+                    tracks[e.rel], e.exercise, rules[e.exercise], like, settings.exercises_dir
+                )
+            except Exception as exc:  # 一支重播出錯不能讓整批停在最後；記原因
+                v.update(count_status="failed", reason=f"count: {type(exc).__name__}: {exc}")
+                continue
             n_counted = sum(r.counted for r in rows)
             v.update(count_status="counted", n_reps=len(rows), n_counted=n_counted)
             hist = rep_counts.setdefault(e.exercise, {})

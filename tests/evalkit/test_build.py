@@ -24,7 +24,7 @@ def dataset(tmp_path) -> Path:
     (root / "squat" / "bad" / "subject_3_squat_bad_front.mp4").write_bytes(b"broken")  # 壞檔
     p = root / "back" / "good" / "subject_1_back_good_front.mp4"  # 沒選的動作
     p.parent.mkdir(parents=True)
-    make_synthetic_video(p, seconds=1.0, fps=10)
+    make_synthetic_video(p, seconds=1.7, fps=10)  # 和 squat 1 號長度不同 ⇒ 內容不重複
     return root
 
 
@@ -206,3 +206,51 @@ def test_build_counts_reps_where_a_plugin_exists_and_writes_a_spotcheck(tmp_path
         w.writerows(rows)
     assert main(argv, settings=settings) == 0
     assert _rows(review)[0]["verdict"] == "ok"
+
+
+def _tiny_dataset(root: Path) -> None:
+    """squat 有 1–6 號、back 只有 1–4 號（舊做法這組人數會換邊）；每支內容不同。"""
+    n = 0
+    for ex, subjects in (("squat", range(1, 7)), ("back", range(1, 5))):
+        for s in subjects:
+            p = root / ex / "good" / "side" / f"subject_{s}_{ex}_good_side.mp4"
+            p.parent.mkdir(parents=True, exist_ok=True)
+            make_synthetic_video(p, seconds=0.3 + n / 10, fps=10)
+            n += 1
+
+
+def _split_of(out: Path) -> dict[str, str]:
+    return {r["subject"]: r["split"] for r in _rows(out / "manifest.csv")}
+
+
+def test_split_does_not_depend_on_which_exercises_are_selected(tmp_path, settings):
+    # 審查 r1 必修 1：同一個人不能因為 --exercises 不同而換邊
+    root = tmp_path / "m"
+    _tiny_dataset(root)
+    common = ["--root", str(root), "--spotcheck", "0", "--test-frac", "0.5"]
+
+    main([*common, "--out", str(tmp_path / "all")], settings=settings)
+    main([*common, "--exercises", "back", "--out", str(tmp_path / "back")], settings=settings)
+
+    full = _split_of(tmp_path / "all")
+    only_back = _split_of(tmp_path / "back")
+    assert set(only_back) == {"1", "2", "3", "4"}
+    assert only_back == {s: full[s] for s in only_back}
+
+
+def test_duplicate_across_exercises_is_excluded_even_if_only_one_side_is_selected(
+    tmp_path, settings
+):
+    # 審查 r1 必修 2：subject_007 back＝squat 那種跨動作重複，只選 squat 也要排除
+    root = tmp_path / "m"
+    _tiny_dataset(root)
+    src = root / "back" / "good" / "side" / "subject_1_back_good_side.mp4"
+    dup = root / "squat" / "good" / "side" / "subject_1_squat_good_side.mp4"
+    dup.write_bytes(src.read_bytes())
+    out = tmp_path / "out"
+
+    main(["--root", str(root), "--exercises", "squat", "--out", str(out)], settings=settings)
+
+    excluded = {r["rel"]: r["excluded"] for r in _rows(out / "videos.csv")}
+    assert excluded["squat/good/side/subject_1_squat_good_side.mp4"] == "duplicate_content"
+    assert excluded["squat/good/side/subject_2_squat_good_side.mp4"] == ""
