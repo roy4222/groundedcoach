@@ -40,7 +40,7 @@ These rules are fixed **before** the numbers:
 | 2nd faulty rep → cue on phone | Same as above, using the `cue` event. | mixed, labelled |
 | rule: wait for the 2nd faulty rep | `t_recv(cue) − t_recv(rep_counted of reps[0])`. Listed on its own row, not counted as system delay. | backend only |
 | set end → report ready | Phone receive time of `report_ready` − that of `set_end` | phone only |
-| report steps (decision model, write report, verify) | `ms` of the `end` events from `GET /api/jobs/{job_id}/events` | backend only |
+| report steps (decision model, write report, verify) | `trace.stages[].ms` from `GET /api/sessions/{session_id}/report`, fetched after `report_ready`. The C1f `report_ready` carries no `job_id`. | backend only |
 
 Never subtracted: one machine's raw clock from another machine's raw clock. The tool flags any backend segment that is negative or longer than 60 s as a clock mismatch and exits with code 3.
 

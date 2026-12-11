@@ -20,7 +20,7 @@
                    結束 → 手機收到提示」同樣算 cue。上行沒有逐幀對應，p50／p95 是各段 p50／p95
                    相加（偏保守）。「等第二下」（規則要連續 2 下）另外列，不算進系統延遲。
   一組結束 → 報告可看：手機收到 set_end 到收到 report_ready（同一支手機的時鐘）；各站用
-                   GET /api/jobs/{job_id}/events 的 end 事件的 ms。
+                   GET /api/sessions/{session_id}/report 的 trace.stages[].ms（C1f、C1 Report）。
 不含：鏡頭擷取（程式當手機時沒有鏡頭）、計次規則本身晚多少才判定一下。
 
 結束碼：0 量完；2 參數錯或連不上；3 有 rep_counted／cue 沒帶 timing（後端沒開 GC_LIVE_TIMING=1，
@@ -273,7 +273,9 @@ def _report_rows(events: list[dict], steps: list[dict]) -> list[Row]:
     for name, vals in by_step.items():
         rows.append(Row(f"report step: {name}", values=vals))
     if not by_step:
-        rows.append(Row("report steps", tbd="no job events (GET /api/jobs/{job_id}/events)"))
+        rows.append(
+            Row("report steps", tbd="no report trace (GET /api/sessions/{session_id}/report)")
+        )
     return rows
 
 
@@ -513,21 +515,48 @@ def _desc(d) -> dict:
     return {"type": d.type, "sdp": d.sdp}
 
 
+def report_stages(report: dict) -> list[dict]:
+    """C1 Report 的 trace.stages（每一站 id、name{en,zh}、state、ms）攤成 report_steps 的一列一站。"""
+    trace = report.get("trace") if isinstance(report, dict) else None
+    if not isinstance(trace, dict):
+        return []
+    stages = trace.get("stages")
+    out = []
+    for st in stages if isinstance(stages, list) else []:
+        if isinstance(st, dict) and _num(st.get("ms")):
+            name = st.get("name")
+            label = name.get("en") if isinstance(name, dict) else name
+            out.append(
+                {
+                    "phase": "end",
+                    "step_id": st.get("id"),
+                    "step_name": label or st.get("id"),
+                    "state": st.get("state"),
+                    "ms": st["ms"],
+                    "job_id": trace.get("job_id"),
+                }
+            )
+    return out
+
+
 async def fetch_report_steps(http, headers: dict, events: list[dict]) -> list[dict]:
-    """拿不到就回空的（報告各站寫 TBD）；不能讓這一步弄丟已經收到的事件。"""
+    """report_ready 之後照 C1f 用 GET /api/sessions/{session_id}/report 拿報告，讀 trace 的各站 ms。
+
+    拿不到就回空的（報告各站寫 TBD）；不能讓這一步弄丟已經收到的事件。
+    """
     import httpx
 
     steps: list[dict] = []
     for ev in events:
-        if ev.get("type") == "report_ready" and ev.get("job_id"):
+        sid = ev.get("session_id")
+        if ev.get("type") == "report_ready" and isinstance(sid, str) and sid:
             try:
-                r = await http.get(f"/api/jobs/{ev['job_id']}/events", headers=headers)
-                got = r.json() if r.status_code == 200 else []
+                r = await http.get(f"/api/sessions/{sid}/report", headers=headers)
+                got = r.json() if r.status_code == 200 else {}
             except (httpx.HTTPError, ValueError) as e:
-                print(f"live_budget: job events unavailable ({type(e).__name__})", file=sys.stderr)
+                print(f"live_budget: report unavailable ({type(e).__name__})", file=sys.stderr)
                 continue
-            if isinstance(got, list):
-                steps += [s for s in got if isinstance(s, dict) and s.get("phase") == "end"]
+            steps += report_stages(got)
     return steps
 
 

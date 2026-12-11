@@ -158,6 +158,32 @@ def test_segments_from_c1f_shaped_events():
     assert any("±5.0 ms" in n for n in b.notes)
 
 
+def test_c1f_example_timeline():
+    """合約 C1f 的範例時間軸（contracts/fixtures/live_event/bicep_curl_10reps.json）直接吃得下。
+
+    範例是後端送出的樣子，沒有手機收到的時間：後端同一個時鐘的段有數字，回程寫 TBD。
+    """
+    path = REPO_ROOT / "contracts" / "fixtures" / "live_event" / "bicep_curl_10reps.json"
+    b = lb.analyze(lb.load_run(path))
+    r = rows(b)
+    assert b.gaps == [] and b.n_reps == 10
+    assert _approx(r["wait + pose & count"].stats()[0], 80)
+    assert _approx(r["cue decision"].stats()[0], 40)
+    # 提示 reps [4,5]：第 5 下的 t_recv 14.13 − 第 4 下的 11.48
+    assert _approx(r["rule: wait for the 2nd faulty rep (not system delay)"].stats()[0], 2650)
+    assert "ping/pong" in r["downlink (Pi → phone, estimated)"].tbd
+
+
+def test_report_stages_from_c1_report_trace():
+    report = {"trace": {"job_id": "j", "total_ms": 3, "stages": [
+        {"id": "judge", "name": {"en": "Form Judge", "zh": "判斷"}, "state": "done", "ms": 3},
+        {"id": "verify", "name": {"en": "Verify", "zh": "查核"}, "state": "skipped", "ms": None},
+    ]}}  # fmt: skip
+    steps = lb.report_stages(report)
+    assert [(s["step_name"], s["ms"]) for s in steps] == [("Form Judge", 3)]
+    assert lb.report_stages({}) == [] and lb.report_stages({"trace": {"stages": "x"}}) == []
+
+
 def test_pose_start_splits_wait_and_pose():
     r = rows(lb.analyze(make_run(pose_start=True)))
     assert _approx(r["wait in queue"].stats()[0], 20)
@@ -250,12 +276,21 @@ def _free_port() -> int:
 
 
 def _fake_backend(seen: dict):
-    """C1f 的 WebSocket 路徑：建場次、hello、ping→pong、每 5 幀一下、end_set→set_end→report_ready。"""
+    """照 C1f 的 WebSocket 路徑：建場次、hello、ping→pong、每 5 幀一下、end_set→set_end→report_ready，
+    報告用 GET /api/sessions/{session_id}/report 拿。手機送來的、後端送出的，都用合約的 schema 驗。"""
     from starlette.applications import Starlette
     from starlette.responses import JSONResponse
     from starlette.routing import Route, WebSocketRoute
 
+    from groundedcoach.contracts import validate
+
     t0 = time.time()
+    seen["contract_errors"] = []
+
+    def check(schema: str, obj) -> None:
+        seen["contract_errors"] += [
+            f"{schema} {obj.get('type', '')}: {e}" for e in validate(schema, obj)
+        ]
 
     def srv() -> float:  # 後端的時鐘：從建場次起算的秒數，和手機的 time.time() 差 THETA
         return time.time() - t0 + THETA
@@ -263,14 +298,18 @@ def _fake_backend(seen: dict):
     async def create(request):
         seen["auth"] = request.headers.get("authorization")
         seen["body"] = await request.json()
+        check("live_session_create", seen["body"])
         return JSONResponse({"live_id": "a" * 32, "state": "waiting"}, status_code=201)
 
     async def delete(request):
         seen["deleted"] = request.path_params["live_id"]
         return JSONResponse({"live_id": request.path_params["live_id"], "state": "closed"})
 
-    async def job_events(request):
-        return JSONResponse([{"phase": "end", "step_id": "coach", "step_name": "Coach", "ms": 7}])
+    async def report(request):
+        seen["report_auth"] = request.headers.get("authorization")
+        stage = {"id": "coach", "name": {"en": "Write report", "zh": "寫報告"}, "state": "done"}
+        trace = {"job_id": "job-1", "total_ms": 7, "stages": [{**stage, "ms": 7}]}
+        return JSONResponse({"session_id": request.path_params["session_id"], "trace": trace})
 
     async def ws(sock):
         await sock.accept()
@@ -279,9 +318,19 @@ def _fake_backend(seen: dict):
         async def send(ev: dict) -> None:
             nonlocal seq
             seq += 1
-            await sock.send_text(json.dumps({**ev, "seq": seq, "t": srv()}))
+            ev = {**ev, "seq": seq, "t": srv()}
+            check("live_event", ev)
+            await sock.send_text(json.dumps(ev))
 
-        await send({"type": "hello", "live_id": sock.query_params["live_id"], "set": 1})
+        hello = {"type": "hello", "live_id": sock.query_params["live_id"], "exercise": "bicep_curl"}
+        hello |= {
+            "transport": "ws",
+            "resumed": False,
+            "set": 1,
+            "count": 0,
+            "schema_version": "1.0",
+        }
+        await send(hello)
         frames = reps = 0
         while True:
             msg = await sock.receive()
@@ -298,19 +347,21 @@ def _fake_backend(seen: dict):
                     await send({"type": "rep_counted", "set": 1, "count": reps, "timing": tm})
                 continue
             ctl = json.loads(msg["text"])
+            check("live_control", ctl)
             if ctl["type"] == "ping":
                 await send({"type": "pong", "t_client": ctl["t_client"]})
             elif ctl["type"] == "end_set":
                 seen["frames"] = frames
-                await send({"type": "set_end", "set": 1, "session_id": "s1", "reason": "end_set"})
+                end = {"type": "set_end", "set": 1, "count": reps, "session_id": "s1"}
+                await send({**end, "reason": "end_set", "cues_suppressed": []})
                 await asyncio.sleep(0.05)
-                await send({"type": "report_ready", "set": 1, "session_id": "s1", "job_id": "j1"})
+                await send({"type": "report_ready", "set": 1, "session_id": "s1"})
 
     return Starlette(
         routes=[
             Route("/api/live/sessions", create, methods=["POST"]),
             Route("/api/live/sessions/{live_id}", delete, methods=["DELETE"]),
-            Route("/api/jobs/{job_id}/events", job_events),
+            Route("/api/sessions/{session_id}/report", report),
             WebSocketRoute("/api/live/ws", ws),
         ]
     )
@@ -366,13 +417,14 @@ def test_program_as_phone_ws_loop(fake_server, tiny_clip, tmp_path, monkeypatch,
     assert "test-demo-code" not in out.read_text() and "test-demo-code" not in printed
     assert str(tiny_clip) not in out.read_text()  # 只記代稱與雜湊，不記路徑
     assert all(isinstance(e["t_client_recv"], float) for e in raw["events"])
-    assert raw["report_steps"] == [
-        {"phase": "end", "step_id": "coach", "step_name": "Coach", "ms": 7}
-    ]
+    assert seen["contract_errors"] == []  # 手機送的、假後端送的都合 C1f
+    assert seen["report_auth"] == "Bearer test-demo-code"
+    step = {"phase": "end", "step_id": "coach", "step_name": "Write report", "state": "done"}
+    assert raw["report_steps"] == [{**step, "ms": 7, "job_id": "job-1"}]
     r = rows(lb.analyze(raw))
     # 同一台機器：真正的回程只有幾毫秒；對時誤差在 ±（最短來回 ÷ 2）內
     down = r["downlink (Pi → phone, estimated)"].stats()
     assert down is not None and -50 < down[0] < 200
     assert 5 <= r["wait + pose & count"].stats()[0] < 500
     assert r["set end → report ready (phone clock)"].stats()[0] >= 40
-    assert "| report step: Coach | 7 / 7 (n=1) |" in printed
+    assert "| report step: Write report | 7 / 7 (n=1) |" in printed
