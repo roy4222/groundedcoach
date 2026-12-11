@@ -29,9 +29,18 @@ export type TransportStats = {
   frameSize: { width: number; height: number } | null
 }
 
+/**
+ * 一組用一個傳輸（C1f 的一個 live_id）。切到背景不換傳輸：suspend 停送影像、斷線，resume 用新的相機畫面續接同一個 live_id，
+ * 後端送 resumed 的 hello（帶目前的次數）。
+ */
 export type LiveTransport = {
-  /** 開始送影像、收事件；斷線時送 `link_lost`，自己重連 */
+  /** 開始送影像、收事件；斷線時送 `link_lost`，自己續接；接不回來（不重連的情況）送 `link_failed` */
   start(stream: MediaStream, onEvent: (event: FeedEvent) => void): void
+  /** 切到背景：停送影像、斷線，但保留這一場 */
+  suspend(): void
+  /** 回前景：用新的相機畫面續接（重連數加 1） */
+  resume(stream: MediaStream): void
+  /** 結束這一場（不再重連） */
   stop(): void
   stats(): TransportStats
 }

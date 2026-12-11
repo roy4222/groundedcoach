@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { PATHS, toPath } from '@/app/paths'
 import { useSetting } from '@/app/user'
+import { PreviewSlot } from '@/components/PreviewSlot'
 import { useStrings } from '@/lib/i18n'
 import { cues } from './cues'
 import strings from './live.strings'
@@ -22,12 +23,6 @@ const LIVE_CAMERA = {
 
 /** 沒帶 `?exercise=` 時用的動作（D8a3 的選動作頁會帶）。 */
 const DEFAULT_EXERCISE = 'bicep_curl'
-
-// D8a3 的 3D 預留位：有這個檔就放在右上角，沒有就不放（不直接 import 還不存在的檔）。
-type PreviewSlotProps = { exerciseId: string; mode: 'demo' | 'error'; size?: number }
-type PreviewSlotModule = { PreviewSlot?: ComponentType<PreviewSlotProps>; default?: ComponentType<PreviewSlotProps> }
-const slotModule = Object.values(import.meta.glob<PreviewSlotModule>('@/components/PreviewSlot.tsx', { eager: true }))[0]
-const PreviewSlot = slotModule?.PreviewSlot ?? slotModule?.default ?? null
 
 const RUNNING: LiveSnapshot['state'][] = ['connecting', 'live', 'reconnecting']
 
@@ -120,11 +115,9 @@ export default function LivePage() {
         {cues.map(({ id, Component }) => (
           <Component key={id} {...pluginProps} />
         ))}
-        {PreviewSlot && (
-          <div className="absolute right-(--gc-space-2) top-(--gc-space-2)">
-            <PreviewSlot exerciseId={exercise} mode="demo" size={96} />
-          </div>
-        )}
+        <div className="absolute right-(--gc-space-2) top-(--gc-space-2) w-28">
+          <PreviewSlot exerciseId={exercise} mode="demo" size="sm" />
+        </div>
       </div>
 
       {cameraError && (

@@ -39,7 +39,8 @@ const host: MockHost = {
 export default {
   fetch(request) {
     const url = new URL(request.url);
-    if (url.pathname === "/api/live/ws") return import("./live-mock").then((m) => m.liveMock(request));
+    // 即時端點（C1f）不在合約的 mock 裡：要靠 live_id 串起來，還有 WebSocket
+    if (url.pathname.startsWith("/api/live/")) return import("./live-mock").then((m) => m.liveMock(request));
     if (url.pathname.startsWith("/api/")) return mockFetch(request, host);
     return new Response(null, { status: 404 });
   },

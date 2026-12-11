@@ -2,7 +2,7 @@
 // ↑ page.evaluate／addInitScript 裡的程式跑在瀏覽器：要 DOM 型別（tsconfig.node.json 只有 ES2023）。
 import { expect, test, type Page } from '@playwright/test'
 
-// 即時頁骨架：Chromium 假相機＋假傳輸（mock 模式自動用 fixture，照時間重播範例事件，不連網路）。
+// 即時頁骨架：Chromium 假相機＋假傳輸（mock 模式自動用 fixture，照 t 重播 C1f 的範例時間軸，不連網路）。
 test.use({
   permissions: ['camera'],
   launchOptions: { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] },
@@ -36,7 +36,7 @@ test('開相機（不收音）→ 連線中 → 已連線 → 收到 set_end 顯
   page.on('pageerror', (e) => errors.push(e.message))
   await record(page)
 
-  await page.goto('/live?exercise=bicep_curl&fixture=ten_reps&speed=2')
+  await page.goto('/live?exercise=bicep_curl&fixture=bicep_curl_10reps&speed=4')
   const state = page.getByTestId('live-state')
   await expect(state).toHaveText('Ready')
   await page.getByRole('button', { name: 'Start' }).click()
@@ -54,7 +54,7 @@ test('開相機（不收音）→ 連線中 → 已連線 → 收到 set_end 顯
 
   await expect(state).toHaveText('Set finished', { timeout: 15_000 })
   await expect(state).toHaveAttribute('data-state', 'ended')
-  await expect(page.getByRole('link', { name: 'See the report' })).toHaveAttribute('href', '/report/sess_live_demo_0001')
+  await expect(page.getByRole('link', { name: 'See the report' })).toHaveAttribute('href', '/report/demo-live-bicep-0001')
   await expect(page.getByRole('button', { name: 'Start next set' })).toBeVisible()
   // 一組結束就關相機
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => (v.srcObject as MediaStream | null)?.active ?? false)).toBe(false)
@@ -95,16 +95,20 @@ async function setVisibility(page: Page, state: 'hidden' | 'visible') {
   }, state)
 }
 
-test('切到背景：停送影像、進重新連線；回前景：重連回到已連線', async ({ page }) => {
+test('切到背景：停送影像、進重新連線；回前景：續接回到已連線，次數接著算', async ({ page }) => {
   await record(page)
-  await page.goto('/live?fixture=ten_reps&speed=1')
+  await page.goto('/live?fixture=bicep_curl_10reps&speed=2')
   await page.getByRole('button', { name: 'Start' }).click()
   const state = page.getByTestId('live-state')
-  await expect(state).toHaveText('Connected')
+  const count = page.getByTestId('live-count')
+  await expect(count).toHaveText('2', { timeout: 10_000 })
   await setVisibility(page, 'hidden')
   await expect(state).toHaveText('Reconnecting…')
+  await page.waitForTimeout(1500) // 背景時假傳輸停播：次數不動
+  await expect(count).toHaveText('2')
   await setVisibility(page, 'visible')
   await expect(state).toHaveText('Connected')
+  await expect(count).toHaveText('3', { timeout: 10_000 }) // 續接後接著播，不從 0 重來
   expect((await recorded(page)).states).toEqual(['Ready', 'Connecting…', 'Connected', 'Reconnecting…', 'Connected'])
 })
 

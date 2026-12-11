@@ -2,7 +2,7 @@
 // ↑ page.evaluate／addInitScript 裡的程式跑在瀏覽器：要 DOM 型別（tsconfig.node.json 只有 ES2023）。
 import { expect, test, type Page } from '@playwright/test'
 
-// 大字次數與提示：Chromium 假相機＋假傳輸（重播 src/features/live/fixtures/ 的範例事件）。
+// 大字次數與提示：Chromium 假相機＋假傳輸（重播 C1f 的範例時間軸；five_cues 是 src/features/live/fixtures/ 前端自己的）。
 test.use({
   permissions: ['camera'],
   launchOptions: { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] },
@@ -30,9 +30,9 @@ async function record(page: Page, lang: 'en' | 'zh' = 'en') {
 
 const seen = (page: Page) => page.evaluate(() => (window as unknown as { __seen: Seen }).__seen)
 
-test('範例 10 下：次數一下一下跳到 10；3 則提示全部顯示；字高至少佔畫面高度 15%', async ({ page }, testInfo) => {
+test('範例 10 下：次數一下一下跳到 10；2 則提示全部顯示；字高至少佔畫面高度 15%', async ({ page }, testInfo) => {
   await record(page)
-  await page.goto('/live?fixture=ten_reps&speed=2')
+  await page.goto('/live?fixture=bicep_curl_10reps&speed=4')
   await page.getByRole('button', { name: 'Start' }).click()
   const count = page.getByTestId('live-count')
   await expect(count).toHaveText('3')
@@ -48,17 +48,17 @@ test('範例 10 下：次數一下一下跳到 10；3 則提示全部顯示；�
   await expect(count).toHaveText('10')
   const s = await seen(page)
   expect(s.counts).toEqual(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'])
-  expect(s.cues.map((c) => c.rule)).toEqual(['upper_arm_swing', 'trunk_swing', 'eccentric_fast'])
+  expect(s.cues.map((c) => c.rule)).toEqual(['trunk_swing', 'upper_arm_swing'])
   await expect(page.getByTestId('stat-cues-dropped')).toHaveText('0')
   testInfo.annotations.push({ type: 'count-height', description: `${box!.height}px / ${viewport.height}px` })
 })
 
 test('提示照介面語言顯示（中文），出現幾秒後淡出', async ({ page }, testInfo) => {
   await record(page, 'zh')
-  await page.goto('/live?fixture=ten_reps&speed=2')
+  await page.goto('/live?fixture=bicep_curl_10reps&speed=4')
   await page.getByRole('button', { name: '開始' }).click()
   const cue = page.locator('[data-testid="live-cue"][data-rule-id="upper_arm_swing"]')
-  await expect(cue).toHaveText('上臂不要前後晃', { timeout: 10_000 })
+  await expect(cue).toHaveText('上臂晃動過大，手肘貼緊身體', { timeout: 10_000 })
   const shownAt = Date.now()
   await page.screenshot({ path: testInfo.outputPath('hud-cue-zh.png') })
   await page.waitForTimeout(1500)

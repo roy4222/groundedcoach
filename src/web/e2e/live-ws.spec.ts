@@ -2,7 +2,8 @@
 // ↑ page.evaluate／addInitScript 裡的程式跑在瀏覽器：要 DOM 型別（tsconfig.node.json 只有 ES2023）。
 import { expect, test, type Page } from '@playwright/test'
 
-// WebSocket 傳 JPEG：Chromium 假相機 → 本機 dev server 的 Worker mock（worker/live-mock.ts，每 10 張回一個 rep_counted）。
+// WebSocket 傳 JPEG：Chromium 假相機 → 本機 dev server 的 Worker mock（worker/live-mock.ts，照 C1f：
+// POST /api/live/sessions 拿 live_id → WS ?live_id=；每 10 張回一個 rep_counted 和一則 stats）。
 test.use({
   permissions: ['camera'],
   launchOptions: { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] },
@@ -41,7 +42,10 @@ async function configure(page: Page, opts: { fps?: number; longEdge?: number } =
 test('假相機送 JPEG 到 Worker 的 mock：每 10 張回一下，畫面次數增加；stats 顯示實際送出的 fps', async ({ page }, testInfo) => {
   // 從瀏覽器這端數實際送出的二進位影格，並確認是 JPEG（FF D8 開頭）
   const sent = { frames: 0, notJpeg: 0, pings: 0 }
+  const urls: string[] = []
   page.on('websocket', (ws) => {
+    if (!ws.url().includes('/api/live/')) return // 不算 Vite dev server 自己的連線
+    urls.push(ws.url())
     ws.on('framesent', ({ payload }) => {
       if (typeof payload === 'string') sent.pings += JSON.parse(payload).type === 'ping' ? 1 : 0
       else if (payload[0] === 0xff && payload[1] === 0xd8) sent.frames += 1
@@ -56,7 +60,7 @@ test('假相機送 JPEG 到 Worker 的 mock：每 10 張回一下，畫面次數
   const count = page.getByTestId('live-count')
   await expect.poll(async () => Number(await count.textContent()), { timeout: 15_000 }).toBeGreaterThanOrEqual(3)
   await page.getByText('Connection', { exact: true }).click()
-  await expect.poll(() => num(page, 'stat-server')).toBeGreaterThan(0) // 後端回的心跳（stats）也到了
+  await expect.poll(() => num(page, 'stat-server')).toBeGreaterThan(0) // 後端的 stats 也到了
 
   const reps = Number(await count.textContent())
   const framesSent = await num(page, 'stat-sent')
@@ -78,10 +82,17 @@ test('假相機送 JPEG 到 Worker 的 mock：每 10 張回一下，畫面次數
   // 線上真的是 JPEG，張數跟畫面上的數字一致
   expect(sent.notJpeg).toBe(0)
   expect(sent.frames).toBeGreaterThanOrEqual(framesSent)
-  expect(sent.pings).toBeGreaterThan(0)
+  expect(sent.pings).toBeGreaterThan(0) // 接上就送一次，之後每 10 秒
+  // 先建立場次，再用 live_id 連線（瀏覽器的 WebSocket 帶不了標頭）
+  expect(urls).toHaveLength(1)
+  expect(urls[0]).toMatch(/\/api\/live\/ws\?live_id=[0-9a-f]{32}$/)
+  const liveId = new URL(urls[0]!).searchParams.get('live_id')!
 
+  // 停止：關連線並 DELETE 這一場
+  const deleted = page.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().endsWith(`/api/live/sessions/${liveId}`))
   await page.getByRole('button', { name: 'Stop' }).click()
   await expect(page.getByTestId('live-state')).toHaveText('Stopped')
+  expect((await (await deleted).json()) as { state: string; closed_reason: string }).toMatchObject({ state: 'closed', closed_reason: 'stopped' })
 })
 
 test('設定改成每秒 5 張、長邊 320：實際送出跟著變', async ({ page }, testInfo) => {
@@ -100,7 +111,7 @@ test('設定改成每秒 5 張、長邊 320：實際送出跟著變', async ({ p
 
 /**
  * 心跳：用 Playwright 轉接 WebSocket（前端 ↔ 真的 Worker mock），需要時把 mock 回的訊息全部攔掉，
- * 並用假時鐘一秒一秒推進 30 秒（每步之間讓訊息真的送達）。
+ * 並用假時鐘一秒一秒推進 36 秒（每步之間讓訊息真的送達）。C1f：手機 30 秒什麼都沒收到才當斷線。
  */
 async function heartbeatRun(page: Page, silenceFirstConnection: boolean) {
   let connections = 0
@@ -121,7 +132,7 @@ async function heartbeatRun(page: Page, silenceFirstConnection: boolean) {
   await expect(page.getByTestId('live-state')).toHaveText('Connected')
 
   muted = silenceFirstConnection
-  for (let s = 0; s < 30; s += 1) {
+  for (let s = 0; s < 36; s += 1) {
     await page.clock.runFor(1000)
     await page.waitForTimeout(50)
   }
@@ -138,7 +149,7 @@ test('mock 30 秒不回心跳：前端判定斷線、進重連，重連後回到
   expect(run.reconnects).toBe(1)
 })
 
-test('心跳正常時 30 秒都不重連', async ({ page }, testInfo) => {
+test('心跳正常時 36 秒都不重連', async ({ page }, testInfo) => {
   const run = await heartbeatRun(page, false)
   testInfo.annotations.push({ type: 'heartbeat', description: JSON.stringify(run) })
   expect(run.states).toEqual(['Ready', 'Connecting…', 'Connected'])
