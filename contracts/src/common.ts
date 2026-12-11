@@ -7,8 +7,8 @@
  */
 import { z } from "zod";
 
-/** 合約版本。改欄位一律開「合約變更」票，並改這個值。 */
-export const SCHEMA_VERSION = "1.0";
+/** 合約版本。改欄位一律開「合約變更」票，並改這個值（歷次變更見 README「合約變更」）。 */
+export const SCHEMA_VERSION = "1.1";
 export const SchemaVersion = z.literal(SCHEMA_VERSION);
 
 /** 無影像守門：照期中 `counting/session.py:82-99`。 */

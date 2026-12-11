@@ -295,7 +295,19 @@ export const Report = z
     removed: z.array(Sentence),
     omitted: z.array(z.strictObject({ rule_id: Id, check_ids: z.array(CheckId), reason: Id })),
     errors: z.array(z.strictObject({ code: Id, message: Str, rule_id: Id.nullable() })),
-    meta: z.strictObject({ source: Id, verified_by: Id.nullable(), prompt_ref: Id.nullable(), llm_fallback: z.boolean() }),
+    meta: z
+      .strictObject({
+        source: Id,
+        verified_by: Id.nullable(),
+        prompt_ref: Id.nullable(),
+        llm_fallback: z.boolean(),
+        /** 寫這份報告的語言模型 id（實際回答的那一個，主用或備援模型都算），例 `qwen/qwen4-35b-a3b`；沒用語言模型（llm_fallback）時是 null。 */
+        model: Id.nullable(),
+      })
+      .refine((m) => !m.llm_fallback || m.model === null, {
+        path: ["model"],
+        message: "llm_fallback 是 true（沒用語言模型）時 model 要填 null",
+      }),
     policy: z.strictObject({ level: Id, max_to_fix: z.int().min(1).max(3) }),
     sections: Sections,
     reps: z.array(RepChecks),
@@ -426,4 +438,5 @@ export const fixtures: FixtureManifest = {
   "invalid/check_primary_not_over_threshold.json": { schema: "Report", expect: "$.reps[5].checks[1].rule.value: 9.4 > 10 不成立，不能寫主條件觸發" },
   "invalid/basis_primary_not_over_threshold.json": { schema: "Report", expect: "$.claims[1].basis.rule.value: 9.4 > 10 不成立，不能寫主條件觸發" },
   "invalid/n_reps_mismatch.json": { schema: "Report", expect: "$.claims[1].rank_reason.n_reps: n_reps 是 5，check_ids 涵蓋 3 下" },
+  "invalid/fallback_with_model.json": { schema: "Report", expect: "$.meta.model: llm_fallback 是 true（沒用語言模型）時 model 要填 null" },
 };

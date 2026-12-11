@@ -416,6 +416,14 @@
       "json_schema_blocks": false
     },
     {
+      "fixture": "fixtures/report/invalid/fallback_with_model.json",
+      "schema_file": "schema/report.schema.json",
+      "def": "Report",
+      "valid": false,
+      "expect": "$.meta.model: llm_fallback 是 true（沒用語言模型）時 model 要填 null",
+      "json_schema_blocks": false
+    },
+    {
       "fixture": "fixtures/series/bicep_curl_6reps.json",
       "schema_file": "schema/series.schema.json",
       "def": "Series",
