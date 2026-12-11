@@ -57,7 +57,7 @@ def load_api_settings() -> ApiSettings:
         runs_dir=base.runs_dir,
         exercises_dir=base.exercises_dir,
         port=_env_int("GC_API_PORT", DEFAULT_PORT),
-        runner=os.environ.get("GC_API_RUNNER", "fixture"),
+        runner=os.environ.get("GC_API_RUNNER") or "orchestrator",
         open=os.environ.get("GC_API_OPEN") == "1",
         default_lang=base.lang,
         contracts_dir=Path(contracts).expanduser() if contracts else REPO_ROOT / "contracts",
