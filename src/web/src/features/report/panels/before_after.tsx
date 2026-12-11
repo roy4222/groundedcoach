@@ -3,21 +3,25 @@ import { Section } from '@contracts/report'
 import { HTML_LANG, useStrings } from '@/lib/i18n'
 import { reasonText } from '../CheckRow'
 import type { Sentence } from '../check-sections'
-import { StatusBadge } from '../StatusBadge'
-import { sentenceIds } from './advice'
+import { StatusBadge, type BadgeKind } from '../StatusBadge'
+import { groundingOf, sentenceIds } from './advice'
 import strings from './before_after.strings'
 import checklistStrings from './checklist.strings'
 import type { PanelDef, PanelProps } from './index'
 import { fill } from './top.strings'
 
-/** 右邊一句：留下來的照查核結果標記（改寫的附原句）；被刪的整句劃掉、標「已刪除」。兩種都附原因。 */
+/**
+ * 右邊一句：留下來的照查核結果標記（改寫的附原句），標記規則和 AI 建議面板一樣（缺根據的句子標「缺根據」、劃掉）；
+ * 被刪的整句劃掉、標「已刪除」。附原因：先用原因代號，沒有代號時用查核器寫的原因。
+ */
 function AfterItem({ s, removed }: { s: Sentence; removed: boolean }) {
   const t = useStrings(strings)
   const ct = useStrings(checklistStrings)
   const v = s.verifier
-  const reason = removed || v.status !== 'verified' ? reasonText(ct, v.reason_code) : null
+  const badge: BadgeKind = groundingOf(s).kind === 'missing' ? 'no_basis' : v.status
+  const reason = removed || v.status !== 'verified' ? (reasonText(ct, v.reason_code) ?? v.reason) : null
   return (
-    <li data-ba-sentence={s.id} data-ba-status={removed ? 'removed' : v.status} className="flex flex-col gap-(--gc-space-1) py-(--gc-space-2)">
+    <li data-ba-sentence={s.id} data-ba-status={removed ? 'removed' : badge} className="flex flex-col gap-(--gc-space-1) py-(--gc-space-2)">
       <div className="flex items-start gap-(--gc-space-2)">
         {removed ? (
           <span
@@ -28,7 +32,7 @@ function AfterItem({ s, removed }: { s: Sentence; removed: boolean }) {
             {t.removed}
           </span>
         ) : (
-          <StatusBadge kind={v.status} />
+          <StatusBadge kind={badge} />
         )}
         <div className="flex min-w-0 flex-col gap-(--gc-space-1)">
           {!removed && v.status === 'rewritten' && v.original_text !== null && (
@@ -36,7 +40,7 @@ function AfterItem({ s, removed }: { s: Sentence; removed: boolean }) {
               {t.rewrittenFrom} <del data-ba-original>{v.original_text}</del>
             </p>
           )}
-          {removed ? (
+          {removed || badge === 'no_basis' ? (
             <del data-ba-text className="text-(--gc-muted) decoration-(--gc-status-fix)">
               {s.text}
             </del>
@@ -65,10 +69,8 @@ function BeforeAfter({ ctx }: PanelProps) {
   const s1 = report?.system1
   if (!report || !s1) return null
   const byId = new Map(report.claims.map((c) => [c.id, c]))
-  const inSections = Section.options.flatMap((key) => sentenceIds(report.sections, key).flatMap((id) => byId.get(id) ?? []))
-  // 四段沒指到的句子也列在後面：對照要看得到每一句查核後的樣子，句數才對得上
-  const seen = new Set(inSections.map((c) => c.id))
-  const kept = [...inSections, ...report.claims.filter((c) => !seen.has(c.id))]
+  // 修後＝AI 建議面板實際顯示的句子（四段指到的），改寫句數也照這些算，兩個面板對得上
+  const kept = Section.options.flatMap((key) => sentenceIds(report.sections, key).flatMap((id) => byId.get(id) ?? []))
   const rewritten = kept.filter((c) => c.verifier.status === 'rewritten').length
   const removed = report.removed.length
   return (
@@ -84,13 +86,15 @@ function BeforeAfter({ ctx }: PanelProps) {
             {fill(t.model, { model: s1.model })}
           </p>
           <p className="text-(length:--gc-text-xs) text-(--gc-muted)">{t.beforeNote}</p>
-          {s1.text !== null ? (
+          {s1.text !== null && (
             <p data-s1-text lang={HTML_LANG[s1.lang]} className="text-(length:--gc-text-sm) break-words whitespace-pre-wrap">
               {s1.text}
             </p>
-          ) : (
-            <p data-s1-error role="status" className="text-(length:--gc-text-sm) text-(--gc-status-fix)">
-              {fill(t.failed, { error: s1.error ?? '' })}
+          )}
+          {/* 有原文也可能同時有 error（例：被截斷），兩個都顯示 */}
+          {s1.error !== null && (
+            <p data-s1-error className="text-(length:--gc-text-sm) text-(--gc-status-fix)">
+              {fill(s1.text === null ? t.failed : t.note, { error: s1.error })}
             </p>
           )}
         </div>

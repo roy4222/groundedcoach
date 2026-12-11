@@ -194,7 +194,7 @@ test('System 1 原文原樣：Markdown、emoji、換行都不轉換', async ({ p
   expect(await text.evaluate((el) => getComputedStyle(el).whiteSpace)).toBe('pre-wrap')
 })
 
-test('四段沒指到的句子也列在後面（句數、改寫數照畫面上的句子算）', async ({ page }) => {
+test('修後和 AI 建議面板顯示同一批句子：四段沒指到的句子兩邊都不列，也不算進改寫句數', async ({ page }) => {
   const data = withCompare()
   // s2（改寫的那句）留在 claims，但不放進 sections.to_fix
   data.report.sections.to_fix = data.report.sections.to_fix.filter((id: string) => id !== 's2')
@@ -202,9 +202,52 @@ test('四段沒指到的句子也列在後面（句數、改寫數照畫面上�
   await openAnalysis(page)
   await expect(page.getByTestId('advice')).toBeVisible()
   const shown = await after(page).locator('[data-ba-sentence]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.baSentence))
-  expect(shown).toEqual([...keptIds(data.report), 's2', 's9'])
-  await expect(after(page).locator('[data-ba-sentence="s2"]')).toHaveAttribute('data-ba-status', 'rewritten')
-  await expect(panel(page)).toHaveAttribute('data-rewritten-count', '1')
+  expect(shown).toEqual([...keptIds(data.report), 's9'])
+  const inAdvice = await page.getByTestId('advice').locator('[data-sentence]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.sentence))
+  expect(shown.filter((id) => id !== 's9')).toEqual(inAdvice)
+  await expect(panel(page)).toHaveAttribute('data-rewritten-count', '0')
+})
+
+test('缺根據：要改的那句沒連到任何檢查 → 修後也標「缺根據」並劃掉，和 AI 建議面板一致', async ({ page }) => {
+  const data = withCompare()
+  const s3 = data.report.claims.find((s: any) => s.id === 's3')
+  expect(s3.verifier.status).toBe('verified')
+  s3.check_ids = []
+  await mockApi(page, data)
+  await openAnalysis(page)
+  await expect(page.getByTestId('advice').locator('[data-sentence="s3"] [data-badge]')).toHaveAttribute('data-badge', 'no_basis')
+  const li = after(page).locator('[data-ba-sentence="s3"]')
+  await expect(li).toHaveAttribute('data-ba-status', 'no_basis')
+  await expect(li.locator('[data-badge]')).toHaveAttribute('data-badge', 'no_basis')
+  expect(await li.locator('[data-ba-text]').evaluate((el) => el.tagName)).toBe('DEL')
+  // 其他句照常
+  await expect(after(page).locator('[data-ba-sentence="s4"]')).toHaveAttribute('data-ba-status', 'verified')
+})
+
+test('被刪的句子沒有原因代號：改用查核器寫的原因，不留空', async ({ page }) => {
+  const data = withCompare()
+  Object.assign(data.report.removed[0].verifier, {
+    status: 'verified',
+    inner_verdict: 'supported',
+    check: null,
+    reason: 'Same as the done-well sentence s4.',
+    reason_code: null,
+    original_text: null,
+  })
+  await mockApi(page, data)
+  await openAnalysis(page)
+  const li = after(page).locator(`[data-ba-sentence="${data.report.removed[0].id}"]`)
+  await expect(li).toHaveAttribute('data-ba-status', 'removed')
+  await expect(li.locator('[data-ba-reason]')).toHaveText('Same as the done-well sentence s4.')
+})
+
+test('System 1 有原文也有 error（例：被截斷）：原文和 error 都顯示', async ({ page }) => {
+  const data = withCompare()
+  data.report.system1.error = 'Answer was cut off at the token limit.'
+  await mockApi(page, data)
+  await openAnalysis(page)
+  expect(await textContent(page, '[data-s1-text]')).toBe(data.report.system1.text)
+  await expect(before(page).locator('[data-s1-error]')).toHaveText(/Note: Answer was cut off at the token limit\./)
 })
 
 test('System 1 失敗（text 是 null）：左邊寫原因，右邊照常', async ({ page }) => {
