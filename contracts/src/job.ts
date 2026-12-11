@@ -151,6 +151,7 @@ export const endpoints: Endpoint[] = [
     status: 202,
     response: "JobCreated",
     fixtures: ["created.json"],
+    request: "multipart",
     note: "multipart；欄位見 UPLOAD_FIELDS",
   },
   {
