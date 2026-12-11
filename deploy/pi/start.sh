@@ -9,7 +9,10 @@
 #   $GC_DEPLOY_ROOT/env/gc.env, made absolute here; the backend loads it, this script only checks
 #   that it exists and never reads it); GC_API_KEYS; GC_START_TIMEOUT (whole seconds to wait for
 #   health, default 60); GC_SYSTEMD_UNIT (default gc-backend.service); GC_BACKEND_MODULE (default
-#   groundedcoach.api).
+#   groundedcoach.api); GC_POSE_CHECK (0 skips the pose model check).
+# Pose model check: builds the configured pose backend once before starting. Missing model with
+#   GC_API_RUNNER=orchestrator -> exit 1 and the scripts/fetch_pose_models.sh command to run; with
+#   the fixture runner (default) a warning only. Never falls back to another backend.
 # Exported unless already set: GC_RUNS_DIR=$ROOT/runs, GC_DATA_DIR=$ROOT/data,
 #   GC_MODEL_DIR=$ROOT/models, GC_COMMIT=<app/.gc_commit>, GC_ENV_FILE. The process environment wins
 #   over the env file (load_dotenv override=False), so set these here, not in gc.env.
@@ -99,6 +102,11 @@ if [ ! -e "$GC_ENV_FILE" ] && [ -z "${GC_API_KEYS:-}" ]; then
 fi
 mkdir -p "$GC_RUNS_DIR" "$GC_DATA_DIR" "$TMPDIR" || exit 1
 cd "$APP" || exit 1
+# Pose model (ROY-668): fail here, with the fetch command, not on the first upload.
+gc_pose_check "$PY" "$ROOT" || {
+  echo "start: FAIL: the pose backend cannot be built; nothing started" >&2
+  exit 1
+}
 
 # record <pid>: the pidfile and the state file stop.sh and status.sh check against.
 record() {

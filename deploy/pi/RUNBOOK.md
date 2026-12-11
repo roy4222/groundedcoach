@@ -46,6 +46,26 @@ ask the owner to install what is missing.
   the guard module (D7a1) takes over; with `GC_API_KEYS` on the command line (D7a4's 401 test) it
   is not exported either.
 - Refuses when `127.0.0.1:<port>` is already taken, or when the systemd unit is active.
+- Pose model check: builds the configured pose backend once (default MediaPipe full, model file
+  `<GC_MODEL_DIR>/mediapipe/pose_landmarker_full.task`). With `GC_API_RUNNER=orchestrator` (real
+  analysis) a missing model stops the start (exit 1); with the default fixture runner it only warns.
+  Either way it prints the command that fetches the model on this host. It never falls back to
+  another backend.
+
+## Pose model (once per host)
+
+The model files are not in the repo and `push.sh` does not fetch them. On a new host, or when
+`start.sh` prints `pose: mediapipe model not found`, run the command it prints, e.g.:
+
+```bash
+cd ~/fitness_coach/gc-final/app && PATH=~/fitness_coach/gc-final/.venv/bin:$PATH \
+  UV_PROJECT_ENVIRONMENT=~/fitness_coach/gc-final/.venv \
+  GC_MODEL_DIR=~/fitness_coach/gc-final/models scripts/fetch_pose_models.sh full
+```
+
+It downloads into `models/mediapipe/` (pinned commit, sha256 checked, 9 MB for full) and skips a
+file that is already there. Model files elsewhere under `models/` (e.g. ones copied by hand to
+`models/` itself) are not used.
 
 `stop.sh` signals only the pid in the pidfile, and only after checking that it still is this
 backend: the command line has `-m groundedcoach.api` and the start identity is the recorded one (a

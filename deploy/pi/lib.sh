@@ -213,6 +213,69 @@ gc_proc_name() {
   printf '%s\n' "${cmd##*/}"
 }
 
+# gc_pose_check <python> <root>: can the configured pose backend be built on this host (model
+# file there, libraries load)? Builds it once with the backend's own code and environment (the
+# backend's config loads GC_ENV_FILE itself; this shell never reads it) and prints "pose: ..."
+# lines on stderr, paths with ~. A missing MediaPipe model also prints the command that fetches it
+# into GC_MODEL_DIR. Return 0 = ready, or not needed (fixture runner: it never analyses videos, so
+# a warning only); 1 = the real runner (GC_API_RUNNER=orchestrator) would fail on the first upload.
+# There is no fallback to another backend. GC_POSE_CHECK=0 skips it (tests with a stand-in module).
+GC_POSE_CHECK_PY='import os, sys
+try:
+    import groundedcoach.config  # noqa: F401  loads GC_ENV_FILE the way the backend does
+    from groundedcoach.errors import GCError
+    from groundedcoach.vision.backends import make_backend
+    from groundedcoach.vision.settings import load_pose_settings
+except Exception as e:
+    print(f"pose: cannot check the pose backend: {type(e).__name__}: {e}")
+    sys.exit(1)
+fixture = (os.environ.get("GC_API_RUNNER") or "fixture") == "fixture"
+size = ""
+try:
+    ps = load_pose_settings()
+    if ps.backend == "mediapipe":
+        from groundedcoach.vision.backends.mediapipe import model_size
+        size = model_size()
+    backend = make_backend(settings=ps)
+    name = backend.meta().get("pose") or ps.backend
+    backend.close()
+except Exception as e:  # GCError is the expected one; a native library error is handled alike
+    print(f"pose: {e}" if isinstance(e, GCError) else f"pose: {type(e).__name__}: {e}")
+    if size:
+        print(f"pose-fetch: {size}")
+    if fixture:
+        print("pose: warning only: the fixture runner does not analyse videos; "
+              "GC_API_RUNNER=orchestrator would fail on the first upload")
+        sys.exit(0)
+    sys.exit(1)
+print(f"pose: {name} ready")'
+
+gc_pose_check() {
+  local py="$1" root="$2" out rc line t='~' cmd
+  [ "${GC_POSE_CHECK:-1}" = 0 ] && return 0
+  out="$("$py" -c "$GC_POSE_CHECK_PY" 2>&1)"
+  rc=$?
+  out="${out//"$HOME"/$t}"
+  if ! printf '%s\n' "$out" | grep -q '^pose: '; then
+    echo "pose: the pose check crashed (rc=$rc):" >&2
+    printf '%s\n' "$out" | tail -n 5 >&2
+    return 1
+  fi
+  printf '%s\n' "$out" | while IFS= read -r line; do
+    case "$line" in
+      "pose-fetch: "*)
+        cmd="cd $root/app && PATH=$root/.venv/bin:\$PATH UV_PROJECT_ENVIRONMENT=$root/.venv"
+        cmd="$cmd GC_MODEL_DIR=$GC_MODEL_DIR scripts/fetch_pose_models.sh ${line#pose-fetch: }"
+        printf 'pose: fetch it on this host (downloads into GC_MODEL_DIR):\n  %s\n' "${cmd//"$HOME"/$t}"
+        ;;
+      "pose: "*" ready") printf '%s\n' "$line" >&3 ;;
+      "pose: "*) printf '%s\n' "$line" ;;
+    esac
+  done 3>&1 >&2 # fd 3 = stdout for the "ready" line, the rest to stderr
+  [ "$rc" = 0 ] && return 0
+  return 1
+}
+
 # gc_http_code <url>: HTTP status of a GET (000 when nothing answers).
 gc_http_code() {
   if command -v curl >/dev/null 2>&1; then

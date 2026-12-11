@@ -93,6 +93,7 @@ def env(tmp_path: Path) -> dict[str, str]:
         GC_API_PORT=str(_free_port()),
         GC_START_TIMEOUT="20",
         GC_STOP_TIMEOUT="5",
+        GC_POSE_CHECK="0",  # 假後端用的 python 沒有 groundedcoach；姿勢模型預檢在 real_env 測
         FAKE_NAMESPACES=json.dumps(NAMESPACES),
     )
     yield e
@@ -555,7 +556,11 @@ def real_env(env):
     venv = _root(env) / ".venv"
     shutil.rmtree(venv)  # 只刪 env fixture 自己在暫存目錄建的那個
     venv.symlink_to(Path(sys.prefix), target_is_directory=True)
-    e = {k: v for k, v in env.items() if k not in ("GC_BACKEND_MODULE", "PYTHONPATH")}
+    e = {
+        k: v
+        for k, v in env.items()
+        if k not in ("GC_BACKEND_MODULE", "PYTHONPATH", "GC_POSE_CHECK")
+    }
     e.update(GC_START_TIMEOUT="90", GC_COMMIT="0123456789abcdef0123456789abcdef01234567")
     yield e
     pidfile = _root(e) / "run" / "gc-backend.pid"
@@ -568,6 +573,9 @@ def test_real_backend_start_health_stop(real_env):
     r = sh("start.sh", real_env)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "api open: no env file" in r.stdout
+    # 預設 MediaPipe、暫存根目錄沒有模型：fixture runner 不分析影片，只警告、照樣啟動
+    assert "pose: mediapipe model not found" in r.stderr, r.stderr
+    assert "pose: warning only" in r.stderr
     pid = _pid(r.stdout.splitlines()[-1])
 
     h = health(real_env, "--commit", real_env["GC_COMMIT"])  # 預設清單：servers/*.py 宣告的
@@ -584,3 +592,37 @@ def test_real_backend_start_health_stop(real_env):
     assert t.returncode == 0 and f"stopped pid={pid}" in t.stdout, t.stdout + t.stderr
     assert not _alive(pid)
     assert sh("status.sh", real_env).stdout.strip() == "not running"
+
+
+def test_real_runner_refuses_without_the_pose_model(real_env):
+    """真的分析（orchestrator）缺 MediaPipe 模型：不啟動，印出在這台抓模型的指令（ROY-668 在 Pi 上遇到）。"""
+    r = sh("start.sh", {**real_env, "GC_API_RUNNER": "orchestrator"})
+    assert r.returncode == 1, r.stdout + r.stderr
+    err = r.stderr
+    assert "pose: mediapipe model not found: ~/fitness_coach/gc-final/models/mediapipe/" in err, err
+    assert "scripts/fetch_pose_models.sh full" in err
+    assert "GC_MODEL_DIR=~/fitness_coach/gc-final/models" in err
+    assert real_env["HOME"] not in r.stdout + err  # 路徑一律印成 ~
+    assert not (_root(real_env) / "run" / "gc-backend.pid").exists()
+    assert "started pid=" not in r.stdout
+
+
+def test_pose_backend_that_raises_something_else_follows_the_same_rule(real_env):
+    """建後端丟的不是 GCError（例：壞掉的 .task 檔，MediaPipe 丟自己的例外）：
+    fixture 只警告，orchestrator 不啟動，兩種都不算「預檢當掉」。"""
+    models = _root(real_env) / "models" / "mediapipe"
+    models.mkdir(parents=True)
+    (models / "pose_landmarker_full.task").write_bytes(b"not a model")
+    bad = {**real_env, "GC_POSE_BACKEND": "mediapipe", "GC_MEDIAPIPE_MODEL": "full"}
+    r = sh("start.sh", bad)
+    assert r.returncode == 0 and "pose: warning only" in r.stderr, r.stdout + r.stderr
+    assert sh("stop.sh", real_env).returncode == 0
+    r = sh("start.sh", {**bad, "GC_API_RUNNER": "orchestrator"})
+    assert r.returncode == 1 and "pose: " in r.stderr, r.stdout + r.stderr
+    assert "crashed" not in r.stderr
+
+
+def test_pose_backend_ready_is_reported(real_env):
+    r = sh("start.sh", {**real_env, "GC_POSE_BACKEND": "fake", "GC_API_RUNNER": "orchestrator"})
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "pose: fake_sine ready" in r.stdout, r.stdout  # 後端 meta() 的名字
