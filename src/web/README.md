@@ -1,32 +1,86 @@
-# React + TypeScript + Vite
+# GroundedCoach 前端（src/web）
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+手機優先的網站，部署到 Cloudflare Workers：靜態資產加一個 Worker。這個資料夾是 ROY-637 用官方範本建的骨架。
 
-Currently, two official plugins are available:
+## 需要
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- Node 22.22 以上（`package.json` 的 `engines`）。CI 用 Node 22。
+- 下面的指令也可以在 repo 根目錄跑：`npm --prefix src/web <指令>`。
 
-## React Compiler
+## 指令
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+| 指令 | 做什麼 |
+|---|---|
+| `npm ci` | 照 `package-lock.json` 裝。不要用 `npm install` 代替 |
+| `npm run dev` | 開 `http://localhost:5173`，Worker 一起跑；`/api/*` 由 `worker/index.ts` 回 |
+| `npm run build` | `tsc -b` 加 `vite build`，輸出到 `dist/` |
+| `npm run lint` | oxlint（範本附的） |
+| `npm run typecheck` | `tsc -b` |
+| `npm test` | vitest：`src/**/*.test.ts(x)`、`worker/**/*.test.ts`；只跑一部分：`npm test -- src/lib` |
+| `npm run e2e` | Playwright：`e2e/`；第一次先跑 `npx playwright install chromium` |
+| `npm run cf-typegen` | 改了 `wrangler.jsonc` 後重產 `worker-configuration.d.ts` |
 
-## Expanding the Oxlint configuration
+## 版面
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
+| 路徑 | 放什麼 |
+|---|---|
+| `src/` | 畫面 |
+| `src/components/ui/` | shadcn 產生的元件。要新元件用 shadcn CLI 加，不要手寫 |
+| `src/lib/settings.ts` | 存在瀏覽器的設定（下一節） |
+| `worker/index.ts` | Worker；`/api/*` 一律先進這裡（只給 mock 用） |
+| `wrangler.jsonc` | Worker 設定：`/api/*` 先進 Worker，其他找不到的路徑回 SPA |
+| `e2e/` | Playwright。`*.live.spec.ts` 打真後端，其餘接 mock |
 
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
-```
+別名（`vite.config.ts` 與 `tsconfig.app.json` 兩邊都有）：
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+| 別名 | 指到 |
+|---|---|
+| `@` | `src/web/src` |
+| `@contracts` | repo 根目錄的 `contracts/src` |
+| `@motions` | repo 根目錄的 `motions` |
+
+`zod` 在 vite 設了 `dedupe`：contracts 與 web 都 import 時只打包一份。
+
+## 設定（`src/lib/settings.ts`）
+
+- `getSetting(key)`、`setSetting(key, value)`、`subscribe(listener)`（回傳取消函式，可直接給 `useSyncExternalStore`）。
+- 鍵：`mode`（`mock`｜`live`｜`replay`，預設 `mock`）、`apiBase`、`accessCode`、`lang`（`en`｜`zh`，預設 `en`）、`userId`。
+- 存在 `localStorage`，鍵名 `gc.settings.<鍵>`，值是 JSON。讀到壞值回預設值；別的分頁改了也會通知。
+
+## E2E
+
+- `mock`：預設 390×844 的 Chromium，開本機 dev server。要桌機尺寸的測試自己 `test.use({ viewport })`。
+- `live`：有設 `E2E_LIVE_API_BASE` 才有，只跑 `*.live.spec.ts`；通行碼讀 `E2E_LIVE_ACCESS_CODE`。
+- dev server 不沿用現成的；5173 被占用就換埠：`E2E_PORT=5180 npm run e2e`。
+
+## CI（`.github/workflows/web.yml`）
+
+| job | 做什麼 | 什麼時候真的跑 |
+|---|---|---|
+| contracts | `npm ci`、typecheck（有才跑）、test | 有 `contracts/package.json` 時 |
+| web | `npm ci`、typecheck、lint、test、build | 一律 |
+| e2e-mock | Playwright 的 `mock` | 一律 |
+| e2e-live | Playwright 的 `live` | 有 `*.live.spec.ts` 時；要 Roy 先設 repo variable `E2E_LIVE_API_BASE` 與 secret `E2E_LIVE_ACCESS_CODE` |
+
+PR 改到 `src/web/`、`contracts/`、`motions/` 或 `web.yml` 時觸發。
+
+## 共用檔
+
+`package.json`、`vite.config.ts`、`.github/workflows/web.yml` 由 ROY-637 定。之後的前端票不改這三個檔；要改另開票。
+
+## 部署（H7 做；要 Roy 本人）
+
+1. Roy 登入 Cloudflare：`npx wrangler login`。
+2. `npm --prefix src/web run deploy`（先 build，再 `wrangler deploy`；Worker 名稱是 `wrangler.jsonc` 的 `name`）。
+3. 部署後開 `<網址>/api/` 要回 JSON；開一個不存在的路徑要回首頁。
+
+`@cloudflare/vite-plugin` 鎖在 1.x（範本釘 `^1.72.1`）。2.x 的設定檔與部署指令都換了，要升級另開票。
+
+## 這個骨架怎麼產生的
+
+1. 在 `src/` 底下跑 create-cloudflare 2.76.0：`web --framework=react --platform=workers --variant=react-ts --no-deploy --no-git --no-open --no-auto-update --no-agents`。
+2. 手改：加 Tailwind 4（tailwindcss、@tailwindcss/vite 4.3.5）與 `@` 別名。
+3. shadcn 4.24.1：`init --base radix --preset nova --no-monorepo -y`，再 `add button card input label select tabs badge dialog table progress -y`。
+4. `npm install`：react-router 8.5.4、zod 4.6.7、three 0.187.0（釘死）；dev：vitest 5.1.2、@playwright/test 1.66.0、@types/three 0.187.0。
+
+手改過的檔（其餘都是產生檔，不要手改）：`package.json`（scripts、engines；`package-lock.json` 只因此多了 engines）、`src/index.css`（shadcn init 前換成只 import tailwindcss，之後的內容是 shadcn 寫的）、`vite.config.ts`、`tsconfig.json`、`tsconfig.app.json`、`tsconfig.node.json`、`wrangler.jsonc`、`.gitignore`、`README.md`、`playwright.config.ts`、`e2e/smoke.spec.ts`、`src/lib/settings.ts`、`src/lib/settings.test.ts`，加上 repo 根目錄的 `.github/workflows/web.yml`。

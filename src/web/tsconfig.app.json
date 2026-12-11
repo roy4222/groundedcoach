@@ -24,7 +24,9 @@
 
     /* Aliases (vite.config.ts resolve.alias) */
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@contracts/*": ["../../contracts/src/*"],
+      "@motions/*": ["../../motions/*"]
     }
   },
   "include": ["src"]

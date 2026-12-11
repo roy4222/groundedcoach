@@ -8,7 +8,9 @@
 	"main": "worker/index.ts",
 	"compatibility_date": "2026-12-08",
 	"assets": {
-		"not_found_handling": "single-page-application"
+		"not_found_handling": "single-page-application",
+		// /api/* 一律先進 Worker（只給 mock 用），連瀏覽器直接開網址也一樣；其他找不到的路徑回 SPA。
+		"run_worker_first": ["/api/*"]
 	},
 	"observability": {
 		"enabled": true
