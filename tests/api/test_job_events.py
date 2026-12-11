@@ -22,7 +22,14 @@ from groundedcoach.api.jobs import (
 )
 from groundedcoach.api.run_log import EventRejected, RunLog
 from tests.agents.conftest import ServerProbe, make_server, station_source
-from tests.api.conftest import LiveServer, contract_errors, poll_job, post_job
+from tests.api.conftest import (
+    LiveServer,
+    contract_errors,
+    needs_zod,
+    poll_job,
+    post_job,
+    zod_errors,
+)
 
 FIXTURE_STEPS = ["standards", "pose", "count", "judge", "coach", "verify", "persist"]
 
@@ -131,7 +138,9 @@ def test_stage_snapshot_and_report_trace(api_settings, tiny_mp4):
     assert judge["mcp_tool"] == "fixture_judge"
 
     trace = report["trace"]
-    assert trace == {"job_id": job_id, "total_ms": final["total_ms"], "stages": stages}
+    # 只比 D1e 負責的鍵；別的模組往 trace 加鍵不算錯
+    assert (trace["job_id"], trace["total_ms"]) == (job_id, final["total_ms"])
+    assert trace["stages"] == stages
 
 
 # ---- 10：事件乾淨（先紅後綠）----
@@ -257,6 +266,8 @@ def test_real_orchestrator_events_become_contract_stages(api_settings, tiny_mp4,
         assert phases.count("start") == 1 and phases.count("end") == 1, (step, phases)
 
     assert final["state"] == "done"  # 失敗的只有非必要的站
+    # PM 12/11（ab7634f7 下的回覆）：done 時不能有 running／pending；非必要站失敗記 failed
+    assert {s["state"] for s in final["stages"]} == {"done", "failed", "skipped"}
     assert contract_errors("job_status", final) == []
     by_id = {s["id"]: s for s in final["stages"]}
     assert list(by_id)[0] == "upload"
@@ -310,15 +321,30 @@ def test_required_station_failure_fails_job_without_running_stages(api_settings,
     assert events[-1]["error"] == final["error"]
 
 
-def test_default_orchestrator_without_stations_fails_with_no_report(api_settings, tiny_mp4):
-    """D1f 之前 agents/stations/ 是空的：跑完沒有報告，job 誠實地標 failed（no_report）。"""
-    settings = dataclasses.replace(api_settings, runner="orchestrator")
-    with LiveServer(create_app(settings)) as srv:
+def test_orchestrator_without_report_fails_with_no_report(api_settings, tiny_mp4, stations):
+    """站都跑完但沒有人填報告：job 標 failed（no_report），不會假裝完成。
+
+    站清單用暫存資料夾，不依賴 agents/stations/ 裡現在有哪些站（別的票會一直加）。
+    """
+    stations("10_noop.py", "pass", display="No-op")
+    runner = OrchestratorRunner(stations_dir=stations.dir, open_mcp=_open_mcp(ServerProbe()))
+    with LiveServer(create_app(api_settings, runner=runner)) as srv:
         job_id = post_job(srv.url, tiny_mp4).json()["job_id"]
         final = poll_job(srv.url, job_id)[-1]
         events = httpx.get(f"{srv.url}/api/jobs/{job_id}/events").json()
     assert final["state"] == "failed" and final["error"]["code"] == "no_report"
-    assert [e["step_id"] for e in events] == ["upload", "done"]
+    assert events[0]["step_id"] == "upload" and events[-1]["step_id"] == "done"
+    assert [e["phase"] for e in events if e["step_id"] == "noop"] == ["start", "end"]
+
+
+def test_orchestrator_runner_from_settings(api_settings):
+    """GC_API_RUNNER=orchestrator 時 app 用 OrchestratorRunner（預設站資料夾；不跑 job、不看有哪些站）。"""
+    settings = dataclasses.replace(api_settings, runner="orchestrator")
+    app = create_app(settings)
+    assert isinstance(app.state.runner, OrchestratorRunner)
+    assert app.state.runner.stations_dir is None  # 交給 D1d 用預設的 agents/stations/
+    with LiveServer(app) as srv:
+        assert httpx.get(srv.url + "/api/health").json()["runner"] == "orchestrator"
 
 
 def test_late_event_after_finish_is_dropped(tmp_path, capsys):
@@ -341,3 +367,64 @@ def test_finish_twice_writes_one_done(tmp_path):
     second = store.finish("job_y", "failed", error={"code": "other", "message": "y"})
     assert second == first
     assert [e["step_id"] for e in store.events("job_y")] == ["done"]
+
+
+# ---- 用合約正本的 Zod 驗（含跨欄位規則；JSON Schema 驗不到的那些）----
+
+
+@needs_zod
+def test_fixture_flow_passes_zod_contract(api_settings, tiny_mp4, tmp_path):
+    slow = dataclasses.replace(api_settings, fixture_delay_ms=10)
+    with LiveServer(create_app(slow)) as srv:
+        created = post_job(srv.url, tiny_mp4).json()
+        snaps = poll_job(srv.url, created["job_id"])
+        events = httpx.get(f"{srv.url}/api/jobs/{created['job_id']}/events").json()
+        after5 = httpx.get(f"{srv.url}/api/jobs/{created['job_id']}/events?after=5").json()
+        err400 = post_job(srv.url, tiny_mp4, exercise=None).json()
+        err404 = httpx.get(f"{srv.url}/api/jobs/job_nope").json()
+        report = httpx.get(f"{srv.url}/api/sessions/{snaps[-1]['session_id']}/report").json()
+    out = tmp_path / "zod"
+    assert len(snaps) > 2
+    checks = [("JobCreated", created), ("ProgressEventList", events),
+              ("ProgressEventList", after5), ("ErrorResponse", err400),
+              ("ErrorResponse", err404), ("job_status", snaps[0]),
+              ("job_status", snaps[len(snaps) // 2]), ("job_status", snaps[-1]),
+              ("report", report)]  # fmt: skip
+    for name, obj in checks:
+        assert zod_errors(name, obj, out) == [], name
+
+
+@needs_zod
+def test_required_failure_passes_zod_contract(api_settings, tiny_mp4, stations, tmp_path):
+    stations("10_pose.py", 'raise StationError("pose_failed", "no person found")')
+    stations("10_profile.py", 'await ctx.mcp.call_tool("slow_read", {"tag": "p"})')
+    stations("30_judge.py", "pass")  # 上游失敗 → skipped
+    runner = OrchestratorRunner(stations_dir=stations.dir, open_mcp=_open_mcp(ServerProbe()))
+    with LiveServer(create_app(api_settings, runner=runner)) as srv:
+        job_id = post_job(srv.url, tiny_mp4).json()["job_id"]
+        final = poll_job(srv.url, job_id)[-1]
+        events = httpx.get(f"{srv.url}/api/jobs/{job_id}/events").json()
+    assert final["state"] == "failed"
+    assert zod_errors("job_status", final, tmp_path / "zod") == []
+    assert zod_errors("ProgressEventList", events, tmp_path / "zod") == []
+
+
+@needs_zod
+def test_optional_failure_done_job_passes_zod_contract(api_settings, tiny_mp4, stations, tmp_path):
+    report = json.loads(
+        (api_settings.contracts_dir / "fixtures/report/all_verified.json").read_text("utf-8")
+    )
+    stations("10_profile.py", 'await ctx.mcp.call_tool("slow_read", {"tag": "p"})')
+    stations("65_report.py", f"import json\nctx.report.update(json.loads({json.dumps(report)!r}))")
+    stations("70_persist.py", 'raise StationError("persist_down", "store unavailable")',
+             required=False)  # fmt: skip
+    runner = OrchestratorRunner(stations_dir=stations.dir, open_mcp=_open_mcp(ServerProbe()))
+    with LiveServer(create_app(api_settings, runner=runner)) as srv:
+        job_id = post_job(srv.url, tiny_mp4).json()["job_id"]
+        final = poll_job(srv.url, job_id)[-1]
+    # 語意照 PM 決定：job done、非必要站 failed、沒有 running／pending（這幾條現在就要過）
+    assert final["state"] == "done"
+    assert {s["id"]: s["state"] for s in final["stages"]}["persist"] == "failed"
+    assert not {s["state"] for s in final["stages"]} & {"running", "pending"}
+    # 合約（contracts/api.md §1）：done 時失敗的非必要站記 failed，Zod 要過
+    assert zod_errors("job_status", final, tmp_path / "zod") == []

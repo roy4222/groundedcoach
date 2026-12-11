@@ -21,8 +21,8 @@ async def get_session(request: Request):
 async def get_report(request: Request):
     try:
         report = request.app.state.jobs.report(request.path_params["session_id"])
-    except ImportError:  # 報告正本在 ROY-675 的存檔層，還沒裝
-        return error_response(503, "report_store_unavailable", "report store is not installed")
+    except ImportError:  # 報告正本在 ROY-675 的存檔層，還沒裝；代碼照 contracts/src/errors.ts
+        return error_response(500, "internal", "report store is not installed")
     if report is None:
         return error_response(404, "not_found", "report not found")
     return JSONResponse(report)

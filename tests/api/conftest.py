@@ -20,12 +20,10 @@ from pathlib import Path
 import httpx
 import pytest
 import uvicorn
-from jsonschema import Draft202012Validator
-from referencing import Registry, Resource
-from referencing.jsonschema import DRAFT202012
 
 from groundedcoach.api.settings import ApiSettings
 from groundedcoach.config import EXERCISES_DIR, REPO_ROOT
+from groundedcoach.contracts import validate
 from tests.api import fake_report_store
 from tests.fixtures.llm.synth_video import write_synth_mp4
 
@@ -35,65 +33,45 @@ LAUNCH = (
     "from groundedcoach.api.__main__ import main; sys.exit(main())"
 )
 
-# 合約正本在 contracts/；還沒合併的（C1 步驟 2 的 Report）用 _provisional_contract，合併後刪掉。
 REAL_CONTRACTS = REPO_ROOT / "contracts"
-PROVISIONAL = Path(__file__).parent / "_provisional_contract"
-# --schema 名 → (匯出檔, 檔裡的 schema)，照 contracts/README.md 的對照表
-SCHEMAS = {
-    "job_status": ("job.schema.json", "JobStatus"),
-    "event": ("job.schema.json", "ProgressEvent"),
-    "event_list": ("job.schema.json", "ProgressEventList"),
-    "job_created": ("job.schema.json", "JobCreated"),
-    "error": ("job.schema.json", "ErrorResponse"),
-    "report": ("report.schema.json", "Report"),
-}
-
-
-def schema_path(fname: str) -> Path:
-    real = REAL_CONTRACTS / "schema" / fname
-    return real if real.is_file() else PROVISIONAL / "schema" / fname
-
-
-def _registry() -> Registry:
-    names = {p.name for d in (REAL_CONTRACTS, PROVISIONAL) for p in (d / "schema").glob("*.json")}
-    pairs = []
-    for name in sorted(names):
-        res = Resource.from_contents(
-            json.loads(schema_path(name).read_text(encoding="utf-8")),
-            default_specification=DRAFT202012,
-        )
-        pairs.append((name, res))
-        if res.id():  # 正本帶 $id，檔內的 #/$defs/… 照 $id 解析
-            pairs.append((res.id(), res))
-    return Registry().with_resources(pairs)
+_ALIASES = {"event_list": "progress_event_list", "error": "error_response"}
 
 
 def contract_errors(name: str, obj) -> list[str]:
-    """回不合約的地方（空＝合法）。只驗 JSON Schema（形狀）；跨欄位規則要用 npm validate。
+    """回不合約的地方（空＝合法）。用 D1c 的 groundedcoach.contracts.validate
+    （和 scripts/contract_check.py 同一個）；只驗 JSON Schema，跨欄位規則看 zod_errors。"""
+    return validate(_ALIASES.get(name, name), obj)
 
-    D1c 的 scripts/contract_check.py 合併前用 jsonschema 直接驗同一份匯出檔。
-    """
-    fname, defname = SCHEMAS[name]
-    doc = json.loads(schema_path(fname).read_text(encoding="utf-8"))
-    ref = f"{fname}#/$defs/{defname}" if defname in doc.get("$defs", {}) else fname
-    validator = Draft202012Validator({"$ref": ref}, registry=_registry())
-    return [
-        f"{'/'.join(map(str, e.absolute_path)) or '$'}: {e.message}"
-        for e in validator.iter_errors(obj)
-    ]
+
+# Zod 驗證（含 JSON Schema 驗不到的跨欄位規則）：需要 node 和 npm --prefix contracts ci
+needs_zod = pytest.mark.skipif(
+    shutil.which("node") is None or not (REAL_CONTRACTS / "node_modules" / "zod").is_dir(),
+    reason="需要 node 與 `npm --prefix contracts ci`（Zod 的跨欄位規則）",
+)
+
+
+def zod_errors(name: str, obj, tmp_dir: Path) -> list[str]:
+    """用 contracts/scripts/validate.ts 驗（跟 npm run validate 同一支）；回 FAIL 的原因行。"""
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    f = tmp_dir / f"zod_{name}_{len(list(tmp_dir.iterdir()))}.json"
+    f.write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8")
+    p = subprocess.run(
+        ["node", "scripts/validate.ts", name, str(f)],
+        cwd=REAL_CONTRACTS,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if p.returncode == 0:
+        return []
+    lines = [ln.strip() for ln in (p.stdout + p.stderr).splitlines() if ln.strip()]
+    return lines or [f"validate rc={p.returncode}"]
 
 
 @pytest.fixture(scope="session")
-def contracts_dir(tmp_path_factory) -> Path:
-    """fixture runner 讀的範例檔：真的 session 範例＋臨時的 report 範例（C1 步驟 2 前）。"""
-    d = tmp_path_factory.mktemp("contracts")
-    for src in (REAL_CONTRACTS / "fixtures", PROVISIONAL / "fixtures"):
-        for f in src.glob("*/*.json"):
-            dest = d / "fixtures" / f.parent.name / f.name
-            if not dest.exists():
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy(f, dest)
-    return d
+def contracts_dir() -> Path:
+    """fixture runner 讀的範例檔：合約正本的 fixtures/session、fixtures/report。"""
+    return REAL_CONTRACTS
 
 
 @pytest.fixture(autouse=True)
