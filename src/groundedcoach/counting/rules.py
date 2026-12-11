@@ -18,6 +18,8 @@ from groundedcoach.schema import (
 COUNTER_MODES = ("hysteresis", "single_threshold")
 # down_then_up：角度先變小再變大（彎舉、深蹲）；up_then_down：先變大再變小（肩推、側平舉）
 DIRECTIONS = ("down_then_up", "up_then_down")
+# 計次取哪一側（counting.features.counter_feature）；"deepest" 另讀 side_conf_margin（選填，≥ 0）
+SIDE_POLICIES = ("min", "best", "deepest", "left", "right")
 # 依使用者程度給不同門檻：不做（門檻不因使用者而變），規則檔出現就擋
 LEVEL_KEYS = ("value_by_level", "for_level")
 
@@ -72,6 +74,13 @@ def validate_exercise(data: Any, where: str) -> list[str]:
             problems.append(
                 f"{where}: counter.direction {counter['direction']!r} not in {DIRECTIONS}"
             )
+        if "side_policy" in counter and counter["side_policy"] not in SIDE_POLICIES:
+            problems.append(
+                f"{where}: counter.side_policy {counter['side_policy']!r} not in {SIDE_POLICIES}"
+            )
+        margin = counter.get("side_conf_margin")
+        if "side_conf_margin" in counter and not (_is_num(margin) and margin >= 0):
+            problems.append(f"{where}: counter.side_conf_margin must be a number >= 0")
         enter, exit_ = counter.get("enter_threshold"), counter.get("exit_threshold")
         if (
             counter.get("direction") == "up_then_down"
