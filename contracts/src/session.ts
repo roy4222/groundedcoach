@@ -211,9 +211,19 @@ export const endpoints: Endpoint[] = [
     status: 200,
     response: null,
     fixtures: [],
-    note: "回 JPEG；keyframe_id＝keyframes[].id",
+    content_type: "image/*",
+    note: "回 JPEG（mock 回 SVG 占位圖）；keyframe_id＝keyframes[].id",
   },
-  { method: "GET", path: "/api/sessions/{session_id}/video", status: 200, response: null, fixtures: [], note: "選配；回影片" },
+  {
+    method: "GET",
+    path: "/api/sessions/{session_id}/video",
+    status: 200,
+    response: null,
+    fixtures: [],
+    content_type: "video/*",
+    optional: true,
+    note: "回影片，要支援 Range（iPhone Safari 要 206）",
+  },
 ];
 
 export const fixtures: FixtureManifest = {
