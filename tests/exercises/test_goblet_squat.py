@@ -258,16 +258,38 @@ def test_catalog_follows_the_c1c_shape():
     assert all(isinstance(v, int) and v >= 0 for v in rest.values())
 
 
-def test_calibration_record_matches_the_rules():
-    """還沒校正：每條規則的門檻＝提案值、狀態 proposed。X2 校正後 value＝calibrated.value。"""
-    cal, rules = _json("calibration.json"), _json("rules.json")
+def _check_calibration(cal: dict[str, Any], rules: dict[str, Any]) -> None:
+    """PM 12/11：校正值只寫 calibration.json；rules.json 永遠是提案值、狀態 proposed。"""
     assert (cal["exercise"], cal["rules_version"]) == (EX, rules["rules_version"])
     assert [r["rule_id"] for r in cal["rules"]] == [fc["id"] for fc in rules["form_checks"]]
     for rec, fc in zip(cal["rules"], rules["form_checks"], strict=True):
-        if rec["calibrated"] is None:
-            assert (fc["value"], fc["value_status"]) == (rec["proposed_value"], "proposed")
-        else:
-            assert (fc["value"], fc["value_status"]) == (rec["calibrated"]["value"], "calibrated")
+        assert (fc["value"], fc["value_status"]) == (rec["proposed_value"], "proposed")
+        got = rec["calibrated"]
+        if got is not None:
+            value = got.get("value") if isinstance(got, dict) else None
+            assert isinstance(value, int | float) and not isinstance(value, bool), rec
+            assert math.isfinite(value), rec
+
+
+def test_calibration_record_matches_the_rules():
+    """還沒校正：每條規則的 calibrated 是 null，rules.json 的門檻＝提案值、狀態 proposed。"""
+    cal = _json("calibration.json")
+    assert [r["calibrated"] for r in cal["rules"]] == [None, None, None]
+    _check_calibration(cal, _json("rules.json"))
+
+
+def test_x2_fills_only_calibration_json():
+    """PM 12/11：X2 校正後只在 calibration.json 填 calibrated，rules.json 不動。"""
+    cal, rules = _json("calibration.json"), _json("rules.json")
+    cal["rules"][0]["calibrated"] = {"value": 18}
+    _check_calibration(cal, rules)  # rules.json 不動：過
+    moved = json.loads(json.dumps(rules))
+    moved["form_checks"][0].update(value=18, value_status="calibrated")
+    with pytest.raises(AssertionError):  # 校正值寫進 rules.json：擋
+        _check_calibration(cal, moved)
+    cal["rules"][1]["calibrated"] = {"value": "45"}
+    with pytest.raises(AssertionError):  # calibrated 沒有數字 value：擋
+        _check_calibration(cal, rules)
 
 
 # ---- 合成關鍵點：計次與每條規則 ----

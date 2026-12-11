@@ -76,9 +76,9 @@
 
 ## 校正紀錄（`calibration.json`）
 
-每條規則一筆：`{rule_id, proposed_value, calibrated}`。還沒校正時 `calibrated` 是 `null`、`rules.json` 的門檻等於 `proposed_value`。
-X2 校正後把 `calibrated` 填成物件（至少有 `value`），同時把 `rules.json` 的 `value` 改成它、`value_status` 改成 `calibrated`。
-測試 `test_calibration_record_matches_the_rules` 檢查兩個檔一致。格式是這張票提的，PM 代 Boss 12/11 同意（ROY-612 留言）。
+每條規則一筆：`{rule_id, proposed_value, calibrated}`，順序和 `rules.json` 的 `form_checks` 一樣。還沒校正時 `calibrated` 是 `null`。
+X2 校正後只在 `calibration.json` 把 `calibrated` 填成物件（至少有數字 `value`）；`rules.json` 不動，門檻還是 `proposed_value`、`value_status` 還是 `proposed`。
+測試 `test_calibration_record_matches_the_rules`、`test_x2_fills_only_calibration_json` 檢查這件事：校正值寫進 `rules.json` 會紅。格式是這張票提的，PM 代 Boss 12/11 同意（ROY-612 留言）。
 
 ## 測試影片
 
@@ -111,5 +111,48 @@ uv run gc analyze "$V/goblet_squat_side_hinge_colossus_yt-gm4ln6PO4rc_102-111.mp
 
 每支記：`reps_counted`、和上表縮圖數的差、每下的數據表（`gc analyze` 印出的 csv：`min_knee`、`trunk_swing_deg`、`flags`…）。
 csv 是期中固定的 18 欄，沒有 `min_thigh_angle`、`max_trunk_tilt`；觸發哪條看 `flags`（每條規則的數值等 D2d 的 `rule_checks`）。
+要看每下超過門檻多少，用下面這段（和 `analyze_video` 同一條路：同一個姿勢後端、同樣的計次與特徵），每支各跑一次：
+
+```bash
+uv run python - "$V/goblet_squat_34side_emily_yt-bgrt61Qcw3A.mp4" <<'EOF'
+import sys
+from pathlib import Path
+
+from groundedcoach.config import load_settings
+from groundedcoach.counting.features import counter_feature, frame_features
+from groundedcoach.counting.rep_table import build_rep_row, rep_features
+from groundedcoach.counting.rules import load_exercise
+from groundedcoach.counting.state_machine import RepCounter
+from groundedcoach.pipeline import make_pose_model
+from groundedcoach.vision.video import iter_frames, probe
+from groundedcoach.vision.view import classify_view, shoulder_torso_ratio
+
+video, ex = Path(sys.argv[1]), "goblet_squat"
+s = load_settings()
+rules = load_exercise(ex, s.exercises_dir)
+conf = float(rules.counter["conf_min"])
+pose, counter, events, ratios = make_pose_model(s, probe(video).fps), RepCounter(rules), [], {}
+for i, t, rgb in iter_frames(video):
+    p = pose.process(rgb, i, t)
+    f = frame_features(p, ex, conf)
+    ratios[t] = shoulder_torso_ratio(p.keypoints, p.frame_w, p.frame_h, conf)
+    ev = counter.update(t, *counter_feature(f, rules), f)
+    if ev is not None:
+        events.append(ev)
+pose.close()
+print("rep  t_start  t_end  counted  view  min_thigh_angle  max_trunk_tilt  max_hip_shoulder_ratio  flags")
+for ev in events:
+    r = rep_features(ev, rules, ex)
+    view = classify_view([ratios.get(t) for t, _ in ev.window], pose.view_thresholds)[0]
+    row = build_rep_row(ev, rules, ex, view, None)
+    ratio = max((v for _, v in r["hip_shoulder_rise_ratio"]), default=None)
+    fmt = lambda v: "-" if v is None else f"{v:.1f}"  # noqa: E731
+    print(f"{row.rep}  {row.t_start}  {row.t_end}  {row.counted}  {view}  {fmt(r['min_thigh_angle'])}"
+          f"  {fmt(r['max_trunk_tilt'])}  {fmt(ratio)}  {';'.join(row.flags) or '-'}")
+EOF
+```
+
+做得好那支是斜拍：斜拍會放大高於平行的大腿角（真的高 12 度約變 17 度），所以要逐下記 `min_thigh_angle`。
+好動作被標 `depth_shallow` 就照實回報，不在這張票調門檻（等 X2）。
 做得不好那支至少要有一下標 `trunk_lean`。往後坐時膝蓋彎得少，膝角可能沒低於 130 度、一下都數不到；
 那就照實記下，改用備案影片，並把「髖鉸鏈數不到」回報給動作外掛介面那張票（ROY-679）。
