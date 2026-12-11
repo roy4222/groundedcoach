@@ -15,6 +15,7 @@ raw/<後端>/。表只從 raw/ 算，所以 --from-cache 不跑模型也能重�
 from __future__ import annotations
 
 import argparse
+import csv
 import dataclasses
 import inspect
 import json
@@ -33,6 +34,7 @@ import numpy as np
 from groundedcoach.config import REPO_ROOT, Settings, load_settings
 from groundedcoach.counting.rules import load_exercise
 from groundedcoach.errors import GCError
+from groundedcoach.eval.eval_counts import load_labels
 from groundedcoach.pipeline import analyze_video
 from groundedcoach.vision.backends import make_backend
 from groundedcoach.vision.settings import load_pose_settings
@@ -41,6 +43,9 @@ from groundedcoach.vision.view import DEFAULT_VIEW_THRESHOLDS, shoulder_torso_ra
 HERE = Path(__file__).resolve().parent
 RAW = HERE / "raw"
 RESULT = HERE / "RESULT.md"
+# ROY-712：次數真值（AI判斷，Claude 看縮圖逐下判斷；Boss 決定不做人工複核）。不是人工標註。
+TRUTH_COUNTS = HERE / "truth_counts.csv"  # 欄位同 eval/labels/manual_counts.csv
+TRUTH_REPS = HERE / "truth_reps.csv"  # 每一下的起訖秒數；true_rep=0 是看到但不算的動作
 BEGIN = "<!-- D2b2:tables:begin (run.py --write; do not edit by hand) -->"
 END = "<!-- D2b2:tables:end -->"
 
@@ -263,6 +268,40 @@ def load_cache(meta: dict) -> dict:
     return data
 
 
+def load_truth(counts_csv: Path = TRUTH_COUNTS, reps_csv: Path = TRUTH_REPS) -> dict:
+    """{影片 stem: {"true_reps": int, "reps": [{"rep", "t_start", "t_end", "true_rep"}]}}。
+
+    沒有真值檔 ⇒ {}（表上印 TBD）。逐下檔裡算數的下數和總數檔對不上 ⇒ GCError。
+    """
+    labels = load_labels(counts_csv)
+    reps: dict[str, list[dict]] = {}
+    if reps_csv.is_file():
+        with reps_csv.open(newline="", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                reps.setdefault(row["video"].strip(), []).append(
+                    {
+                        "rep": int(row["rep"]),
+                        "t_start": float(row["t_start"]),
+                        "t_end": float(row["t_end"]),
+                        "true_rep": row["true_rep"].strip() == "1",
+                    }
+                )
+    truth = {}
+    for stem, lab in labels.items():
+        rs = reps.get(stem, [])
+        n = sum(r["true_rep"] for r in rs)
+        if n != lab["true_reps"]:
+            raise GCError(
+                f"truth mismatch for {stem}: {counts_csv.name} says {lab['true_reps']}, "
+                f"{reps_csv.name} has {n} reps with true_rep=1"
+            )
+        truth[stem] = {"true_reps": lab["true_reps"], "reps": rs}
+    extra = sorted(set(reps) - set(labels))
+    if extra:
+        raise GCError(f"{reps_csv.name} has videos not in {counts_csv.name}: {extra[0]}")
+    return truth
+
+
 # ---- 對齊每一下 ----
 
 
@@ -310,12 +349,14 @@ def _reject_counts(session: dict) -> str:
     return ", ".join(f"{k}×{v}" for k, v in sorted(c.items())) or "-"
 
 
-def table1(data: dict, meta: dict) -> tuple[str, int]:
+def table1(data: dict, meta: dict, truth: dict | None = None) -> tuple[str, int]:
+    truth = truth or {}
     a, b = (meta["backends"][n]["pose"] for n in BACKENDS)
     lines = [
-        f"| Video | Exercise | Filmed | {a} counted | rejected | view | conf | ms p50 "
-        f"| {b} counted | rejected | view | conf | ms p50 | Δ counted | Rejects ({a} / {b}) |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+        f"| Video | Exercise | Filmed | AI truth | {a} counted | rejected | view | conf | ms p50 "
+        f"| {b} counted | rejected | view | conf | ms p50 | Δ counted "
+        f"| {a} − truth | {b} − truth | Rejects ({a} / {b}) |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     within = 0
     for rel, exercise, filmed in VIDEOS:
@@ -336,12 +377,107 @@ def table1(data: dict, meta: dict) -> tuple[str, int]:
         diff = counted[0] - counted[1]
         within += abs(diff) <= MAX_REP_DIFF
         rejects = " / ".join(_reject_counts(data[n][stem]["session"]) for n in BACKENDS)
+        t = truth.get(stem, {}).get("true_reps")
+        errs = ["TBD" if t is None else f"{c - t:+d}" for c in counted]
         lines.append(
-            f"| {_short(rel)} | {exercise} | {filmed} | "
+            f"| {_short(rel)} | {exercise} | {filmed} | {'TBD' if t is None else t} | "
             + " | ".join(cells)
-            + f" | {diff:+d} | {rejects} |"
+            + f" | {diff:+d} | {errs[0]} | {errs[1]} | {rejects} |"
         )
     return "\n".join(lines), within
+
+
+def _overlap(a: dict, b: dict) -> float:
+    return max(0.0, min(a["t_end"], b["t_end"]) - max(a["t_start"], b["t_start"]))
+
+
+def match_truth(true_reps: list[dict], events: list[dict]) -> dict:
+    """一支影片：AI 判斷的每一下 vs 一個後端的 rep 事件（算數的和被退的）。
+
+    每個事件歸給時間重疊最多的那一下（沒有重疊就不歸）。之後：
+    hit：真的一下（true_rep=1）至少分到一個算數的事件。
+    extra：其餘算數的事件（同一下被切成兩個以上、歸給 true_rep=0 的不完整動作、或不和任何一下重疊）。
+    missed_rejected：真的一下沒分到算數的事件，但有被退的事件和它重疊（含一個事件跨兩下）。
+    missed_none：真的一下沒分到算數的事件，也沒有被退的事件和它重疊。
+    恆等式：hit + extra ＝ 後端算的下數；hit + missed ＝ 真值。
+    """
+    assigned: list[list[dict]] = [[] for _ in true_reps]
+    out = {"hit": 0, "missed_rejected": 0, "missed_none": 0, "extra": 0}
+    for e in events:
+        best = max(
+            range(len(true_reps)), key=lambda k: _overlap(true_reps[k], e), default=None
+        )  # fmt: skip
+        if best is None or _overlap(true_reps[best], e) <= 0:
+            out["extra"] += int(e["counted"])
+        else:
+            assigned[best].append(e)
+    for t, es in zip(true_reps, assigned, strict=True):
+        n_counted = sum(1 for e in es if e["counted"])
+        if not t["true_rep"]:
+            out["extra"] += n_counted
+        elif n_counted:
+            out["hit"] += 1
+            out["extra"] += n_counted - 1
+        elif any(not e["counted"] and _overlap(t, e) > 0 for e in events):
+            out["missed_rejected"] += 1
+        else:
+            out["missed_none"] += 1
+    return out
+
+
+def table_truth(data: dict, meta: dict, truth: dict) -> str:
+    """表 1b：和 AI 判斷的真值比。每支影片逐下配對，最後一段是兩個後端的 MAE、差 1 下以內的支數。"""
+    names = [meta["backends"][n]["pose"] for n in BACKENDS]
+    head = " | ".join(f"{n} hit | missed (rejected / no event) | extra" for n in names)
+    lines = [
+        f"| Video | AI truth | {head} |",
+        "|---|---|" + "---|---|---|" * len(BACKENDS),
+    ]
+    tot = {n: {"hit": 0, "missed_rejected": 0, "missed_none": 0, "extra": 0} for n in BACKENDS}
+    errs: dict[str, list[int]] = {n: [] for n in BACKENDS}
+    for rel, _, _ in VIDEOS:
+        stem = _stem(rel)
+        if stem not in truth:
+            lines.append(f"| {_short(rel)} | TBD |" + " TBD | TBD | TBD |" * len(BACKENDS))
+            continue
+        t = truth[stem]
+        cells = []
+        for n in BACKENDS:
+            sess = data[n][stem]["session"]
+            m = match_truth(t["reps"], sess["reps"])
+            for k, v in m.items():
+                tot[n][k] += v
+            errs[n].append(sess["summary"]["reps_counted"] - t["true_reps"])
+            missed = m["missed_rejected"] + m["missed_none"]
+            cells.append(
+                f"{m['hit']} | {missed} ({m['missed_rejected']} / {m['missed_none']}) | {m['extra']}"
+            )
+        lines.append(f"| {_short(rel)} | {t['true_reps']} | " + " | ".join(cells) + " |")
+    k = len(errs[BACKENDS[0]])
+    summary = [
+        "| Backend | Videos with truth | Within ±1 of truth | MAE (reps) | Sum of (counted − truth) "
+        "| Hit | Missed (rejected / no event) | Extra |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for n, label in zip(BACKENDS, names, strict=True):
+        e, s = errs[n], tot[n]
+        within = sum(abs(x) <= 1 for x in e)
+        mae = f"{sum(abs(x) for x in e) / len(e):.2f}" if e else "TBD"
+        missed = s["missed_rejected"] + s["missed_none"]
+        summary.append(
+            f"| {label} | {k} | {within}/{k} | {mae} | {sum(e):+d} | {s['hit']} "
+            f"| {missed} ({s['missed_rejected']} / {s['missed_none']}) | {s['extra']} |"
+        )
+    return (
+        "Per-rep match: each backend rep event (counted or rejected) goes to the AI-judged rep it "
+        "overlaps most in time. Hit: a real rep got at least one counted event. Extra: every other "
+        "counted event (a real rep split in two, an incomplete movement, or no overlap). Missed: a "
+        "real rep with no counted event; *rejected* if a rejected event overlaps it. "
+        "So hit + extra = counted and hit + missed = truth.\n\n"
+        + "\n".join(lines)
+        + "\n\n"
+        + "\n".join(summary)
+    )
 
 
 def rule_ids(exercise: str) -> list[str]:
@@ -508,8 +644,9 @@ def conclusion(within: int, agreement: dict) -> str:
     return "\n".join(lines)
 
 
-def render(data: dict, meta: dict) -> str:
-    t1, within = table1(data, meta)
+def render(data: dict, meta: dict, truth: dict | None = None) -> str:
+    truth = truth or {}
+    t1, within = table1(data, meta, truth)
     t2, agreement = table2(data, meta)
     t3, _ = table3(data, meta)
     v = meta["versions"]
@@ -535,7 +672,12 @@ def render(data: dict, meta: dict) -> str:
             "### Run",
             "\n".join(setup),
             "### Table 1: counts per video",
+            "AI truth: rep counts judged by Claude from thumbnail sheets (`truth_counts.csv`, "
+            "`truth_reps.csv`); the Boss decided not to have them checked by a person. "
+            "They are not human labels.",
             t1,
+            "### Table 1b: counts against the AI-judged truth",
+            table_truth(data, meta, truth),
             "### Table 2: rule agreement on the same rep",
             t2,
             "### Table 3: shoulder/torso ratio and view thresholds",
@@ -674,7 +816,7 @@ def main(argv: list[str] | None = None) -> int:
             RAW.mkdir(parents=True, exist_ok=True)
             meta_path.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        text = render(load_cache(meta), meta)
+        text = render(load_cache(meta), meta, load_truth())
         print(text)
         if not args.no_fixed_clip:
             print()
