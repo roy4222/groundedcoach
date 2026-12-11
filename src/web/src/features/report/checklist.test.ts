@@ -72,7 +72,8 @@ describe('外掛點', () => {
     expect(sectionsFor({ target: 'check', check: r.reps[0]!.checks[0]!, report: r }, all).map((s) => s.id)).toEqual(['a'])
     expect(sectionsFor({ target: 'sentence', sentence: claim(r, 's1'), report: r }, all).map((s) => s.id)).toEqual(['b'])
   })
-  it('本票不放展開區的內容（D8b2 加檔）', () => {
-    expect(checkSections).toEqual([])
+  it('展開區的內容由 D8b2（ROY-626）加檔：檢查掛出處、模型機率、證據幀；句子掛改寫前的原句', () => {
+    expect(checkSections.filter((s) => s.target === 'check').map((s) => s.id)).toEqual(['rule_basis', 'model_basis', 'evidence_frames'])
+    expect(checkSections.filter((s) => s.target === 'sentence').map((s) => s.id)).toEqual(['original_text'])
   })
 })
