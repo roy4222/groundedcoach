@@ -1,6 +1,6 @@
 """D7a3 步驟 2（ROY-634，驗收 6、7）：分析中斷或某一站逾時 → 工作標 failed，同一個檔可以重送。
 
-三件事 D1e（ROY-682）已經做了，本票只補端到端測試、不改 jobs.py：
+下面四點 D1e（ROY-682）已經做了，本票只補端到端測試、不改 jobs.py：
 - 重啟時把遺留的 queued／running 標 failed＋error.code=interrupted（JobStore.recover_interrupted）；
 - 正常停（SIGTERM）時把跑到一半的工作標 interrupted（execute 收到取消）；
 - 必要站逾時 → 工作 failed＋error.code=timeout（OrchestratorRunner 轉 D1d 的 timeout 紀錄）；
@@ -71,10 +71,12 @@ def test_stop_backend_mid_analysis_then_restart_marks_interrupted_and_resubmit_i
     tmp_path, clip, sig
 ):
     runs = tmp_path / "runs"
+    # 用 fixture runner：靠 GC_API_FIXTURE_DELAY_MS 停在「分析中」（D1f 起預設是 orchestrator）
     api = ApiProcess(
         runs,
         tmp_path / "api.log",
         GC_API_OPEN="1",
+        GC_API_RUNNER="fixture",
         GC_CONTRACTS_DIR=str(CONTRACTS),
         GC_API_FIXTURE_DELAY_MS=SLOW_MS,
     )
