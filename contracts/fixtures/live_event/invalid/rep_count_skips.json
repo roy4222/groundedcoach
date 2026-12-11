@@ -1,0 +1,6 @@
+[
+  {"type": "hello", "seq": 1, "t": 0.4, "live_id": "9f2c4e6a8b0d1f3e5a7c9e1b3d5f7a90", "exercise": "bicep_curl", "transport": "ws", "resumed": false, "set": 1, "count": 0, "schema_version": "1.0"},
+  {"type": "rep_counted", "seq": 2, "t": 2.0, "set": 1, "count": 1, "timing": null},
+  {"type": "rep_counted", "seq": 3, "t": 4.0, "set": 1, "count": 2, "timing": null},
+  {"type": "rep_counted", "seq": 4, "t": 6.0, "set": 1, "count": 4, "timing": null}
+]
