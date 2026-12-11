@@ -24,10 +24,14 @@ import uvicorn
 from groundedcoach.api.settings import ApiSettings
 from groundedcoach.config import EXERCISES_DIR, REPO_ROOT
 from groundedcoach.contracts import validate
+from tests.api import fake_report_store
 from tests.fixtures.llm.synth_video import write_synth_mp4
 
-# 子程序的入口：跑 python -m groundedcoach.api 同一個 main（報告存檔用真的 groundedcoach.store）
-LAUNCH = "import sys; from groundedcoach.api.__main__ import main; sys.exit(main())"
+# 子程序的入口：真的報告存檔層（ROY-675）不在時先裝替身，再跑 python -m groundedcoach.api 同一個 main
+LAUNCH = (
+    "import sys; from tests.api.fake_report_store import install; install(); "
+    "from groundedcoach.api.__main__ import main; sys.exit(main())"
+)
 
 REAL_CONTRACTS = REPO_ROOT / "contracts"
 _ALIASES = {"event_list": "progress_event_list", "error": "error_response"}
@@ -77,9 +81,12 @@ def _api_open(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def report_store(monkeypatch, tmp_path):
-    """報告存檔層（ROY-675 的 groundedcoach.store.sessions，真的落檔）寫到暫存資料夾；回 GC_DATA_DIR。"""
+    """報告存檔層（ROY-675）不在時用落檔的替身，在時不蓋掉、直接用真的；回 GC_DATA_DIR。"""
     data = tmp_path / "data"
     monkeypatch.setenv("GC_DATA_DIR", str(data))
+    for name, mod in fake_report_store.modules().items():
+        monkeypatch.setitem(sys.modules, name, mod)
+    fake_report_store.calls.clear()
     return data
 
 
@@ -131,7 +138,7 @@ def free_port() -> int:
 
 
 class ApiProcess:
-    """跑 groundedcoach.api 的 main() 的子程序；只停自己開的這個 PID。"""
+    """跑 groundedcoach.api 的 main() 的子程序（先裝假的報告存檔層）；只停自己開的這個 PID。"""
 
     def __init__(self, runs_dir: Path, log_path: Path, **env: str):
         self.port = free_port()

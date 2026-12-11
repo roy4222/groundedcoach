@@ -355,7 +355,12 @@ def test_late_event_after_finish_is_dropped(tmp_path, capsys):
     store.finish("job_z", "failed", error={"code": "pose_failed", "message": "x"})
     assert store.on_event("job_z", make_event("job_z", "late", "Late", "start", "running")) is None
     assert "late event dropped" in capsys.readouterr().err
-    assert [e["step_id"] for e in store.events("job_z")] == ["pose", "done"]
+    # 收尾替還在跑的 pose 補一則 end（failed），再寫 done
+    assert [(e["step_id"], e["phase"], e["state"]) for e in store.events("job_z")] == [
+        ("pose", "start", "running"),
+        ("pose", "end", "failed"),
+        ("done", "end", "failed"),
+    ]
     assert [s["state"] for s in store.get("job_z")["stages"]] == ["failed"]
 
 
@@ -477,8 +482,9 @@ def test_truncated_run_log_line_is_skipped_and_restart_still_works(tmp_path, cap
     fresh = JobStore(tmp_path)  # 重啟
     assert fresh.recover_interrupted() == ["job_w"]
     events = fresh.events("job_w")
-    assert [e["seq"] for e in events] == [1, 2, 3]
-    assert events[-1]["step_id"] == "done" and events[-1]["error"]["code"] == "interrupted"
+    assert [e["seq"] for e in events] == [1, 2, 3, 4]  # 半行不佔 seq
+    assert [(e["step_id"], e["phase"]) for e in events[2:]] == [("pose", "end"), ("done", "end")]
+    assert all(e["error"]["code"] == "interrupted" for e in events[2:])
     assert "unreadable line skipped" in capsys.readouterr().err
     assert fresh.get("job_w")["state"] == "failed"
 
@@ -493,3 +499,32 @@ def test_mcp_call_event_stub_goes_to_tool_calls(tmp_path):
         store.on_event("job_w", ev)
     calls = store.get("job_w")["stages"][0]["tool_calls"]
     assert [c["stub"] for c in calls] == [True, False]
+
+
+@needs_zod
+def test_end_event_with_image_is_dropped_but_done_job_passes_zod(
+    api_settings, tiny_mp4, stations, tmp_path
+):
+    """某站的 end 帶 data:image 被拒寫：job 照樣 done，但那站不能停在 running（合約 C1c）。"""
+    report = json.loads(
+        (api_settings.contracts_dir / "fixtures/report/all_verified.json").read_text("utf-8")
+    )
+    stations("10_profile.py", 'await ctx.mcp.call_tool("slow_read", {"tag": "p"})')
+    stations("65_report.py", f"import json\nctx.report.update(json.loads({json.dumps(report)!r}))")
+    stations("70_persist.py", 'raise StationError("persist_down", "data:image/png;base64,AAAA")',
+             required=False)  # fmt: skip
+    runner = OrchestratorRunner(stations_dir=stations.dir, open_mcp=_open_mcp(ServerProbe()))
+    with LiveServer(create_app(api_settings, runner=runner)) as srv:
+        job_id = post_job(srv.url, tiny_mp4).json()["job_id"]
+        final = poll_job(srv.url, job_id)[-1]
+        events = httpx.get(f"{srv.url}/api/jobs/{job_id}/events").json()
+    assert final["state"] == "done"
+    persist = next(s for s in final["stages"] if s["id"] == "persist")
+    assert persist["state"] == "failed" and persist["error"]["code"] == "internal"
+    assert zod_errors("job_status", final, tmp_path / "zod") == []
+    # 事件流：被拒的那則換成收尾補的 end（failed），每站 start、end 各一則
+    persist_phases = [e["phase"] for e in events if e["step_id"] == "persist"]
+    assert persist_phases == ["start", "end"]
+    assert zod_errors("ProgressEventList", events, tmp_path / "zod") == []
+    log = (api_settings.runs_dir / "jobs" / f"{job_id}.events.jsonl").read_text("utf-8")
+    assert "data:image" not in log
