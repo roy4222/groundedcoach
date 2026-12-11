@@ -42,7 +42,7 @@
   },
   "combine_order": ["rule_model_disagree", "rule_cannot_see", "model_cannot_see", "model_uncertain"],
   "choice_stance": {
-    "$comment": "模型選的選項代號 → 有／沒有／看不到。題目是問「有沒有這個問題」，所以 true＝有。彎舉題庫（docs/standards/bicep_curl.md）寫明規則觸發 ⇔ 模型答 large，slight 在規則門檻以下，所以當成沒有。沒列到的選項當成沒有模型結果，只靠規則。",
+    "$comment": "模型選的選項代號 → 有／沒有／看不到。題目是問「有沒有這個問題」，所以 true＝有。彎舉題庫（docs/standards/bicep_curl.md）寫明規則觸發 ⇔ 模型答 large，slight 在規則門檻以下，所以當成沒有（PM 12/11 代 Boss 同意）。沒列到的選項當成沒有模型結果，只靠規則。",
     "map": {
       "true": "yes",
       "yes": "yes",

@@ -25,7 +25,7 @@ ROY-683（D6b4）。同一下、同一條規則：規則有沒有旗標，決策
 
 題目對到哪條規則：看題庫的 `maps_to_rule`。`judge_results` 可以是 `{"results": [...], "questions": [...]}`，直接帶題目清單；沒帶時用 D4 的 `load_standards` 讀 `<GC_EXERCISES_DIR>/<動作>/` 的題庫（不合格會報錯，和 Form Judge 一樣）；題庫沒列的題號，和規則 id 同名就算對到。一條規則對到多題時，取第一題讀得出說法的（沒有結果的往後找）。
 
-選項怎麼當成有／沒有：彎舉題庫寫明規則觸發 ⇔ 模型答 `large`（`docs/standards/bicep_curl.md`），`slight` 在規則門檻以下，所以當成沒有。
+選項怎麼當成有／沒有：彎舉題庫寫明規則觸發 ⇔ 模型答 `large`（`docs/standards/bicep_curl.md`），`slight` 在規則門檻以下，所以當成沒有（PM 12/11 代 Boss 同意）。規則說有、模型答 `slight` 時就是對不上，寫無法判斷。
 
 ## 怎麼定案
 
@@ -108,5 +108,4 @@ ROY-683（D6b4）。同一下、同一條規則：規則有沒有旗標，決策
 
 ## 還沒定的
 
-- `slight` 當成沒有是照題庫文件推的；要改成「沒把握」或「沒有結果」只改表的 `choice_stance`。
-- 經 MCP 的 `verifier_check_claim` 目前沒有決策模型結果可讀（工具參數沒有這一欄，session 也不帶），所以經 MCP 查核時 C8 一律只靠規則；judge 結果存哪裡定了之後再接。
+- 經 MCP 的 `verifier_check_claim` 目前沒有決策模型結果可讀（工具參數沒有這一欄，session 也不帶），所以經 MCP 查核時 C8 一律只靠規則；PM 12/11 代 Boss 定：之後另開小票接上。
