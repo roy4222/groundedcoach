@@ -19,6 +19,14 @@ from tests.test_pipeline import make_synthetic_video
 GOLDEN = REPO_ROOT / "tests" / "fixtures" / "golden" / "fake_curl_session.json"
 
 
+def drop_new_rep_fields(session: dict) -> None:
+    """基準檔只有期中 18 欄；D13 起每一下在後面多了新欄（metrics）。先確認位置，再拿掉，比那 18 欄。"""
+    for rep in session["reps"]:
+        assert list(rep)[18:] == list(REP_ROW_FIELDS[18:])
+        for k in REP_ROW_FIELDS[18:]:
+            del rep[k]
+
+
 def test_fake_curl_session_matches_golden(tmp_path: Path):
     video = make_synthetic_video(tmp_path / "synth13.mp4", seconds=13.0)
     env = {
@@ -31,10 +39,6 @@ def test_fake_curl_session_matches_golden(tmp_path: Path):
     assert r.returncode == 0, r.stderr
     got = json.loads(r.stdout)
     del got["session_id"], got["perf"]
-    # 基準檔只有期中 18 欄；D13 起每一下在後面多了新欄（metrics），先確認位置再拿掉，比那 18 欄
-    for rep in got["reps"]:
-        assert list(rep)[18:] == list(REP_ROW_FIELDS[18:])
-        for k in REP_ROW_FIELDS[18:]:
-            del rep[k]
+    drop_new_rep_fields(got)
     assert got == json.loads(GOLDEN.read_text(encoding="utf-8"))
     assert list(got) == list(json.loads(GOLDEN.read_text(encoding="utf-8")))  # key 順序也一樣
