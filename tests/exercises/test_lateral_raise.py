@@ -90,24 +90,40 @@ def raise_pose(
     *,
     view: str,
     top_elev: float = 90.0,
+    right_top_elev: float | None = None,
     shrug: float = 0.0,
     sway: float = 0.0,
+    nod: float = 0.0,
+    bend_bottom: float = 15.0,
     bend_top: float = 15.0,
+    right_bend_top: float | None = None,
+    hang: bool = False,
+    turn: bool = False,
     plane_fwd: float = 20.0,
 ) -> np.ndarray:
     """舉到進度 p（0＝手垂著，1＝舉到頂）時的 (17, 3) (y, x, score)。
 
-    top_elev：舉到頂時上臂離開身體幾度（90＝和肩同高）。shrug：舉到頂時肩膀往上抬幾公尺。
-    sway：舉到頂時上身往後仰幾度（借力）。bend_top：舉到頂時手肘彎幾度；15＝從頭到尾一樣微彎、
-    前臂往前；大於 15 ⇒ 邊舉邊彎，啞鈴往下垂在手肘下面。
+    top_elev：舉到頂時上臂離開身體幾度（90＝和肩同高）；right_top_elev 只改右手。
+    shrug：舉到頂時肩膀往上抬幾公尺。sway：舉到頂時上身往後仰幾度（借力）。
+    nod：舉到頂時頭往下低幾公尺（耳朵、眼睛、鼻子往下，肩膀不動）。
+    bend_bottom、bend_top：手垂著、舉到頂時手肘彎幾度（right_bend_top 只改右手的頂）。
+    hang：前臂往下垂（啞鈴在手肘下面）；否則往前（掌心朝下時的微彎）。
+    turn：前臂從朝前慢慢轉成往下垂（舉起時肩膀內旋），手肘彎的角度不變也一樣。
     view：front；side_right（鏡頭在人的右手邊，人面向畫面右邊）、side_left；
     34（鏡頭在人的右前方 45 度）。
     """
     pts = {k: np.array(v, dtype=float) for k, v in BODY.items()}
-    elev = 10.0 + (top_elev - 10.0) * p
-    bend = 15.0 + (bend_top - 15.0) * p
-    toward = FORWARD if bend_top <= 15.0 else _unit(DOWN + 0.3 * FORWARD)
-    for s, sigma in (("left", 1.0), ("right", -1.0)):
+    hung = _unit(DOWN + 0.3 * FORWARD)
+    toward = _unit((1 - p) * FORWARD + p * hung) if turn else hung if hang else FORWARD
+    for k in ("nose", "left_eye", "right_eye", "left_ear", "right_ear"):
+        pts[k] = pts[k] - np.array([0.0, nod * p, 0.0])
+    arms = (
+        ("left", 1.0, top_elev, bend_top),
+        ("right", -1.0, right_top_elev or top_elev, right_bend_top or bend_top),
+    )
+    for s, sigma, top, btop in arms:
+        elev = 10.0 + (top - 10.0) * p
+        bend = bend_bottom + (btop - bend_bottom) * p
         pts[f"{s}_shoulder"] = pts[f"{s}_shoulder"] + np.array([0.0, shrug * p, 0.0])
         u, f = _arm(sigma, elev, bend, toward, plane_fwd)
         pts[f"{s}_elbow"] = pts[f"{s}_shoulder"] + UPPER * u
@@ -311,7 +327,7 @@ def test_good_raise_counts_five_without_flags(view):
         assert 1.0 <= ev.t_end - ev.t_start <= 3.0
     for ev in events:
         f = rep_feats(ev)
-        assert abs(f["max_elbow_height"]) < 0.02 and abs(f["shrug_norm"]) < 0.01
+        assert abs(f["max_elbow_height"]) < 0.02 and abs(f["shoulder_rise"]) < 0.01
 
 
 @pytest.mark.parametrize("view", ["front", "side_right", "side_left", "34"])
@@ -322,30 +338,76 @@ def test_raise_above_the_shoulder_is_flagged_from_every_view(view):
     assert all(rep_feats(ev)["max_elbow_height"] == pytest.approx(0.3, abs=0.02) for ev in events)
 
 
+def test_one_arm_too_high_is_flagged_even_if_the_count_uses_the_other():
+    """正面拍兩手一樣清楚時計次用左手；只有右手舉過肩也要抓到。"""
+    events, rows = analyze(raise_set(view="front", right_top_elev=120.0))
+    assert [r.counted for r in rows] == [True] * 5 and {ev.side for ev in events} == {"left"}
+    assert all(r.flags == ["raise_too_high"] for r in rows), [r.flags for r in rows]
+
+
 @pytest.mark.parametrize("view", ["front", "side_right", "34"])
 def test_shrug_is_flagged(view):
     """舉到頂時肩膀往上抬 8 公分（隨舉起的進度慢慢抬）。
 
-    手垂著時耳肩距離 0.36 個軀幹長；這一下的第一幀是手肘剛過 exit 門檻（約舉起 37 度），
-    那時已經抬了約 2.5 公分、距離約 0.30，到頂約 0.17：量到約 0.125，不是 0.19。
+    這一下的第一幀是手肘剛過 exit 門檻（約舉起 37 度），那時已經抬了約 2.8 公分；
+    之後再抬約 5.2 公分，除以那時的軀幹長約 52.8 公分：量到約 0.10，不是 0.16。
     """
-    events, rows = analyze(raise_set(view=view, shrug=0.08))
+    _, rows = analyze(raise_set(view=view, shrug=0.08))
     assert [r.counted for r in rows] == [True] * 5
     assert all(r.flags == ["shrug"] for r in rows), [r.flags for r in rows]
-    assert all(r.shoulder_rise == pytest.approx(0.125, abs=0.01) for r in rows)
+    assert all(r.shoulder_rise == pytest.approx(0.107, abs=0.005) for r in rows)
 
 
 def test_a_small_shoulder_rise_is_not_a_shrug():
-    """肩膀只抬 3 公分（量到約 0.05）：低於門檻 0.10，不算聳肩。"""
+    """肩膀只抬 3 公分（量到約 0.04）：低於門檻 0.06，不算聳肩。"""
     _, rows = analyze(raise_set(view="front", shrug=0.03))
     assert [r.counted for r in rows] == [True] * 5
     assert all(r.flags == [] for r in rows), [r.flags for r in rows]
-    assert all(r.shoulder_rise is not None and 0.03 < r.shoulder_rise < 0.07 for r in rows)
+    assert all(r.shoulder_rise == pytest.approx(0.041, abs=0.005) for r in rows)
+
+
+@pytest.mark.parametrize("view", ["front", "side_right", "34"])
+def test_nodding_is_not_a_shrug(view):
+    """低頭看啞鈴（耳朵往下 5 公分、肩膀不動）：耳肩距離變短，但軀幹沒變長，不算聳肩。"""
+    _, rows = analyze(raise_set(view=view, nod=0.05))
+    assert [r.counted for r in rows] == [True] * 5
+    assert all(r.flags == [] and r.shoulder_rise == 0 for r in rows), [r.flags for r in rows]
+
+
+def _window(n: int, **per_frame) -> list[tuple[float, dict[str, Any]]]:
+    """n 幀的 window；per_frame 的值是 n 個元素的清單（None＝那幀看不到）。"""
+    return [(i / FPS, {k: v[i] for k, v in per_frame.items()}) for i in range(n)]
+
+
+def test_shrug_needs_the_ears_at_the_start_of_the_rep():
+    """開頭幾幀看不到耳朵：基準會落到已經聳起的地方，量少了，所以不判（None）。"""
+    rules = load_exercise(EX, EXERCISES_DIR)
+    plugin = load_plugin(EX, EXERCISES_DIR)
+    gaps = [90.0 - 2 * i for i in range(20)]  # 耳肩距離每幀縮 2 像素
+    lens = [300.0 + 2 * i for i in range(20)]  # 軀幹每幀長 2 像素
+    seen = plugin.rep_features(_window(20, neck_gap_px=gaps, torso_len=lens), "left", rules)
+    assert seen["shoulder_rise"] == pytest.approx(38 / 300)
+    late = [None] * 5 + gaps[5:]
+    hidden = plugin.rep_features(_window(20, neck_gap_px=late, torso_len=lens), "left", rules)
+    assert hidden["shoulder_rise"] is None
+
+
+def test_the_other_arm_counts_only_if_seen_in_most_frames():
+    """另一隻手要在 70%（1 - max_invisible_ratio）以上的幀看得到才看：側面拍遠側的手常是亂猜的。"""
+    rules = load_exercise(EX, EXERCISES_DIR)
+    plugin = load_plugin(EX, EXERCISES_DIR)
+    left = [-0.5 + 0.05 * i for i in range(10)]  # 計次那隻，最高 -0.05
+    high = [0.4] * 10  # 另一隻「舉過肩」
+    for n_seen, used in ((7, True), (6, False)):
+        right = high[:n_seen] + [None] * (10 - n_seen)
+        w = _window(10, elbow_height_left=left, elbow_height_right=right)
+        got = plugin.rep_features(w, "left", rules)["max_elbow_height"]
+        assert got == pytest.approx(0.4 if used else -0.05), n_seen
 
 
 @pytest.mark.parametrize("view", ["side_right", "side_left", "34"])
 def test_swinging_the_body_is_flagged_from_the_side(view):
-    events, rows = analyze(raise_set(view=view, sway=20.0))
+    _, rows = analyze(raise_set(view=view, sway=20.0))
     assert [r.counted for r in rows] == [True] * 5
     assert all(r.flags == ["momentum"] for r in rows), [r.flags for r in rows]
     assert all(r.trunk_swing_deg is not None and r.trunk_swing_deg > 10 for r in rows)
@@ -360,24 +422,44 @@ def test_swinging_is_not_judged_from_the_front():
 
 def test_elbow_bend_changing_is_flagged_from_the_front():
     """邊舉邊彎（舉到頂時手肘彎 75 度、啞鈴垂在手肘下）：正面拍看得到肘角一直變。"""
-    events, rows = analyze(raise_set(view="front", bend_top=75.0))
+    events, rows = analyze(raise_set(view="front", bend_top=75.0, hang=True))
     assert [r.counted for r in rows] == [True] * 5
     assert all(r.flags == ["elbow_bend_changes"] for r in rows), [r.flags for r in rows]
     assert all(rep_feats(ev)["elbow_range_deg"] > 45 for ev in events)
-    assert all(r.min_elbow is not None and r.min_elbow < 120 for r in rows)
+    assert all(r.min_elbow is not None and r.min_elbow < 130 for r in rows)
 
 
-@pytest.mark.parametrize("view", ["front", "side_right", "34"])
-def test_a_constant_slight_bend_is_not_flagged(view):
-    """從頭到尾一樣微彎（15 度、前臂往前）：正面看肘角幾乎不變。側面、斜側面本來就不判這條。"""
-    events, rows = analyze(raise_set(view=view))
+def test_one_arm_bending_is_flagged_even_if_the_count_uses_the_other():
+    _, rows = analyze(raise_set(view="front", right_bend_top=75.0, hang=True))
+    assert [r.counted for r in rows] == [True] * 5
+    assert all(r.flags == ["elbow_bend_changes"] for r in rows), [r.flags for r in rows]
+
+
+@pytest.mark.parametrize(
+    ("bend", "turn"), [(15.0, False), (25.0, False), (25.0, True)], ids=["15", "25", "25turn"]
+)
+def test_a_constant_slight_bend_is_not_flagged(bend, turn):
+    """從頭到尾一樣微彎。前臂一直朝前時正面看幾乎伸直；舉起時肩膀內旋、前臂從朝前轉成往下垂
+    （turn），2D 肘角會從約 178 變到約 155：一樣的彎度看起來變了約 0.9 倍的彎度，仍低於 35。"""
+    events, rows = analyze(raise_set(view="front", bend_bottom=bend, bend_top=bend, turn=turn))
+    assert [r.counted for r in rows] == [True] * 5
     assert all("elbow_bend_changes" not in r.flags for r in rows)
-    if view == "front":
-        assert all(rep_feats(ev)["elbow_range_deg"] < 10 for ev in events)
+    assert all(rep_feats(ev)["elbow_range_deg"] < (25 if turn else 5) for ev in events)
 
 
-def test_elbow_bend_is_not_judged_from_the_side():
-    events, rows = analyze(raise_set(view="side_right", bend_top=75.0))
+def test_a_large_constant_bend_that_turns_reads_as_a_change():
+    """已知限制：彎 40 度不變、前臂從朝前轉成往下垂，2D 看起來變了約 36 度，會被標。
+
+    ACE 說的是伸直或微彎；40 度已經不是微彎，「保持一樣的微彎」這句提醒還是對的。
+    """
+    events, rows = analyze(raise_set(view="front", bend_bottom=40.0, bend_top=40.0, turn=True))
+    assert all(r.flags == ["elbow_bend_changes"] for r in rows), [r.flags for r in rows]
+    assert all(rep_feats(ev)["elbow_range_deg"] == pytest.approx(36.3, abs=1.0) for ev in events)
+
+
+@pytest.mark.parametrize("view", ["side_right", "34"])
+def test_elbow_bend_is_not_judged_from_the_side(view):
+    _, rows = analyze(raise_set(view=view, bend_top=75.0, hang=True))
     assert [r.counted for r in rows] == [True] * 5
     assert all("elbow_bend_changes" not in r.flags for r in rows)
 
@@ -392,7 +474,7 @@ def test_hidden_ears_leave_shrug_unknown():
     kp = raise_pose(0.5, view="front")
     kp[KP["left_ear"], 2] = kp[KP["right_ear"], 2] = 0.1
     f = _frame(kp)
-    assert f["neck_gap"] is None
+    assert f["neck_gap_px"] is None
     assert f["elbow_height_left"] is not None  # 計次不靠耳朵
 
 
