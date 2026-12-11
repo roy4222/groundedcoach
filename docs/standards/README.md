@@ -95,6 +95,14 @@ repo 裡每個動作資料夾都要過這個檢查（`tests/standards/test_loade
 | 出處總表 | `gc://sources/{exercise}` | `gc://standards/sources/{exercise}` |
 
 三個都回 JSON（`application/json`）。每次讀都重新載入並檢查；不合格就回錯誤，訊息指出是哪一條。
+動作資料夾跟著 `GC_EXERCISES_DIR`（預設 `src/groundedcoach/exercises/`）。
+
+主 server（D1a）啟動時自動掛上，不用另外註冊。從 repo 根：
+
+```bash
+uv run python -m groundedcoach.mcp --list               # 列出掛載後的名稱，看得到上表三個模板
+uv run python -m groundedcoach.mcp --transport stdio    # 給 MCP client（例 MCP Inspector）連
+```
 
 - 規則：`{exercise, rules_version, rules: [{rule_id, feature, op, value, value_status, source: {url, read_at}, applicable_views, required_joints, message, extra}], unobservable}`
 - 題目：`{exercise, questions_version, questions: [{question_id, type, instructions, criteria, maps_to_rule, source: {url, read_at}, applicable_views}]}`；沒有 `questions.json` 時 `questions_version` 是 `null`、`questions` 是空清單。
