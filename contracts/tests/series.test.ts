@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
+import type { z } from "zod";
 import { Series } from "../src/series.ts";
 import { parse } from "../scripts/lib.ts";
 
@@ -37,6 +38,14 @@ test("軌跡還沒做好時：available false＋原因，points 空陣列", () =
   assert.equal(parse(Series, s).success, true);
   assert.equal(s.track.available, false);
   assert.equal(typeof s.track.unavailable_reason, "string");
+  assert.deepEqual([s.track.points, s.track.rep_times], [[], []]);
+});
+
+test("型別：keypoint_names 推得出 17 個固定字面值", () => {
+  type Names = z.infer<typeof Series>["keypoint_names"];
+  const len: Names["length"] = 17;
+  const fifth: Names[5] = "left_shoulder";
+  assert.deepEqual([len, fifth], [17, "left_shoulder"]);
 });
 
 test("keypoint_names 換了順序就擋", () => {

@@ -40,7 +40,7 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 
 ## 規則
 
-- **不適用填 null，不省略 key**（期中 `src/groundedcoach/schema/__init__.py:1` 的慣例）。例外只有合約明寫「選填」的鍵：stage 的 `name.zh`、session 的 `perf.pose_ms_total`、`perf.count_ms_total`。
+- **不適用填 null，不省略 key**（期中 `src/groundedcoach/schema/__init__.py:1` 的慣例）。例外只有合約明寫「選填」的鍵：stage 的 `name.zh`、session 的 `perf.pose_ms_total`、`perf.count_ms_total`，以及 series 的幾個選填鍵（見下面 Series）。
 - **物件不收多餘的鍵**（匯出檔帶 `additionalProperties: false`）。「名稱→值」的表除外：`metrics`、`set_metrics`。後端要多輸出一個鍵，先開「合約變更」。
 - **無影像**：所有字串超過 2000 字、含 `base64,`、或以 `/9j/`、`iVBOR` 開頭就擋（照期中 `counting/session.py:82-99`）。影像只存相對路徑參照。
 - **單位**：只用 `common.ts` 的 `Unit`（`deg`、`sec`、`deg_per_sec`、`pct`、`pct_of_first_rep`、`torso_len`、`count`、`ratio`）。沒有公尺、公分、毫米。不給總分。
@@ -61,9 +61,9 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 
 **Series**（`src/series.ts`，逐幀序列）＝`session_id`、`fps`、`sample_fps`、`duration_sec`、`keypoint_names`、`frames[]`、`angle_meta[]`、`reps[]`、`track`。
 
-- `keypoint_names`：剛好是期中 17 點、順序不變。`frames[].kp`：17 個 `[y, x, score]`，y／x 是畫面相對座標 0–1。
-- `frames[]` 的 `frame_idx`、`in_frame`、`counter_value`、`phase` 是選填（可以不出現）；這是「不省略 key」的例外。`angles` 裡的每個鍵都要在 `angle_meta` 有一筆。
-- `reps[].phases[]`：名稱只有 ascent、top、descent、bottom（照動作的意思；期中狀態機的 TOP／BOTTOM 是照角度大小取名，後端要依動作方向對應）。每段、`key_times`、`t_peak` 都要在這一下的起訖內。
+- `keypoint_names`：剛好是期中 17 點、順序不變。`frames[].kp`：17 個 `[y, x, score]`，y／x 是畫面相對座標 0–1（期中 `unletterbox` 沒夾，後端寫入前要夾到 0–1）。所有時間都不能超過 `duration_sec`。
+- 選填（可以不出現，是「不省略 key」的例外）：`frames[]` 的 `frame_idx`、`in_frame`、`counter_value`、`phase`，`reps[]` 的 `t_peak`。`angles` 裡的每個鍵都要在 `angle_meta` 有一筆。
+- `reps[].phases[]`：名稱只有 ascent、top、descent、bottom（照動作的意思；期中狀態機的 TOP／BOTTOM 是照角度大小取名，後端要依動作方向對應）。每段照時間順序、不重疊、名稱不重複；每段、`key_times`、`t_peak` 都要在這一下的起訖內。
 - `track`：座標是畫面相對座標 0–1，不放公尺。還沒做好時 `available: false`＋`unavailable_reason`，`points`、`rep_times` 是空陣列。
 
 **JobStatus、ProgressEvent**（`src/job.ts`）
