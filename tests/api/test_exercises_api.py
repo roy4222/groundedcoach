@@ -20,10 +20,11 @@ from typing import Any
 
 import httpx
 import pytest
+from jsonschema import Draft202012Validator
 
 from groundedcoach.api.app import create_app
 from groundedcoach.api.settings import ApiSettings
-from groundedcoach.config import EXERCISES_DIR
+from groundedcoach.config import EXERCISES_DIR, REPO_ROOT
 from groundedcoach.errors import GCError
 from groundedcoach.mcp.settings import SERVERS_DIR
 from tests.api.conftest import ApiProcess, LiveServer
@@ -31,17 +32,16 @@ from tests.api.conftest import ApiProcess, LiveServer
 REAL_CURL = EXERCISES_DIR / "bicep_curl"
 RULES_URI = "gc://standards/rules/bicep_curl"
 LEVELS = {"beginner", "intermediate", "advanced"}
-# C1c（ROY-650）catalog 的欄位；合約不收多餘的鍵
-CATALOG_KEYS = {
-    "id",
-    "name",
-    "status",
-    "camera",
-    "cues",
-    "common_errors",
-    "rest_sec_by_level",
-    "motion_id",
-}
+SCHEMA_DIR = REPO_ROOT / "contracts" / "schema"  # C1c（ROY-650）的 catalog、standards
+
+
+def _contract_errors(schema_file: str, obj: Any) -> list[str]:
+    """不合約的地方（空＝合法）。catalog、standards 不在 D1e conftest 的名單裡，這裡自己驗。"""
+    schema = json.loads((SCHEMA_DIR / schema_file).read_text(encoding="utf-8"))
+    return [
+        f"{'/'.join(map(str, e.absolute_path)) or '$'}: {e.message}"
+        for e in Draft202012Validator(schema).iter_errors(obj)
+    ]
 
 
 def _read_json(path: Path):
@@ -87,8 +87,14 @@ def _list(base_url: str) -> list[dict[str, Any]]:
     r = httpx.get(base_url + "/api/exercises", timeout=10)
     assert r.status_code == 200, r.text
     body = r.json()
-    assert set(body) == {"exercises"}, body
+    assert _contract_errors("catalog.schema.json", body) == []
     return body["exercises"]
+
+
+def _catalog_like_curl(exercise_id: str, en: str, zh: str) -> dict[str, Any]:
+    """合約完整的一筆目錄：拿彎舉的來改 id 和名稱。"""
+    cat = _read_json(REAL_CURL / "catalog.json")
+    return {**cat, "id": exercise_id, "name": {"en": en, "zh": zh}, "motion_id": None}
 
 
 def _by_id(items: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -114,6 +120,11 @@ def test_exercise_without_catalog_is_coming_soon_named_by_id(live, ex_dir):
         "id": "no_catalog",
         "name": {"en": "no_catalog", "zh": "no_catalog"},
         "status": "coming_soon",
+        "camera": None,
+        "cues": [],
+        "common_errors": [],
+        "rest_sec_by_level": None,
+        "motion_id": None,
     }
     assert items["bicep_curl"]["status"] == "available"
 
@@ -121,11 +132,7 @@ def test_exercise_without_catalog_is_coming_soon_named_by_id(live, ex_dir):
 def test_list_follows_the_exercise_folders(live, ex_dir):
     """驗收 5：清單不寫死。多放一個帶 catalog.json 的動作，不重開 server，清單就多一筆。"""
     before = _list(live.url)
-    extra = {
-        "id": "extra_move",
-        "name": {"en": "Extra move", "zh": "額外動作"},
-        "status": "available",
-    }
+    extra = _catalog_like_curl("extra_move", "Extra move", "額外動作")
     _add_exercise(ex_dir, "extra_move", extra)
     after = _list(live.url)
     assert len(after) == len(before) + 1
@@ -169,6 +176,7 @@ def test_standards_is_the_mcp_resource(live, ex_dir):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body == asyncio.run(_read_via_main_mcp(RULES_URI))
+    assert _contract_errors("standards.schema.json", body) == []
     rule_ids = [c["id"] for c in _read_json(ex_dir / "bicep_curl" / "rules.json")["form_checks"]]
     assert body["exercise"] == "bicep_curl"
     assert [r["rule_id"] for r in body["rules"]] == rule_ids
@@ -314,6 +322,7 @@ def test_api_process_serves_catalog_and_standards(api_process):
     r = httpx.get(api_process.url + "/api/exercises/bicep_curl/standards", timeout=30)
     assert r.status_code == 200, r.text
     assert r.json()["exercise"] == "bicep_curl"
+    assert _contract_errors("standards.schema.json", r.json()) == []
 
 
 def test_standards_read_is_in_mcp_audit(api_process, tmp_path):
@@ -338,7 +347,7 @@ def test_standards_read_is_in_mcp_audit(api_process, tmp_path):
 def test_bicep_curl_catalog_matches_its_rules():
     cat = _read_json(REAL_CURL / "catalog.json")
     rules = _read_json(REAL_CURL / "rules.json")["form_checks"]
-    assert set(cat) <= CATALOG_KEYS, set(cat) - CATALOG_KEYS
+    assert _contract_errors("catalog.schema.json", {"exercises": [cat]}) == []
     assert cat["id"] == "bicep_curl"
     assert cat["status"] == "available"
     assert cat["name"]["en"] and cat["name"]["zh"]

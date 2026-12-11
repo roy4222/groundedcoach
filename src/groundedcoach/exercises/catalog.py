@@ -7,7 +7,7 @@
         沒有 catalog.json 回 None。檔案壞了丟 GCError，訊息只帶 `<id>/catalog.json`，不帶主機路徑。
     entries(exercises_dir=None) -> list[dict]
         D2c 的 list_exercises()（有 rules.json 的資料夾）每個一筆；沒有 catalog.json 的
-        標成 coming_soon，名稱用動作 id。
+        標成 coming_soon，名稱用動作 id，其他鍵照合約填 null 或空陣列。
 
 `exercises_dir` 沒給時用 `GC_EXERCISES_DIR`（預設是這個資料夾），和 D2c 一樣。
 """
@@ -57,6 +57,11 @@ def coming_soon(exercise_id: str) -> dict[str, Any]:
         "id": exercise_id,
         "name": {"en": exercise_id, "zh": exercise_id},
         "status": "coming_soon",
+        "camera": None,
+        "cues": [],
+        "common_errors": [],
+        "rest_sec_by_level": None,
+        "motion_id": None,
     }
 
 
