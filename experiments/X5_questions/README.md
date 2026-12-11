@@ -8,10 +8,10 @@
 
 ## 先準備
 
-1. 這幾張票要先合併進來：
+1. 這幾張票要合併進來（ROY-606 已在 2026-12-11 合併）：
    - ROY-656（D2a3）：`gc analyze --json` 的 session 頂層有 `keyframes`，每下 3 張 JPEG。沒有它，每支影片都會被跳過。
-   - ROY-606（D3a）：`groundedcoach.judge`（Form Judge 的 provider 介面）。沒有它，`ask` 直接結束（結束碼 2）。
-   - ROY-607（D3b）：OpenRouter 的 provider。沒有它只能用假模型（`--provider fake`）試流程。
+   - ROY-606（D3a，已合併）：`groundedcoach.judge`（Form Judge 的 provider 介面）。`--provider fake` 用它的假模型，不用金鑰就能試流程。
+   - ROY-607（D3b）：OpenRouter 的 provider。沒有它只能用假模型試流程；`--provider` 給不存在的名字會列出可用的 provider（結束碼 2）。
 2. 主用模型：12/18 前暫定 Gemini Decision 1（ROY-599 12/10 的決定）。provider 名稱和選模型的變數照 D3b 的 `env.d/D3b.env`；
    `--provider` 不給時用 `GC_JUDGE_PROVIDER`。金鑰照 D3b 的規則從環境檔載入；不要打在指令列上、不要印出來。
 3. 影片（都不進 repo）：
@@ -80,7 +80,7 @@ echo "exit=$?"
 
 | 指令 | 0 | 1 | 2 |
 |---|---|---|---|
-| `ask` | 每一下都問到 | 有一下模型出錯，或有影片被跳過、下數不夠，或撞到費用上限 | 參數、題庫、缺 ROY-606、沒有任何一下可問 |
+| `ask` | 每一下都問到 | 有一下模型出錯，或有影片被跳過、下數不夠，或撞到費用上限 | 參數、題庫、provider 名字不存在、沒有任何一下可問 |
 | `summarize` | 至少 20 下有填 `reviewer` | 有人看過的不到 20 下 | 紀錄表填了不認得的值、沒有 `answers.jsonl` |
 
 ## 離線測試

@@ -33,6 +33,9 @@ import cv2
 
 from groundedcoach.config import REPO_ROOT, load_settings
 from groundedcoach.errors import GCError
+from groundedcoach.judge.models import FrameRef
+from groundedcoach.judge.providers import get_provider
+from groundedcoach.judge.settings import load_judge_settings
 from groundedcoach.standards.loader import load_standards
 from groundedcoach.standards.models import ExerciseStandards, Question
 
@@ -297,12 +300,6 @@ def judge_asker(provider_name: str | None) -> tuple[str, float, float, float, As
 
     回（provider 名, yes_min, no_max, timeout_s, ask）。門檻和逾時照 judge.settings（GC_JUDGE_*）。
     """
-    try:
-        from groundedcoach.judge.models import FrameRef
-        from groundedcoach.judge.providers import get_provider
-        from groundedcoach.judge.settings import load_judge_settings
-    except ImportError as e:
-        raise GCError("要有 groundedcoach.judge（ROY-606 Form Judge）才能問模型") from e
     s = load_judge_settings()
     if provider_name:
         s = dataclasses.replace(s, provider=provider_name)

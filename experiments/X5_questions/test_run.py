@@ -242,13 +242,37 @@ def test_second_ask_reuses_the_same_reps_without_analysis(tmp_path):
     assert len(calls) == 3
 
 
-def test_judge_asker_uses_the_form_judge_provider_when_present():
-    if importlib.util.find_spec("groundedcoach.judge") is None:
-        with pytest.raises(GCError, match="ROY-606"):  # 還沒合併 ROY-606
-            run.judge_asker("fake")
-        return
-    name, yes_min, no_max, _timeout, ask = run.judge_asker("fake")
-    assert name == "fake" and no_max < yes_min
+def test_ask_goes_through_the_real_form_judge_provider(tmp_path, monkeypatch, capsys):
+    """不注入假的 asker：--provider fake 走 ROY-606 的 get_provider、FrameRef、ProviderReply。"""
+    for var in ("GC_JUDGE_PROVIDER", "GC_JUDGE_FAKE_SCRIPT", "GC_JUDGE_YES_MIN", "GC_JUDGE_NO_MAX"):
+        monkeypatch.delenv(var, raising=False)
+    videos = _videos(tmp_path, [CC_34, CC_FRONT])
+    out = tmp_path / "out"
+    analyze = _analyzer({CC_34: (5, "34"), CC_FRONT: (5, "front")})
+    rc = run.cmd_ask(_args(videos=[str(videos)], out=str(out), provider="fake"), analyze)
+    assert rc == 0, capsys.readouterr().out
+    rows = [json.loads(x) for x in (out / "answers.jsonl").read_text().splitlines()]
+    assert len(rows) == 6 and {r["provider"] for r in rows} == {"fake"}
+    assert {r["model"] for r in rows} == {"fake/judge-v0"}
+    side = rows[0]  # 34side 先排
+    # 606 的假模型：可見性題 0.9「是」；單選題第一個選項 0.8（≥ 0.7 就是那個選項）
+    assert side["answers"]["arm_visible"] == {
+        "probabilities": {"true": 0.9, "false": 0.1},
+        "raw_confidence": None,
+        "choice": "true",
+        "confidence": 0.9,
+        "verdict": "true",
+    }
+    assert side["answers"]["upper_arm_swing"]["verdict"] == "none"
+    assert side["answers"]["top_range"]["verdict"] == "full"
+    assert side["skipped"] == ["elbow_flare"]
+    assert set(rows[-1]["skipped"]) == {"upper_arm_swing", "torso_swing"}  # 正面
+
+
+def test_unknown_provider_is_a_usage_error(tmp_path, monkeypatch):
+    monkeypatch.delenv("GC_JUDGE_PROVIDER", raising=False)
+    with pytest.raises(GCError, match="nope"):
+        run.judge_asker("nope")
 
 
 # ---- summarize ----

@@ -37,7 +37,7 @@ TBD
 
 Inputs: the 5 CC BY bicep curl videos listed in `docs/standards/SOURCES.md` (thumbnails allowed here, with attribution) and Boss's 2 videos (2026-10-30 self-recorded, 2026-12-10 side close-up; text results only, named `private1`, `private2`). No video is committed.
 
-Not run on 2026-12-11: the machine used for this ticket has no test videos and no OpenRouter key, and ROY-606, ROY-607 and ROY-656 were not merged yet.
+Not run on 2026-12-11: the machine used for this ticket has no test videos and no OpenRouter key, and ROY-607 and ROY-656 are not merged yet (ROY-606 was merged on 2026-12-11; `run.py` now calls its provider interface directly).
 
 ## Numbers
 
