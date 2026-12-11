@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -11,6 +12,18 @@ from groundedcoach.schema import KP, View
 FRONT_MIN = 0.66  # calibrated：tracker crop 實測正面 0.716–0.753、非正面 0.515–0.611（spec §2）
 SIDE_MAX = 0.30  # proposed：3/4 與側 0.43–0.50 落在中間帶（已知限制，spec §2 末）
 CONF_SPAN = 0.15
+
+
+@dataclass(frozen=True)
+class ViewThresholds:
+    """正面與側面的比值門檻；每個姿勢後端各給一組（PoseBackend.view_thresholds）。"""
+
+    front_min: float = FRONT_MIN  # 比值 ≥ front_min ⇒ front
+    side_max: float = SIDE_MAX  # 比值 ≤ side_max ⇒ side；中間 ⇒ "34"
+    conf_span: float = CONF_SPAN  # 離最近門檻多遠算信心 1.0
+
+
+DEFAULT_VIEW_THRESHOLDS = ViewThresholds()  # 期中 MoveNet 的值
 
 _TORSO = ("left_shoulder", "right_shoulder", "left_hip", "right_hip")
 
@@ -30,16 +43,19 @@ def shoulder_torso_ratio(
     return float(shoulder_w / torso)
 
 
-def classify_view(ratios: Sequence[float | None]) -> tuple[View, float]:
+def classify_view(
+    ratios: Sequence[float | None], thresholds: ViewThresholds = DEFAULT_VIEW_THRESHOLDS
+) -> tuple[View, float]:
+    th = thresholds
     vals = [r for r in ratios if r is not None]
     if not vals:
         return "unknown", 0.0
     r = float(np.median(vals))
-    if r >= FRONT_MIN:
+    if r >= th.front_min:
         view: View = "front"
-    elif r <= SIDE_MAX:
+    elif r <= th.side_max:
         view = "side"
     else:
         view = "34"
-    nearest = min((FRONT_MIN, SIDE_MAX), key=lambda t: abs(r - t))
-    return view, min(1.0, abs(r - nearest) / CONF_SPAN)
+    nearest = min((th.front_min, th.side_max), key=lambda t: abs(r - t))
+    return view, min(1.0, abs(r - nearest) / th.conf_span)
