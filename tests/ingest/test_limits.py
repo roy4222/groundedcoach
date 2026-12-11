@@ -6,38 +6,22 @@ import json
 
 import httpx
 import pytest
-from jsonschema import Draft202012Validator
 
 from groundedcoach.api.app import create_app
 from groundedcoach.api.settings import ApiSettings
 from groundedcoach.config import EXERCISES_DIR, REPO_ROOT
 from groundedcoach.ingest import IngestSettingsError, load_ingest_settings, load_limits
-from tests.api.conftest import LiveServer
+from groundedcoach.ingest.settings import MAX_BYTES_CAP
+from tests.api.conftest import LiveServer, contract_errors, needs_zod, zod_errors
 
 VARS = ("GC_UPLOAD_MAX_SEC", "GC_INGEST_MAX_SIDE", "GC_INGEST_TIMEOUT_SEC",
         "GC_INGEST_KEEP_ORIGINAL", "GC_UPLOAD_MAX_BYTES")  # fmt: skip
-LIMITS_SCHEMA = REPO_ROOT / "contracts" / "schema" / "limits.schema.json"  # C1c 合併後才有
+LIMITS_FIXTURE = REPO_ROOT / "contracts" / "fixtures" / "limits" / "default.json"
 
 
 def limits_errors(obj: dict) -> list[str]:
-    """照 C1c contracts/src/limits.ts 驗。正本匯出檔在就用它；還沒合併時照票面同一組規則手驗。"""
-    if LIMITS_SCHEMA.is_file():
-        doc = json.loads(LIMITS_SCHEMA.read_text(encoding="utf-8"))
-        schema = {**doc, "$ref": "#/$defs/Limits"} if "Limits" in doc.get("$defs", {}) else doc
-        return [e.message for e in Draft202012Validator(schema).iter_errors(obj)]
-    errs = []
-    if set(obj) != {"max_bytes", "max_duration_sec", "accepted_types"}:
-        errs.append(f"keys {sorted(obj)}")
-    mb = obj.get("max_bytes")
-    if not (isinstance(mb, int) and 1 <= mb <= 99_000_000):
-        errs.append(f"max_bytes {mb!r}")
-    sec = obj.get("max_duration_sec")
-    if not (isinstance(sec, int | float) and 1 <= sec <= 600):
-        errs.append(f"max_duration_sec {sec!r}")
-    types = obj.get("accepted_types")
-    if not (isinstance(types, list) and types and all(str(t).startswith("video/") for t in types)):
-        errs.append(f"accepted_types {types!r}")
-    return errs
+    """照 C1c 的 Limits 驗（D1c 的 validate，讀 contracts/schema/limits.schema.json）。"""
+    return contract_errors("limits", obj)
 
 
 @pytest.fixture(autouse=True)
@@ -73,6 +57,20 @@ def test_bad_values_are_rejected_not_defaulted(env, name):
         load_ingest_settings(env)
 
 
+def test_defaults_match_contract_fixture():
+    """預設值就是 C1c 的範例檔（前端 mock 用的那份），兩邊不會各說各話。"""
+    assert load_limits({}) == json.loads(LIMITS_FIXTURE.read_text(encoding="utf-8"))
+
+
+def test_max_bytes_cap_matches_contract():
+    """settings 的上限和 C1c 的 Limits 同一條線：剛好在上限合法，多 1 byte 不合法。"""
+    body = load_limits({})
+    assert limits_errors({**body, "max_bytes": MAX_BYTES_CAP}) == []
+    assert limits_errors({**body, "max_bytes": MAX_BYTES_CAP + 1}) != []
+    with pytest.raises(IngestSettingsError, match="GC_UPLOAD_MAX_BYTES"):
+        load_limits({"GC_UPLOAD_MAX_BYTES": str(MAX_BYTES_CAP + 1)})
+
+
 def test_max_bytes_only_matters_to_limits():
     """D7a1 的變數設錯，只讓 /api/limits 回 500；05_ingest 站不讀它，工作照跑。"""
     env = {"GC_UPLOAD_MAX_BYTES": "100000000"}  # 超過 C1c 的上限（Cloudflare 100 MB 再留表頭）
@@ -106,6 +104,16 @@ def test_limits_endpoint_defaults(server):
     assert limits_errors(body) == []
 
 
+@needs_zod
+def test_limits_endpoint_passes_zod_contract(server, monkeypatch, tmp_path):
+    body = httpx.get(server.url + "/api/limits", timeout=5).json()
+    assert zod_errors("Limits", body, tmp_path) == []
+    monkeypatch.setenv("GC_UPLOAD_MAX_SEC", "45.5")
+    body = httpx.get(server.url + "/api/limits", timeout=5).json()
+    assert body["max_duration_sec"] == 45.5
+    assert zod_errors("Limits", body, tmp_path) == []
+
+
 def test_limits_endpoint_follows_settings(server, monkeypatch):
     monkeypatch.setenv("GC_UPLOAD_MAX_SEC", "45")
     monkeypatch.setenv("GC_UPLOAD_MAX_BYTES", "1000000")
@@ -118,5 +126,6 @@ def test_limits_endpoint_bad_setting_is_contract_error(server, monkeypatch):
     monkeypatch.setenv("GC_UPLOAD_MAX_SEC", "sixty")
     r = httpx.get(server.url + "/api/limits", timeout=5)
     assert r.status_code == 500
+    assert contract_errors("error", r.json()) == []
     assert r.json()["error"]["code"] == "internal"
     assert "GC_UPLOAD_MAX_SEC" in r.json()["error"]["message"]

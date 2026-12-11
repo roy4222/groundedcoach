@@ -2,11 +2,37 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
+from groundedcoach.config import REPO_ROOT
 from groundedcoach.ingest import IngestError, probe
-from groundedcoach.ingest.probe import facts_from_ffprobe
+from groundedcoach.ingest.probe import INGEST_ERROR_CODES, facts_from_ffprobe
 from tests.ingest.conftest import needs_ffmpeg
+
+ERRORS_TS = REPO_ROOT / "contracts" / "src" / "errors.ts"
+
+
+def contract_error_codes() -> set[str]:
+    """C1c 錯誤代碼表（contracts/src/errors.ts 的 ERROR_CODES 鍵）。"""
+    text = ERRORS_TS.read_text(encoding="utf-8")
+    block = re.search(r"export const ERROR_CODES = \{(.*?)\n\} as const", text, re.S)
+    assert block, f"{ERRORS_TS} 裡找不到 ERROR_CODES"
+    return set(re.findall(r"^\s+([a-z_]+): \{", block.group(1), re.M))
+
+
+def test_ingest_error_codes_are_in_contract():
+    """這一站丟得出的代碼都要在 C1c 的表裡（前端照表顯示訊息、api:check 照表認代碼）。"""
+    codes = contract_error_codes()
+    assert {"not_a_video", "internal"} <= codes  # 解析本身沒壞
+    assert set(INGEST_ERROR_CODES) <= codes, set(INGEST_ERROR_CODES) - codes
+
+
+def test_unknown_ingest_error_code_cannot_be_raised():
+    with pytest.raises(ValueError, match="missing_video"):
+        IngestError("missing_video", "x")
+
 
 # ---- 純解析（不用 ffmpeg）----
 

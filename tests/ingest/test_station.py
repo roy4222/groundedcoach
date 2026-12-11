@@ -132,10 +132,11 @@ def test_timeout_setting(clips, runs, tmp_path, monkeypatch):
 
 
 def test_missing_video(runs, tmp_path):
+    """上傳檔不見或 video_ref 指到 runs 外面：後端自己出錯，代碼用 C1c 表裡的 internal。"""
     _, rec, _ = _run(tmp_path, f"uploads/{JOB}/source.mp4")
-    assert (rec["ingest"].status, rec["ingest"].error_code) == ("failed", "missing_video")
+    assert (rec["ingest"].status, rec["ingest"].error_code) == ("failed", "internal")
     _, rec, _ = _run(tmp_path, "../../etc/hostname")
-    assert rec["ingest"].error_code == "missing_video"
+    assert rec["ingest"].error_code == "internal"
 
 
 def test_bad_setting_fails_the_station(runs, tmp_path, monkeypatch):

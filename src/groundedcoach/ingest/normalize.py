@@ -411,14 +411,17 @@ def normalize(
 
 
 def resolve_video_ref(video_ref: str | None, runs_dir: Path) -> Path:
-    """video_ref（相對 $GC_RUNS_DIR，D1e 存上傳檔的位置）→ 絕對路徑；不在 runs_dir 底下就拒絕。"""
+    """video_ref（相對 $GC_RUNS_DIR，D1e 存上傳檔的位置）→ 絕對路徑；不在 runs_dir 底下就拒絕。
+
+    API 收下檔案後才會有工作，找不到檔＝後端自己出錯：照 C1c 錯誤代碼表回 internal。
+    """
     ref = (video_ref or "").strip()
     if not ref:
-        raise IngestError("missing_video", "job has no video_ref")
+        raise IngestError("internal", "job has no video_ref")
     base = runs_dir.resolve()
     path = (base / ref).resolve()
     if Path(ref).is_absolute() or ".." in Path(ref).parts or not path.is_relative_to(base):
-        raise IngestError("missing_video", "video_ref must be a path inside GC_RUNS_DIR")
+        raise IngestError("internal", "video_ref must be a path inside GC_RUNS_DIR")
     if not path.is_file():
-        raise IngestError("missing_video", "the uploaded video is not on disk")
+        raise IngestError("internal", "the uploaded video is not on disk")
     return path

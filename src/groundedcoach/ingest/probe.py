@@ -29,11 +29,24 @@ _BIT_DEPTH_RE = re.compile(r"(\d{1,2})(?:le|be)$")
 _HMS_RE = re.compile(r"^(\d+):(\d{2}):(\d{2}(?:\.\d+)?)$")
 
 
+# C1c contracts/src/errors.ts 裡、這一站會用到的代碼（測試比對兩邊，不在表裡的代碼丟不出去）
+INGEST_ERROR_CODES = (
+    "not_a_video",
+    "unsupported_codec",
+    "video_too_long",
+    "decode_failed",
+    "timeout",
+    "internal",
+)
+
+
 class IngestError(GCError):
     """上傳檢查或轉檔失敗。code 照 C1c 的錯誤代碼表（not_a_video、video_too_long、
     decode_failed、unsupported_codec、timeout；機器本身的問題用 internal）。"""
 
     def __init__(self, code: str, message: str) -> None:
+        if code not in INGEST_ERROR_CODES:
+            raise ValueError(f"IngestError code {code!r} is not in INGEST_ERROR_CODES")
         super().__init__(f"{code}: {message}")
         self.code = code
         self.message = message
