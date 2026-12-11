@@ -24,7 +24,8 @@ permissions:
 
 concurrency:
   group: web-${{ github.ref }}
-  cancel-in-progress: true
+  # 只取消同一個 PR 的舊 run；main 上每個 commit 都要留 CI 結果
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   NODE_VERSION: "22" # package.json 的 engines 要 22.22 以上

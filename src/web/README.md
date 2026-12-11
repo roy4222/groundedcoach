@@ -4,7 +4,7 @@
 
 ## 需要
 
-- Node 22.22 以上（`package.json` 的 `engines`）。CI 用 Node 22。
+- Node 22.22 以上（`package.json` 的 `engines`；`.npmrc` 設了 `engine-strict`，版本不夠時 `npm ci` 直接失敗）。CI 用 Node 22。
 - 下面的指令也可以在 repo 根目錄跑：`npm --prefix src/web <指令>`。
 
 ## 指令
@@ -25,13 +25,13 @@
 | 路徑 | 放什麼 |
 |---|---|
 | `src/` | 畫面 |
-| `src/components/ui/` | shadcn 產生的元件。要新元件用 shadcn CLI 加，不要手寫 |
+| `src/components/ui/` | shadcn 產生的元件。要新元件用 shadcn CLI 加，不要手寫；會帶新相依的元件要改 `package.json`，另開票 |
 | `src/lib/settings.ts` | 存在瀏覽器的設定（下一節） |
 | `worker/index.ts` | Worker；`/api/*` 一律先進這裡（只給 mock 用） |
 | `wrangler.jsonc` | Worker 設定：`/api/*` 先進 Worker，其他找不到的路徑回 SPA |
 | `e2e/` | Playwright。`*.live.spec.ts` 打真後端，其餘接 mock |
 
-別名（`vite.config.ts` 與 `tsconfig.app.json` 兩邊都有）：
+別名寫在三處，要一起改：`vite.config.ts`（打包、vitest）、`tsconfig.app.json`（`src/`）、`tsconfig.worker.json`（`worker/`）。`tsconfig.json` 只放 `@`，給 shadcn CLI 讀。
 
 | 別名 | 指到 |
 |---|---|
@@ -39,7 +39,7 @@
 | `@contracts` | repo 根目錄的 `contracts/src` |
 | `@motions` | repo 根目錄的 `motions` |
 
-`zod` 在 vite 設了 `dedupe`：contracts 與 web 都 import 時只打包一份。
+`zod` 只用 web 這份：vite 設了 `dedupe`（contracts 與 web 都 import 時只打包一份），兩個 tsconfig 的 `paths` 也把 `zod` 指到 `src/web/node_modules/zod`（CI 只裝 web 的相依，contracts 的 import 才找得到）。
 
 ## 設定（`src/lib/settings.ts`）
 
@@ -83,4 +83,4 @@ PR 改到 `src/web/`、`contracts/`、`motions/` 或 `web.yml` 時觸發。
 3. shadcn 4.24.1：`init --base radix --preset nova --no-monorepo -y`，再 `add button card input label select tabs badge dialog table progress -y`。
 4. `npm install`：react-router 8.5.4、zod 4.6.7、three 0.187.0（釘死）；dev：vitest 5.1.2、@playwright/test 1.66.0、@types/three 0.187.0。
 
-手改過的檔（其餘都是產生檔，不要手改）：`package.json`（scripts、engines；`package-lock.json` 只因此多了 engines）、`src/index.css`（shadcn init 前換成只 import tailwindcss，之後的內容是 shadcn 寫的）、`vite.config.ts`、`tsconfig.json`、`tsconfig.app.json`、`tsconfig.node.json`、`wrangler.jsonc`、`.gitignore`、`README.md`、`playwright.config.ts`、`e2e/smoke.spec.ts`、`src/lib/settings.ts`、`src/lib/settings.test.ts`，加上 repo 根目錄的 `.github/workflows/web.yml`。
+手改過的檔（其餘都是產生檔，不要手改）：`package.json`（scripts、engines；`package-lock.json` 只因此多了 engines）、`src/index.css`（shadcn init 前換成只 import tailwindcss，之後的內容是 shadcn 寫的）、`.npmrc`、`vite.config.ts`、`tsconfig.json`、`tsconfig.app.json`、`tsconfig.node.json`、`tsconfig.worker.json`、`wrangler.jsonc`、`.gitignore`、`README.md`、`playwright.config.ts`、`e2e/smoke.spec.ts`、`src/lib/settings.ts`、`src/lib/settings.test.ts`，加上 repo 根目錄的 `.github/workflows/web.yml`。

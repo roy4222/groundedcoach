@@ -26,7 +26,9 @@
     "paths": {
       "@/*": ["./src/*"],
       "@contracts/*": ["../../contracts/src/*"],
-      "@motions/*": ["../../motions/*"]
+      "@motions/*": ["../../motions/*"],
+      // contracts/ 的 import zod 也用 web 這份（對應 vite 的 dedupe）
+      "zod": ["./node_modules/zod"]
     }
   },
   "include": ["src"]
