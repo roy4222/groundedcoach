@@ -26,7 +26,18 @@ GC_DEPLOY_ROOT=${GC_DEPLOY_ROOT:-${HOME:-}/fitness_coach/gc-final}
 GC_TUNNEL_NAME=${GC_TUNNEL_NAME:-gc-pi}
 GC_PORT=${GC_PORT:-${GC_API_PORT:-8080}}
 GC_PUBLIC_HOST=${GC_PUBLIC_HOST:-}
-export GC_APP GC_DEPLOY_ROOT GC_TUNNEL_NAME GC_PORT GC_PUBLIC_HOST
+# Protocol: the environment wins, else what step 6 saved last time (read here, never sourced).
+GC_TUNNEL_PROTOCOL=${GC_TUNNEL_PROTOCOL:-}
+if [ -z "$GC_TUNNEL_PROTOCOL" ] && [ -r "$GC_DEPLOY_ROOT/tunnel/tunnel.env" ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in GC_TUNNEL_PROTOCOL=*) GC_TUNNEL_PROTOCOL=${line#GC_TUNNEL_PROTOCOL=} ;; esac
+  done < "$GC_DEPLOY_ROOT/tunnel/tunnel.env"
+fi
+case "$GC_TUNNEL_PROTOCOL" in
+  "" | auto | http2 | quic) ;;
+  *) echo "wizard: GC_TUNNEL_PROTOCOL must be auto, http2 or quic: '$GC_TUNNEL_PROTOCOL'" >&2; exit 2 ;;
+esac
+export GC_APP GC_DEPLOY_ROOT GC_TUNNEL_NAME GC_PORT GC_PUBLIC_HOST GC_TUNNEL_PROTOCOL
 # The README's rule check exports a placeholder ID; the real one is the tunnel step 5 creates, saved
 # by step 6 in tunnel.env, and its credentials file sits at render.sh's default path.
 unset GC_TUNNEL_ID GC_TUNNEL_CREDENTIALS
@@ -45,20 +56,29 @@ add "The backend answers on this machine" "you" "" \
   'HTTP 200 and a JSON body with "commit" and "host"' \
   'Start it first: bash "$GC_APP/deploy/pi/start.sh" (from X4a; see deploy/pi/RUNBOOK.md). Other port? quit, export GC_PORT=<the port deploy/pi/status.sh prints>, run the wizard again.'
 
-add "Install cloudflared" "you (sudo)" \
-  'arch=$(dpkg --print-architecture); dl=$(mktemp -d)
-curl -fL -o "$dl/cloudflared.deb" "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-$arch.deb"
-sha256sum "$dl/cloudflared.deb"   # same as cloudflared-linux-<arch>.deb in the release notes
-sudo dpkg -i "$dl/cloudflared.deb" && rm -r "$dl"' \
+# The release notes list a SHA-256 per file: take the tag and the sum from the same release, download
+# that tag's .deb, and install only when sha256sum -c passes. The temp folder goes either way.
+read -r -d '' INSTALL_CLOUDFLARED << 'EOF'
+arch=$(dpkg --print-architecture); deb=cloudflared-linux-$arch.deb
+dl=$(mktemp -d); trap 'rm -rf "$dl"' EXIT
+curl -fsSL -o "$dl/release.json" https://api.github.com/repos/cloudflare/cloudflared/releases/latest
+tag=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["tag_name"])' "$dl/release.json")
+sum=$(python3 -I -c 'import json,re,sys; m=re.search(r"^\s*"+re.escape(sys.argv[2])+r":\s*([0-9a-f]{64})\s*$", json.load(open(sys.argv[1]))["body"], re.M); print(m.group(1)) if m else sys.exit("no SHA-256 for "+sys.argv[2]+" in the release notes")' "$dl/release.json" "$deb")
+curl -fL -o "$dl/$deb" "https://github.com/cloudflare/cloudflared/releases/download/$tag/$deb"
+echo "$sum  $dl/$deb" | sha256sum -c -
+sudo dpkg -i "$dl/$deb"
+EOF
+
+add "Install cloudflared" "you (sudo)" "$INSTALL_CLOUDFLARED" \
   'cloudflared --version' \
-  'a line like "cloudflared version 2026.x.y"' \
-  'Download failed: check the network and retry. dpkg failed: read its message; nothing else on the Pi depends on this package.' \
+  'sha256sum prints "...deb: OK", dpkg installs it, then a line like "cloudflared version 2026.x.y"' \
+  'Download failed: check the network and retry. "FAILED" or "no SHA-256": nothing was installed; do not install that file by hand, retry later and tell Roy if it stays. dpkg failed: read its message; nothing else on the Pi depends on this package.' \
   skip_if_ok
 
 add "Outbound port 7844 is reachable" "you" "" \
   'timeout 5 bash -c "</dev/tcp/region1.v2.argotunnel.com/7844" && echo reachable' \
   '"reachable"' \
-  'Blocked: this network does not let the tunnel out (it needs TCP or UDP 7844 outbound). Use another uplink (phone hotspot) or ask whoever runs the router. If only UDP is blocked, step 9 logs QUIC errors: quit, export GC_TUNNEL_PROTOCOL=http2, run the wizard again (step 7 re-renders).'
+  'Blocked: this network does not let the tunnel out (it needs TCP or UDP 7844 outbound). Use another uplink (phone hotspot) or ask whoever runs the router. If only UDP is blocked, step 9 logs QUIC errors: quit, export GC_TUNNEL_PROTOCOL=http2, run the wizard again (step 6 saves it in tunnel.env, step 7 re-renders).'
 
 add "Log in to Cloudflare (browser)" "you + a browser" \
   'cloudflared tunnel login' \
@@ -74,10 +94,10 @@ add "Create the named tunnel" "you" \
   'Never use a Quick Tunnel (trycloudflare.com URL): it changes on every start. The credentials file ~/.cloudflared/<tunnel id>.json is a secret: never copy it into the repo, a PR or a ticket.' \
   skip_if_ok
 
-add "Save the hostname and tunnel ID outside the repo" "you" \
+add "Save the hostname, tunnel ID and protocol outside the repo" "you" \
   'id=$(cloudflared tunnel list --name "$GC_TUNNEL_NAME" -o json | python3 -c "import json,sys; print(json.load(sys.stdin)[0][\"id\"])")
 mkdir -p "$GC_DEPLOY_ROOT/tunnel"
-(umask 077; printf "GC_PUBLIC_HOST=%s\nGC_TUNNEL_ID=%s\n" "$GC_PUBLIC_HOST" "$id" > "$GC_DEPLOY_ROOT/tunnel/tunnel.env")' \
+(umask 077; printf "GC_PUBLIC_HOST=%s\nGC_TUNNEL_ID=%s\nGC_TUNNEL_PROTOCOL=%s\n" "$GC_PUBLIC_HOST" "$id" "$GC_TUNNEL_PROTOCOL" > "$GC_DEPLOY_ROOT/tunnel/tunnel.env")' \
   'grep -q "^GC_TUNNEL_ID=" "$GC_DEPLOY_ROOT/tunnel/tunnel.env" && test -s "$HOME/.cloudflared/$(sed -n "s/^GC_TUNNEL_ID=//p" "$GC_DEPLOY_ROOT/tunnel/tunnel.env").json" && echo "saved"' \
   '"saved" (tunnel.env has the ID and its credentials file exists)' \
   'No tunnel listed: redo step 5. Credentials file missing: the tunnel was created on another machine; delete it in the dashboard and redo step 5 here.'
@@ -106,12 +126,12 @@ cloudflared tunnel --config "$GC_DEPLOY_ROOT/tunnel/config.yml" --pidfile "$GC_D
 test "$(curl -sS -o /dev/null -w "%{http_code}" "https://$GC_PUBLIC_HOST/mcp")" = 404
 echo "public: /api/health 200, /mcp 404"' \
   'the second terminal logs "Registered tunnel connection"; the check prints "public: /api/health 200, /mcp 404"' \
-  'No "Registered tunnel connection": step 3; QUIC errors: stop it, quit, export GC_TUNNEL_PROTOCOL=http2, run the wizard again (step 7 re-renders), start it again. 502: backend down or wrong GC_PORT (step 1). 404 on /api/health: tunnel.env hostname differs from the DNS name. Error 1033: DNS points at another tunnel.' \
+  'No "Registered tunnel connection": step 3; QUIC errors: stop it, quit, export GC_TUNNEL_PROTOCOL=http2, run the wizard again (step 6 saves it in tunnel.env, step 7 re-renders), start it again. 502: backend down or wrong GC_PORT (step 1). 404 on /api/health: tunnel.env hostname differs from the DNS name. Error 1033: DNS points at another tunnel.' \
   manual
 
 add "Probe the upload size limit through the tunnel" "you" \
   'bash "$GC_APP/deploy/tunnel/probe_limits.sh"' "" \
-  'a last line with blocked_by=cloudflare (edge limit) or blocked_by=backend (the 95 MB cap)' \
+  'a last line with blocked_by=cloudflare (edge limit) or blocked_by=backend (the 95 MB cap, once D7a1 is merged)' \
   'Paste the output into D7a5. blocked_by=none means 120 MB got through: tell Roy (the backend cap is not active).'
 
 add "Stop the foreground tunnel" "you, in the second terminal" \
@@ -135,6 +155,15 @@ echo "service up, public /api/health 200"' \
 
 # ---- output helpers -----------------------------------------------------------------------------
 indent() { printf '     %s\n' "${1//$'\n'/$'\n'     }"; }
+
+# quoted "$1" with a leading $HOME written as the variable: pastes anywhere, shows no user name
+q_home() {
+  if [ -n "${HOME:-}" ] && [ "$HOME" != / ] && [ "${1#"$HOME"/}" != "$1" ]; then
+    printf '"$HOME/%s"' "${1#"$HOME"/}"
+  else
+    printf '"%s"' "$1"
+  fi
+}
 
 show() {
   local i=$1
@@ -201,7 +230,9 @@ else
   export GC_PUBLIC_HOST
 fi
 echo "Use the same values in every terminal you open for this (paste this line there first):"
-echo "  export GC_APP=\"$GC_APP\" GC_DEPLOY_ROOT=\"$GC_DEPLOY_ROOT\" GC_PUBLIC_HOST=\"$host_shown\" GC_TUNNEL_NAME=\"$GC_TUNNEL_NAME\" GC_PORT=\"$GC_PORT\""
+proto_shown=""
+[ -z "$GC_TUNNEL_PROTOCOL" ] || proto_shown=" GC_TUNNEL_PROTOCOL=\"$GC_TUNNEL_PROTOCOL\""
+echo "  export GC_APP=$(q_home "$GC_APP") GC_DEPLOY_ROOT=$(q_home "$GC_DEPLOY_ROOT") GC_PUBLIC_HOST=\"$host_shown\" GC_TUNNEL_NAME=\"$GC_TUNNEL_NAME\" GC_PORT=\"$GC_PORT\"$proto_shown"
 echo "Secrets stay out of the repo, PRs and tickets: ~/.cloudflared/cert.pem and ~/.cloudflared/<tunnel id>.json."
 
 # ---- run ----------------------------------------------------------------------------------------

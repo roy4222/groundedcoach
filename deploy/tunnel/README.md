@@ -70,10 +70,10 @@ bash deploy/tunnel/wizard.sh             # do it; asks before each step, re-run 
 ```
 
 The steps: backend answers on 127.0.0.1 → install cloudflared → outbound port 7844 → `cloudflared
-tunnel login` → `tunnel create` → save hostname and tunnel ID → render and check the rules → DNS
-(`tunnel route dns`) → run in the foreground with a pidfile and check `/api/health` 200 and `/mcp`
-404 through the public name → probe the upload limit → stop the foreground run → install the boot
-unit. Reboot and the phone test on mobile data are D7a5.
+tunnel login` → `tunnel create` → save hostname, tunnel ID and protocol → render and check the
+rules → DNS (`tunnel route dns`) → run in the foreground with a pidfile and check `/api/health` 200
+and `/mcp` 404 through the public name → probe the upload limit → stop the foreground run → install
+the boot unit. Reboot and the phone test on mobile data are D7a5.
 
 What ends up on the host, all outside the repo:
 
@@ -81,7 +81,7 @@ What ends up on the host, all outside the repo:
 |---|---|---|
 | `~/.cloudflared/cert.pem` | Account login certificate from `tunnel login` | yes |
 | `~/.cloudflared/<tunnel id>.json` | Tunnel credentials | yes |
-| `$GC_DEPLOY_ROOT/tunnel/tunnel.env` | `GC_PUBLIC_HOST`, `GC_TUNNEL_ID` | no, but not for the repo |
+| `$GC_DEPLOY_ROOT/tunnel/tunnel.env` | `GC_PUBLIC_HOST`, `GC_TUNNEL_ID`, `GC_TUNNEL_PROTOCOL` | no, but not for the repo |
 | `$GC_DEPLOY_ROOT/tunnel/config.yml` | Rendered config | no, but not for the repo |
 | `$GC_DEPLOY_ROOT/run/cloudflared.pid` | PID of the foreground run | no |
 
@@ -95,24 +95,31 @@ bash deploy/tunnel/probe_limits.sh --size-mb 90           # below the edge limit
 bash deploy/tunnel/probe_limits.sh --url http://127.0.0.1:8080/api/jobs   # backend only, no edge
 ```
 
-It posts a multipart form (field `video`, zeros) **without** the demo code: the backend checks the
-size before the code, and no demo code ever goes through this script. The last line is
+It posts a multipart form (field `video`, zeros) **without** the demo code, and no demo code ever
+goes through this script. Once D7a1 is merged the backend checks the size before the code, so a
+too-large upload still gets a size answer. The script keeps nothing itself, but a size the backend
+accepts can become a real job: while the backend still runs open (D7a1's `GC_API_OPEN=1`, no demo
+code needed), `--size-mb 90` may be stored and analyzed like any upload. The last line is
 `blocked_by=cloudflare|backend|none|unknown`. Headers cannot tell who answered (Cloudflare marks
 every proxied answer with `server: cloudflare` and `cf-ray`), so the body decides: the backend
 answers errors as JSON `{"error": {...}}`, the edge answers with its own HTML page.
 
 ## Prerequisites and what to do when they fail
 
-1. **No cloudflared on the Pi.** Wizard step 2 downloads the `.deb` from Cloudflare's GitHub
-   releases into a private temp directory, prints its SHA-256 (compare with the release notes) and
-   installs it (Boss; it changes the machine).
+1. **No cloudflared on the Pi.** Wizard step 2 takes the latest release from Cloudflare's GitHub,
+   downloads that release's `.deb` into a private temp directory, checks it against the SHA-256 in
+   the same release's notes (`sha256sum -c`) and installs it only when it matches (Boss; it changes
+   the machine). The temp directory is removed either way.
 2. **Outbound port 7844.** The tunnel needs TCP or UDP 7844 outbound (wizard step 3 checks TCP).
    If only UDP is blocked the foreground run logs QUIC errors: stop it, `export
-   GC_TUNNEL_PROTOCOL=http2`, run the wizard again (step 7 re-renders the config) and start it
-   again. If TCP is blocked too, this network cannot run a tunnel; use another uplink.
-3. **Tailscale `--set-path`** strips the path prefix: see `deploy/tailscale/README.md`.
+   GC_TUNNEL_PROTOCOL=http2`, run the wizard again (step 6 saves it in `tunnel.env`, so later runs
+   and the boot unit keep it; step 7 re-renders the config) and start it again. If TCP is blocked
+   too, this network cannot run a tunnel; use another uplink.
+3. **Tailscale `--set-path`** strips the path prefix: see `deploy/tailscale/README.md` (added with
+   the Tailscale step of D7a4).
 4. **The 100 MB request limit is inferred from Cloudflare's docs** (it depends on the zone's plan).
-   D7a5 measures it with `probe_limits.sh` (120 MB). The backend's own cap is 95 MB (D7a1).
+   D7a5 measures it with `probe_limits.sh` (120 MB). The backend's own cap will be 95 MB once
+   D7a1 is merged.
 
 ## Design notes
 
@@ -127,8 +134,8 @@ answers errors as JSON `{"error": {...}}`, the edge answers with its own HTML pa
 - Cloudflare drops a request that gets no response for about 100–125 s, and closes idle
   WebSockets. So analysis is always asynchronous (upload answers 202, then poll), and live
   WebSockets send heartbeats (D7b3). WebRTC media does not go through the tunnel (no UDP; D7b2).
-- The path rule is the first gate. The second is the backend guard (D7a1), which also answers 404
-  for `/mcp` when a request carries Cloudflare's `Cf-Connecting-Ip` header.
+- The path rule is the first gate. The second is the backend guard (D7a1, once merged), which
+  will also answer 404 for `/mcp` when a request carries Cloudflare's `Cf-Connecting-Ip` header.
 
 ## Known limits
 

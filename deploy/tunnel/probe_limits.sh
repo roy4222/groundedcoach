@@ -2,9 +2,10 @@
 # Upload a large file through the public entry and report who blocks it: Cloudflare's edge or the backend.
 #   bash deploy/tunnel/probe_limits.sh [--url <upload URL>] [--size-mb <N>]
 # Defaults: --url https://$GC_PUBLIC_HOST/api/jobs, --size-mb 120 (the edge limit depends on the zone's
-# plan, 100 MB on Free; the backend cap is GC_UPLOAD_MAX_BYTES, 95 MB). Sends a multipart POST (field
-# "video", N MB of zeros) WITHOUT the demo code: the size limit is checked before the code, and no
-# demo code ever goes through this script. Nothing is stored; the temp file is deleted on exit.
+# plan, 100 MB on Free; once D7a1 is merged the backend cap is GC_UPLOAD_MAX_BYTES, 95 MB, checked
+# before the demo code). Sends a multipart POST (field "video", N MB of zeros) WITHOUT the demo code;
+# no demo code ever goes through this script. It keeps nothing (the temp file is deleted on exit), but
+# a size the backend accepts while it runs open (GC_API_OPEN=1) may become a real job.
 # Prints one key=value line per fact; the last line is blocked_by=cloudflare|backend|none|unknown.
 # Exit: 0 got an HTTP answer (whatever it was); 2 usage error; 3 no HTTP answer at all.
 set -u
@@ -16,7 +17,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --url) [ $# -ge 2 ] || die "--url needs a value"; url=$2; shift 2 ;;
     --size-mb) [ $# -ge 2 ] || die "--size-mb needs a value"; size_mb=$2; shift 2 ;;
-    -h | --help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h | --help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) die "unknown option: $1 (see --help)" ;;
   esac
 done

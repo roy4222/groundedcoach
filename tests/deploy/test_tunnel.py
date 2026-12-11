@@ -7,11 +7,14 @@
 - wizard.sh --dry-run 什麼都不執行；互動模式沒按 y 就不跑任何會改機器的指令。
   不是 dry-run 時拒絕佔位主機名（README 的 gc.example.com 留在 shell 裡也不會被拿去跑 DNS）；
   第 7 步的 Tunnel ID 一定來自 tunnel.env，環境變數裡別的 GC_TUNNEL_ID 蓋不過去。
+- 第 2 步裝 cloudflared 前，自動跟同一個 release 的 release notes 比 SHA-256，不符就不裝。
+- 印出來的路徑不帶使用者名稱（$HOME 寫成 ~ 或 "$HOME/..."）；GC_TUNNEL_PROTOCOL 存進 tunnel.env。
 - probe_limits.sh 從回應內容分出是 Cloudflare 擋的還是後端擋的。
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -90,6 +93,14 @@ def test_render_only_api_path_reaches_backend(tmp_path: Path):
         "  - service: http_status:404",
     ]
     assert "credentials file not there yet" in r.stderr  # 提醒，但不擋 validate
+
+
+def test_render_note_writes_home_as_tilde(tmp_path: Path):
+    # 輸出可能被貼進 PR：路徑裡不能有使用者名稱
+    r = _render(tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert f"(~/.cloudflared/{TID}.json)" in r.stderr
+    assert str(tmp_path) not in r.stderr
 
 
 def test_render_port_protocol_credentials_and_case(tmp_path: Path):
@@ -304,7 +315,7 @@ def _stub_bin(
 
 
 def _wizard_env(tmp_path: Path, bin_dir: Path, **extra: str) -> dict[str, str]:
-    env = _env(tmp_path, GC_DEPLOY_ROOT=str(tmp_path / "root"), **extra)
+    env = _env(tmp_path, **{"GC_DEPLOY_ROOT": str(tmp_path / "root"), **extra})
     env["PATH"] = f"{bin_dir}:{env['PATH']}"
     (tmp_path / "home").mkdir(exist_ok=True)
     return env
@@ -338,6 +349,7 @@ def test_wizard_dry_run_prints_every_step_and_runs_nothing(tmp_path: Path):
         "systemctl enable --now cloudflared-gc.service",
         "region1.v2.argotunnel.com/7844",
         "GC_TUNNEL_PROTOCOL=http2",
+        "sha256sum -c",
     ):
         assert needle in out, needle
 
@@ -385,7 +397,15 @@ def test_wizard_failed_command_is_never_confirmed_by_its_check(tmp_path: Path):
 
 @pytest.mark.parametrize(
     "host",
-    ["gc.example.com", "example.org", "API.EXAMPLE.NET", "gc.example", "gc.test", "gc.invalid", "x.localhost"],
+    [
+        "gc.example.com",
+        "example.org",
+        "API.EXAMPLE.NET",
+        "gc.example",
+        "gc.test",
+        "gc.invalid",
+        "x.localhost",
+    ],
 )
 def test_wizard_refuses_placeholder_hosts_before_any_step(tmp_path: Path, host: str):
     # README 驗規則那段的 gc.example.com 若留在 shell 裡，wizard 不能默默沿用、拿去 Boss 的真網域跑 DNS
@@ -421,15 +441,21 @@ CLOUDFLARED_STUB = """case "$*" in
 esac"""
 
 
-def _wizard_to_step_8(tmp_path: Path, stdin: str = "y\ny\nq\n", **extra: str):
-    """第 1–5 步都已完成（替身回 0、cert.pem 和憑證檔都在），第 6、7 步答 y，第 8 步（DNS）答 q。"""
-    bin_dir, log = _stub_bin(
-        tmp_path, real=("python3", "mkdir", "mv"), bodies={"cloudflared": CLOUDFLARED_STUB % TID}
-    )
+def _wizard_to_step_8(tmp_path: Path, stdin: str = "y\ny\nq\n", again: bool = False, **extra: str):
+    """第 1–5 步都已完成（替身回 0、cert.pem 和憑證檔都在），第 6、7 步答 y，第 8 步（DNS）答 q。
+    again=True：沿用上一次的替身和 home，模擬在新的 shell 重跑。"""
     home = tmp_path / "home"
-    (home / ".cloudflared").mkdir(parents=True)
-    (home / ".cloudflared" / "cert.pem").write_text("stub\n")
-    (home / ".cloudflared" / f"{TID}.json").write_text("{}\n")
+    if again:
+        bin_dir, log = tmp_path / "bin", tmp_path / "calls.log"
+    else:
+        bin_dir, log = _stub_bin(
+            tmp_path,
+            real=("python3", "mkdir", "mv"),
+            bodies={"cloudflared": CLOUDFLARED_STUB % TID},
+        )
+        (home / ".cloudflared").mkdir(parents=True)
+        (home / ".cloudflared" / "cert.pem").write_text("stub\n")
+        (home / ".cloudflared" / f"{TID}.json").write_text("{}\n")
     env = _wizard_env(tmp_path, bin_dir, GC_PUBLIC_HOST=WIZ_HOST, **extra)
     r = _run(WIZARD, env=env, stdin=stdin)
     return r, log, home, tmp_path / "root" / "tunnel"
@@ -452,6 +478,86 @@ def test_wizard_step7_takes_the_tunnel_id_from_tunnel_env_not_the_environment(tm
     assert f"  - hostname: {WIZ_HOST}" in lines
     assert other not in cfg and "elsewhere" not in cfg
     assert not any("route dns" in c for c in log.read_text().splitlines())
+
+
+def test_wizard_keeps_the_protocol_in_tunnel_env_for_later_runs(tmp_path: Path):
+    # 7844/UDP 不通時設的 http2 要存進 tunnel.env：換一個 shell 重跑第 7 步，protocol 不能不見
+    r, _, _, tdir = _wizard_to_step_8(tmp_path, GC_TUNNEL_PROTOCOL="http2")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "GC_TUNNEL_PROTOCOL=http2" in (tdir / "tunnel.env").read_text().splitlines()
+    assert "protocol: http2" in _config_lines((tdir / "config.yml").read_text())
+
+    r, _, _, tdir = _wizard_to_step_8(tmp_path, again=True)  # 新的 shell：沒有 GC_TUNNEL_PROTOCOL
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert 'GC_TUNNEL_PROTOCOL="http2"' in r.stdout  # export 那行也帶著
+    assert "GC_TUNNEL_PROTOCOL=http2" in (tdir / "tunnel.env").read_text().splitlines()
+    assert "protocol: http2" in _config_lines((tdir / "config.yml").read_text())
+
+
+def test_wizard_export_line_writes_home_as_a_variable(tmp_path: Path):
+    # export 那行要能直接貼到第二個終端機，又不能帶出使用者名稱
+    bin_dir, log = _stub_bin(tmp_path)
+    home = tmp_path / "home"
+    env = _wizard_env(tmp_path, bin_dir, GC_DEPLOY_ROOT=str(home / "fitness_coach" / "gc-final"))
+    r = _run(WIZARD, "--dry-run", env=env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    line = next(ln for ln in r.stdout.splitlines() if ln.lstrip().startswith("export "))
+    assert 'GC_DEPLOY_ROOT="$HOME/fitness_coach/gc-final"' in line
+    assert str(home) not in r.stdout
+    assert not log.exists()
+
+
+CURL_RELEASE_STUB = """out=""; url=""
+while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift 2 ;; -*) shift ;; *) url=$1; shift ;; esac; done
+case "$url" in
+  https://api.github.com/repos/cloudflare/cloudflared/releases/latest) cp "%(fix)s/release.json" "$out" ;;
+  https://github.com/cloudflare/cloudflared/releases/download/2026.12.0/cloudflared-linux-arm64.deb)
+    cp "%(fix)s/cloudflared.deb" "$out" ;;
+  *github.com*) exit 22 ;;
+esac"""
+
+
+@pytest.mark.parametrize("notes", ["match", "mismatch", "missing"])
+def test_wizard_installs_cloudflared_only_when_the_release_checksum_matches(
+    tmp_path: Path, notes: str
+):
+    # 第 2 步：從同一個 release 拿 tag 和 release notes 上的 SHA-256，下載那個 tag 的 .deb，
+    # sha256sum -c 過了才 sudo dpkg -i；下載的暫存資料夾不管成敗都刪掉。
+    fix = tmp_path / "fix"
+    fix.mkdir()
+    deb = b"not really a deb\n"
+    (fix / "cloudflared.deb").write_bytes(deb)
+    arm64 = {"match": hashlib.sha256(deb).hexdigest(), "mismatch": "f" * 64}.get(notes)
+    lines = ["### SHA256 Checksums:", "```", f"cloudflared-linux-amd64.deb: {'0' * 64}"]
+    if arm64:
+        lines.append(f"cloudflared-linux-arm64.deb: {arm64}")
+    body = "\r\n".join([*lines, "```"])
+    (fix / "release.json").write_text(json.dumps({"tag_name": "2026.12.0", "body": body}))
+    bin_dir, log = _stub_bin(
+        tmp_path,
+        fail=("cloudflared",),
+        real=("python3",),
+        bodies={
+            "curl": CURL_RELEASE_STUB % {"fix": fix},
+            "dpkg": '[ "$1" = --print-architecture ] && echo arm64; exit 0',
+        },
+    )
+    tmp = tmp_path / "tmp"
+    tmp.mkdir()
+    env = _wizard_env(tmp_path, bin_dir, GC_PUBLIC_HOST=WIZ_HOST, TMPDIR=str(tmp))
+    r = _run(WIZARD, env=env, stdin="y\nq\n")
+    assert r.returncode == 1, r.stdout + r.stderr
+    calls = log.read_text().splitlines()
+    sudo = [c for c in calls if c.startswith("sudo")]
+    if notes == "match":
+        assert len(sudo) == 1 and sudo[0].startswith("sudo dpkg -i "), calls
+        assert sudo[0].endswith("/cloudflared-linux-arm64.deb"), sudo
+        assert "cloudflared-linux-arm64.deb: OK" in r.stdout
+    else:
+        assert sudo == [], calls
+        assert "the command failed" in r.stdout.split("== Step 2/12")[1]
+        assert ("FAILED" in r.stdout) if notes == "mismatch" else ("no SHA-256" in r.stderr)
+    assert list(tmp.iterdir()) == []  # 暫存資料夾刪掉了
 
 
 def test_wizard_rejects_unknown_option(tmp_path: Path):
