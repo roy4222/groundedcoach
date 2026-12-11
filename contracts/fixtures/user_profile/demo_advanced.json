@@ -1,0 +1,14 @@
+{
+  "user_id": "demo_advanced",
+  "nickname": "Mia",
+  "level": "advanced",
+  "weekly_frequency": 5,
+  "sex": null,
+  "height_cm": 168,
+  "weight_kg": 61,
+  "injuries": [],
+  "lang": "en",
+  "updated_at": "2026-12-03T07:05:00+08:00",
+  "is_demo": true,
+  "is_default": false
+}
