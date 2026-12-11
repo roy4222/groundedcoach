@@ -52,7 +52,7 @@ Before that, this branch only has `movenet` and `fake`.
 The script runs pose inference once per (clip, backend) and records the poses.
 It counts them twice through `pipeline.analyze_video`:
 
-- Before: a temporary copy of the exercises folder with squat set back to "best".
+- Before: a copy of the repo rules with squat set back to "best", passed as `analyze_video(rules=...)`.
 - After: the repo's rules.
 
 Both counts use the same keypoints.
@@ -78,7 +78,8 @@ Not measured yet. This machine (fenris-isaac) has no clips and no model files. T
 
 Raw file: `raw/counts.csv`, written by the script.
 
-Rerun needed after ROY-684 merges. `conf_min` then comes from the pose backend, not from the rules file.
+ROY-684 is merged into this branch (merge commit c57d3cc), so `conf_min` already comes from the pose backend, not from the rules file.
+The one Mac mini run after ROY-670 merges also counts as the rerun the ticket asks for.
 
 ## Conclusion
 
