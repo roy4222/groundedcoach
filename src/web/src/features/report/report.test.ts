@@ -123,8 +123,8 @@ describe('外掛點：只加檔就多一塊', () => {
     expect(more.map((p) => p.id)).toEqual(['zz', ...panels.map((p) => p.id)])
     expect(() => collectPanels({ './a.tsx': dummy, './b.tsx': dummy })).toThrow(/重複/)
   })
-  it('圖層：skeleton、markers 預設開', () => {
-    expect(layers.map((l) => [l.id, l.defaultOn])).toEqual([['skeleton', true], ['markers', true]])
+  it('圖層：skeleton、markers 預設開；ghost（標準姿勢，ROY-645）預設關、畫在最底下', () => {
+    expect(layers.map((l) => [l.id, l.defaultOn])).toEqual([['ghost', false], ['skeleton', true], ['markers', true]])
     const bad = { id: 'x' } as unknown as LayerDef
     expect(() => collectLayers({ './x.ts': bad })).toThrow(/預設匯出/)
   })

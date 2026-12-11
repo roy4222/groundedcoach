@@ -56,6 +56,8 @@ export function VideoStage({
   }, [])
 
   const vp = useMemo(() => (box.w && box.h ? containRect(box.w, box.h, media.w, media.h) : null), [box, media])
+  const frame = useMemo(() => (series ? frameAt(series, p.t) : null), [series, p.t])
+  const env = useMemo(() => ({ data, t: p.t, lang }), [data, p.t, lang])
 
   // 每次時間、開關、大小變了就重畫一次（時間來自影片的那一幀）
   useLayoutEffect(() => {
@@ -73,19 +75,18 @@ export function VideoStage({
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.clearRect(0, 0, w, h)
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
-    const frame = series ? frameAt(series, p.t) : null
     const drawn: Record<string, unknown> = {}
     if (frame)
       for (const layer of layers) {
         if (!enabled.has(layer.id)) continue
         ctx.save()
-        drawn[layer.id] = layer.draw(ctx, frame, vp) ?? {}
+        drawn[layer.id] = layer.draw(ctx, frame, vp, env) ?? {}
         ctx.restore()
       }
     canvas.dataset.vp = [vp.x, vp.y, vp.w, vp.h].join(',')
     canvas.dataset.dpr = String(dpr)
     canvas.dataset.drawn = JSON.stringify(drawn)
-  }, [p.t, enabled, vp, box, series])
+  }, [frame, env, enabled, vp, box])
 
   const seriesError = data.warnings.find((w): w is Extract<DataWarning, { kind: 'series' }> => w.kind === 'series')
   const reps = session.reps
@@ -124,15 +125,23 @@ export function VideoStage({
           />
         )}
         <canvas ref={canvasRef} data-testid="overlay" className="pointer-events-none absolute inset-0 size-full" />
-        {video.kind === 'none' && (
-          <p
-            role="status"
-            data-testid="no-video"
-            className="absolute inset-x-0 top-0 bg-black/60 px-(--gc-space-3) py-(--gc-space-1) text-(length:--gc-text-xs) text-white"
-          >
-            {video.failed ? t.videoFailed : t.noVideo}
-          </p>
-        )}
+        {/* 影片上方的說明：沒有影片的提示＋打開的圖層各自的說明（出處、這一幀為什麼沒畫） */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 flex flex-col text-(length:--gc-text-xs) text-white">
+          {video.kind === 'none' && (
+            <p role="status" data-testid="no-video" className="bg-black/60 px-(--gc-space-3) py-(--gc-space-1)">
+              {video.failed ? t.videoFailed : t.noVideo}
+            </p>
+          )}
+          {layers.map(
+            ({ id, Caption }) =>
+              Caption &&
+              enabled.has(id) && (
+                <div key={id} data-layer-caption={id} className="pointer-events-auto bg-black/60 px-(--gc-space-3) py-(--gc-space-1)">
+                  <Caption env={env} frame={frame} viewport={vp} />
+                </div>
+              ),
+          )}
+        </div>
         {video.kind === 'none' && currentKeyframes.length > 0 && (
           <ul
             data-testid="keyframes"
@@ -197,8 +206,9 @@ export function VideoStage({
         </span>
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-(--gc-space-3) gap-y-(--gc-space-1) text-(length:--gc-text-xs)">
-        <div role="group" aria-label={t.speed} className="flex items-center gap-(--gc-space-1)">
+      {/* 速度＋圖層開關排一行，圖層多了就橫向捲（不換行，手機上影片區才不會變高） */}
+      <div className="flex items-center gap-x-(--gc-space-3) overflow-x-auto whitespace-nowrap text-(length:--gc-text-xs)">
+        <div role="group" aria-label={t.speed} className="flex shrink-0 items-center gap-(--gc-space-1)">
           {RATES.map((r) => (
             <button
               key={r}
@@ -211,7 +221,7 @@ export function VideoStage({
             </button>
           ))}
         </div>
-        <fieldset className="flex items-center gap-(--gc-space-3)">
+        <fieldset className="flex shrink-0 items-center gap-(--gc-space-3)">
           <legend className="sr-only">{t.layers}</legend>
           {layers.map((l) => (
             <label key={l.id} className="inline-flex h-7 items-center gap-(--gc-space-1)">
