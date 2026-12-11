@@ -48,6 +48,7 @@ ERROR_CODES = (
     "evidence_field_missing",  # 證據要的欄位不在數據列（頂層純量欄）
     "evidence_below_threshold",  # 數據列的值沒有越過門檻
     "policy_default",  # policy 缺 level，用新手預設
+    "judge_unmapped",  # 決策模型的題目對不到規則（沒帶 maps_to_rule、題號也不是規則代號）
     "text_rejected",  # 語言模型寫的句子沒過檢查，退回內建訊息（步驟 2）
     "text_missing",  # 語言模型漏寫某句，用內建訊息（步驟 2）
     "llm_failed",  # 語言模型呼叫失敗或逾時，全部用內建訊息（步驟 2）

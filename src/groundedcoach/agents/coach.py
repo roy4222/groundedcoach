@@ -49,8 +49,20 @@ SESSION_TOOL = "session_get_session"
 POLICY_TOOL = "profile_get_policy"
 RULES_URI = "gc://standards/rules/{exercise}"
 REPORT_PROMPT = "coach_report"
-DATA_JUDGE = "judge_results"  # 40 站（決策模型）放的
-DATA_REST = "rest_advice"  # 45 站（休息建議）放的
+# ctx.data 的兩個鍵：前面的站放、Coach 只讀。格式（審查第 1 輪必修 2）：
+#
+# DATA_JUDGE（40 站，決策模型）：list，每筆＝合約 judge_result（contracts/src/judge.ts；
+#   judge/models.py 的 JudgeResult.to_dict() 也可以）再加：
+#   - maps_to_rule：從 exercises/<動作>/questions.json 那一題照抄（null＝只有模型的題，例 whole_body_in_frame）。
+#     一定要帶：真的題號是題庫原名（torso_swing 對到 trunk_swing），沒帶就對不到規則。
+#     沒帶時只認「題號＝規則代號」或「q_<規則代號>」；其他對不到的題記 errors 的 judge_unmapped。
+#   - provider、model、question_text：選填，沒帶時報告的 basis.model 寫 unknown（question_text 寫題號）。
+#   鍵沒有（或是空的）：候選只有規則那一欄，報告照樣產生。
+# DATA_REST（45 站，休息建議）：dict，照 C1c 的 RestAdvice：seconds、basis、reason{en,zh}
+#   （範例 tests/fixtures/coach/rest_advice.json）。
+#   鍵沒有、或 seconds 不是 ≥0 的數字：報告的 rest_sec 是 null，rest_basis 寫原因。
+DATA_JUDGE = "judge_results"
+DATA_REST = "rest_advice"
 LLM_ROLE = "coach"
 MAX_TEXT = 400  # 一句話的字數上限（合約 Str 是 2000；超過 400 一定不是一句）
 DEFAULT_BUDGET_SEC = 90.0  # 語言模型這一步最多等多久（含備援）；GC_COACH_LLM_BUDGET_SEC

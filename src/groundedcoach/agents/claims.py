@@ -17,10 +17,9 @@
 
 `rules` 可以是規則檔（exercises/<動作>/rules.json，`form_checks[].id`）、standards resource 的內容
 （`gc://standards/rules/{exercise}`，`rules[].rule_id`）或 counting.rules.ExerciseRules。
-`judge_results` 是合約 judge_result 的清單；每筆可另帶 `rule_id`（或 `maps_to_rule`）、`question_text`、
-`provider`、`model`。沒帶 rule_id 時，題號是 `q_<rule_id>` 而且規則存在才對得上。
+`judge_results`、`rest_advice` 的格式（40、45 站要照這個放進 ctx.data）寫在 agents/coach.py 的
+DATA_JUDGE、DATA_REST 旁邊。對不到規則的題目記 errors（judge_unmapped），不默默丟掉。
 `policy` 照 C1c（profile_get_policy）：level、max_to_fix、tone、report_min_severity、escalate_joints、cautions。
-`rest_advice` 照 C1c：seconds、basis、reason{en,zh}。
 
 指令：`uv run python -m groundedcoach.agents.claims --session <檔> --rules <檔> --policy <檔> …`
 印出候選清單與「有根據的候選數／總數」。
@@ -628,12 +627,38 @@ def _numbers_in(text: str) -> list[float]:
 
 
 def _judge_rule(jr: Mapping[str, Any], rs: RuleSet) -> str | None:
+    """這一題對到哪條規則：rule_id 或 maps_to_rule（40 站從 questions.json 帶）優先；
+    沒帶就認「題號＝規則代號」或「q_<規則代號>」。maps_to_rule 是 null＝只有模型的題（對不到也正常）。"""
     rid = jr.get("rule_id") or jr.get("maps_to_rule")
     if rid:
         return rid if rid in rs.rules else None
+    if "maps_to_rule" in jr:
+        return None
     qid = str(jr.get("question_id") or "")
+    if qid in rs.rules:
+        return qid
     guess = qid.removeprefix("q_")
     return guess if qid.startswith("q_") and guess in rs.rules else None
+
+
+def _check_judge_mapping(ctx: _Ctx, judge: Sequence[Mapping[str, Any]]) -> None:
+    """對不到規則的題目記 errors（同一題只記一次、照題號排，同一份輸入順序固定），不默默丟掉模型那一欄。"""
+    seen: set[str] = set()
+    for jr in sorted(judge, key=lambda j: str(j["question_id"])):
+        qid = str(jr["question_id"])
+        if qid in seen or _judge_rule(jr, ctx.rs) is not None:
+            continue
+        rid = jr.get("rule_id") or jr.get("maps_to_rule")
+        if rid:
+            why = f"maps to {rid!r}, which is not a rule in the rules file"
+        elif "maps_to_rule" in jr:
+            continue  # maps_to_rule 是 null：只有模型的題，不是錯
+        else:
+            why = "has no maps_to_rule and its id is not a rule id (add maps_to_rule from questions.json)"
+        seen.add(qid)
+        ctx.error(
+            "judge_unmapped", f"judge question {qid!r} {why}; model answer not attached", None
+        )
 
 
 def _model_basis(jr: Mapping[str, Any]) -> dict[str, Any]:
@@ -822,6 +847,7 @@ def build_candidates(
 
     by_rule = _findings(ctx, counted)
     judge = [j for j in judge_results or [] if isinstance(j, Mapping) and j.get("question_id")]
+    _check_judge_mapping(ctx, judge)
 
     # ---- 要改的候選 ----
     cands: list[tuple[tuple, CoachSentence]] = []

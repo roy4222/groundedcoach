@@ -21,6 +21,7 @@ from groundedcoach.agents.claims import (
     main,
 )
 from groundedcoach.counting.rep_table import OPS
+from groundedcoach.judge.models import JudgeResult
 from groundedcoach.schema.coach import CANNOT_JUDGE_CODES, SENTENCE_FIELDS, SEVERITIES
 from groundedcoach.verifier.checks.c4_rule_exists import REJECT_REASONS
 from groundedcoach.verifier.checks.c6_praise import PRAISE_WORDS
@@ -182,6 +183,78 @@ def test_model_answer_is_attached_next_to_the_rule_not_judged(rules, judge):
     assert trunk.certainty == "suggestion"  # trunk_swing 的 value_status 是 proposed
     assert trunk.joint == "shoulder"  # 從 required_joints 帶出，不是 None
     assert trunk.check_ids == ["r4:trunk_swing", "r5:trunk_swing", "r6:trunk_swing"]
+
+
+# ---- judge_results 的格式（審查第 1 輪必修 2）-----------------------------------------------
+
+TORSO = {"none": 0.05, "slight": 0.1, "large": 0.8, "cannot_tell": 0.05}
+YES = {"true": 0.9, "false": 0.1}
+
+
+def real_judge(rep: int, qid: str, choice: str, probs: dict, **extra) -> dict:
+    """judge/models.py 的 JudgeResult.to_dict()：題號是題庫原名，沒有 maps_to_rule、provider。"""
+    jr = JudgeResult(
+        rep=rep, question_id=qid, kind="form", choice=choice, probabilities=probs,
+        confidence=max(probs.values()), verdict=choice, judgeable=True, reason=None,
+        used_frames=[f"rep{rep}_mid"], latency_ms=1500.0, model="google/gemini-x",
+    ).to_dict()  # fmt: skip
+    return jr | extra
+
+
+def unmapped(d: CoachDraft) -> list[dict]:
+    return [e for e in d.errors if e["code"] == "judge_unmapped"]
+
+
+def test_judge_result_that_maps_to_no_rule_is_an_error_not_silence(rules):
+    # 40 站直接放 to_dict()：torso_swing 對不到規則（題庫的 maps_to_rule 沒帶過來）
+    judge = [real_judge(r, "torso_swing", "large", TORSO) for r in (4, 5)]
+    d = build(contract_session(), rules, judge, policy("advanced"), rest())
+    trunk = next(c for c in d.to_fix if c.rule_id == "trunk_swing")
+    assert trunk.basis["kind"] == "rule" and trunk.basis["model"] is None
+    (err,) = unmapped(d)  # 同一題好幾下只記一次
+    assert "torso_swing" in err["message"] and err["rule_id"] is None
+
+
+def test_judge_result_with_maps_to_rule_attaches_to_that_rule(rules):
+    jr = real_judge(5, "torso_swing", "large", TORSO, maps_to_rule="trunk_swing")
+    d = build(contract_session(), rules, [jr], policy("advanced"), rest())
+    trunk = next(c for c in d.to_fix if c.rule_id == "trunk_swing")
+    assert trunk.basis["kind"] == "both"
+    m = trunk.basis["model"]
+    # provider、question_text 選填：沒帶時寫 unknown／題號；model 用 to_dict() 的 model
+    assert (m["question_id"], m["choice"], m["provider"], m["model"], m["question_text"]) == (
+        "torso_swing", "large", "unknown", "google/gemini-x", "torso_swing",
+    )  # fmt: skip
+    assert unmapped(d) == []
+    assert_report_ok(d.to_report(), d)
+
+
+def test_question_id_equal_to_a_rule_id_maps_to_that_rule(rules):
+    jr = real_judge(5, "upper_arm_swing", "true", YES)
+    d = build(contract_session(), rules, [jr], policy("advanced"), rest())
+    upper = next(c for c in d.to_fix if c.rule_id == "upper_arm_swing")
+    assert (
+        upper.basis["kind"] == "both" and upper.basis["model"]["question_id"] == "upper_arm_swing"
+    )
+    assert unmapped(d) == []
+
+
+def test_model_only_question_with_null_maps_to_rule_is_not_an_error(rules):
+    seen = real_judge(2, "whole_body_in_frame", "true", YES, maps_to_rule=None)
+    blind = real_judge(3, "top_range", "false", {"true": 0.5, "false": 0.5}, maps_to_rule=None)
+    blind.update(judgeable=False, choice=None, verdict=None, probabilities={}, confidence=None)
+    d = build(contract_session(), rules, [seen, blind], policy("advanced"), rest())
+    assert unmapped(d) == []
+    codes = {c["topic"]: c["reason_code"] for c in d.cannot_judge}
+    assert codes["top_range"] == "model_cannot_see" and "whole_body_in_frame" not in codes
+
+
+def test_maps_to_rule_naming_a_rule_not_in_the_file_is_an_error(rules):
+    jr = real_judge(5, "elbow_drift", "true", YES, maps_to_rule="elbow_drift")
+    d = build(contract_session(), rules, [jr], policy("advanced"), rest())
+    (err,) = unmapped(d)
+    assert "elbow_drift" in err["message"]
+    assert all(c.basis["model"] is None for c in all_candidates(d))
 
 
 # ---- 2. 名額 -----------------------------------------------------------------------------
