@@ -1,0 +1,63 @@
+{
+  "exercise": "goblet_squat",
+  "questions_version": "0.1.0",
+  "questions": [
+    {
+      "id": "lower_body_visible",
+      "type": "noul",
+      "instructions": "Look at every frame. Are the shoulder, hip, knee and ankle on the side facing the camera all visible, not cut off by the frame edge and not hidden behind the dumbbell, the arms or furniture?",
+      "criteria": {
+        "true": "shoulder, hip, knee and ankle are visible in every frame",
+        "false": "at least one of them is cut off or hidden in some frame"
+      },
+      "maps_to_rule": null,
+      "source": "https://www.acefitness.org/resources/everyone/exercise-library/362/goblet-squat/",
+      "source_read_at": "2026-12-11",
+      "applicable_views": ["front", "side", "34"]
+    },
+    {
+      "id": "depth_shallow",
+      "type": "choice",
+      "instructions": "Look at the bottom frame (the lowest point of the squat). Where is the hip compared with the knee? Thighs about parallel to the floor count as level_with_knee.",
+      "criteria": {
+        "below_knee": "the hip is lower than the knee",
+        "level_with_knee": "the thighs are about parallel to the floor",
+        "above_knee": "the hip is clearly higher than the knee; the squat stops short of parallel",
+        "cannot_tell": null
+      },
+      "maps_to_rule": "depth_shallow",
+      "source": "https://www.nasm.org/resource-center/exercise-library/goblet-squat",
+      "source_read_at": "2026-12-11",
+      "applicable_views": ["side", "34"]
+    },
+    {
+      "id": "trunk_lean",
+      "type": "choice",
+      "instructions": "Look at the bottom frame. How far does the torso (the line from shoulder to hip) lean forward from vertical?",
+      "criteria": {
+        "upright": "the torso is close to vertical and the chest is up",
+        "moderate": "the torso leans forward but the chest still faces forward",
+        "excessive": "the torso leans far forward and the chest points toward the floor",
+        "cannot_tell": null
+      },
+      "maps_to_rule": "trunk_lean",
+      "source": "https://www.nasm.org/resource-center/exercise-library/goblet-squat",
+      "source_read_at": "2026-12-11",
+      "applicable_views": ["side", "34"]
+    },
+    {
+      "id": "hip_rise_first",
+      "type": "choice",
+      "instructions": "Compare the bottom frame with the mid frame (on the way up). Do the hips and the chest rise together?",
+      "criteria": {
+        "together": "hips and chest rise by about the same amount and the torso angle stays about the same",
+        "hips_first": "the hips rise clearly more than the chest and the torso tips further forward",
+        "cannot_tell": null
+      },
+      "maps_to_rule": "hip_rise_first",
+      "source": "https://www.nasm.org/resource-center/exercise-library/goblet-squat",
+      "source_read_at": "2026-12-11",
+      "applicable_views": ["side", "34"]
+    }
+  ]
+}

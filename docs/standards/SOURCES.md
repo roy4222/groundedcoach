@@ -29,6 +29,15 @@ Downloaded 2026-10-29 with yt-dlp 2026.10.26, <=720p; AV1 sources re-encoded to 
 | tabata/tabata_front_20min_fullbody_natifit_single_person_yt--AwQY9ACscw.mp4 | tabata | front | 1230.2 s | 1280x720 | https://www.youtube.com/watch?v=-AwQY9ACscw | NATIFIT (https://www.youtube.com/channel/UCU_LkOI6EqTEvznfAE6McKA) | CC BY (YouTube Creative Commons Attribution) | 20 MIN TABATA HIIT Workout | Full Body | No Repeat | No Equipment; single person, 20 min no-repeat Tabata, timer overlay |
 | tabata/tabata_front_6min_fullbody_hiitthebeat_group_yt-p9g7FmFSDxs.mp4 | tabata | front | 389.3 s | 1280x720 | https://www.youtube.com/watch?v=p9g7FmFSDxs | HIIT the Beat (https://www.youtube.com/channel/UCIWVvtXc_Q1GKC5u0aFHSBw) | CC BY (YouTube Creative Commons Attribution) | 6 Minute TABATA Home Workout #3 – Full Body, No Equipment | Can You Survive All Rounds?; 5 people on screen, 3 difficulty levels, music + overlays |
 
+## Goblet squat (goblet_squat/, ROY-612)
+
+License verified 2026-12-11 on fenris-isaac with `uvx yt-dlp -j <url>` (yt-dlp 2026.12.06): `license` field = "Creative Commons Attribution license (reuse allowed)". Download H.264 (`-f "bv*[vcodec^=avc1][height<=720]"`): OpenCV cannot decode the AV1 streams. Rules, visual rep counts and the Mac mini steps: `docs/standards/goblet_squat.md`.
+
+| File | Exercise | View | Duration | Source URL | Author (channel) | License | Notes |
+|---|---|---|---|---|---|---|---|
+| goblet_squat/goblet_squat_34side_emily_yt-bgrt61Qcw3A.mp4 | goblet_squat | 3/4 side | 48.9 s | https://www.youtube.com/watch?v=bgrt61Qcw3A | Get Strong with Emily (https://www.youtube.com/channel/UCH9eCeOdGCEzdcLT4_PgRMA) | CC BY (YouTube Creative Commons Attribution) | How to Do a Dumbbell Goblet Squat; good form, 4 reps (0-20 s is setup) |
+| goblet_squat/goblet_squat_side_hinge_colossus_yt-gm4ln6PO4rc_102-111.mp4 | goblet_squat | side | 8.5 s (clip 102.5-111.0 s of 270.7 s) | https://www.youtube.com/watch?v=gm4ln6PO4rc | Colossus Fitness (https://www.youtube.com/channel/UCqV2z4XYLcOLT27AmGT0M6w) | CC BY (YouTube Creative Commons Attribution) | How to PROPERLY Goblet Squat (FIX THIS NOW!); bad form demo "hinging back instead of a proper squat", 3 reps |
+
 ## InfiniteRep sample (infiniterep/)
 
 Source: https://huggingface.co/datasets/FatimahEmadEldin/infiniterep-physiotherapy (archival mirror of Infinity AI's synthetic InfiniteRep dataset).
