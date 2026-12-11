@@ -79,7 +79,7 @@ for i in range(50):
 
 def test_two_processes_append_concurrently(tmp_path):
     p = tmp_path / "v.csv"
-    append_row(p, _row())  # header 判斷在鎖外：父程序先建檔
+    append_row(p, _row())
     procs = [subprocess.Popen([sys.executable, "-c", _CHILD, str(p), tag]) for tag in "ab"]
     assert [pr.wait(timeout=60) for pr in procs] == [0, 0]
     assert len(p.read_text(encoding="utf-8").splitlines()) == 102
@@ -91,3 +91,36 @@ def test_two_processes_append_concurrently(tmp_path):
     assert all(
         r["llm_output_verbatim"] == f"{r['log_id'][0]}, rep {r['log_id'][2:]}" for r in rows[1:]
     )
+
+
+_NEW_FILE_CHILD = """
+import sys, time
+from pathlib import Path
+from groundedcoach.schema import VLOG_FIELDS
+from groundedcoach.verifier.vlog import append_row
+folder, tag, start, n = Path(sys.argv[1]), sys.argv[2], float(sys.argv[3]), int(sys.argv[4])
+for i in range(n):
+    time.sleep(max(0.0, start + i * 0.02 - time.time()))  # 兩個程序同一刻寫同一個新檔
+    append_row(folder / f"new-{i}.csv", {k: f"{tag}-{i}" for k in VLOG_FIELDS})
+"""
+
+
+def test_two_processes_create_new_file_header_once(tmp_path):
+    """D6b3：多個工作同時寫新的紀錄檔，表頭只有一列（header 判斷在鎖內）。"""
+    import time
+
+    n = 150
+    start = f"{time.time() + 1.5:.3f}"
+    procs = [
+        subprocess.Popen([sys.executable, "-c", _NEW_FILE_CHILD, str(tmp_path), tag, start, str(n)])
+        for tag in "ab"
+    ]
+    assert [pr.wait(timeout=60) for pr in procs] == [0, 0]
+    header = ",".join(VLOG_FIELDS)
+    dup = []
+    for i in range(n):
+        lines = (tmp_path / f"new-{i}.csv").read_text(encoding="utf-8").splitlines()
+        assert len(lines) - lines.count(header) == 2, i
+        if lines.count(header) != 1 or lines[0] != header:
+            dup.append(i)
+    assert dup == [], f"表頭重複或不在第一列的檔：{dup}"
