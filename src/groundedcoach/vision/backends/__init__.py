@@ -27,7 +27,7 @@ class PoseBackend(Protocol):
 
     name: str  # 寫進 session.model.pose，例如 movenet_thunder
     view_thresholds: ViewThresholds  # 這個後端的正面與側面比值門檻
-    conf_min: float  # 這個後端自己的關節可信門檻
+    conf_min: float  # 這個後端自己的關節可信門檻；建構時用 vision.calibration.backend_conf_min 取（ROY-714）
 
     def process(self, rgb_frame: np.ndarray, frame_idx: int, t_sec: float) -> FramePose:
         """一幀 RGB（H, W, 3）uint8 → FramePose；人物鎖定與平滑都在後端裡。"""
@@ -43,6 +43,30 @@ class PoseBackend(Protocol):
 def available_backends() -> list[str]:
     """這個資料夾裡的後端名稱（排序）。"""
     return sorted(m.name for m in pkgutil.iter_modules(__path__) if not m.name.startswith("_"))
+
+
+def pose_names() -> frozenset[str]:
+    """後端寫進 session.model.pose 的所有可能名字（例 mediapipe_full）。
+
+    校正檔的後端鍵要對得到這些名字（ROY-714），打錯字才不會靜靜用回舊門檻。
+    加後端或模型大小時要一起加（tests/vision/test_backend_calibration.py 會擋）。
+    只 import 沒有選用套件的模組（mediapipe.py 的 mediapipe 套件是建構時才載入）。
+    """
+    from groundedcoach.vision.backends.fake import FakeBackend
+    from groundedcoach.vision.backends.mediapipe import MODEL_SIZES
+    from groundedcoach.vision.settings import MOVENET_VARIANTS
+
+    return frozenset(
+        [FakeBackend.name]
+        + [f"mediapipe_{size}" for size in MODEL_SIZES]
+        + [f"movenet_{variant}" for variant in MOVENET_VARIANTS]
+    )
+
+
+def unknown_backend_key(key: str) -> bool:
+    """校正檔的鍵對不到任何後端：不是 pose 名，也不是「鍵_」開頭的 pose 名的前綴（例 mediapipe）。"""
+    names = pose_names()
+    return key not in names and not any(n.startswith(f"{key}_") for n in names)
 
 
 def make_backend(

@@ -502,13 +502,20 @@ def test_rule_check_naming_a_rule_not_in_the_file_is_blocked(rules):
     assert any(e["code"] == "unknown_rule" and "hip_hinge" in e["message"] for e in d.errors)
 
 
-def test_evidence_field_not_in_the_row_is_blocked(rules):
-    # 只有 flags（沒有 rule_checks）：upper_arm_range_deg、eccentric_sec 不在數據列 → 不產生候選
+def test_evidence_field_not_in_the_row_cites_flags(rules):
+    # 只有 flags（沒有 rule_checks，662 的 session 就是這樣）：upper_arm_range_deg、eccentric_sec
+    # 不在數據列 → 和 rule_checks 路徑一樣引用 flags，數字照實寫 null。
+    # PM 12/11 17:36（ROY-690）改的：之前這裡擋下不講，分析畫面的清單是 Fix、To fix 卻沒講。
+    # 有模型題的規則（upper_arm_swing）講不講仍由 Verifier 的 C8 決定。
     d = build(flags_only_session(), rules, [], policy("advanced"))
-    assert {c.rule_id for c in all_candidates(d)} <= {"trunk_swing", None}
+    by_rule = {c.rule_id: c for c in d.to_fix}
+    for rid in ("eccentric_fast", "upper_arm_swing"):
+        assert by_rule[rid].evidence == [{"rep": 5, "field": "flags", "value": rid}]
+        rb = by_rule[rid].basis["rule"]
+        assert (rb["value"], rb["triggered_by"]) == (None, "primary")
     codes = {(e["rule_id"], e["code"]) for e in d.errors}
-    assert ("upper_arm_swing", "evidence_field_missing") in codes
-    assert ("eccentric_fast", "evidence_field_missing") in codes
+    assert not {c for c in codes if c[1] == "evidence_field_missing"}
+    assert_report_ok(d.to_report(), d)
     # 第 6 下的 trunk_swing_deg 9.4 沒過 10、又沒有 shoulder_shift_norm → 只用第 4、5 下
     assert ("trunk_swing", "evidence_below_threshold") in codes
     trunk = next(c for c in d.to_fix if c.rule_id == "trunk_swing")
@@ -669,6 +676,29 @@ def test_basis_uses_the_condition_that_fired(rules):
     # 主條件觸發的：value 一定過門檻，triggered_by 是 primary
     upper = next(c for c in d.to_fix if c.rule_id == "upper_arm_swing")
     assert (upper.basis["rule"]["value"], upper.basis["rule"]["triggered_by"]) == (38.5, "primary")
+
+
+def test_or_trigger_without_top_level_primary_value_gives_null(rules):
+    """或條件觸發、數據列頂層也沒有主條件值：basis.rule.value 是 null，不拿 rule_checks 的值頂替。
+
+    D2d（PM 12/11）：flagged 那筆記的是觸發的條件（shoulder_shift_norm 0.12），不是主條件的值。
+    """
+    s = contract_session()
+    for row in s["reps"]:
+        if row["rep"] in (4, 5):  # 同上一條：trunk_swing 只剩第 6 下由「或」條件觸發
+            for rc in row["rule_checks"]:
+                if rc["rule_id"] == "trunk_swing":
+                    rc.update(status="ok", triggered_by=None, value=8.0)
+            row["trunk_swing_deg"] = 8.0
+            row["flags"] = [f for f in row["flags"] if f != "trunk_swing"]
+        if row["rep"] == 6:
+            row["trunk_swing_deg"] = None  # 主條件的值量不到
+    d = build(s, rules, [], policy("advanced"), rest())
+    trunk = next(c for c in d.to_fix if c.rule_id == "trunk_swing")
+    rb = trunk.basis["rule"]
+    assert (rb["feature"], rb["value"], rb["triggered_by"]) == (
+        "trunk_swing_deg", None, "or:shoulder_shift_norm",
+    )  # fmt: skip
 
 
 def test_did_well_basis_value_is_the_rep_closest_to_the_limit(rules):

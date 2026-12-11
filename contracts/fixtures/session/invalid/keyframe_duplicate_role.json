@@ -164,7 +164,7 @@
       "metrics": {"tempo_concentric_sec": 1.31, "tempo_eccentric_sec": 0.95, "rom_deg": 99.5, "peak_velocity_deg_s": 169.0, "lr_diff_deg": null, "rom_pct_of_first": 84.3, "peak_velocity_pct_of_first": 79.7},
       "rule_checks": [
         {"rule_id": "upper_arm_swing", "status": "ok", "reason": null, "feature": "upper_arm_range_deg", "op": ">", "threshold": 35, "value": 29.0, "triggered_by": null},
-        {"rule_id": "trunk_swing", "status": "flagged", "reason": null, "feature": "trunk_swing_deg", "op": ">", "threshold": 10, "value": 9.4, "triggered_by": "or:shoulder_shift_norm"},
+        {"rule_id": "trunk_swing", "status": "flagged", "reason": null, "feature": "shoulder_shift_norm", "op": ">", "threshold": 0.1, "value": 0.12, "triggered_by": "or:shoulder_shift_norm"},
         {"rule_id": "elbow_flare", "status": "unobservable", "reason": "view_not_supported", "feature": "elbow_hip_dx_norm_max", "op": ">", "threshold": 0.35, "value": null, "triggered_by": null},
         {"rule_id": "eccentric_fast", "status": "ok", "reason": null, "feature": "eccentric_sec", "op": "<", "threshold": 0.8, "value": 0.95, "triggered_by": null}
       ]

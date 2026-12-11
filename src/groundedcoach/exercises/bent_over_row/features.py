@@ -24,6 +24,8 @@ from groundedcoach.schema import KP
 JOINTS = ("shoulder", "elbow", "wrist", "hip", "ear")
 COUNTER_JOINTS = ("shoulder", "elbow", "wrist")
 CONCENTRIC = "decreasing"  # 拉起時肘角變小
+# 計次界線（D2d）：整組都彎著腰，肩膀位置跟著軀幹晃；Mendeley 真影片（MoveNet）實測誤殺 4 下，不把關
+SET_BOUNDARY = None
 
 # 軀幹比這更直（對垂直不到 20 度）時，分不出背在哪一側：elbow_lift 給 None
 MIN_TILT_FOR_LIFT_DEG = 20.0

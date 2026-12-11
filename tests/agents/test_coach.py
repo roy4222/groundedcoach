@@ -561,6 +561,15 @@ def test_default_servers_dir_with_real_standards_and_stubs(stations_dir, tmp_pat
     站只放 50_coach：預設站資料夾還有別票的站（例 90_retention 會清檔），這裡不跑。
     """
     monkeypatch.setenv("GC_MCP_STUBS", "on")
+    # session_get_session 是真的（ROY-675）：讀 runs/sessions/<id>.json，正式流程由分析那一站寫；
+    # 這裡先放合約的範例 session（和假站回的同一份）
+    from groundedcoach.contracts import contracts_dir
+
+    sessions = tmp_path / "runs" / "sessions"
+    sessions.mkdir(parents=True, exist_ok=True)
+    shutil.copy(
+        contracts_dir() / "fixtures/session/bicep_curl.json", sessions / "demo-bicep-0001.json"
+    )
     ctx, records, _ = run_job(None, stations_dir, fake_client(tmp_path, rewrite_all()))
     (rec,) = records
     assert rec.name == "coach" and rec.status == "done", rec.error
