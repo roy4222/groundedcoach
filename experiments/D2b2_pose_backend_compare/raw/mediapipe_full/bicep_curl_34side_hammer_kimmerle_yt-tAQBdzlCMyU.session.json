@@ -1,5 +1,5 @@
 {
-  "session_id": "bicep_curl_34side_hammer_kimmerle_yt-tAQ-20261211T022856-2f24",
+  "session_id": "bicep_curl_34side_hammer_kimmerle_yt-tAQ-20261211T025157-982b",
   "source": {
     "type": "file",
     "path_or_url": "bicep_curl/bicep_curl_34side_hammer_kimmerle_yt-tAQBdzlCMyU.mp4",
@@ -281,8 +281,8 @@
     "load_kg"
   ],
   "perf": {
-    "e2e_fps": 106.69,
-    "pose_ms_p50": 6.923,
-    "pose_ms_p95": 14.218
+    "e2e_fps": 106.38,
+    "pose_ms_p50": 6.99,
+    "pose_ms_p95": 12.801
   }
 }

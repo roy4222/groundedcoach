@@ -1,5 +1,5 @@
 {
-  "session_id": "bicep_curl_front_alternating_fitnessyard-20261211T022808-1de5",
+  "session_id": "bicep_curl_front_alternating_fitnessyard-20261211T025106-5e28",
   "source": {
     "type": "file",
     "path_or_url": "bicep_curl/bicep_curl_front_alternating_fitnessyard_yt-U86brJSUk2o.mp4",
@@ -247,8 +247,8 @@
     "load_kg"
   ],
   "perf": {
-    "e2e_fps": 106.36,
-    "pose_ms_p50": 6.795,
-    "pose_ms_p95": 17.545
+    "e2e_fps": 63.57,
+    "pose_ms_p50": 7.287,
+    "pose_ms_p95": 40.008
   }
 }

@@ -1,5 +1,5 @@
 {
-  "session_id": "bicep_curl_34side_dumbbell_kimmerle_yt-P-20261211T022838-c1f3",
+  "session_id": "bicep_curl_34side_dumbbell_kimmerle_yt-P-20261211T025139-1376",
   "source": {
     "type": "file",
     "path_or_url": "bicep_curl/bicep_curl_34side_dumbbell_kimmerle_yt-P8MNX2ocp2U.mp4",
@@ -309,8 +309,8 @@
     "load_kg"
   ],
   "perf": {
-    "e2e_fps": 47.28,
-    "pose_ms_p50": 14.173,
-    "pose_ms_p95": 24.149
+    "e2e_fps": 49.28,
+    "pose_ms_p50": 13.343,
+    "pose_ms_p95": 23.286
   }
 }

@@ -27,9 +27,9 @@ Pre-registered gate (proposed values from the ticket, written before the run):
 
 | Item | Value |
 |---|---|
-| date | 2026-12-11 10:26 +0800 |
+| date | 2026-12-11 10:49 +0800 |
 | machine | Mac16,10 macOS 26.2 arm64 |
-| commit | `8a2fbdc` |
+| commit | `d6c730d+dirty` |
 | versions | Python 3.13.12, mediapipe 1.3.0, onnxruntime 1.31.1, opencv 5.0.0 |
 | mediapipe | `mediapipe_full`, model file `mediapipe/pose_landmarker_full.task` (sha256 `4eaa5eb7a983…`), conf_min for the ratio 0.5, view thresholds in use front_min 0.58 / side_max 0.26 |
 | movenet | `movenet_thunder`, model file `115T/model_float32.onnx` (sha256 `27b253e0606f…`), conf_min for the ratio 0.3, view thresholds in use front_min 0.66 / side_max 0.3 |
@@ -39,15 +39,15 @@ Pre-registered gate (proposed values from the ticket, written before the run):
 
 | Video | Exercise | Filmed | mediapipe_full counted | rejected | view | conf | ms p50 | movenet_thunder counted | rejected | view | conf | ms p50 | Δ counted | Rejects (mediapipe_full / movenet_thunder) |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| bicep_curl_front_alternating_amandaking | bicep_curl | front | 11 | 2 | front | 0.92 | 13.1 | 12 | 1 | front | 0.82 | 13.5 | -1 | partial_range×2 / low_confidence×1 |
-| bicep_curl_front_half_full_isohold_emily | bicep_curl | front | 2 | 2 | front | 0.96 | 6.6 | 3 | 1 | front | 0.81 | 11.1 | -1 | too_slow×2 / too_slow×1 |
-| bicep_curl_front_alternating_fitnessyard | bicep_curl | front | 8 | 0 | front | 0.67 | 6.8 | 6 | 1 | front | 0.65 | 15.1 | +2 | - / low_confidence×1 |
-| bicep_curl_34side_dumbbell_kimmerle | bicep_curl | 34 | 10 | 0 | 34 | 0.84 | 8.2 | 10 | 0 | 34 | 0.72 | 14.2 | +0 | - / - |
-| bicep_curl_34side_hammer_kimmerle | bicep_curl | 34 | 9 | 0 | 34 | 0.81 | 6.9 | 9 | 0 | 34 | 0.70 | 11.0 | +0 | - / - |
-| squat_side_bodyweight_barbelllogic | squat | side | 3 | 0 | side | 0.77 | 7.0 | 11 | 3 | front | 0.69 | 11.1 | -8 | - / partial_range×1, too_fast×1, too_slow×1 |
-| squat_side_air_squat_coachmisch | squat | side | 3 | 0 | front | 0.79 | 7.8 | 3 | 0 | 34 | 0.67 | 12.9 | +0 | - / - |
-| squat_34front_bodyweight_kimmerle | squat | 34 | 10 | 0 | front | 0.95 | 8.7 | 10 | 0 | front | 0.78 | 12.0 | +0 | - / - |
-| squat_34front_air_squat_sandburg | squat | 34 | 26 | 0 | side | 0.92 | 6.4 | 25 | 1 | side | 0.83 | 11.0 | +1 | - / low_confidence×1 |
+| bicep_curl_front_alternating_amandaking | bicep_curl | front | 11 | 2 | front | 0.92 | 11.5 | 12 | 1 | front | 0.82 | 14.0 | -1 | partial_range×2 / low_confidence×1 |
+| bicep_curl_front_half_full_isohold_emily | bicep_curl | front | 2 | 2 | front | 0.96 | 9.2 | 3 | 1 | front | 0.81 | 11.7 | -1 | too_slow×2 / too_slow×1 |
+| bicep_curl_front_alternating_fitnessyard | bicep_curl | front | 8 | 0 | front | 0.67 | 7.3 | 6 | 1 | front | 0.65 | 13.7 | +2 | - / low_confidence×1 |
+| bicep_curl_34side_dumbbell_kimmerle | bicep_curl | 34 | 10 | 0 | 34 | 0.84 | 8.5 | 10 | 0 | 34 | 0.72 | 13.3 | +0 | - / - |
+| bicep_curl_34side_hammer_kimmerle | bicep_curl | 34 | 9 | 0 | 34 | 0.81 | 7.0 | 9 | 0 | 34 | 0.70 | 11.3 | +0 | - / - |
+| squat_side_bodyweight_barbelllogic | squat | side | 3 | 0 | side | 0.77 | 9.2 | 11 | 3 | front | 0.69 | 17.2 | -8 | - / partial_range×1, too_fast×1, too_slow×1 |
+| squat_side_air_squat_coachmisch | squat | side | 3 | 0 | front | 0.79 | 9.3 | 3 | 0 | 34 | 0.67 | 19.8 | +0 | - / - |
+| squat_34front_bodyweight_kimmerle | squat | 34 | 10 | 0 | front | 0.95 | 11.8 | 10 | 0 | front | 0.78 | 15.7 | +0 | - / - |
+| squat_34front_air_squat_sandburg | squat | 34 | 26 | 0 | side | 0.92 | 9.9 | 25 | 1 | side | 0.83 | 15.0 | +1 | - / low_confidence×1 |
 
 ### Table 2: rule agreement on the same rep
 
@@ -124,7 +124,7 @@ The first full run (2026-12-11 10:13, working tree of `4ae1762` plus the uncommi
 | eccentric_fast | 100% | 100% |
 | bicep curl pairs with a different view | 6 of 40 | 0 of 40 |
 
-Rep counts and the fixed-clip numbers were the same in both runs (the counter does not use the view). The run A output is not kept in `raw/`; the numbers above are copied from its printout.
+Rep counts were the same in both runs (the counter does not use the view). A third run at `d6c730d` (the tables above) added one change, restarting the 5-frame smoothing after a frame with no person: tables 1–3 kept every count, view, confidence and agreement, only the timings moved; on the fixed clip one MediaPipe `partial_range` event at 0.2–0.6 s disappeared. The run A output is not kept in `raw/`; the numbers above are copied from its printout.
 
 ## Why the counts differ (table 1)
 
@@ -150,14 +150,14 @@ Squat rules agree on 93–100% of 42 aligned reps, but 11 MoveNet squat reps hav
 
 ## Fixed clip (`GC_FIXED_CLIP`)
 
-Run on the Mac mini at `8a2fbdc` through the product flow, exercise `bicep_curl`. The clip is not in the repo and its session files are not kept; the numbers are copied from the `run.py` printout. The 6-rep target belongs to D2d and is not a goal here.
+Run on the Mac mini at `d6c730d` through the product flow, exercise `bicep_curl`. The clip is not in the repo and its session files are not kept; the numbers are copied from the `run.py` printout. The 6-rep target belongs to D2d and is not a goal here.
 
 | Backend | Counted | Rejected | View | Reps (start–end s, result) |
 |---|---|---|---|---|
-| mediapipe_full | 8 | 4 | 34 | 0.2–0.6 partial_range, 1.2–4.1 counted, 4.2–4.4 partial_range, 4.5–5.0 counted, 6.3–8.7 partial_range, 9.9–12.9 low_confidence, then 7 counted reps from 14.0 s to 40.2 s |
+| mediapipe_full | 8 | 3 | 34 | 1.3–4.1 counted, 4.2–4.4 partial_range, 4.5–5.0 counted, 5.6–8.6 partial_range, 9.8–12.9 low_confidence, then 6 counted reps from 13.9 s to 40.2 s |
 | movenet_thunder | 5 | 1 | side | 9.8–12.2 low_confidence, then 5 counted reps from 13.9 s to 35.7 s |
 
-12/10 reference (one clip, ad-hoc script): the midterm counter on MediaPipe heavy gave 4, on Thunder 5. With `mediapipe_full` through the product flow it is 8. The extra counted reps are at 1.2–5.0 s and 38.1–40.2 s, before and after the 5 reps both backends count. D2d's spec marks the 38–40 s one as outside the set; that 1.2–5.0 s is picking the dumbbell up is my reading of the timeline, not checked by eye. Either way it is the set-boundary problem D2d owns.
+12/10 reference (one clip, ad-hoc script): the midterm counter on MediaPipe heavy gave 4, on Thunder 5. With `mediapipe_full` through the product flow it is 8. The extra counted reps are at 1.3–5.0 s and 38.1–40.2 s, before and after the 5 reps both backends count. D2d's spec marks the 38–40 s one as outside the set; that 1.3–5.0 s is picking the dumbbell up is my reading of the timeline, not checked by eye. Either way it is the set-boundary problem D2d owns.
 
 ## Left/right check
 
@@ -168,7 +168,7 @@ Run on the Mac mini at `8a2fbdc` through the product flow, exercise `bicep_curl`
 - MediaPipe gives higher mean keypoint confidence than MoveNet on every clip (table 1). The two numbers mean different things (visibility vs MoveNet score) and should not be compared as accuracy.
 - MediaPipe logs `Using NORM_RECT without IMAGE_DIMENSIONS is only supported for the square ROI` for the 16:9 clips. Overlaying both backends on a 1280×720 frame showed MediaPipe's points on the joints, so the warning did not shift the landmarks. It prints a lot of C++ log lines (LiteRT, XNNPACK) on stderr that the usual log variables do not silence.
 - Per-frame time (`ms p50`) is on a Mac mini shared with other jobs (load average 8–14 during the runs). MediaPipe full was faster than MoveNet Thunder on every clip here, but these numbers are not the Pi's.
-- `conf_min`: the pipeline at this commit (ROY-674) still takes `conf_min` from the rules file (0.3) for both backends; the MediaPipe backend's own `conf_min` (0.5, proposed) only feeds table 3. Once ROY-684 (D2a2) is merged, the pipeline uses the backend's value, and these tables have to be rerun.
+- `conf_min`: the pipeline at this commit (ROY-674) still takes `conf_min` from the rules file (0.3) for both backends, for the features and for the view ratio behind table 1's `view` column. Table 3 uses each backend's own `conf_min` (MediaPipe 0.5, proposed; MoveNet 0.3), which is what the pipeline uses once ROY-684 (D2a2) is merged. So the calibrated `front_min` matches the post-ROY-684 pipeline; after that merge all three tables have to be rerun.
 
 ## Conclusion
 

@@ -1,7 +1,7 @@
 {
-  "date": "2026-12-11 10:26 +0800",
+  "date": "2026-12-11 10:49 +0800",
   "machine": "Mac16,10 macOS 26.2 arm64",
-  "commit": "8a2fbdc",
+  "commit": "d6c730d+dirty",
   "versions": {
     "python": "3.13.12",
     "onnxruntime": "1.31.1",

@@ -1,5 +1,5 @@
 {
-  "session_id": "squat_side_bodyweight_barbelllogic_yt-On-20261211T022916-c8df",
+  "session_id": "squat_side_bodyweight_barbelllogic_yt-On-20261211T025216-087d",
   "source": {
     "type": "file",
     "path_or_url": "squat/squat_side_bodyweight_barbelllogic_yt-OnPFvBJ1YmQ.mp4",
@@ -112,8 +112,8 @@
     "knee_valgus_from_side"
   ],
   "perf": {
-    "e2e_fps": 103.06,
-    "pose_ms_p50": 6.992,
-    "pose_ms_p95": 15.827
+    "e2e_fps": 88.15,
+    "pose_ms_p50": 9.212,
+    "pose_ms_p95": 16.464
   }
 }
