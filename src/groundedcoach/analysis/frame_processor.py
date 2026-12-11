@@ -24,7 +24,8 @@ from typing import Any, Protocol, runtime_checkable
 
 import numpy as np
 
-from groundedcoach.config import Settings
+from groundedcoach.config import Settings, load_settings
+from groundedcoach.counting.calibration import rules_for_backend
 from groundedcoach.counting.features import counter_feature, frame_features
 from groundedcoach.counting.rep_metrics import fill_from_history
 from groundedcoach.counting.rep_table import build_rep_row
@@ -255,6 +256,12 @@ class FrameProcessor:
     ):
         self.exercise = exercise
         self.exercises_dir = exercises_dir  # 動作外掛的資料夾；要和規則檔同一個（D2c）
+        # 換成這個姿勢後端的門檻（calibration.json 的 by_backend；ROY-714）。上傳、即時都走這裡
+        rules = rules_for_backend(
+            rules,
+            backend.meta().get("pose"),
+            exercises_dir if exercises_dir is not None else load_settings().exercises_dir,
+        )
         self.rules = rules
         self.backend = backend
         self.counter_mode = counter_mode

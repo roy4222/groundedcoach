@@ -28,6 +28,7 @@ import numpy as np
 
 from groundedcoach.errors import GCError
 from groundedcoach.schema import FramePose
+from groundedcoach.vision.calibration import backend_conf_min
 from groundedcoach.vision.keypoint_adapter import adapt_landmarks, empty_pose, landmarks_to_array
 from groundedcoach.vision.settings import PoseSettings
 from groundedcoach.vision.smoothing import KeypointSmoother
@@ -89,6 +90,10 @@ class MediaPipeBackend:
 
     def __init__(self, settings: PoseSettings, fps: float = 30.0):
         size = model_size()
+        self.name = f"mediapipe_{size}"
+        # 校正檔（vision/backends/calibration.json）有這個模型就用那個值，沒有就是 CONF_MIN；
+        # 先讀，壞檔在載模型前就擋（ROY-714；PM 12/11：heavy、full 各一筆）
+        self.conf_min = backend_conf_min(self.name, CONF_MIN)
         rel = model_relpath(size)
         path = Path(settings.base.resolved_model_dir) / rel
         if not path.is_file():
@@ -124,7 +129,6 @@ class MediaPipeBackend:
             ) from None
         self._smoother = KeypointSmoother()
         self._last_ts = -1
-        self.name = f"mediapipe_{size}"
         self._meta = {"pose": self.name, "onnx": rel, "threads": None}
 
     def _timestamp_ms(self, t_sec: float) -> int:
