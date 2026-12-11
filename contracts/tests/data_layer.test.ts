@@ -3,7 +3,7 @@
  * 期中欄位的期望值抄自期中（`src/groundedcoach/schema/exercise.py`、`exercises/bicep_curl/rules.json`），不從合約推回來。
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Catalog } from "../src/catalog.ts";
@@ -117,6 +117,10 @@ test("catalog：A 區塊的 5 個動作；彎舉可用、常見錯誤都對到�
   assert.deepEqual(curl.common_errors.map((e: any) => e.rule_id), ruleIds);
   assert.deepEqual(curl.camera.must_include, ["head", "hips", "feet"]);
   assert.ok(rest.every((e: any) => e.status === "coming_soon"));
+  // 可用的動作在 D2c 的動作外掛資料夾（main 上真的有）要有 rules.json 與 features.py
+  for (const e of c.exercises.filter((x: any) => x.status === "available"))
+    for (const f of ["rules.json", "features.py"])
+      assert.ok(existsSync(join(ROOT, "src/groundedcoach/exercises", e.id, f)), `${e.id}/${f}`);
   const bad = structuredClone(c);
   bad.exercises[0].camera = null;
   assert.ok(formatIssues(parse(Catalog, bad).error!).some((x) => x.includes("available 的動作要有 camera")));
