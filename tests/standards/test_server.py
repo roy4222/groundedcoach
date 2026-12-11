@@ -106,13 +106,19 @@ def test_read_rules_questions_sources_for_curl_and_squat(env, exercise):
         assert r["value_status"] == fc["value_status"]
         assert r["source"] == {"url": fc["source"], "read_at": fc["source_read_at"]}
 
-    assert questions["exercise"] == exercise and isinstance(questions["questions"], list)
+    qpath = EXERCISES_DIR / exercise / "questions.json"  # 內容票（X5、D12a–d）加了才有
+    raw_q = json.loads(qpath.read_text(encoding="utf-8"))["questions"] if qpath.exists() else []
+    assert questions["exercise"] == exercise
+    assert [q["question_id"] for q in questions["questions"]] == [q["id"] for q in raw_q]
 
     assert sources["exercise"] == exercise
     cited = {(s["url"], s["read_at"]) for s in sources["sources"]}
-    assert cited == {(fc["source"], fc["source_read_at"]) for fc in raw["form_checks"]}
+    assert cited == {(x["source"], x["source_read_at"]) for x in [*raw["form_checks"], *raw_q]}
     assert sorted(i for s in sources["sources"] for i in s["rule_ids"]) == sorted(
         fc["id"] for fc in raw["form_checks"]
+    )
+    assert sorted(i for s in sources["sources"] for i in s["question_ids"]) == sorted(
+        q["id"] for q in raw_q
     )
 
 
