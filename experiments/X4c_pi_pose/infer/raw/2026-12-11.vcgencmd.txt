@@ -1,0 +1,125 @@
+== 2026-12-11T01:05:30Z required mediapipe:heavy threads=2 video=fixed_clip
+before measure_temp: temp=48.3'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=51.6'C
+after get_throttled: throttled=0x0
+== 2026-12-11T01:06:41Z required mediapipe:full threads=2 video=fixed_clip
+before measure_temp: temp=49.4'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=52.1'C
+after get_throttled: throttled=0x0
+== 2026-12-11T01:07:18Z required movenet:thunder threads=2 video=fixed_clip
+before measure_temp: temp=49.4'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=53.8'C
+after get_throttled: throttled=0x0
+== 2026-12-11T01:08:05Z reference mediapipe:lite threads=2 video=fixed_clip
+before measure_temp: temp=49.4'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=52.1'C
+after get_throttled: throttled=0x0
+== 2026-12-11T01:08:37Z reference movenet:lightning threads=2 video=fixed_clip
+before measure_temp: temp=49.4'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=52.1'C
+after get_throttled: throttled=0x0
+== 2026-12-11T01:09:06Z required mediapipe:heavy threads=4 video=fixed_clip
+before measure_temp: temp=49.4'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=52.7'C
+after get_throttled: throttled=0x0
+== 2026-12-11T01:10:16Z required mediapipe:full threads=4 video=fixed_clip
+before measure_temp: temp=50.5'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=51.0'C
+after get_throttled: throttled=0x0
+== 2026-12-11T01:10:54Z required movenet:thunder threads=4 video=fixed_clip
+before measure_temp: temp=49.9'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=57.1'C
+after get_throttled: throttled=0x0
+== 2026-12-11T01:11:34Z reference mediapipe:lite threads=4 video=fixed_clip
+before measure_temp: temp=51.0'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=52.7'C
+after get_throttled: throttled=0x0
+== 2026-12-11T01:12:06Z reference movenet:lightning threads=4 video=fixed_clip
+before measure_temp: temp=50.5'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=54.3'C
+after get_throttled: throttled=0x0
+== 2026-12-11T01:12:33Z required mediapipe:heavy threads=2 video=ccby_curl_1
+before measure_temp: temp=49.4'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=53.2'C
+after get_throttled: throttled=0x0
+== 2026-12-11T01:13:39Z required mediapipe:full threads=2 video=ccby_curl_1
+before measure_temp: temp=50.5'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=51.6'C
+after get_throttled: throttled=0x0
+== 2026-12-11T01:14:11Z required movenet:thunder threads=2 video=ccby_curl_1
+before measure_temp: temp=49.9'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=54.3'C
+after get_throttled: throttled=0x0
+== 2026-12-11T01:14:52Z reference mediapipe:lite threads=2 video=ccby_curl_1
+before measure_temp: temp=50.5'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=51.0'C
+after get_throttled: throttled=0x0
+== 2026-12-11T01:15:19Z reference movenet:lightning threads=2 video=ccby_curl_1
+before measure_temp: temp=49.9'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=53.2'C
+after get_throttled: throttled=0x0
+== 2026-12-11T01:15:44Z required mediapipe:heavy threads=4 video=ccby_curl_1
+before measure_temp: temp=51.0'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=53.2'C
+after get_throttled: throttled=0x0
+== 2026-12-11T01:16:50Z required mediapipe:full threads=4 video=ccby_curl_1
+before measure_temp: temp=49.4'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=51.6'C
+after get_throttled: throttled=0x0
+== 2026-12-11T01:17:21Z required movenet:thunder threads=4 video=ccby_curl_1
+before measure_temp: temp=49.4'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=57.6'C
+after get_throttled: throttled=0x0
+== 2026-12-11T01:17:56Z reference mediapipe:lite threads=4 video=ccby_curl_1
+before measure_temp: temp=51.0'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=52.7'C
+after get_throttled: throttled=0x0
+== 2026-12-11T01:18:23Z reference movenet:lightning threads=4 video=ccby_curl_1
+before measure_temp: temp=50.5'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=55.4'C
+after get_throttled: throttled=0x0
+== 2026-12-11T01:18:47Z sanity mediapipe:heavy threads=4 video=fixed_clip
+before measure_temp: temp=49.9'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=56.0'C
+after get_throttled: throttled=0x0
+== 2026-12-11T01:22:34Z sanity mediapipe:full threads=4 video=fixed_clip
+before measure_temp: temp=52.7'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=56.5'C
+after get_throttled: throttled=0x0
+== 2026-12-11T01:24:08Z sanity movenet:thunder threads=4 video=fixed_clip
+before measure_temp: temp=52.7'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=59.8'C
+after get_throttled: throttled=0x0
+== 2026-12-11T01:26:00Z sanity mediapipe:lite threads=4 video=fixed_clip
+before measure_temp: temp=53.2'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=55.4'C
+after get_throttled: throttled=0x0
+== 2026-12-11T01:27:16Z sanity movenet:lightning threads=4 video=fixed_clip
+before measure_temp: temp=51.6'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=58.2'C
+after get_throttled: throttled=0x0

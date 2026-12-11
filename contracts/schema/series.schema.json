@@ -1,0 +1,562 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "series.schema.json",
+  "$comment": "由 contracts/src 產生，不要手改；改 src 後跑 npm --prefix contracts run export",
+  "$ref": "#/$defs/Series",
+  "$defs": {
+    "track": {
+      "type": "object",
+      "properties": {
+        "available": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "wrist",
+            "dumbbell"
+          ]
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "t_sec": {
+                "type": "number",
+                "minimum": 0
+              },
+              "x": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "y": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "t_sec",
+              "x",
+              "y"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "rep_times": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "rep": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "ascent_sec": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "descent_sec": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "rep",
+              "ascent_sec",
+              "descent_sec"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "unavailable_reason": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "available",
+        "source",
+        "points",
+        "rep_times",
+        "unavailable_reason"
+      ],
+      "additionalProperties": false
+    },
+    "Series": {
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+        },
+        "fps": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "sample_fps": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "duration_sec": {
+          "type": "number",
+          "minimum": 0
+        },
+        "keypoint_names": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "string",
+              "const": "nose"
+            },
+            {
+              "type": "string",
+              "const": "left_eye"
+            },
+            {
+              "type": "string",
+              "const": "right_eye"
+            },
+            {
+              "type": "string",
+              "const": "left_ear"
+            },
+            {
+              "type": "string",
+              "const": "right_ear"
+            },
+            {
+              "type": "string",
+              "const": "left_shoulder"
+            },
+            {
+              "type": "string",
+              "const": "right_shoulder"
+            },
+            {
+              "type": "string",
+              "const": "left_elbow"
+            },
+            {
+              "type": "string",
+              "const": "right_elbow"
+            },
+            {
+              "type": "string",
+              "const": "left_wrist"
+            },
+            {
+              "type": "string",
+              "const": "right_wrist"
+            },
+            {
+              "type": "string",
+              "const": "left_hip"
+            },
+            {
+              "type": "string",
+              "const": "right_hip"
+            },
+            {
+              "type": "string",
+              "const": "left_knee"
+            },
+            {
+              "type": "string",
+              "const": "right_knee"
+            },
+            {
+              "type": "string",
+              "const": "left_ankle"
+            },
+            {
+              "type": "string",
+              "const": "right_ankle"
+            }
+          ],
+          "items": false,
+          "minItems": 17,
+          "maxItems": 17
+        },
+        "frames": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "t_sec": {
+                "type": "number",
+                "minimum": 0
+              },
+              "kp": {
+                "minItems": 17,
+                "maxItems": 17,
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 3,
+                  "maxItems": 3
+                }
+              },
+              "angles": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000,
+                  "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                },
+                "additionalProperties": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "frame_idx": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "in_frame": {
+                "anyOf": [
+                  {
+                    "minItems": 17,
+                    "maxItems": 17,
+                    "type": "array",
+                    "items": {
+                      "type": "boolean"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "counter_value": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "phase": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "ascent",
+                      "top",
+                      "descent",
+                      "bottom"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "t_sec",
+              "kp",
+              "angles"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "angle_meta": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+              },
+              "label": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "deg",
+                  "sec",
+                  "deg_per_sec",
+                  "pct",
+                  "pct_of_first_rep",
+                  "torso_len",
+                  "count",
+                  "ratio"
+                ]
+              },
+              "marker": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "anchor": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "nose",
+                      "left_eye",
+                      "right_eye",
+                      "left_ear",
+                      "right_ear",
+                      "left_shoulder",
+                      "right_shoulder",
+                      "left_elbow",
+                      "right_elbow",
+                      "left_wrist",
+                      "right_wrist",
+                      "left_hip",
+                      "right_hip",
+                      "left_knee",
+                      "right_knee",
+                      "left_ankle",
+                      "right_ankle"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "side": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "left",
+                      "right",
+                      "both"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "label",
+              "unit",
+              "marker",
+              "anchor",
+              "side"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "reps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "rep": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "side": {
+                "type": "string",
+                "enum": [
+                  "left",
+                  "right",
+                  "both"
+                ]
+              },
+              "counted": {
+                "type": "boolean"
+              },
+              "t_start": {
+                "type": "number",
+                "minimum": 0
+              },
+              "t_end": {
+                "type": "number",
+                "minimum": 0
+              },
+              "phases": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "enum": [
+                        "ascent",
+                        "top",
+                        "descent",
+                        "bottom"
+                      ]
+                    },
+                    "t_start": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "t_end": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "t_start",
+                    "t_end"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "key_times": {
+                "type": "object",
+                "properties": {
+                  "bottom": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "mid": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "top": {
+                    "anyOf": [
+                      {
+                        "type": "number",
+                        "minimum": 0
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "bottom",
+                  "mid",
+                  "top"
+                ],
+                "additionalProperties": false
+              },
+              "t_peak": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "rep",
+              "side",
+              "counted",
+              "t_start",
+              "t_end",
+              "phases",
+              "key_times"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "track": {
+          "$ref": "#/$defs/track"
+        }
+      },
+      "required": [
+        "session_id",
+        "fps",
+        "sample_fps",
+        "duration_sec",
+        "keypoint_names",
+        "frames",
+        "angle_meta",
+        "reps",
+        "track"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
