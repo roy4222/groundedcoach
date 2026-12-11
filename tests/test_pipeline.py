@@ -177,7 +177,10 @@ def test_fake_pose_synth_loaded_by_path():
     [(KIMMERLE, "bicep_curl"), (COACHMISCH, "squat")],
     ids=["kimmerle", "coachmisch"],
 )
-def test_real_video_smoke(rel, exercise, video_path, settings, tmp_path):
+def test_real_video_smoke(rel, exercise, video_path, settings, tmp_path, monkeypatch):
+    # 這條驗期中的 MoveNet；預設已改成 mediapipe（ROY-670），所以明講後端。
+    # GC_POSE_MODEL 有設時照舊以它為準。MediaPipe 的真影片冒煙在 tests/vision/test_mediapipe_backend.py。
+    monkeypatch.setenv("GC_POSE_BACKEND", "movenet")
     s = dataclasses.replace(settings, runs_dir=tmp_path / "runs")
     variant = load_pose_settings(s).movenet_variant  # 預設 thunder；GC_POSE_MODEL=lightning ⇒ 115L
     onnx = dataclasses.replace(s, pose_model=variant).resolved_pose_onnx  # 同 backends/movenet.py

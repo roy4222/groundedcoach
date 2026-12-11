@@ -1,0 +1,158 @@
+"""MediaPipe 後端 ＝ Pose Landmarker（tasks API、VIDEO 模式）＋ 33→17 點轉接 ＋ 5 幀平滑。
+
+MediaPipe 自己會找人、跟人，所以不用期中的 crop 追蹤（vision/tracker.py）；仍套期中的 5 幀
+中位數平滑（vision/smoothing.py），讓計次行為接近 MoveNet。輸出和 MoveNet 同格式（17 點
+(y, x, score)，score＝visibility），另外給 in_frame 和 extra_keypoints（其餘 16 點）。
+
+設定（範例見 env.d/D2b.env）：
+- GC_MEDIAPIPE_MODEL：heavy｜full｜lite，預設 full。12/10 的票原定 heavy；ROY-668 在 Pi 5
+  實測 heavy 跑不動，上傳、即時都改用 full。lite 在 12/10 實測不準：可以跑，但印一行 warning。
+- 模型檔：<GC_MODEL_DIR>/mediapipe/pose_landmarker_<大小>.task，不進 repo；
+  用 scripts/fetch_pose_models.sh 下載（Hugging Face litert-community，Apache-2.0）。
+
+`import mediapipe` 放在建後端時才做：沒裝 mediapipe 時，其他後端照樣能列出、能用。
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+from groundedcoach.errors import GCError
+from groundedcoach.schema import FramePose
+from groundedcoach.vision.keypoint_adapter import adapt_landmarks, empty_pose, landmarks_to_array
+from groundedcoach.vision.settings import PoseSettings
+from groundedcoach.vision.smoothing import KeypointSmoother
+from groundedcoach.vision.view import ViewThresholds
+
+NAME = "mediapipe"
+ENV_MODEL = "GC_MEDIAPIPE_MODEL"
+MODEL_SIZES = ("heavy", "full", "lite")
+DEFAULT_MODEL = "full"  # ROY-668：Pi 5 跑不動 heavy，上傳、即時都用 full
+MODEL_SUBDIR = "mediapipe"  # <GC_MODEL_DIR>/mediapipe/
+FETCH_HINT = "scripts/fetch_pose_models.sh"
+
+# proposed：visibility 和 MoveNet 的 score 意義不同，先用 MediaPipe 自己的 0.5（官方三個信心門檻的
+# 預設值）。D2b2 比對結果頁（experiments/D2b2_pose_backend_compare/RESULT.md）有實測。
+CONF_MIN = 0.5
+# 視角門檻：先沿用期中 MoveNet 的值（proposed）；D2b2 結果頁的表 3 有 MediaPipe 實測的比值。
+VIEW_THRESHOLDS = ViewThresholds()
+# MediaPipe 自己找人、跟人的三個門檻（官方預設值）
+MIN_DETECTION_CONF = 0.5
+MIN_PRESENCE_CONF = 0.5
+MIN_TRACKING_CONF = 0.5
+
+
+def model_size() -> str:
+    """GC_MEDIAPIPE_MODEL；不合法 ⇒ GCError（CLI 結束碼 2）。"""
+    size = os.environ.get(ENV_MODEL) or DEFAULT_MODEL
+    if size not in MODEL_SIZES:
+        raise GCError(f"unknown {ENV_MODEL}: {size} (known: {', '.join(MODEL_SIZES)})")
+    return size
+
+
+def model_relpath(size: str) -> str:
+    """模型檔相對 GC_MODEL_DIR 的路徑；寫進 session.model.onnx（不放絕對路徑）。"""
+    return f"{MODEL_SUBDIR}/pose_landmarker_{size}.task"
+
+
+def rerun_env(ps: PoseSettings) -> dict[str, str]:
+    """重跑指令要帶的 MediaPipe 設定（vision/settings.rerun_env 會呼叫）。"""
+    return {ENV_MODEL: model_size()}
+
+
+def _import_mediapipe():
+    try:
+        import mediapipe as mp
+    except ImportError as e:  # 只印一行，不丟 traceback
+        raise GCError(
+            f"mediapipe is not installed ({e}); run `uv sync`, or set GC_POSE_BACKEND=movenet"
+        ) from None
+    return mp
+
+
+class MediaPipeBackend:
+    view_thresholds = VIEW_THRESHOLDS
+    conf_min = CONF_MIN
+
+    def __init__(self, settings: PoseSettings, fps: float = 30.0):
+        size = model_size()
+        rel = model_relpath(size)
+        path = Path(settings.base.resolved_model_dir) / rel
+        if not path.is_file():
+            raise GCError(
+                f"mediapipe model not found: {path} (download it with: {FETCH_HINT} {size}; "
+                "or set GC_MODEL_DIR)"
+            )
+        if size == "lite":
+            print(
+                f"warning: {ENV_MODEL}=lite was inaccurate in the 12/10 test "
+                "(8 reps counted for 6); prefer full or heavy",
+                file=sys.stderr,
+            )
+        mp = _import_mediapipe()
+        vision = mp.tasks.vision
+        options = vision.PoseLandmarkerOptions(
+            base_options=mp.tasks.BaseOptions(
+                model_asset_path=str(path), delegate=mp.tasks.BaseOptions.Delegate.CPU
+            ),
+            running_mode=vision.RunningMode.VIDEO,
+            num_poses=1,
+            min_pose_detection_confidence=MIN_DETECTION_CONF,
+            min_pose_presence_confidence=MIN_PRESENCE_CONF,
+            min_tracking_confidence=MIN_TRACKING_CONF,
+        )
+        self._mp = mp
+        self._landmarker = vision.PoseLandmarker.create_from_options(options)
+        self._smoother = KeypointSmoother()
+        self._last_ts = -1
+        self.name = f"mediapipe_{size}"
+        self._meta = {"pose": self.name, "onnx": rel, "threads": None}
+
+    def _timestamp_ms(self, t_sec: float) -> int:
+        """VIDEO 模式的時間戳要嚴格遞增；同一毫秒的兩幀往後推 1 毫秒。"""
+        ts = max(int(round(t_sec * 1000.0)), self._last_ts + 1)
+        self._last_ts = ts
+        return ts
+
+    def process(self, rgb_frame: np.ndarray, frame_idx: int, t_sec: float) -> FramePose:
+        h, w = rgb_frame.shape[:2]
+        image = self._mp.Image(
+            image_format=self._mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb_frame)
+        )
+        t0 = time.perf_counter()
+        result = self._landmarker.detect_for_video(image, self._timestamp_ms(t_sec))
+        pose_ms = (time.perf_counter() - t0) * 1000.0
+        if result.pose_landmarks:
+            # 沒抓到人的幀不進平滑緩衝（同 12/10 探針），免得 0 被拿去算中位數
+            lm = self._smoother.push(landmarks_to_array(result.pose_landmarks[0]))
+            adapted = adapt_landmarks(lm)
+        else:
+            adapted = empty_pose()
+        return FramePose(
+            frame_idx=frame_idx,
+            t_sec=t_sec,
+            keypoints=adapted.keypoints,
+            frame_w=w,
+            frame_h=h,
+            crop_box=None,
+            pose_ms=pose_ms,
+            extra_keypoints=adapted.extra_keypoints,
+            in_frame=adapted.in_frame,
+        )
+
+    def meta(self) -> dict:
+        return dict(self._meta)
+
+    def close(self) -> None:
+        landmarker, self._landmarker = self._landmarker, None
+        if landmarker is not None:
+            landmarker.close()
+
+
+def create(settings: PoseSettings, fps: float) -> MediaPipeBackend:
+    return MediaPipeBackend(settings, fps)
