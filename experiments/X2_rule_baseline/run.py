@@ -75,7 +75,7 @@ class Rep:
 @dataclass
 class Replayed:
     video: Video
-    status: str  # ok／no_cache
+    status: str  # ok／no_cache／duplicate（內容和別支相同，整組排除）
     reps: list[Rep] = field(default_factory=list)  # 只放計入的下
 
 
@@ -446,8 +446,9 @@ def render(res: dict) -> str:
             continue
         cov = r["coverage"]["test"]
         lines += [
-            f"test 影片 {cov['manifest']} 支：有快取 {cov['cached']}、"
-            f"沒有快取 {cov['no_cache']}（不計入）、數不到任何一下 {cov['no_reps']}（算判好）。",
+            f"Test videos in manifest {cov['manifest']}: duplicate content excluded "
+            f"{cov['excluded_duplicate']}, no cache {cov['no_cache']} (both left out), "
+            f"used {cov['cached']}, of which no rep counted {cov['no_reps']} (judged good).",
             "",
             "| 視角 | test 影片（好／壞） | 數不到下數 | 全判壞 F1 | 校正前 P | R | F1 | 校正後 P | R | F1 |",
             "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
@@ -588,7 +589,18 @@ def main(argv: list[str] | None = None) -> int:
     ex_dir = Path(args.exercises_dir).expanduser() if args.exercises_dir else settings.exercises_dir
     try:
         summary_path = x0 / "summary.json"
-        summary = json.loads(summary_path.read_text("utf-8")) if summary_path.is_file() else {}
+        if not summary_path.is_file():
+            raise GCError(
+                f"找不到 X0 的 {summary_path}（先跑 ROY-609 的 groundedcoach.evalkit.build）"
+            )
+        summary = json.loads(summary_path.read_text("utf-8"))
+        dup_groups = summary.get("duplicate_content")
+        if not isinstance(dup_groups, list):
+            raise GCError(
+                f"{summary_path} 沒有 duplicate_content：X0 輸出太舊，請用 ROY-609 571f6f2 之後的版本重跑"
+            )
+        # PM 12/11（ROY-609）：內容逐位元相同、標籤矛盾的影片整組排除，不進計次也不進 X2
+        duplicates = {rel for group in dup_groups for rel in group}
         backend = args.pose_backend or summary.get("pose_backend") or "movenet_thunder"
         max_fps = summary.get("max_fps")
         exercises = [e.strip() for e in args.exercises.split(",") if e.strip()]
@@ -625,6 +637,9 @@ def main(argv: list[str] | None = None) -> int:
         rules = rules_by_ex[ex]
         sides: dict[str, list[Replayed]] = {"train": [], "test": []}
         for v in (v for v in videos if v.exercise == ex):
+            if v.rel in duplicates:
+                sides[v.split].append(Replayed(v, "duplicate"))
+                continue
             path = find_cache(v, index, root, cache_dir, backend, max_fps)
             try:
                 poses = load_poses(path) if path is not None else None
@@ -648,7 +663,8 @@ def main(argv: list[str] | None = None) -> int:
             s: {
                 "manifest": len(sides[s]),
                 "cached": len(b.videos),
-                "no_cache": len(sides[s]) - len(b.videos),
+                "excluded_duplicate": sum(r.status == "duplicate" for r in sides[s]),
+                "no_cache": sum(r.status == "no_cache" for r in sides[s]),
                 "no_reps": sum(1 for r in b.videos if not r.reps),
                 "reps": len(b.reps),
             }

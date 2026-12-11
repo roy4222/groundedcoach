@@ -87,9 +87,14 @@ def _write_npz(cache: Path, name: str, sha: str, kps: np.ndarray) -> Path:
     return path
 
 
-def make_x0(tmp: Path, n_subjects: int = 12, n_train: int = 7, tracks=None) -> Path:
-    """合成的 X0 輸出：manifest.csv、summary.json、pose_cache/、假影片（內容＝rel，給 --root 用）。"""
+def make_x0(tmp: Path, n_subjects: int = 12, n_train: int = 7, tracks=None, dups=()) -> Path:
+    """合成的 X0 輸出：manifest.csv、summary.json、pose_cache/、假影片（內容＝rel，給 --root 用）。
+
+    dups＝[(a, b)]：b 的內容和 a 逐位元相同。和 X0 一樣只有一個快取檔（記 a 的檔名），
+    兩支都列在 summary.json 的 duplicate_content（ROY-609 571f6f2）。
+    """
     x0 = tmp / "x0"
+    same_as = {b: a for a, b in dups}
     rows = []
     for s in range(1, n_subjects + 1):
         for q in ("good", "bad"):
@@ -99,18 +104,24 @@ def make_x0(tmp: Path, n_subjects: int = 12, n_train: int = 7, tracks=None) -> P
                 split = "train" if s <= n_train else "test"
                 rows.append(dict(subject=str(s), exercise="bicep_curl", quality=q, view=view,
                                  split=split, rel=rel))  # fmt: skip
+                content = same_as.get(rel, rel).encode()
                 video = tmp / "dataset" / rel
                 video.parent.mkdir(parents=True, exist_ok=True)
-                video.write_bytes(rel.encode())
-                sha = hashlib.sha256(rel.encode()).hexdigest()
+                video.write_bytes(content)
+                if rel in same_as:
+                    continue  # 內容相同 ⇒ X0 只存一個快取檔
                 kps = (tracks or _track)(s, q, view)
-                _write_npz(x0 / "pose_cache", name, sha, kps)
+                _write_npz(x0 / "pose_cache", name, hashlib.sha256(content).hexdigest(), kps)
     x0.mkdir(parents=True, exist_ok=True)
     with (x0 / "manifest.csv").open("w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=run.MANIFEST_FIELDS)
         w.writeheader()
         w.writerows(rows)
-    summary = {"pose_backend": BACKEND, "max_fps": None}
+    summary = {
+        "pose_backend": BACKEND,
+        "max_fps": None,
+        "duplicate_content": sorted(sorted(pair) for pair in dups),
+    }
     (x0 / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
     return x0
 
@@ -158,7 +169,8 @@ def test_end_to_end(tmp_path, x0, capsys):
     bc = res["exercises"]["bicep_curl"]
     assert bc["status"] == "ok"
     assert bc["coverage"]["test"] == {
-        "manifest": 30, "cached": 30, "no_cache": 0, "no_reps": 0, "reps": 150,
+        "manifest": 30, "excluded_duplicate": 0, "no_cache": 0, "cached": 30, "no_reps": 0,
+        "reps": 150,
     }  # fmt: skip
     cells = bc["test"]["after"]["cells"]
     assert set(cells) == {"front", "side", "diagonal", "all"}
@@ -287,7 +299,7 @@ def test_subject_in_both_splits_is_rejected(tmp_path, x0, capsys):
 
 def test_usage_errors(tmp_path, x0, capsys):
     assert run_x2(tmp_path, tmp_path / "nowhere")[0] == 2
-    assert "找不到 X0 的清單" in capsys.readouterr().err
+    assert "summary.json" in capsys.readouterr().err
     assert run_x2(tmp_path, x0, "--exercises", "abs")[0] == 2
     rc = run.main(["--x0", str(x0), "--exercises-dir", str(tmp_path / "empty"),
                    "--result-md", str(tmp_path / "out" / "RESULT.md")])  # fmt: skip
@@ -383,3 +395,36 @@ def test_calibrate_skips_thresholds_the_data_says_nothing_about():
     assert flat["skipped"] == "train 上怎麼調 F1 都一樣"
     assert by_key["elbow_flare"]["skipped"].startswith("train 只有 0 下")  # 只判正面
     assert not by_key["trunk_swing.or[0]"]["calibrated"]
+
+
+# ---- 必修 #1：內容重複的影片整組排除（PM 12/11，ROY-609）----
+DUP_A = "bicep_curl/good/side/subject_001_bicep_curl_good_side.mp4"  # train
+DUP_B = "bicep_curl/bad/side/subject_008_bicep_curl_bad_side.mp4"  # test：跨 train／test、好壞不同
+
+
+def test_duplicate_content_is_excluded(tmp_path):
+    x0 = make_x0(tmp_path / "data", dups=[(DUP_A, DUP_B)])
+    rc, o = run_x2(tmp_path, x0, "--exercises", "bicep_curl")
+    assert rc == 0
+    cov = _results(o)["exercises"]["bicep_curl"]["coverage"]
+    for split in ("train", "test"):
+        assert cov[split]["excluded_duplicate"] == 1  # 兩支都排除，不是一支重播、一支「沒有快取」
+        assert cov[split]["no_cache"] == 0
+    assert cov["train"]["cached"] == cov["train"]["manifest"] - 1 == 41
+    assert cov["test"]["cached"] == cov["test"]["manifest"] - 1 == 29
+    md = (o / "RESULT.md").read_text(encoding="utf-8")
+    assert "duplicate content excluded 1" in md
+
+
+def test_x0_without_duplicate_list_is_rejected(tmp_path, x0, capsys):
+    """舊的 X0 輸出（沒有 duplicate_content）或沒有 summary.json：停下，不要靜靜混進來。"""
+    x0b = tmp_path / "x0"
+    shutil.copytree(x0, x0b)
+    summary = json.loads((x0b / "summary.json").read_text("utf-8"))
+    del summary["duplicate_content"]
+    (x0b / "summary.json").write_text(json.dumps(summary), encoding="utf-8")
+    assert run_x2(tmp_path, x0b, "--exercises", "bicep_curl")[0] == 2
+    assert "duplicate_content" in capsys.readouterr().err
+    (x0b / "summary.json").unlink()
+    assert run_x2(tmp_path, x0b, "--exercises", "bicep_curl")[0] == 2
+    assert "summary.json" in capsys.readouterr().err
