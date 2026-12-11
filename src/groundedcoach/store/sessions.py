@@ -156,7 +156,8 @@ class SessionStore:
 
     def _index_row(self, session_id: str, report: dict, session: dict | None) -> dict:
         session = session or {}
-        summary = session.get("summary") if isinstance(session.get("summary"), dict) else {}
+        raw_summary = session.get("summary")
+        summary: dict = raw_summary if isinstance(raw_summary, dict) else {}
         reps = report.get("reps")
         reps_counted = summary.get("reps_counted")
         if reps_counted is None and isinstance(reps, list):
@@ -202,18 +203,14 @@ class SessionStore:
         if not isinstance(rows, list):
             raise GCError(f"{user_id} 的索引壞掉（不是陣列）")
         order = sorted(range(len(rows)), key=lambda i: (_parse_ts(rows[i].get("created_at")), i))
-        seen: Counter[tuple[str, Any]] = Counter()
+        seen: Counter[tuple[str | None, Any]] = Counter()
         out: list[dict] = []
         for i in order:
             row = rows[i]
             created_at = row.get("created_at") or ""
-            day = created_at[:10] or None
-            seen[(day, row.get("exercise"))] += 1
-            item = {
-                **row,
-                "workout_date": day,
-                "set_index": seen[(day, row.get("exercise"))],
-            }
+            group = (created_at[:10] or None, row.get("exercise"))  # 同一天、同一個動作
+            seen[group] += 1
+            item = {**row, "workout_date": group[0], "set_index": seen[group]}
             out.append({k: item.get(k) for k in HISTORY_ROW_FIELDS})
         out.reverse()
         return {"sessions": out[:limit]}

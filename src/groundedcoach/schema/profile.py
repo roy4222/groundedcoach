@@ -23,7 +23,7 @@ USER_PROFILE_FIELDS = (
 SERVER_FIELDS = ("user_id", "updated_at", "is_demo", "is_default")
 
 # 沒填過背景的使用者：新手、無傷病，is_default 是 true（user_id、lang、is_demo 由後端補）
-DEFAULT_PROFILE_VALUES = {
+DEFAULT_PROFILE_VALUES: dict[str, object] = {
     "nickname": None,
     "level": "beginner",
     "weekly_frequency": None,
