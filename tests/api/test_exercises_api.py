@@ -5,6 +5,7 @@
 
 暫存的動作資料夾：複製真的彎舉資料夾，再依測試加別的動作。API 的 exercises_dir 和
 主 MCP 讀規則用的 GC_EXERCISES_DIR 指到同一個暫存資料夾。
+這兩個端點和分析工作無關，API 一律用 orchestrator runner（不載入合約範例檔）。
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import io
 import json
 import shutil
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -25,7 +27,7 @@ from groundedcoach.api.settings import ApiSettings
 from groundedcoach.config import EXERCISES_DIR
 from groundedcoach.errors import GCError
 from groundedcoach.mcp.settings import SERVERS_DIR
-from tests.api.conftest import CONTRACTS_DIR, ApiProcess, LiveServer
+from tests.api.conftest import ApiProcess, LiveServer
 
 REAL_CURL = EXERCISES_DIR / "bicep_curl"
 RULES_URI = "gc://standards/rules/bicep_curl"
@@ -54,7 +56,7 @@ def _read_json(path: Path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _add_exercise(ex_dir: Path, exercise_id: str, catalog: dict | None = None) -> Path:
+def _add_exercise(ex_dir: Path, exercise_id: str, catalog: dict[str, Any] | None = None) -> Path:
     """加一個動作資料夾：rules.json 用彎舉的（清單只看有沒有 rules.json）；catalog 有給才寫。"""
     folder = ex_dir / exercise_id
     folder.mkdir()
@@ -64,6 +66,10 @@ def _add_exercise(ex_dir: Path, exercise_id: str, catalog: dict | None = None) -
     if catalog is not None:
         (folder / "catalog.json").write_text(json.dumps(catalog), encoding="utf-8")
     return folder
+
+
+def _settings(runs: Path, ex_dir: Path) -> ApiSettings:
+    return ApiSettings(runs_dir=runs, exercises_dir=ex_dir, open=True, runner="orchestrator")
 
 
 @pytest.fixture
@@ -81,14 +87,11 @@ def live(ex_dir, tmp_path, monkeypatch):
     monkeypatch.setenv("GC_EXERCISES_DIR", str(ex_dir))
     monkeypatch.setenv("GC_RUNS_DIR", str(runs))
     monkeypatch.delenv("GC_MCP_SERVERS_DIR", raising=False)
-    settings = ApiSettings(
-        runs_dir=runs, exercises_dir=ex_dir, open=True, contracts_dir=CONTRACTS_DIR
-    )
-    with LiveServer(create_app(settings)) as srv:
+    with LiveServer(create_app(_settings(runs, ex_dir))) as srv:
         yield srv
 
 
-def _list(base_url: str) -> list[dict]:
+def _list(base_url: str) -> list[dict[str, Any]]:
     r = httpx.get(base_url + "/api/exercises", timeout=10)
     assert r.status_code == 200, r.text
     body = r.json()
@@ -96,7 +99,7 @@ def _list(base_url: str) -> list[dict]:
     return body["exercises"]
 
 
-def _by_id(items: list[dict]) -> dict[str, dict]:
+def _by_id(items: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     ids = [it["id"] for it in items]
     assert len(ids) == len(set(ids)), ids
     return {it["id"]: it for it in items}
@@ -157,13 +160,15 @@ def test_broken_catalog_fails_loudly_without_host_path(live, ex_dir):
 # ---- standards：經主 MCP ----------------------------------------------------------------
 
 
-async def _read_via_main_mcp(uri: str) -> dict:
+async def _read_via_main_mcp(uri: str) -> Any:
     from fastmcp import Client
+    from mcp.types import TextResourceContents
 
     from groundedcoach.mcp.main import build_main
 
     async with Client(build_main()) as client:
         contents = await client.read_resource(uri)
+    assert isinstance(contents[0], TextResourceContents)
     return json.loads(contents[0].text)
 
 
@@ -198,10 +203,7 @@ def test_standards_goes_through_the_main_mcp(ex_dir, tmp_path, monkeypatch):
     monkeypatch.setenv("GC_EXERCISES_DIR", str(ex_dir))
     monkeypatch.setenv("GC_RUNS_DIR", str(tmp_path / "runs"))
     monkeypatch.setenv("GC_MCP_SERVERS_DIR", str(servers))
-    settings = ApiSettings(
-        runs_dir=tmp_path / "runs", exercises_dir=ex_dir, open=True, contracts_dir=CONTRACTS_DIR
-    )
-    with LiveServer(create_app(settings)) as srv:
+    with LiveServer(create_app(_settings(tmp_path / "runs", ex_dir))) as srv:
         r = httpx.get(srv.url + "/api/exercises/bicep_curl/standards", timeout=30)
     assert r.status_code == 200, r.text
     assert r.json() == {"exercise": "bicep_curl", "from": "fake standards server"}
@@ -279,6 +281,7 @@ def api_process(tmp_path):
         tmp_path / "runs",
         tmp_path / "api.log",
         GC_API_OPEN="1",
+        GC_API_RUNNER="orchestrator",
         GC_EXERCISES_DIR=str(EXERCISES_DIR),
         GC_MCP_SERVERS_DIR=str(SERVERS_DIR),
     ).start()
