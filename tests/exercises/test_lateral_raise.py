@@ -1,7 +1,8 @@
 """ROY-615 啞鈴側平舉：規則、題庫、目錄、校正紀錄、計次與四條規則（合成關鍵點）、經 MCP 讀。
 
 合成關鍵點：在 3D 擺一個站著做側平舉的人，再投影成正面、側面或斜側面的 2D 畫面（大小同 Mendeley
-的直式影片 810×1440、15 fps）。只拿來驗程式；真影片的驗收寫在票上和 docs/standards/lateral_raise.md。
+的直式影片 810×1440、15 fps），經逐幀核心 FrameProcessor 和一個照稿回關鍵點的姿勢後端跑。
+只拿來驗程式；真影片的驗收寫在票上和 docs/standards/lateral_raise.md。
 """
 
 from __future__ import annotations
@@ -16,18 +17,17 @@ import pytest
 from fastmcp import Client
 from mcp.types import TextResourceContents
 
+from groundedcoach.analysis import FrameProcessor
 from groundedcoach.config import EXERCISES_DIR, REPO_ROOT
-from groundedcoach.counting.features import counter_feature, frame_features
-from groundedcoach.counting.rep_table import build_rep_row
+from groundedcoach.counting.features import frame_features
 from groundedcoach.counting.rules import load_exercise
-from groundedcoach.counting.state_machine import RepCounter
 from groundedcoach.exercises import load_plugin
 from groundedcoach.mcp import build_main
 from groundedcoach.schema import KP, VALUE_STATUS, FramePose
 from groundedcoach.standards import load_standards, validate_all
 from groundedcoach.standards.validate import JOINTS as JOINT_NAMES
 from groundedcoach.standards.validate import VIEWS
-from groundedcoach.vision.view import classify_view, shoulder_torso_ratio
+from groundedcoach.vision.view import DEFAULT_VIEW_THRESHOLDS
 
 EX = "lateral_raise"
 FOLDER = EXERCISES_DIR / EX
@@ -158,25 +158,33 @@ def raise_set(reps: int = 5, rep_sec: float = 2.5, **pose_kw):
     return [(k / FPS, raise_pose(p, **pose_kw)) for k, p in enumerate(ps)]
 
 
+class _ScriptedPose:
+    """照稿回關鍵點的姿勢後端（PoseBackend 介面）：第 k 幀回合成的第 k 組關鍵點，不看影像。"""
+
+    conf_min = 0.3
+    view_thresholds = DEFAULT_VIEW_THRESHOLDS
+
+    def __init__(self, frames):
+        self._kp = [kp for _, kp in frames]
+
+    def process(self, rgb, frame_idx: int, t_sec: float) -> FramePose:
+        return FramePose(frame_idx, t_sec, self._kp[frame_idx], frame_w=W, frame_h=H)
+
+    def meta(self) -> dict[str, Any]:
+        return {"name": "scripted"}
+
+
 def analyze(frames):
-    """照 pipeline.analyze_video 的順序跑：每幀特徵 → 計次 → 每下判視角 → rep row。"""
+    """經逐幀核心 FrameProcessor（上傳和即時共用的那條路）跑：每幀特徵 → 計次 → 視角 → rep row。"""
     rules = load_exercise(EX, EXERCISES_DIR)
-    conf_min = float(rules.counter["conf_min"])
-    counter = RepCounter(rules)
-    ratios, events = {}, []
-    for k, (t, kp) in enumerate(frames):
-        pose = FramePose(k, t, kp, frame_w=W, frame_h=H)
-        feats = frame_features(pose, EX, conf_min, exercises_dir=EXERCISES_DIR)
-        ratios[t] = shoulder_torso_ratio(kp, W, H, conf_min)
-        value, side = counter_feature(feats, rules)
-        ev = counter.update(t, value, side, feats)
-        if ev is not None:
-            events.append(ev)
-    rows = []
-    for ev in events:
-        view, conf = classify_view([ratios.get(t) for t, _ in ev.window])
-        rows.append(build_rep_row(ev, rules, EX, view, conf, exercises_dir=EXERCISES_DIR))
-    return events, rows
+    proc = FrameProcessor(EX, rules, _ScriptedPose(frames), exercises_dir=EXERCISES_DIR)
+    blank = np.zeros((1, 1, 3), dtype=np.uint8)
+    events = []
+    for k, (t, _) in enumerate(frames):
+        out = proc.push(blank, k, t)
+        if out.event is not None:
+            events.append(out.event)
+    return events, proc.rows
 
 
 def rep_feats(ev) -> dict[str, Any]:
