@@ -16,6 +16,7 @@ export default defineStrings({
     mode_live: 'Live',
     mode_replay: 'Replay',
     navLabel: 'Main',
+    navHome: 'Home',
     loading: 'Loading…',
   },
   zh: {
@@ -32,6 +33,7 @@ export default defineStrings({
     mode_live: '真後端',
     mode_replay: '重播',
     navLabel: '主選單',
+    navHome: '首頁',
     loading: '載入中…',
   },
 })

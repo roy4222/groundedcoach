@@ -15,7 +15,7 @@ export const GUARD_SCHEME = 'Bearer'
 export default {
   mode: 'live',
   base: () => getSetting('apiBase').replace(/\/+$/, ''),
-  headers: () => {
+  headers: (): Record<string, string> => {
     const code = getSetting('accessCode')
     return code ? { [GUARD_HEADER]: `${GUARD_SCHEME} ${code}` } : {}
   },

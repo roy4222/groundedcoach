@@ -17,7 +17,9 @@ export function collectEndpoints(modules: Record<string, ContractModule>): Map<s
       if (ep.response === null) continue // 回二進位（關鍵幀、影片），不經 client
       const schema = mod.schemas[ep.response]
       if (!schema) throw new Error(`${file}：${ep.method} ${ep.path} 的回應 ${ep.response} 不在 schemas 裡`)
-      table.set(`${ep.method} ${ep.path}`, { ...ep, schemaName: ep.response, schema })
+      const key = `${ep.method} ${ep.path}`
+      if (table.has(key)) throw new Error(`${file}：${key} 在別的合約檔已經定義過`)
+      table.set(key, { ...ep, schemaName: ep.response, schema })
     }
   }
   return table

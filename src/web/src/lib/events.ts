@@ -27,7 +27,7 @@ export function on<K extends keyof AppEvents>(name: K, handler: Handler<K>): () 
 export function emit<K extends keyof AppEvents>(name: K, payload: AppEvents[K]): void {
   for (const handler of [...(handlers.get(name) ?? [])]) {
     try {
-      ;(handler as Handler<K>)(payload)
+      (handler as Handler<K>)(payload)
     } catch (error) {
       console.error(`[events] ${name} 的訂閱者丟錯`, error)
     }

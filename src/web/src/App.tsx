@@ -50,6 +50,10 @@ function Home() {
 export default function App() {
   const t = useStrings(shell)
   const lang = useLang()
+  const items = [
+    ...(hasHome ? [] : [{ path: PATHS.home, label: t.navHome }]),
+    ...nav.map((r) => ({ path: r.path, label: r.nav.label[lang] })),
+  ]
   useEffect(() => {
     document.documentElement.lang = HTML_LANG[lang]
     document.title = t.appName
@@ -57,12 +61,33 @@ export default function App() {
 
   return (
     <div className="min-h-dvh bg-(--gc-bg) pb-(--gc-nav-height) text-(--gc-fg) md:pb-0">
-      <header className="sticky top-0 z-10 border-b border-(--gc-border) bg-(--gc-surface)/95 backdrop-blur">
-        <div className="mx-auto flex max-w-(--gc-content-max) items-center justify-between gap-(--gc-space-3) px-(--gc-space-4) py-(--gc-space-3)">
-          <Link to={PATHS.home} className="flex flex-col">
+      <header className="sticky top-0 z-10 border-b border-(--gc-border) bg-(--gc-surface)">
+        <div className="mx-auto flex max-w-(--gc-content-max) items-center gap-(--gc-space-3) px-(--gc-space-4) py-(--gc-space-3)">
+          <Link to={PATHS.home} className="flex flex-1 flex-col">
             <span className="text-(length:--gc-text-lg) font-bold">{t.appName}</span>
             <span className="text-(length:--gc-text-xs) text-(--gc-muted)">{t.tagline}</span>
           </Link>
+          {/* 手機：固定在畫面底部；寬螢幕：放在頁首 */}
+          <nav
+            aria-label={t.navLabel}
+            className="fixed inset-x-0 bottom-0 z-10 border-t border-(--gc-border) bg-(--gc-surface) md:static md:border-0"
+          >
+            <ul className="flex h-(--gc-nav-height) items-stretch justify-around md:h-auto md:gap-(--gc-space-2)">
+              {items.map(({ path, label }) => (
+                <li key={path} className="flex">
+                  <NavLink
+                    to={path}
+                    end
+                    className={({ isActive }) =>
+                      `flex min-h-(--gc-tap) min-w-(--gc-tap) items-center px-(--gc-space-4) text-(length:--gc-text-sm) font-medium ${isActive ? 'font-semibold text-(--gc-accent) underline decoration-2 underline-offset-8' : 'text-(--gc-muted)'}`
+                    }
+                  >
+                    {label}
+                  </NavLink>
+                </li>
+              ))}
+            </ul>
+          </nav>
           <ModeBadge />
         </div>
       </header>
@@ -77,26 +102,6 @@ export default function App() {
           </Routes>
         </Suspense>
       </main>
-      <nav
-        aria-label={t.navLabel}
-        className="fixed inset-x-0 bottom-0 border-t border-(--gc-border) bg-(--gc-surface) md:static md:border-t-0"
-      >
-        <ul className="mx-auto flex h-(--gc-nav-height) max-w-(--gc-content-max) items-stretch justify-around md:justify-start md:gap-(--gc-space-2) md:px-(--gc-space-4)">
-          {nav.map(({ path, nav: { label } }) => (
-            <li key={path} className="flex">
-              <NavLink
-                to={path}
-                end
-                className={({ isActive }) =>
-                  `flex min-w-(--gc-tap) items-center px-(--gc-space-4) text-(length:--gc-text-sm) font-medium ${isActive ? 'text-(--gc-accent)' : 'text-(--gc-muted)'}`
-                }
-              >
-                {label[lang]}
-              </NavLink>
-            </li>
-          ))}
-        </ul>
-      </nav>
       {globals.map(({ file, Component }) => (
         <Component key={file} />
       ))}
