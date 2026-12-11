@@ -35,7 +35,7 @@ REQUEST_HEADER = (
     'Use no number that is not in the facts. Reply as JSON {"text": "..."}.'
 )
 
-_NUM_RE = re.compile(r"(?<![\w.])\d+(?:\.\d+)?")
+_NUM_RE = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?")
 
 
 class PromptSource(Protocol):
@@ -65,6 +65,9 @@ def build_facts(sentence: dict, session: dict, rules: ExerciseRules) -> dict[str
     if fc is not None:
         rule = {k: fc.get(k) for k in ("feature", "op", "value")}
         rule = {"rule_id": fc["id"], **rule}
+        alts = [{k: alt.get(k) for k in ("feature", "op", "value")} for alt in fc.get("or", [])]
+        if alts:
+            rule["or"] = alts
     return {
         "exercise": rules.exercise,
         "reps_counted": summary.get("reps_counted"),
@@ -178,7 +181,7 @@ class Rewriter:
                 ),
                 timeout=self.timeout_s,
             )
-        except TimeoutError:
+        except (TimeoutError, asyncio.TimeoutError):  # 3.10 的 wait_for 丟後者
             return RewriteAttempt(None, "llm_timeout", 1)
         except Exception:
             return RewriteAttempt(None, "llm_error", 1)

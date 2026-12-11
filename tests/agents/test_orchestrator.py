@@ -292,8 +292,10 @@ def test_non_station_files_are_ignored(stations_dir, write_station):
 
 def test_default_stations_dir_loads():
     # 真的站由各自的票加（段號見 stations/__init__.py）；預設資料夾載入不會壞、照段號排
-    stages = [s.stage for s in load_stations()]
+    loaded = load_stations()
+    stages = [s.stage for s in loaded]
     assert stages == sorted(stages)
+    assert (60, "verify") in [(s.stage, s.name) for s in loaded]  # D6b3 的 Verifier 站
 
 
 @pytest.mark.parametrize(

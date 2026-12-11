@@ -74,6 +74,7 @@ def test_facts_hold_summary_rule_and_table_values_of_cited_reps():
         "feature": "trunk_swing_deg",
         "op": ">",
         "value": 10,
+        "or": [{"feature": "shoulder_shift_norm", "op": ">", "value": 0.1}],
     }
     assert [r["rep"] for r in facts["rep_rows"]] == [4, 5]
     assert facts["rep_rows"][1]["trunk_swing_deg"] == 14.2
@@ -87,6 +88,8 @@ def test_facts_hold_summary_rule_and_table_values_of_cited_reps():
         ("Your torso swung 14 degrees on rep 5.", []),  # 四捨五入到句子寫的位數
         ("Your torso swung 25 degrees on rep 5.", ["25"]),  # 驗收 4：事實裡沒有的數字
         ("Rest 45 seconds, then do 8 more reps.", ["45", "8"]),
+        ("Your torso swung -5 degrees.", ["-5"]),
+        ("Your shoulders shifted more than 0.1.", []),  # trunk_swing 的「或」條件門檻
     ],
 )
 def test_unknown_numbers(text, bad):

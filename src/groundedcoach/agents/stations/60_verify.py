@@ -88,6 +88,10 @@ class VerifyStation(Station):
         rewriter = None
         if settings.rewrite:
             client = ctx.data["llm_client"] if "llm_client" in ctx.data else _default_client()
+            if not hasattr(client, "achat_json"):
+                logger.warning(
+                    "改寫用的 client 沒有 achat_json（X16 前或沒有金鑰）：查不過的句子直接換固定句"
+                )
             rewriter = Rewriter(
                 ctx.mcp_readonly,
                 client,
@@ -107,7 +111,7 @@ class VerifyStation(Station):
         ctx.data["verifier_outcomes"] = result.outcomes
 
         gc = load_settings()
-        session_id = ctx.session_id or session.get("session_id")
+        session_id = ctx.session_id or session.get("session_id") or "unknown"
         rows = vlog_rows(
             result.outcomes,
             job_id=ctx.job_id,

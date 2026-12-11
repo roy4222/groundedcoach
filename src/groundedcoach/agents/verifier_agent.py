@@ -32,6 +32,10 @@ FinalStatus = Literal["verified", "rewritten", "undecidable"]
 RewriteFn = Callable[[dict, ClaimVerdict, dict], Awaitable[RewriteAttempt]]
 
 VERIFIED_BY = "verifier"
+# 語言模型只能改句子（規則代號、證據、視角由程式填），改寫後再查只換 text。所以只有「錯在文字本身」
+# 的查核項改寫得好：C1 次數、C2 講到看不到的項目、C6 稱讚。其他（C3 視角、C4 規則存在、C5 證據、
+# C7 門檻、D6b4 交叉查核）改文字也會得到同樣的裁定，不叫語言模型，直接換固定句。
+TEXT_FIXABLE_CHECKS = ("count", "unobservable_topic", "praise")
 DEFAULT_REWRITE_TIMEOUT_S = 20.0
 
 
@@ -43,13 +47,22 @@ class VerifierSettings:
     rewrite_timeout_s: float = DEFAULT_REWRITE_TIMEOUT_S
 
 
+def _positive(raw: str | None) -> float | None:
+    """正數才收；沒設、空字串、寫錯（例 20s）、0 或負數都用預設值。"""
+    try:
+        value = float(raw) if raw and raw.strip() else None
+    except ValueError:
+        return None
+    return value if value is not None and value > 0 else None
+
+
 def load_verifier_settings(env: Mapping[str, str] | None = None) -> VerifierSettings:
     env = os.environ if env is None else env
     raw = (env.get("GC_VERIFIER_REWRITE") or "on").strip().lower()
-    timeout = env.get("GC_VERIFIER_REWRITE_TIMEOUT") or ""
+    timeout = _positive(env.get("GC_VERIFIER_REWRITE_TIMEOUT"))
     return VerifierSettings(
         rewrite=raw not in ("off", "0", "false", "no"),
-        rewrite_timeout_s=float(timeout) if timeout.strip() else DEFAULT_REWRITE_TIMEOUT_S,
+        rewrite_timeout_s=DEFAULT_REWRITE_TIMEOUT_S if timeout is None else timeout,
     )
 
 
@@ -119,11 +132,12 @@ async def _settle(
     if to_status(verdict).status == "verified":
         return SentenceOutcome(status="verified", final_text=original, **base)
     facts = build_facts(claim, session, rules)
-    attempt = (
-        RewriteAttempt(None, "rewrite_off", 0)
-        if rewriter is None
-        else await rewriter(claim, verdict, facts)
-    )
+    if verdict.check not in TEXT_FIXABLE_CHECKS:
+        attempt = RewriteAttempt(None, "not_fixable_by_text", 0)
+    elif rewriter is None:
+        attempt = RewriteAttempt(None, "rewrite_off", 0)
+    else:
+        attempt = await rewriter(claim, verdict, facts)
     problem: str | None = attempt.problem
     recheck: ClaimVerdict | None = None
     if attempt.text is not None:
@@ -156,7 +170,8 @@ async def _settle(
     )
 
 
-def _drop_refs(sections: dict[str, Any], sid: str) -> None:
+def _drop_refs(report: dict[str, Any], sections: dict[str, Any], sid: str, template: str) -> None:
+    """句子拿掉後，sections 不再指到它；下一組建議被拿掉時，next_set_tip 換成固定句。"""
     if isinstance(sections.get("to_fix"), list):
         sections["to_fix"] = [x for x in sections["to_fix"] if x != sid]
     if sections.get("did_well") == sid:
@@ -164,6 +179,9 @@ def _drop_refs(sections: dict[str, Any], sid: str) -> None:
     nxt = sections.get("next_set")
     if isinstance(nxt, dict) and nxt.get("sentence_id") == sid:
         nxt["sentence_id"] = None
+        nxt["focus_rule_id"] = None
+        if "next_set_tip" in report:
+            report["next_set_tip"] = template
 
 
 async def verify_report(
@@ -203,7 +221,7 @@ async def verify_report(
             kept.append(claim)
             continue
         removed.append(claim)
-        _drop_refs(sections, o.sentence_id)
+        _drop_refs(out, sections, o.sentence_id, o.final_text)
         entry = {"topic": topic_id(claim, o.reason_code or ""), "reason": o.final_text}
         if entry not in cannot_judge:
             cannot_judge.append(entry)

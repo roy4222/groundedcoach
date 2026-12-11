@@ -18,6 +18,6 @@ scripts/scan_public.sh       # 公開前掃描內網位址、帳號、金鑰、�
 
 ## 查核（Verifier，ROY-673）
 
-- 流程第 60 站 `agents/stations/60_verify.py`：Coach 草稿的每一句都用規則查（`verifier/checks/`）；不過就請語言模型改寫一次（提示詞經 MCP 取 `verifier_rewrite`），再查還不過、或改寫帶了事實裡沒有的數字，就換成固定句（`verifier/templates.py`）。
+- 流程第 60 站 `agents/stations/60_verify.py`：Coach 草稿的每一句都用規則查（`verifier/checks/`）；不過、而且錯在文字本身（次數、講到看不到的項目、稱讚）就請語言模型改寫一次（提示詞經 MCP 取 `verifier_rewrite`；規則代號、證據這類程式填的欄位錯了，改文字救不了，直接換固定句），再查還不過、或改寫帶了事實裡沒有的數字，就換成固定句（`verifier/templates.py`）。
 - 改寫失敗的句子整句移到報告的 `removed`（原句不改），固定句放 `cannot_judge`；不是 verified 的句子各寫一列 `runs/verification_log.csv`（19 欄，mode＝system2）。
 - 建議根據率：`uv run python -m groundedcoach.verifier.grounding <報告檔>`。分母只算 `to_fix`、`did_well` 兩段裡 type 是 form 或 tempo 的句子（次數句、稱讚句、概況、下一組建議都不算；`removed`、`cannot_judge` 也不算）；分子是其中帶 `rule_id` 或模型機率（`basis.model`）、而且 `evidence` 不是空的句子。不是 100% 結束碼 1；出站時不是 100% 這個工作失敗。

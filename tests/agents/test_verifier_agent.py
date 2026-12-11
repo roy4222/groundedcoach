@@ -92,9 +92,11 @@ def test_rewrite_that_still_fails_becomes_template_in_cannot_judge():
     client = d6b3.FakeRewriteClient()  # 一律回原句＝改不好
     result = _verify(client)
     out = result.report
-    for sid in BAD:
-        assert client.calls_for(BAD[sid]) == 1, sid
-    assert len(client.calls) == 3  # s2、s5 是對的，不叫語言模型
+    # 次數、稱讚錯在文字本身：各叫 1 次；自編 rule_id 改文字也救不了：不叫（直接固定句）
+    calls = {sid: client.calls_for(text) for sid, text in BAD.items()}
+    assert calls == {"s1": 1, "s3": 0, "s4": 1}
+    assert len(client.calls) == 2  # s2、s5 是對的，不叫語言模型
+    assert "not_fixable_by_text" in _by_id(out)["s3"]["verifier"]["reason"]
     removed = {c["id"]: c for c in out["removed"]}
     assert set(removed) == {"s3", "s4"}
     assert removed["s3"]["text"] == d6b3.BAD_RULE  # 原句整句留在 removed（不顯示）
@@ -123,18 +125,19 @@ def test_rewrite_that_still_fails_becomes_template_in_cannot_judge():
 
 
 def test_rewrite_with_number_not_in_facts_is_blocked():
-    """驗收 4：改寫的句子帶事實裡沒有的數字（8 下其實是 6 下也不行、25 度不在表上）→ 沒過。"""
+    """驗收 4：改寫的句子帶事實裡沒有的數字（45 秒、7 下都不在事實裡）→ 沒過，走固定句。"""
     client = d6b3.FakeRewriteClient(
         replies={
             d6b3.BAD_COUNT: "You completed 6 reps; rest 45 seconds.",
-            d6b3.BAD_RULE: "Your torso swung 25 degrees on rep 5.",
+            d6b3.BAD_PRAISE: "Solid effort across all 7 reps.",
         }
     )
     result = _verify(client)
     got = _by_id(result.report)
     assert got["s1"]["verifier"]["status"] == "undecidable"
     assert "45" in got["s1"]["verifier"]["reason"]
-    assert got["s3"]["verifier"]["status"] == "undecidable"
+    assert got["s4"]["verifier"]["status"] == "undecidable"
+    assert "numbers_not_in_facts 7" in got["s4"]["verifier"]["reason"]
     assert all(o.llm_calls <= 1 for o in result.outcomes)
 
 
@@ -144,8 +147,8 @@ def test_llm_timeout_goes_straight_to_template_and_report_still_comes_out():
     result = _verify(client, timeout_s=0.1)
     got = _by_id(result.report)
     assert {got[s]["verifier"]["status"] for s in BAD} == {"undecidable"}
-    assert "llm_timeout" in got["s3"]["verifier"]["reason"]
-    assert client.max_inflight == 3  # asyncio 同時跑，不是一句一句等
+    assert "llm_timeout" in got["s4"]["verifier"]["reason"]
+    assert client.max_inflight == 2  # s1、s4 同時改寫（asyncio），不是一句一句等
 
 
 def test_verified_report_is_left_as_is():
@@ -253,7 +256,7 @@ def test_verify_station_blocks_bad_sentences(job, tmp_path):
         assert text not in _shown_texts(ctx.report)
     assert ctx.report["meta"]["verified_by"] == "verifier"
     verify = next(r for r in records if r.name == "verify")
-    assert [(c.kind, c.name) for c in verify.tool_calls].count(("prompt", "verifier_rewrite")) == 3
+    assert [(c.kind, c.name) for c in verify.tool_calls].count(("prompt", "verifier_rewrite")) == 2
 
     log = tmp_path / "runs" / "verification_log.csv"
     with open(log, newline="", encoding="utf-8") as f:
@@ -277,13 +280,9 @@ def test_rewrite_prompt_comes_from_mcp(job):
         client = d6b3.FakeRewriteClient()
         job(with_verify=True, client=client, prompt_text=text, job_id=f"job-{len(sent)}")
         sent.append({c["messages"][0]["content"] for c in client.calls})
-    assert sent[0] == {
-        f"PROMPT v1 [{c}]"
-        for c in ("count_contradicted", "rule_exists_unsupported", "praise_contradicted")
-    }
+    assert sent[0] == {f"PROMPT v1 [{c}]" for c in ("count_contradicted", "praise_contradicted")}
     assert sent[1] == {
-        f"PROMPT v2 changed [{c}]"
-        for c in ("count_contradicted", "rule_exists_unsupported", "praise_contradicted")
+        f"PROMPT v2 changed [{c}]" for c in ("count_contradicted", "praise_contradicted")
     }
 
 
@@ -329,3 +328,27 @@ def test_verify_station_skips_when_there_is_no_report(job, tmp_path):
     ctx, records = job(with_verify=True, client=d6b3.FakeRewriteClient())
     assert [(r.name, r.status) for r in records] == [("verify", "skipped")]
     assert job_state(records) == "done"
+
+
+def test_removed_next_set_sentence_takes_its_tip_with_it():
+    """下一組建議的句子被拿掉時，next_set_tip、focus_rule_id 不留被擋的建議。"""
+    report = d6b3.draft()
+    s5 = report["claims"][4]
+    s5["text"] = "Next set: keep your wrists straight."  # C2：手腕在彎舉看不到
+    out = _verify(d6b3.FakeRewriteClient(), report).report
+    assert "s5" in {c["id"] for c in out["removed"]}
+    nxt = out["sections"]["next_set"]
+    assert (nxt["sentence_id"], nxt["focus_rule_id"]) == (None, None)
+    assert out["next_set_tip"] == "I can't judge trunk swing from this video."
+
+
+@pytest.mark.parametrize("raw", ["20s", "0", "-3", "", None])
+def test_bad_rewrite_timeout_falls_back_to_default(raw):
+    from groundedcoach.agents.verifier_agent import (
+        DEFAULT_REWRITE_TIMEOUT_S,
+        load_verifier_settings,
+    )
+
+    env = {} if raw is None else {"GC_VERIFIER_REWRITE_TIMEOUT": raw}
+    assert load_verifier_settings(env).rewrite_timeout_s == DEFAULT_REWRITE_TIMEOUT_S
+    assert load_verifier_settings({"GC_VERIFIER_REWRITE_TIMEOUT": "7.5"}).rewrite_timeout_s == 7.5
