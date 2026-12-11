@@ -275,13 +275,24 @@ def test_get_keyframes_filters_by_rep_and_refuses_bad_ids(runs):
     rep2 = call("vision_get_keyframes", {"session_id": sid, "rep": 2})
     assert rep2 and all(k["rep"] == 2 for k in rep2)
     assert contracts.validate("keyframe[]", rep2) == []
-    for bad in ("../secret", "a/b", "a.b", ""):
+    for bad in ("../secret", "a/b", "a\\b", ".hidden", "..", ""):
         with pytest.raises(ToolError, match="invalid session_id"):
             call("vision_get_keyframes", {"session_id": bad})
-    with pytest.raises(ToolError, match="session not found"):
-        call("vision_get_keyframes", {"session_id": "nope-0001"})
+    for missing in ("nope-0001", "a.b"):
+        with pytest.raises(ToolError, match="session not found"):
+            call("vision_get_keyframes", {"session_id": missing})
     with pytest.raises(ToolError):
         call("vision_get_keyframes", {"session_id": sid, "rep": 0})
+
+
+def test_session_id_from_a_dotted_cjk_file_name_reads_back(runs):
+    """session_id 來自影片檔名（可能有 .、空白、中文）：寫得出來的就讀得回來。"""
+    dest = runs / "uploads" / "深蹲 set.1.mp4"
+    shutil.copy(runs / VIDEO_REF, dest)
+    s = analyze(video_ref="uploads/深蹲 set.1.mp4")
+    assert s["session_id"].startswith("深蹲 set.1-")
+    assert call("vision_get_keyframes", {"session_id": s["session_id"]}) == []
+    assert (runs / s["series_ref"]).is_file()
 
 
 def test_keyframes_of_a_fresh_analysis_are_an_empty_list(runs):

@@ -25,6 +25,7 @@ from groundedcoach.analysis.series import (
     first_move_is_concentric,
     rep_phases,
     series_path,
+    valid_session_id,
 )
 from groundedcoach.config import Settings
 from groundedcoach.counting.rules import load_exercise
@@ -376,11 +377,31 @@ def test_keypoints_outside_frame_are_clamped_to_0_1(tmp_path):
 def test_series_has_no_image_and_session_id_cannot_escape(tmp_path, curl):
     _, data, _, _ = curl
     assert_no_image(data)
-    for bad in ("../x", "a/b", "a\\b", ".hidden", ".."):
+    for bad in ("../x", "a/b", "a\\b", ".hidden", "..", "a\x00b", "", None):
+        assert not valid_session_id(bad)
         with pytest.raises(GCError, match="invalid session_id"):
             series_path(tmp_path, bad)
-    # 影片檔名裡的 ..（new_session_id 用檔名）不會跳出資料夾，和 write_session 一樣接受
-    assert series_path(tmp_path, "a..b-x").parent == tmp_path / "sessions"
+    # 影片檔名裡的 .、空白、中文（new_session_id 用檔名）不會跳出資料夾，和 write_session 一樣接受
+    for ok in ("a..b-x", "深蹲 set.1-20261211T000000-ab12"):
+        assert valid_session_id(ok)
+        assert series_path(tmp_path, ok).parent == tmp_path / "sessions"
+
+
+def test_fps_without_ctx_is_estimated_from_frame_numbers(tmp_path):
+    """即時模式沒有 ctx.fps：30 fps 的來源每 2 幀取 1 幀 ⇒ fps 30、sample_fps 15。"""
+    angles, _ = curl_script()
+    settings = Settings(data_dir=tmp_path, runs_dir=tmp_path / "runs", pose_model="fake")
+    ctx = AnalysisContext("t-live-0001", "bicep_curl", None, "hysteresis", None, settings)
+    obs = SeriesObserver(ctx)
+    rules = load_exercise("bicep_curl", settings.exercises_dir)
+    proc = FrameProcessor("bicep_curl", rules, ScriptedBackend(angles), "hysteresis", [obs], [])
+    rgb = np.zeros((4, 4, 3), np.uint8)
+    for i in range(0, len(angles), 2):
+        proc.push(rgb, i, i / FPS)
+    data = obs.build()
+    assert (data["fps"], data["sample_fps"]) == (30.0, 15.0)
+    assert len(data["frames"]) == len(range(0, len(angles), 2))
+    assert contracts.validate("series", data) == [] and refine_problems(data) == []
 
 
 def test_series_module_has_no_length_units():

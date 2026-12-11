@@ -79,8 +79,9 @@ def test_traversal_session_id_is_404_without_reading(api_settings, monkeypatch):
             "/api/sessions/..%2Fsecret/series",
             "/api/sessions/..%2F..%2Fsecret/series",
             "/api/sessions/%2E%2E/series",
-            "/api/sessions/a..b/series",
             "/api/sessions/.hidden/series",
+            "/api/sessions/%5C..%5Csecret/series",
+            "/api/sessions/a%00b/series",
         ):
             conn = http.client.HTTPConnection(host, int(port), timeout=5)
             conn.request("GET", raw)  # http.client 不正規化 ..，原樣送出
@@ -90,3 +91,14 @@ def test_traversal_session_id_is_404_without_reading(api_settings, monkeypatch):
             assert resp.status == 404, (raw, body)
             assert "leak" not in body
     assert touched == []  # 不合法的 id 完全沒碰到檔案
+
+
+def test_session_id_with_dots_and_cjk_is_served(api_settings):
+    """session_id 來自影片檔名：寫得出來的（write_session 同一套規則）就讀得回來。"""
+    sid = "深蹲 set.1-20261211T000000-ab12"
+    path = api_settings.runs_dir / "sessions" / f"{sid}.series.json"
+    path.parent.mkdir(parents=True)
+    path.write_text('{"ok": true}', encoding="utf-8")
+    with LiveServer(create_app(api_settings)) as srv:
+        r = httpx.get(f"{srv.url}/api/sessions/{sid}/series")
+    assert r.status_code == 200 and r.json() == {"ok": True}

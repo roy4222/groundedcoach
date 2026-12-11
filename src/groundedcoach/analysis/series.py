@@ -53,12 +53,17 @@ def series_relpath(session_id: str) -> str:
     return f"{SERIES_DIR}/{session_id}{SERIES_SUFFIX}"
 
 
+def valid_session_id(session_id: object) -> bool:
+    """能不能拿來當檔名：和 counting.session.write_session 同一套（不能空、不能有 / 或 \\、
+    不能以 . 開頭），另擋 NUL。寫得出來的就讀得回來（session_id 來自影片檔名，可能有 . 或中文）。"""
+    sid = session_id if isinstance(session_id, str) else ""
+    return bool(sid) and not (set(sid) & {"/", "\\", "\x00"}) and not sid.startswith(".")
+
+
 def _check_session_id(session_id: str) -> str:
-    """和 counting.session.write_session 同一套：不能空、不能有 / 或 \\、不能以 . 開頭。"""
-    sid = str(session_id or "")
-    if not sid or "/" in sid or "\\" in sid or sid.startswith("."):
-        raise GCError(f"invalid session_id for a file name: {sid!r}")
-    return sid
+    if not valid_session_id(session_id):
+        raise GCError(f"invalid session_id for a file name: {session_id!r}")
+    return session_id
 
 
 def series_path(runs_dir: Path, session_id: str) -> Path:
@@ -284,20 +289,22 @@ class SeriesObserver:
         return {"series_ref": series_relpath(self.session_id)}
 
     # ---- 組序列 ----
+    def _idx_step(self) -> float:
+        """相鄰兩筆差幾個原始幀（跳幀時 > 1）。"""
+        idx = [f.frame_idx for f in self._frames]
+        step = float(np.median(np.diff(idx))) if len(idx) > 1 else 1.0
+        return step if step >= 1 else 1.0
+
     def _fps(self) -> float:
+        """原始影片的 fps：上傳＝ctx.fps；沒給（即時）時用 幀號差／時間差 估。"""
         if self.fps:
             return self.fps
         ts = [f.t_sec for f in self._frames]
-        steps = np.diff(ts) if len(ts) > 1 else []
-        med = float(np.median(steps)) if len(steps) else 0.0
-        return 1.0 / med if med > 0 else 30.0
+        dt = float(np.median(np.diff(ts))) if len(ts) > 1 else 0.0
+        return self._idx_step() / dt if dt > 0 else 30.0
 
     def _sample_fps(self, fps: float) -> float:
-        idx = [f.frame_idx for f in self._frames]
-        if len(idx) < 2:
-            return fps
-        step = float(np.median(np.diff(idx)))
-        return fps / step if step >= 1 else fps
+        return fps / self._idx_step()
 
     def _rep_entry(self, rep: _Rep) -> dict:
         row = rep.row

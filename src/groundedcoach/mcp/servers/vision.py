@@ -28,6 +28,7 @@ from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from pydantic import Field
 
+from groundedcoach.analysis.series import valid_session_id
 from groundedcoach.config import Settings, load_settings
 from groundedcoach.counting.session import write_session
 from groundedcoach.errors import GCError
@@ -41,7 +42,6 @@ server = FastMCP("vision")
 # C1 合約（contracts/src/common.ts 的 SCHEMA_VERSION）；合約改版時測試會紅
 SCHEMA_VERSION = "1.0"
 USER_ID_PATTERN = r"^[a-z0-9_-]{3,64}$"  # 命名表 analyze_set.user_id 的 pattern（C1c UserProfile）
-SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")  # 同 D1e：拿來當檔名，不能有 / 或 .
 _SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 
 # 核心不出、存檔這一站補的鍵（值是「還沒有」的樣子；之後的觀察者給了就用觀察者的）
@@ -161,14 +161,12 @@ def get_keyframes(
     rep: Annotated[int | None, Field(ge=1, description="第幾下（從 1 起）；不給就回全部")] = None,
 ) -> list[dict]:
     """取某一組（或其中一下）的關鍵幀參照：id、rep、role、frame_idx、t_sec、ref；不回影像本體。"""
-    if not SESSION_ID_RE.fullmatch(session_id or ""):
+    if not valid_session_id(session_id):  # 和寫 session 檔同一套規則：寫得出來就讀得回來
         raise ToolError(f"invalid session_id: {session_id!r}")
     path = load_settings().runs_dir / "sessions" / f"{session_id}.json"
-    if not path.is_file():
-        raise ToolError(f"session not found: {session_id}")
     try:
         session = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as e:
-        raise ToolError(f"session file is not valid JSON: {session_id}") from e
+    except (OSError, ValueError) as e:  # 不存在、不是檔案、JSON 壞掉
+        raise ToolError(f"session not found: {session_id}") from e
     keyframes = session.get("keyframes") or []
     return [k for k in keyframes if rep is None or k.get("rep") == rep]
