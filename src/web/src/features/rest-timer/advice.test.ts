@@ -320,6 +320,20 @@ describe('retargetOnJobDone：頁面內錄完先用預設值，這組分析完�
     expectStillDefault(0)
   })
 
+  it('回到舊的分析中頁（已經結束的工作再發一次 job_done）：不算這組的分析，之後這組的 job_done 照樣換成建議', async () => {
+    emit('job_done', { jobId: 'job_old', state: 'done', sessionId: 'old-session' }) // 之前分析過的
+    await recordSet()
+    adviceAfter(0)
+    emit('job_done', { jobId: 'job_old', state: 'done', sessionId: 'old-session' }) // 回到舊頁又發一次
+    await flush()
+    expect(fetchMock).not.toHaveBeenCalled()
+    expectStillDefault(0)
+    jobDone() // 這組的分析
+    await flush()
+    expect(fetchMock.mock.calls[0]![0]).toBe(`/api/sessions/${SESSION}/rest`)
+    expect(timer.get()).toMatchObject({ phase: 'running', totalSec: advice.seconds, endsAt: T0 + advice.seconds * 1000 })
+  })
+
   it('沒有錄完這回事（選片上傳、手動開始的倒數）：job_done 不動倒數', async () => {
     timer.start(DEFAULT_SEC)
     adviceAfter(0)

@@ -100,6 +100,8 @@ const startedAtOf = (s: { endsAt: number; totalSec: number }) => s.endsAt - s.to
  * 問到就改成建議秒數，起點維持錄完那刻（問建議的時間也算在休息裡），面板換成後端給的理由。
  * 只改「錄完自動開始、還在跑、使用者沒調過」的那次倒數：手動 ±15、關掉、已經開始下一次倒數，晚到的建議都作廢；
  * 問不到（404、逾時、格式不合）就維持預設值。建議秒數已經過完時，timer 會直接轉成休息結束。回傳取消訂閱的函式。
+ * 已經結束過的工作再發一次 job_done（例：回到舊的分析中頁，輪詢一次就結束）不算這組的分析。
+ * now 要和 timer 用同一個時鐘（global.tsx 的 timer 用 Date.now）。
  */
 export function retargetOnJobDone(timer: RestTimer, now: () => number = Date.now): () => void {
   /** 每次 set_end 加一：問建議途中又錄了一組，上一組的建議作廢 */
@@ -108,6 +110,8 @@ export function retargetOnJobDone(timer: RestTimer, now: () => number = Date.now
   let setEndAt: number | null = null
   /** 那組錄完自動開始的倒數。調過、關掉、重開、結束都會換成新的狀態物件，比對同一個物件就知道沒被動過 */
   let auto: Extract<RestState, { phase: 'running' }> | null = null
+  /** 發過 job_done 的工作：同一個工作再發一次不算新的分析結果 */
+  const seenJobs = new Set<string>()
 
   const offTimer = timer.subscribe(() => {
     const state = timer.get()
@@ -119,7 +123,9 @@ export function retargetOnJobDone(timer: RestTimer, now: () => number = Date.now
     setEndAt = now()
     auto = null
   })
-  const offJobDone = on('job_done', ({ state, sessionId }) => {
+  const offJobDone = on('job_done', ({ jobId, state, sessionId }) => {
+    if (seenJobs.has(jobId)) return
+    seenJobs.add(jobId)
     if (setEndAt === null) return
     const target = auto
     setEndAt = null
