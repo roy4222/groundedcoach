@@ -17,6 +17,9 @@ import {
   schemas,
   WS_CLOSE_CODES,
 } from "../src/live.ts";
+import { ERROR_CODES } from "../src/errors.ts";
+import { Slug } from "../src/common.ts";
+import { UserId } from "../src/user_profile.ts";
 import { formatIssues, parse } from "../scripts/lib.ts";
 
 const ROOT = join(import.meta.dirname, "..");
@@ -181,4 +184,17 @@ test("WebSocket 關閉碼：表裡每一個都寫進 api.md；被接走的舊連
   const cut = tl.findIndex((e: any) => e.type === "rep_counted" && e.count === 3);
   const old = [...tl.slice(0, cut + 1), { type: "closed", seq: tl[cut].seq + 1, t: tl[cut].t, reason: "superseded" }];
   assert.deepEqual(reasons(LiveEventTimeline, old), []);
+});
+
+test("和 C1c 共用：user_id、exercise 用同一個 UserId、Slug；「即時」一節寫的錯誤代碼都在代碼表、狀態碼對得上", () => {
+  assert.equal(schemas.LiveSessionCreate.shape.user_id, UserId);
+  assert.equal(schemas.LiveSessionCreate.shape.exercise, Slug);
+  const created = load("session_created.json");
+  assert.ok(reasons(LiveSession, { ...created, user_id: "Demo/User" }).some((x) => x.startsWith("$.user_id:")));
+  const api = readFileSync(join(ROOT, "api.md"), "utf8");
+  const live = api.slice(api.indexOf("## 7. 即時"));
+  const used = [...live.matchAll(/(\d{3}) `([a-z_]+)`/g)].map((m) => [Number(m[1]), m[2]!] as const);
+  assert.ok(used.length >= 3, `只找到 ${used.length} 個錯誤代碼`);
+  const table: Record<string, { status: number | null }> = ERROR_CODES;
+  for (const [status, code] of used) assert.equal(table[code]?.status, status, `${status} ${code} 不在代碼表或狀態碼不同`);
 });

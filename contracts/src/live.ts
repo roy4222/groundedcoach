@@ -21,9 +21,11 @@ import {
   RepNo,
   SchemaVersion,
   Seconds,
+  Slug,
   Str,
   Unit,
 } from "./common.ts";
+import { UserId } from "./user_profile.ts";
 
 export const concept = "live_event";
 
@@ -53,10 +55,6 @@ export const WS_CLOSE_CODES = {
 
 /** 128 位元隨機值（hex 或 base64url）。建立場次後，接上、查詢、結束都只認它（瀏覽器的 WebSocket 帶不了標頭）。 */
 export const LiveId = Id.regex(/^[A-Za-z0-9_-]{16,64}$/, { error: "live_id 要是 16–64 個英數、底線或減號" });
-/** 動作代號、規則代號；和 C1c 的 Slug 同一條規則（C1c 合併後改 import）。 */
-const Slug = Id.regex(/^[a-z][a-z0-9_]*$/, { error: "要是小寫英數與底線、英文開頭" });
-/** 和 C1c 的 UserId 同一條規則（C1c 合併後改 import）。 */
-const UserId = Str.regex(/^[a-z0-9_-]{3,64}$/, { error: "user_id 要是 3–64 個小寫英數、底線或減號" });
 
 export const Transport = z.enum(["webrtc", "ws"]);
 

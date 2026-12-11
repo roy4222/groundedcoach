@@ -37,7 +37,6 @@
             },
             "exercise": {
               "type": "string",
-              "minLength": 1,
               "maxLength": 2000,
               "allOf": [
                 {
@@ -192,7 +191,6 @@
             },
             "rule_id": {
               "type": "string",
-              "minLength": 1,
               "maxLength": 2000,
               "allOf": [
                 {
@@ -802,7 +800,6 @@
       "properties": {
         "exercise": {
           "type": "string",
-          "minLength": 1,
           "maxLength": 2000,
           "allOf": [
             {
@@ -850,7 +847,6 @@
         },
         "exercise": {
           "type": "string",
-          "minLength": 1,
           "maxLength": 2000,
           "allOf": [
             {

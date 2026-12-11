@@ -127,7 +127,9 @@ WebSocket 的關閉碼（`WS_CLOSE_CODES`）：
 
 - **同時一場**：建立新場次時，舊的那場收到 `closed`（superseded）後關掉，不回 429。
 - **同一個 `live_id` 再接上**（續接、換傳輸、另一個分頁）：舊連線收到 `closed`（superseded）後結束（WebSocket 關閉碼 4409；WebRTC 沒有關閉碼，靠這則事件），這一場沒結束，在新連線上繼續，新連線拿到 `resumed` 是 true 的 `hello`。收到 `closed` 的一律不要重連。
-- **驗證**：建立場次和拿 ICE 要示範碼；其他只認 `live_id`（128 位元隨機值，過了 `expires_at` 失效；瀏覽器的 WebSocket 帶不了標頭）。
+- **驗證（第 4 節的例外）**：建立場次和拿 ICE 照第 4 節帶示範碼；其他四個（GET、DELETE 場次、送 offer、WebSocket）只認 `live_id`，不帶 `Authorization`（128 位元隨機值，過了 `expires_at` 失效；瀏覽器的 WebSocket 帶不了標頭），守門要放行這四個。
+- **跨來源**：結束場次用 `DELETE`，CORS 允許的方法要多列 `DELETE`。
+- **錯誤**：照第 3 節的代碼表。body、`exercise`、`user_id`（第 4 節的格式）不對回 400 `bad_request`；`live_id` 不存在、過期或那一場已結束回 404 `not_found`。
 - **事件**：一則一個 JSON。`seq` 從 1 起每則加 1，續接後接著編，斷線期間的事件不補送（會跳號）；`t` 是從建立場次起算的秒數（後端時鐘）。
 - **hello**：接上或續接後的第一則，前端收到才算連上。續接時 `resumed` 是 true，帶目前的 `set`、`count`，畫面以它為準。
 - **計次**：`rep_counted` 的 `count` 從 1 起每則加 1。一組結束（`set_end` 或 `set_discarded`）後 `set` 加 1、`count` 從 0 重來。
