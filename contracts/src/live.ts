@@ -92,7 +92,7 @@ export const LiveSession = z
     state: LiveState,
     /** state 是 closed 才有，其他時候 null。 */
     closed_reason: CloseReason.nullable(),
-    /** 目前（或最後一次）接上的傳輸；還沒接過是 null。 */
+    /** 目前（或最後一次）接上的傳輸；還沒接過（waiting）是 null。 */
     transport: Transport.nullable(),
     created_at: DateTime,
     /** 過了這個時間 live_id 不能再用來接上或續接。 */
@@ -108,7 +108,7 @@ export const LiveSession = z
     if ((s.state === "closed") !== (s.closed_reason !== null))
       issue("closed_reason", "state 是 closed 時才有 closed_reason，其他時候填 null");
     if (s.state === "waiting" && s.transport !== null) issue("transport", "waiting（還沒接上）時 transport 填 null");
-    if ((s.state === "live" || s.state === "stalled") && s.transport === null)
+    if ((s.state === "live" || s.state === "stalled" || s.state === "disconnected") && s.transport === null)
       issue("transport", `state 是 ${s.state} 時要有 transport`);
     if (Date.parse(s.expires_at) <= Date.parse(s.created_at)) issue("expires_at", "expires_at 要晚於 created_at");
   });
@@ -150,7 +150,8 @@ const Sdp = z
 export const RtcOffer = z.strictObject({
   live_id: LiveId,
   type: z.literal("offer"),
-  sdp: Sdp.regex(/^a=candidate:/m, { error: "offer 裡沒有 a=candidate：要等 ICE 收集完再送整份（不支援 trickle）" }),
+  // 不用 m 旗標：JSON Schema 的 pattern 沒有旗標，匯出時會被丟掉
+  sdp: Sdp.regex(/(^|\n)a=candidate:/, { error: "offer 裡沒有 a=candidate：要等 ICE 收集完再送整份（不支援 trickle）" }),
   rotate: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).nullable(),
 });
 
@@ -200,6 +201,9 @@ const Hello = z
 /** 這一組多算了一下；count 從 1 起、每則加 1。 */
 const RepCounted = z.strictObject({ ...base("rep_counted"), set: RepNo, count: RepNo, timing: Timing.nullable() });
 
+const breaks = (v: number, op: z.infer<typeof Op>, t: number) =>
+  op === ">" ? v > t : op === "<" ? v < t : op === ">=" ? v >= t : v <= t;
+
 /** 重大錯誤提示（規則算的）。reps：連續犯同一個錯的那幾下，最後一個是觸發的那一下。 */
 const Cue = z
   .strictObject({
@@ -222,9 +226,16 @@ const Cue = z
   .refine((c) => c.reps.every((r, i) => i === 0 || r === c.reps[i - 1]! + 1), {
     path: ["reps"],
     message: "reps 要是連續的幾下、由小到大",
+  })
+  .refine((c) => breaks(c.value, c.op, c.threshold), {
+    path: ["value"],
+    message: "value 要照 op 超過 threshold（規則真的觸發了才報）",
   });
 
-/** 17 點，COCO 順序（common.ts 的 KEYPOINT_NAMES），每點 [y, x, score]，y／x 是畫面相對座標 0–1。給疊圖用，前端不靠它計次。 */
+/**
+ * 17 點，COCO 順序（common.ts 的 KEYPOINT_NAMES），每點 [y, x, score]，y／x 是畫面相對座標 0–1。
+ * 關節出畫面時姿勢模型會給略小於 0 或大於 1 的值：後端送出前要夾到 0–1。給疊圖用，前端不靠它計次。
+ */
 const Keypoints = z.strictObject({
   ...base("keypoints"),
   kp: z.array(z.tuple([Ratio01, Ratio01, Ratio01])).length(17, { error: "kp 要剛好 17 點" }),
@@ -244,12 +255,17 @@ const SetEnd = z.strictObject({
 const ReportReady = z.strictObject({ ...base("report_ready"), set: RepNo, session_id: Id });
 
 /** 這一組不存檔。no_reps：一下都沒算到（例：沒人入鏡）；too_few_reps：少於 GC_LIVE_MIN_REPS。 */
-const SetDiscarded = z.strictObject({
-  ...base("set_discarded"),
-  set: RepNo,
-  count: Count,
-  reason: z.enum(["no_reps", "too_few_reps"]),
-});
+const SetDiscarded = z
+  .strictObject({
+    ...base("set_discarded"),
+    set: RepNo,
+    count: Count,
+    reason: z.enum(["no_reps", "too_few_reps"]),
+  })
+  .refine((d) => (d.reason === "no_reps") === (d.count === 0), {
+    path: ["reason"],
+    message: "count 是 0 時 reason 是 no_reps，有算到時是 too_few_reps",
+  });
 
 /** 接著但超過 GC_LIVE_STALL_SEC 沒收到影格；idle_sec＝距離上一幀幾秒。影格回來就照常送事件，沒有另外的恢復事件。 */
 const Stalled = z.strictObject({ ...base("stalled"), idle_sec: Seconds });
@@ -296,7 +312,7 @@ export type LiveControl = z.infer<typeof LiveControl>;
 
 /**
  * 一段事件時間軸（範例檔、前端假傳輸重播、後端測試錄下來的序列）。跨則的規則：
- * 第一則是 hello；seq 遞增、t 不倒退；closed 之後沒有事件；
+ * 第一則是 hello；seq 遞增、t 不倒退；closed 之後沒有事件；續接的 hello 是同一場（live_id、exercise 相同）；
  * 每一組的 count 從 1 起每則加 1，提示不超過 3 則、只指已算到的下；set_end、set_discarded 的 count 等於那一組算到的；
  * 一組結束後下一組的編號加 1；續接的 hello 帶目前的 set、count；report_ready 的 session_id 要是那一組 set_end 給的。
  */
@@ -309,6 +325,7 @@ export const LiveEventTimeline = z
     let count = 0;
     let cues = 0;
     let closedAt = -1;
+    const first = list[0]?.type === "hello" ? list[0] : null;
     const saved = new Map<number, string>();
     list.forEach((e, i) => {
       const prev = list[i - 1];
@@ -326,6 +343,8 @@ export const LiveEventTimeline = z
             count = e.count;
           } else {
             if (!e.resumed) issue(i, "resumed", "中途的 hello 是續接，resumed 要是 true");
+            if (first && (e.live_id !== first.live_id || e.exercise !== first.exercise))
+              issue(i, "live_id", "續接的 hello 要是同一場：live_id、exercise 要和第一則一樣");
             if (e.set !== set || e.count !== count)
               issue(i, "count", `續接的 hello 要帶目前的值：第 ${set} 組 ${count} 下，這則是第 ${e.set} 組 ${e.count} 下`);
           }

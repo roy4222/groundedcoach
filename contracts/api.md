@@ -1,6 +1,6 @@
 ## 7. 即時（C1f）
 
-正本是 `src/live.ts`（事件、控制訊息、HTTP 格式、端點表 `liveEndpoints`）；範例在 `fixtures/live_event/`；匯出檔 `schema/live_event.schema.json` 整個檔就是一則 `LiveEvent`，後端送出前可以直接拿它驗。前端 import `@groundedcoach/contracts/live`。
+正本是 `src/live.ts`（事件、控制訊息、HTTP 格式、端點表 `liveEndpoints`）；範例在 `fixtures/live_event/`；匯出檔 `schema/live_event.schema.json` 整個檔就是一則 `LiveEvent`，後端送出前可以直接拿它驗形狀；跨欄位的規則（例：提示的 `reps` 要連續、`dropped` 不大於 `received`、一組最多 3 則）是 Zod 的 refine，匯不進 JSON Schema，要連這些一起驗用 `npm --prefix contracts run validate -- LiveEvent <檔>`（時間軸用 `LiveEventTimeline`）。前端 import `@groundedcoach/contracts/live`。
 
 即時端點不在 `api:list`、`api:check`、mock 裡：要先建立場次、靠 `live_id` 串起來，還有 WebSocket，無狀態的 HTTP 探測做不了。前端的假傳輸照 `fixtures/live_event/` 兩段時間軸的 `t` 重播。
 
@@ -47,7 +47,7 @@
 - **斷供**：接著但 `GC_LIVE_STALL_SEC` 秒沒有影格 → `stalled`；超過 `GC_LIVE_IDLE_CLOSE_SEC` → `closed`（idle）。
 - **續接**：斷線後 `GC_LIVE_RESUME_SEC` 內用同一個 `live_id` 再接（WebSocket 重連，或重新送 offer）。
 - **延遲量測**：`GC_LIVE_TIMING=1` 時 `rep_counted`、`cue`、`keypoints` 帶 `timing`（`t_recv`、`t_pose_done`、`t_emit`），其他時候是 null。
-- **keypoints**：17 點，期中的 COCO 順序，每點 `[y, x, score]`、0–1；給疊圖用，後端可以不送，前端不靠它計次。
+- **keypoints**：17 點，期中的 COCO 順序，每點 `[y, x, score]`、0–1（關節出畫面時模型會給超出 0–1 的值，後端送出前要夾）；給疊圖用，後端可以不送，前端不靠它計次。
 - **error**：bad_frame、bad_message 不斷線；engine_error 之後接 `closed`（error）。
 
 **風險**：事件走 DataChannel 是提案。D7b2 第一步若發現不穩，改成另開一條 WebSocket 收事件（訊息格式不變），並開合約變更。

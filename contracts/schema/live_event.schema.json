@@ -1014,7 +1014,7 @@
               "pattern": "^(?![\\s\\S]*base64,)"
             },
             {
-              "pattern": "^a=candidate:"
+              "pattern": "(^|\\n)a=candidate:"
             }
           ]
         },

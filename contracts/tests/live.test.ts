@@ -110,6 +110,39 @@ test("場次狀態：closed 才有 closed_reason；waiting 沒有 transport", ()
   assert.ok(reasons(LiveSession, { ...closed, closed_reason: null }).some((x) => x.includes("closed_reason")));
   const waiting = load("session_created.json");
   assert.ok(reasons(LiveSession, { ...waiting, transport: "ws" }).some((x) => x.includes("waiting")));
+  const live = load("session_live.json");
+  assert.ok(reasons(LiveSession, { ...live, state: "disconnected", transport: null }).some((x) => x.includes("disconnected")));
+});
+
+test("匯出檔的 pattern 沒有旗標也對得上 HTTP 範例的字串欄位（後端用 JSON Schema 驗；PR 自查 r1：m 旗標被丟掉）", () => {
+  const doc = JSON.parse(readFileSync(join(ROOT, "schema", "live_event.schema.json"), "utf8"));
+  const patterns = (node: any): string[] => [node?.pattern, ...(node?.allOf ?? []).map((x: any) => x.pattern)].filter(Boolean);
+  let checked = 0;
+  for (const [f, name] of Object.entries(fixtures)) {
+    if (typeof name !== "string" || !["LiveSession", "RtcOffer", "RtcAnswer", "LiveSessionCreate"].includes(name)) continue;
+    const props = doc.$defs[name].properties;
+    for (const [k, v] of Object.entries(load(f)))
+      if (typeof v === "string")
+        for (const p of patterns(props[k])) {
+          assert.ok(new RegExp(p, "u").test(v), `${f} 的 ${k} 對不上匯出的 pattern ${p}`);
+          checked++;
+        }
+  }
+  assert.ok(checked > 10, `只比對了 ${checked} 個 pattern`);
+});
+
+test("cue 的 value 要真的觸發規則；set_discarded 的 reason 對得上 count；續接的 hello 要同一場", () => {
+  const tl = load("bicep_curl_10reps.json");
+  const cue = tl.find((e: any) => e.type === "cue");
+  assert.deepEqual(reasons(LiveEvent, cue), []);
+  assert.ok(reasons(LiveEvent, { ...cue, value: cue.threshold }).some((x) => x.includes("value 要照 op 超過 threshold")));
+  const ws = load("ws_resume_discarded.json");
+  const disc = ws.find((e: any) => e.type === "set_discarded");
+  assert.ok(reasons(LiveEvent, { ...disc, reason: "no_reps" }).some((x) => x.includes("reason")));
+  const i = ws.findIndex((e: any, k: number) => k > 0 && e.type === "hello");
+  const other = structuredClone(ws);
+  other[i].live_id = "00000000000000000000000000000000";
+  assert.ok(reasons(LiveEventTimeline, other).some((x) => x.includes("續接的 hello 要是同一場")));
 });
 
 test("端點表：schema 都在、範例檔用回應 schema、api.md 每個端點和 DataChannel 名稱都有寫", () => {
