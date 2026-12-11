@@ -10,7 +10,7 @@ No real model has been asked, and nobody has reviewed any rep. Nothing below cou
 For each bicep curl question in `src/groundedcoach/exercises/bicep_curl/questions.json`, does the main decision model give answers that a person looking at the same 3 keyframes judges reasonable?
 Which wordings produce unreasonable or unstable answers, and what did we change?
 
-Pass: at least 20 reps reviewed, one row per rep, with the reviewer named; every question's answer distribution reported; every rep marked 不合理 listed with the model's answer.
+Pass: at least 20 reps reviewed in one run, one row per rep, with the reviewer named and every question asked at that view marked (reps with a model error do not count); every question's answer distribution reported, with reps the Form Judge would not judge (`not_visible`) in a separate table; every rep marked 不合理 listed with the model's answer.
 This feeds the Form Judge (ROY-606/607) and the Verifier cross-check (ROY-683). Out of scope: comparing the three models and calibrating thresholds (X1b), lowering speed (no question; the rule `eccentric_fast` handles it).
 
 ## Setup
@@ -26,7 +26,7 @@ This feeds the Form Judge (ROY-606/607) and the Verifier cross-check (ROY-683). 
 | frames per rep | 3 keyframes from ROY-656 (`bottom`, `mid`, `top`), sent in time order |
 | reps | 3 per video, spread out, skipping the first and last counted reps when there are enough |
 | model | main model, provisionally `google/gemini-decision-1` (ROY-599, 2026-12-10), through the Form Judge provider (ROY-606 interface, ROY-607 OpenRouter) |
-| thresholds | Form Judge defaults: chosen option ≥ 0.7 counts, otherwise `cannot_tell`. Proposed values, not calibrated |
+| thresholds | Form Judge defaults: chosen option ≥ 0.7 counts, otherwise `cannot_tell`; `arm_visible` yes < 0.5 (`GC_JUDGE_VISIBLE_MIN`) makes the whole rep `not_visible` in the Form Judge. The experiment still keeps every answer for review and records the Form Judge outcome per rep (`formal`). Proposed values, not calibrated |
 | reviewer | TBD (name a person; an AI reviewer must be labelled as such) |
 
 Command(s) used, copied exactly:
@@ -45,11 +45,11 @@ TBD. Paste the tables from `run.py summarize` (`summary-<run>.md`) here:
 
 | Table | Value |
 |---|---|
-| Answer distribution per question (verdicts, top choice with mean probability, human marks) | TBD |
-| Per-rep record (at least 20 rows) | TBD |
+| Answer distribution per question (verdicts, top choice with mean probability, human marks), split into reps the Form Judge judges and reps it stops at the visibility question | TBD |
+| Per-rep record (at least 20 rows, with the Form Judge outcome per rep) | TBD |
 | Reps marked 不合理, with CC BY thumbnails from `frames/` and attribution | TBD |
 
-Raw files: TBD (`answers.jsonl`, `review-<run>.csv`, `summary-<run>.md` from the run's output folder).
+Raw files: TBD. `run.py summarize --raw-out experiments/X5_questions/raw` copies each reported run's `answers-<run>.jsonl` (that run's lines only) and filled `review-<run>.csv` into [raw/](raw/); list the file names here. `reps.json`, `sheet-*.html` and `runs/` stay on the machine that ran it.
 
 ### Wording changes
 
