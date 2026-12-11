@@ -41,7 +41,7 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 ## 規則
 
 - **不適用填 null，不省略 key**（期中 `src/groundedcoach/schema/__init__.py:1` 的慣例）。例外只有合約明寫「選填」的鍵：stage 的 `name.zh`、session 的 `perf.pose_ms_total`、`perf.count_ms_total`，以及 series 的幾個選填鍵（見下面 Series）。
-- **物件不收多餘的鍵**（匯出檔帶 `additionalProperties: false`）。「名稱→值」的表除外：`metrics`、`set_metrics`。後端要多輸出一個鍵，先開「合約變更」。
+- **物件不收多餘的鍵**（匯出檔帶 `additionalProperties: false`）。「名稱→值」的表除外：`metrics`、`set_metrics`、series 的 `angles`。後端要多輸出一個鍵，先開「合約變更」。
 - **無影像**：所有字串超過 2000 字、含 `base64,`、或以 `/9j/`、`iVBOR` 開頭就擋（照期中 `counting/session.py:82-99`）。影像只存相對路徑參照。
 - **單位**：只用 `common.ts` 的 `Unit`（`deg`、`sec`、`deg_per_sec`、`pct`、`pct_of_first_rep`、`torso_len`、`count`、`ratio`）。沒有公尺、公分、毫米。不給總分。
 - **時間**：ISO 8601，要帶時區（`Z` 或 `+08:00`）。
