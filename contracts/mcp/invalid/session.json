@@ -1,0 +1,22 @@
+{
+  "$comment": "壞檔：tool 沒標 read_only。其他欄位都合法。",
+  "namespace": "session",
+  "description": "分析結果與報告。",
+  "tools": [
+    {
+      "local_name": "get_report",
+      "mounted_name": "session_get_report",
+      "description": "取回一組的報告。",
+      "params": [
+        { "name": "session_id", "type": "string", "required": true, "description": "分析結果的代號" }
+      ],
+      "returns": "report",
+      "example": "contracts/fixtures/report/",
+      "owner_ticket": "ROY-675",
+      "verified": false,
+      "deferred": false
+    }
+  ],
+  "resources": [],
+  "prompts": []
+}
