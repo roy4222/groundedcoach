@@ -1,0 +1,292 @@
+"""deploy/pi（ROY-658 步驟 1）：install.sh 的 --dry-run 與拒絕條件、push.sh 的打包解開、探針的版本釘選。
+
+全部在暫存的 HOME 底下跑，不連網、不真的裝套件：push.sh 用假的 ssh（在本機 bash -c 執行），
+install.sh 用 --dry-run。真的安裝在 aarch64 容器與 Pi 上實跑，證據在票和 PR。
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from groundedcoach.config import REPO_ROOT
+
+DEPLOY = REPO_ROOT / "deploy" / "pi"
+REFUSE = "refuse: deploy root must be under ~/fitness_coach"
+BOT = "noreply" + "@" + "github.com"
+
+
+def _env(home: Path, **extra: str) -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GC_DEPLOY_", "GC_PI_SSH"))}
+    env.update({"HOME": str(home), "GC_DEPLOY_PYTHON": sys.executable, **extra})
+    return env
+
+
+def _run(cmd: list[str], env: dict[str, str], cwd: Path | None = None):
+    return subprocess.run(cmd, env=env, cwd=cwd, capture_output=True, text=True, timeout=120)
+
+
+def _files(home: Path) -> list[str]:
+    return sorted(str(p.relative_to(home)) for p in home.rglob("*"))
+
+
+@pytest.fixture
+def home(tmp_path: Path) -> Path:
+    h = tmp_path / "home"
+    (h / "pinto_bench").mkdir(parents=True)
+    return h
+
+
+# ---- install.sh --------------------------------------------------------------------------
+
+
+def test_dry_run_prints_commands_and_creates_nothing(home: Path):
+    before = _files(home)
+    r = _run(["bash", str(DEPLOY / "install.sh"), "--dry-run"], _env(home))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "install: root=~/fitness_coach/gc-final" in r.stdout
+    assert "+ touch ~/fitness_coach/gc-final/.install_marker" in r.stdout
+    assert "uv==0.10.3" in r.stdout
+    sync = next(line for line in r.stdout.splitlines() if " sync " in line)
+    for part in (
+        "UV_PROJECT_ENVIRONMENT=~/fitness_coach/gc-final/.venv",
+        "UV_PYTHON_DOWNLOADS=never",
+        "--locked",
+        "--no-dev",
+        "--extra live",
+    ):
+        assert part in sync
+    assert r.stdout.rstrip().endswith("install: dry-run only; nothing was created or changed")
+    assert _files(home) == before
+
+
+@pytest.mark.parametrize(
+    "root",
+    [
+        "~/pinto_bench",
+        "~/fitness_coach",
+        "~/fitness_coach/",
+        "~/fitness_coach/../pinto_bench",
+        "~/fitness_coach/./x",
+        "/tmp/gc-final",
+        "fitness_coach/gc-final",
+    ],
+)
+def test_root_outside_fitness_coach_is_refused(home: Path, root: str):
+    r = _run(["bash", str(DEPLOY / "install.sh"), "--dry-run"], _env(home, GC_DEPLOY_ROOT=root))
+    assert r.returncode == 2
+    assert r.stderr.strip() == REFUSE
+    assert r.stdout == ""
+
+
+def test_refused_then_default_root_passes(home: Path):
+    """驗收 4 的先紅後綠：同一個 HOME，換回預設值就過。"""
+    bad = _run(
+        ["bash", str(DEPLOY / "install.sh"), "--dry-run"],
+        _env(home, GC_DEPLOY_ROOT=str(home / "pinto_bench")),
+    )
+    good = _run(["bash", str(DEPLOY / "install.sh"), "--dry-run"], _env(home))
+    assert (bad.returncode, good.returncode) == (2, 0)
+
+
+def test_unknown_extra_is_skipped_with_a_warning(home: Path):
+    r = _run(
+        ["bash", str(DEPLOY / "install.sh"), "--dry-run"],
+        _env(home, GC_DEPLOY_EXTRAS="live, no_such_extra"),
+    )
+    assert r.returncode == 0, r.stderr
+    assert "extra 'no_such_extra' is not in pyproject.toml; skipped" in r.stderr
+    assert "--extra live" in r.stdout and "no_such_extra" not in r.stdout
+
+
+def test_empty_extras_installs_none(home: Path):
+    r = _run(["bash", str(DEPLOY / "install.sh"), "--dry-run"], _env(home, GC_DEPLOY_EXTRAS=""))
+    assert r.returncode == 0, r.stderr
+    assert "--extra" not in r.stdout
+
+
+def test_python_must_match_python_version_file(home: Path, tmp_path: Path):
+    fake = tmp_path / "python3.12"
+    fake.write_text("#!/bin/sh\necho 3.12.15\n")
+    fake.chmod(0o755)
+    r = _run(
+        ["bash", str(DEPLOY / "install.sh"), "--dry-run"], _env(home, GC_DEPLOY_PYTHON=str(fake))
+    )
+    assert r.returncode == 1
+    assert "need 3.13 (.python-version)" in r.stderr
+    assert _files(home) == ["pinto_bench"]
+
+
+def test_unknown_argument_is_usage_error(home: Path):
+    r = _run(["bash", str(DEPLOY / "install.sh"), "--yes"], _env(home))
+    assert r.returncode == 2 and "unknown argument --yes" in r.stderr
+
+
+# ---- push.sh -----------------------------------------------------------------------------
+
+
+def _git(repo: Path, *args: str) -> str:
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": BOT,
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": BOT,
+    }
+    out = subprocess.run(
+        ["git", "-C", str(repo), *args], env=env, capture_output=True, text=True, check=True
+    )
+    return out.stdout.strip()
+
+
+@pytest.fixture
+def mini_repo(tmp_path: Path) -> Path:
+    """只有 deploy/pi、pyproject.toml、.python-version、uv.lock 的小 repo（打包快）。"""
+    repo = tmp_path / "repo"
+    shutil.copytree(DEPLOY, repo / "deploy" / "pi")
+    for name in ("pyproject.toml", ".python-version", "uv.lock"):
+        shutil.copy(REPO_ROOT / name, repo / name)
+    (repo / "old.txt").write_text("from the first commit\n")
+    _git(repo, "init", "-q")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "first")
+    return repo
+
+
+@pytest.fixture
+def fake_ssh(tmp_path: Path) -> Path:
+    """像 `ssh host cmd`：丟掉主機名，把其餘參數接成一行交給 bash -c。"""
+    p = tmp_path / "fake_ssh"
+    p.write_text('#!/bin/bash\nshift\nexec bash -c "$*"\n')
+    p.chmod(0o755)
+    return p
+
+
+def _push(repo: Path, home: Path, ssh: Path, *args: str, **extra: str):
+    env = _env(
+        home,
+        GC_PI_SSH="secret-host-1234",
+        GC_SSH=str(ssh),
+        GC_PUSH_INSTALL_ARGS="--dry-run",
+        **extra,
+    )
+    return _run(["bash", str(repo / "deploy" / "pi" / "push.sh"), *args], env)
+
+
+def test_push_unpacks_head_then_runs_install(mini_repo: Path, home: Path, fake_ssh: Path):
+    r = _push(mini_repo, home, fake_ssh)
+    assert r.returncode == 0, r.stdout + r.stderr
+    root = home / "fitness_coach" / "gc-final"
+    head = _git(mini_repo, "rev-parse", "HEAD")
+    assert (root / "app" / ".gc_commit").read_text().strip() == head
+    assert (root / "app" / "deploy" / "pi" / "install.sh").is_file()
+    assert (root / ".install_marker").is_file()
+    assert (
+        f"install: root=~/fitness_coach/gc-final app=~/fitness_coach/gc-final/app commit={head}"
+        in r.stdout
+    )
+    assert "install: dry-run only" in r.stdout
+    assert not (root / ".venv").exists()
+    assert "secret-host-1234" not in r.stdout + r.stderr  # 連線字串不進輸出
+    assert sorted(p.name for p in (home / "pinto_bench").iterdir()) == []
+
+
+def test_second_push_replaces_app_and_keeps_one_previous(
+    mini_repo: Path, home: Path, fake_ssh: Path
+):
+    assert _push(mini_repo, home, fake_ssh).returncode == 0
+    _git(mini_repo, "rm", "-q", "old.txt")
+    _git(mini_repo, "commit", "-q", "-m", "second")
+    r = _push(mini_repo, home, fake_ssh)
+    assert r.returncode == 0, r.stdout + r.stderr
+    root = home / "fitness_coach" / "gc-final"
+    assert not (root / "app" / "old.txt").exists()  # 舊 commit 的檔不會留下來
+    assert (root / "app.prev" / "old.txt").exists()
+    assert (root / "app" / ".gc_commit").read_text().strip() == _git(mini_repo, "rev-parse", "HEAD")
+    assert not list(root.glob(".incoming.*"))
+
+
+def test_push_warns_that_uncommitted_changes_are_not_sent(
+    mini_repo: Path, home: Path, fake_ssh: Path
+):
+    (mini_repo / "pyproject.toml").write_text("# changed, not committed\n")
+    r = _push(mini_repo, home, fake_ssh)
+    assert r.returncode == 0, r.stderr
+    assert "uncommitted changes are not sent" in r.stderr
+    app_pyproject = home / "fitness_coach" / "gc-final" / "app" / "pyproject.toml"
+    assert app_pyproject.read_text() == (REPO_ROOT / "pyproject.toml").read_text()
+
+
+def test_push_refuses_root_outside_before_sending_anything(
+    mini_repo: Path, home: Path, fake_ssh: Path
+):
+    r = _push(mini_repo, home, fake_ssh, GC_DEPLOY_ROOT="~/pinto_bench")
+    assert r.returncode == 2
+    assert REFUSE in r.stderr
+    assert _files(home) == ["pinto_bench"]
+
+
+def test_push_needs_gc_pi_ssh(mini_repo: Path, home: Path):
+    r = _run(["bash", str(mini_repo / "deploy" / "pi" / "push.sh")], _env(home))
+    assert r.returncode == 2 and "set GC_PI_SSH" in r.stderr
+
+
+def test_push_local_mode_runs_without_ssh(mini_repo: Path, home: Path):
+    env = _env(home, GC_PI_SSH="local", GC_SSH="false", GC_PUSH_INSTALL_ARGS="--dry-run")
+    r = _run(["bash", str(mini_repo / "deploy" / "pi" / "push.sh")], env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (home / "fitness_coach" / "gc-final" / "app" / ".gc_commit").is_file()
+
+
+# ---- probe_deps.sh ------------------------------------------------------------------------
+
+
+def test_probe_dry_run_prints_pins_and_creates_nothing(home: Path):
+    r = _run(["bash", str(DEPLOY / "probe_deps.sh"), "--dry-run"], _env(home))
+    assert r.returncode == 0, r.stdout + r.stderr
+    pins = next(line for line in r.stdout.splitlines() if line.startswith("probe: pins "))
+    assert "fastmcp==4.0.3" in pins and "mcp==2.2.0" in pins and "mediapipe==" in pins
+    for key in ("probe: date ", "probe: commit ", "probe: uname -m ", "probe: python3 --version "):
+        assert key in r.stdout
+    assert _files(home) == ["pinto_bench"]
+
+
+def test_probe_refuses_root_outside(home: Path):
+    r = _run(
+        ["bash", str(DEPLOY / "probe_deps.sh"), "--dry-run"],
+        _env(home, GC_DEPLOY_ROOT="~/pinto_bench"),
+    )
+    assert r.returncode == 2 and REFUSE in r.stderr
+
+
+def test_probe_pins_take_the_lock_entry_for_this_python(tmp_path: Path):
+    here = f"python_full_version == '{sys.version_info[0]}.{sys.version_info[1]}.*'"
+    lock = tmp_path / "uv.lock"
+    lock.write_text(
+        "version = 1\n"
+        '[[package]]\nname = "numpy"\nversion = "1.0.0"\n'
+        "resolution-markers = [\"python_full_version < '3.0'\"]\n"
+        f'[[package]]\nname = "numpy"\nversion = "2.0.0"\nresolution-markers = ["{here}"]\n'
+        '[[package]]\nname = "fastmcp"\nversion = "4.0.3"\n'
+    )
+    r = _run(
+        [
+            "bash",
+            "-c",
+            f'. "{DEPLOY}/lib.sh"; gc_probe_pins "$1" "$2"',
+            "_",
+            str(lock),
+            sys.executable,
+        ],
+        dict(os.environ),
+    )
+    assert r.returncode == 0, r.stderr
+    specs = r.stdout.split()
+    assert "numpy==2.0.0" in specs and "fastmcp==4.0.3" in specs
+    assert "mediapipe==1.3.0" in specs  # uv.lock 還沒有 → 用保底版本
+    assert "mcp" in specs  # 鎖檔沒有、也沒保底 → 不釘
