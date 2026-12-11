@@ -129,7 +129,7 @@ PM 代 Boss 12/11 定：不用 YouTube 片（Mac mini、fenris 下載都被 YouT
 - 關掉 crop 後留著的差：做得好那支 5.6 秒那下底部膝角只到 115 度（記 `partial_range`）；做得不好那支片頭半下被算進去，
   18.6、20.6 秒兩下黏成一下，總數剛好 15。
 
-要讓產品路徑也 ≤ 1 下，要修 crop 追蹤器。它是共用的視覺層、每個動作都會受影響，不在這張票。
+要讓產品路徑也 ≤ 1 下，要修 crop 追蹤器。它是共用的視覺層、每個動作都會受影響，不在這張票：PM 代 Boss 12/11 決定另開 **ROY-731** 修（同 project、同 parent）。
 慢測試 `test_counts_within_one_rep_end_to_end` 先標 `xfail(strict=True)`：追蹤器修好後會變 XPASS 而失敗，提醒拿掉。
 
 規則觸發（產品路徑，fenris）：做得不好那支 13 下計入，`depth_shallow` 4 下、`trunk_lean` 1 下；

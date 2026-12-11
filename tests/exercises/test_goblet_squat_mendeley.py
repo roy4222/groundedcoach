@@ -31,7 +31,7 @@ CLIPS = {
 }
 TRACKER_XFAIL = (
     "共用的 crop 追蹤器在腿被馬賽克／遮擋時把框縮到上半身、腿被裁掉，計次偏少"
-    "（goblet_squat.md「計次校正」）；追蹤器修好後拿掉這個 xfail"
+    "（goblet_squat.md「計次校正」）；ROY-731 修追蹤器，修好後拿掉這個 xfail"
 )
 
 Run = Callable[[str, bool], tuple[AnalysisResult, int]]
