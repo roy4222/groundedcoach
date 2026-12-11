@@ -1,0 +1,159 @@
+{
+ "task": "report",
+ "config": "deepseek_json_lock",
+ "case": "bicep_old",
+ "i": 17,
+ "messages_sha256": "76a2811070cbb60a504bf7c2470efe98565c8f48a705da6f947dc5119f792568",
+ "request": {
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "response_format": {
+   "type": "json_schema",
+   "json_schema": {
+    "name": "report",
+    "strict": true,
+    "schema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "overview",
+      "fix",
+      "good",
+      "next_set"
+     ],
+     "properties": {
+      "overview": {
+       "type": "string"
+      },
+      "fix": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "rule_id",
+         "reps",
+         "text"
+        ],
+        "properties": {
+         "rule_id": {
+          "type": "string"
+         },
+         "reps": {
+          "type": "array",
+          "items": {
+           "type": "integer"
+          }
+         },
+         "text": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "good": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "rule_id",
+        "text"
+       ],
+       "properties": {
+        "rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      },
+      "next_set": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "focus_rule_id",
+        "text"
+       ],
+       "properties": {
+        "focus_rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "reasoning": {
+   "enabled": false
+  },
+  "provider": {
+   "require_parameters": true,
+   "data_collection": "deny",
+   "order": [
+    "deepinfra/fp8"
+   ],
+   "allow_fallbacks": false
+  },
+  "max_tokens": 1500,
+  "temperature": 0.2
+ },
+ "started_at": "2026-12-11T01:12:01+00:00",
+ "latency_s": 2.288,
+ "http_status": 200,
+ "response": {
+  "id": "gen-1796951521-7Qepbd8bNl7WXq8bRz3g",
+  "object": "chat.completion",
+  "created": 1796951521,
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "provider": "DeepInfra",
+  "system_fingerprint": null,
+  "service_tier": "default",
+  "choices": [
+   {
+    "index": 0,
+    "logprobs": null,
+    "finish_reason": "stop",
+    "native_finish_reason": "stop",
+    "message": {
+     "role": "assistant",
+     "content": "{\n  \"overview\": \"You completed 9 counted reps in 12.0 seconds, with one rep rejected for partial range. Most reps looked solid, but a couple showed some body swing.\",\n  \"fix\": [\n    {\n      \"rule_id\": \"trunk_swing\",\n      \"reps\": [2],\n      \"text\": \"Keep your body still; move only at the elbow.\"\n    },\n    {\n      \"rule_id\": \"upper_arm_swing\",\n      \"reps\": [],\n      \"text\": \"Keep elbows at your sides; avoid letting the upper arm drift.\"\n    },\n    {\n      \"rule_id\": \"eccentric_fast\",\n      \"reps\": [],\n      \"text\": \"Lower the weight slowly and under control.\"\n    }\n  ],\n  \"good\": {\n    \"rule_id\": null,\n    \"text\": \"Your elbow range was strong on most reps, reaching a good stretch at the bottom.\"\n  },\n  \"next_set\": {\n    \"focus_rule_id\": \"trunk_swing\",\n    \"text\": \"Focus on keeping your torso still and moving only at the elbow for every rep.\"\n  }\n}",
+     "refusal": null,
+     "reasoning": null
+    }
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 1352,
+   "completion_tokens": 245,
+   "total_tokens": 1597,
+   "cost": 8.28492e-05,
+   "is_byok": false,
+   "prompt_tokens_details": {
+    "cached_tokens": 1280,
+    "cache_write_tokens": 0,
+    "audio_tokens": 0,
+    "video_tokens": 0
+   },
+   "cost_details": {
+    "upstream_inference_cost": 8.28492e-05,
+    "upstream_inference_prompt_cost": 1.08192e-05,
+    "upstream_inference_completions_cost": 7.203e-05
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 0,
+    "image_tokens": 0,
+    "audio_tokens": 0
+   }
+  }
+ },
+ "error": null
+}
