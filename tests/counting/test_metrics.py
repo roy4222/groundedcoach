@@ -1,6 +1,7 @@
 """D13 步驟 2：節奏、幅度、速度、左右差、速度衰退、和第一下比；每個指標都測看不到的情況。
 
-全部用合成序列。外掛只用到 CONCENTRIC（D2c 介面）：彎舉收縮時肘角變小、深蹲收縮時膝角變大。
+全部用合成序列。外掛用 exercises.load_plugin 載入的真外掛（D2c），指標只讀它的 concentric：
+彎舉收縮時肘角變小、深蹲收縮時膝角變大。
 """
 
 from __future__ import annotations
@@ -20,14 +21,15 @@ from groundedcoach.counting.rep_table import build_rep_row
 from groundedcoach.counting.rules import load_exercise
 from groundedcoach.counting.set_metrics import SetMetricsObserver
 from groundedcoach.counting.state_machine import RepCounter, RepEvent
+from groundedcoach.exercises import load_plugin
 from groundedcoach.schema import KP, FramePose
 from tests.fixtures.counting.synth import feats_for
 
 FPS = 30
 ONE_FRAME = 1.0 / FPS
-CURL = SimpleNamespace(CONCENTRIC="decreasing")
-SQUAT = SimpleNamespace(CONCENTRIC="increasing")
-PRESS = SimpleNamespace(CONCENTRIC="increasing")
+CURL = load_plugin("bicep_curl", EXERCISES_DIR)
+SQUAT = load_plugin("squat", EXERCISES_DIR)
+PRESS = SimpleNamespace(concentric="increasing")  # 肩推外掛還沒有（ROY-613）；推上去時肘角變大
 
 
 @pytest.fixture

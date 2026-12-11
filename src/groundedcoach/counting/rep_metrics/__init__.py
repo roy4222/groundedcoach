@@ -7,19 +7,19 @@
     NAME = "lr_diff_deg"       # 小寫英數與底線；每下＋每組的全部指標裡不能重複
     UNIT = "deg"               # 只能用 METRIC_UNITS（＝合約 contracts/src/common.ts 的 Unit）
     DESCRIPTION = "..."        # 英文（只收 ASCII），寫清楚怎麼量
-    LABEL = "..."              # 選填，預設等於 NAME
     def compute(window, side, rules, plugin, view): ...
 
 一個檔多個指標：`METRICS = [Metric(name=..., unit=..., description=..., compute=...), ...]`。
 
-compute 回數字；看不到或不適用時回 `(None, 原因代碼)`（原因代碼見 NULL_REASONS）。
+compute 回數字；看不到或不適用時回 `(None, 原因代碼)`。原因代碼只能用 NULL_REASONS
+（合約 MetricMeta.null_reason 的列舉；要新代碼先開合約變更）。
 回別的東西（字串、NaN、無限大、沒帶原因的 None）或丟例外 ⇒ 這個值存 None、原因記 compute_error，
 這一下照常產生（不讓整下失敗）。
 `Metric(relative_to="rom_deg")` 是「和這組第一下比」的百分比：不寫 compute，由 SetMetricsObserver
 在每一下進來時，用這組第一個計入（counted）的那一下當分母填值；單位固定 pct_of_first_rep。
 
 compute 的參數：window＝這一下每幀的 (t_sec, feats)（RepEvent.window）；side＝這一下用哪一側
-（left／right／both）；rules＝ExerciseRules；plugin＝動作外掛（讀 CONCENTRIC）；
+（left／right／both）；rules＝ExerciseRules；plugin＝exercises.load_plugin 回的 ExercisePlugin（讀 concentric）；
 view＝這一下的視角（front／side／34／unknown）。
 
 這裡只量不判：門檻與規則不放在指標檔。
@@ -55,7 +55,7 @@ METRIC_UNITS: tuple[str, ...] = (
     "count",
     "ratio",
 )
-# 目前用到的原因代碼。新指標可以用新代碼（小寫英數與底線），格式不對的一律當 compute_error。
+# 合約 C1 MetricMeta.null_reason 的列舉；指標回了列舉以外的代碼一律當 compute_error。
 VIEW_NOT_FRONT = "view_not_front"
 LOW_CONFIDENCE = "low_confidence"
 TOO_FEW_REPS = "too_few_reps"
@@ -65,9 +65,7 @@ NULL_REASONS: tuple[str, ...] = (VIEW_NOT_FRONT, LOW_CONFIDENCE, TOO_FEW_REPS, C
 ROUND_DIGITS = 3
 MIN_POINTS = 3  # 一段序列至少幾個看得到的點才算
 MAX_DESCRIPTION = 500
-MAX_LABEL = 80
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
-_REASON_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 _HERE = Path(__file__).parent
 
 # 掃描哪些資料夾；測試可以換成暫存資料夾（registry() 每次呼叫都讀這個值）
@@ -81,14 +79,13 @@ class Metric:
     description: str
     compute: Callable[..., Any] | None = None
     relative_to: str | None = None  # 只給每下指標：和這組第一下的哪個指標比
-    label: str | None = None
     origin: str = ""  # 從哪個檔載入（報錯用），載入時填
 
     def meta(self, null_reason: str | None) -> dict[str, Any]:
-        """session 的 metrics_meta 一筆（合約 C1：key、label、unit、description、null_reason）。"""
+        """session 的 metrics_meta 一筆（合約 C1 MetricMeta；label 是英文，就是 NAME，中文由前端照 key 對）。"""
         return {
             "key": self.name,
-            "label": self.label or self.name,
+            "label": self.name,
             "unit": self.unit,
             "description": self.description,
             "null_reason": null_reason,
@@ -127,8 +124,6 @@ def _validate(m: Metric, where: str, kind: str) -> None:
     d = m.description
     if not isinstance(d, str) or not d.strip() or not d.isascii() or len(d) > MAX_DESCRIPTION:
         raise GCError(f"{tag}: DESCRIPTION must be non-empty English (ASCII), <= {MAX_DESCRIPTION}")
-    if m.label is not None and (not isinstance(m.label, str) or len(m.label) > MAX_LABEL):
-        raise GCError(f"{tag}: LABEL must be a string of <= {MAX_LABEL} characters")
     if m.relative_to is not None:
         if kind != "rep":
             raise GCError(f"{tag}: relative_to is only for per-rep metrics")
@@ -156,7 +151,6 @@ def _metrics_in(mod, where: str, kind: str) -> list[Metric]:
                 unit=mod.UNIT,
                 description=mod.DESCRIPTION,
                 compute=mod.compute,
-                label=getattr(mod, "LABEL", None),
             )
         ]
     out = []
@@ -213,7 +207,7 @@ def clean_value(raw: Any) -> tuple[float | None, str | None]:
     """指標的回傳值 → (值, 原因)。數字四捨五入到 ROUND_DIGITS 位；不合格式 ⇒ (None, compute_error)。"""
     if isinstance(raw, tuple) and len(raw) == 2 and raw[0] is None:
         reason = raw[1]
-        if isinstance(reason, str) and _REASON_RE.match(reason):
+        if reason in NULL_REASONS:
             return None, reason
         return None, COMPUTE_ERROR
     if isinstance(raw, bool) or not isinstance(raw, numbers.Real):
@@ -290,7 +284,7 @@ def split_at_turn(pts: list[tuple[float, float]], rules, plugin):
     """以計次角度的極值點把一下切成兩段，回 (收縮段, 離心段)；兩段都含極值點。
 
     極值點：direction 是 down_then_up 取最小值、up_then_down 取最大值；連續幾幀同值時取那一段的
-    中間時間（停在頂點的時間兩段各半）。哪一段是收縮段看外掛的 CONCENTRIC（decreasing／increasing）。
+    中間時間（停在頂點的時間兩段各半）。哪一段是收縮段看外掛的 concentric（features.py 的 CONCENTRIC：decreasing／increasing）。
     極值點在頭或尾 ⇒ None。
     後段只算到角度回到前段起點的那個值為止（兩幀之間內插時間）：計次視窗從角度剛離開上門檻
     開始，結尾卻多收了計次確認用的幾幀；不切掉的話，對稱的動作會量成後段比較長。
@@ -298,9 +292,9 @@ def split_at_turn(pts: list[tuple[float, float]], rules, plugin):
     direction = rules.counter.get("direction", "down_then_up")
     if direction not in ("down_then_up", "up_then_down"):
         raise ValueError(f"unknown counter direction {direction!r}")
-    concentric = getattr(plugin, "CONCENTRIC", None)
+    concentric = getattr(plugin, "concentric", None)
     if concentric not in ("decreasing", "increasing"):
-        raise ValueError(f"plugin CONCENTRIC must be decreasing or increasing, got {concentric!r}")
+        raise ValueError(f"plugin concentric must be decreasing or increasing, got {concentric!r}")
     down_up = direction == "down_then_up"
     vals = [v for _, v in pts]
     ext = min(vals) if down_up else max(vals)

@@ -1,0 +1,237 @@
+{
+ "started_at": "2026-12-11T08:58:21+08:00",
+ "machine": "Mac16,10 macOS 26.2 arm64",
+ "commit": "729818f",
+ "api_url": "https://openrouter.ai/api/alpha/decisions",
+ "args": {
+  "image": "bicep_curl_34side_dumbbell_kimmerle_P8MNX2ocp2U_t6s_512x288.jpg",
+  "runs": 5,
+  "models": [
+   "typesafe/jev-1.14",
+   "cloudflare/clef-flash",
+   "google/gemini-decision-1"
+  ]
+ },
+ "image": {
+  "sha256": "2452e11b358992e0ff0f552f6454b9120d74fd5bbcce70ca49759f8c4fbbe4b2",
+  "width": 512,
+  "height": 288,
+  "bytes": 11681,
+  "mime": "image/jpeg"
+ },
+ "connection": "每次新開 httpx 連線（含 TLS 握手），逾時 60 秒",
+ "state": "A single video frame of a person doing a standing dumbbell bicep curl, side or three-quarter view.",
+ "questions": {
+  "arm_visible": {
+   "type": "noul",
+   "instructions": "Is the working arm (shoulder, elbow and wrist) fully visible in the frame?"
+  },
+  "upper_arm_swing": {
+   "type": "choice",
+   "instructions": "Is the upper arm swinging forward away from the torso?",
+   "criteria": {
+    "none": "Upper arm stays close to the torso",
+    "slight": "Upper arm moves forward a little",
+    "large": "Upper arm clearly swings forward",
+    "unclear": "Cannot tell from this frame"
+   }
+  },
+  "torso_lean_back": {
+   "type": "noul",
+   "instructions": "Is the torso clearly leaning backward to help lift the weight?"
+  },
+  "form_score": {
+   "type": "score",
+   "instructions": "Overall how standard is the curl form in this frame?",
+   "criteria": [
+    "poor",
+    "acceptable",
+    "standard"
+   ]
+  }
+ },
+ "calls": [
+  {
+   "run": 1,
+   "model": "typesafe/jev-1.14",
+   "status": 200,
+   "wall_s": 1.0111275841481984,
+   "answers": 4,
+   "input_tokens": 924,
+   "cost_usd": 3.8808e-05,
+   "provider": "TypeSafe",
+   "raw": "raw/20261211T085821/typesafe_jev-1.14_1.json",
+   "ok": true
+  },
+  {
+   "run": 1,
+   "model": "cloudflare/clef-flash",
+   "status": 200,
+   "wall_s": 1.3284093751572073,
+   "answers": 4,
+   "input_tokens": 628,
+   "cost_usd": 2.14776e-05,
+   "provider": "DeepInfra",
+   "raw": "raw/20261211T085821/cloudflare_clef-flash_1.json",
+   "ok": true
+  },
+  {
+   "run": 1,
+   "model": "google/gemini-decision-1",
+   "status": 200,
+   "wall_s": 0.6903153341263533,
+   "answers": 4,
+   "input_tokens": 1415,
+   "cost_usd": 0.0001415,
+   "provider": "Google AI Studio",
+   "raw": "raw/20261211T085821/google_gemini-decision-1_1.json",
+   "ok": true
+  },
+  {
+   "run": 2,
+   "model": "typesafe/jev-1.14",
+   "status": 200,
+   "wall_s": 0.7954363748431206,
+   "answers": 4,
+   "input_tokens": 926,
+   "cost_usd": 3.8892e-05,
+   "provider": "TypeSafe",
+   "raw": "raw/20261211T085821/typesafe_jev-1.14_2.json",
+   "ok": true
+  },
+  {
+   "run": 2,
+   "model": "cloudflare/clef-flash",
+   "status": 200,
+   "wall_s": 1.2751363748684525,
+   "answers": 4,
+   "input_tokens": 628,
+   "cost_usd": 2.14776e-05,
+   "provider": "DeepInfra",
+   "raw": "raw/20261211T085821/cloudflare_clef-flash_2.json",
+   "ok": true
+  },
+  {
+   "run": 2,
+   "model": "google/gemini-decision-1",
+   "status": 200,
+   "wall_s": 1.0075085000135005,
+   "answers": 4,
+   "input_tokens": 1415,
+   "cost_usd": 0.0001415,
+   "provider": "Google AI Studio",
+   "raw": "raw/20261211T085821/google_gemini-decision-1_2.json",
+   "ok": true
+  },
+  {
+   "run": 3,
+   "model": "typesafe/jev-1.14",
+   "status": 200,
+   "wall_s": 0.4414430418983102,
+   "answers": 4,
+   "input_tokens": 926,
+   "cost_usd": 3.8892e-05,
+   "provider": "TypeSafe",
+   "raw": "raw/20261211T085821/typesafe_jev-1.14_3.json",
+   "ok": true
+  },
+  {
+   "run": 3,
+   "model": "cloudflare/clef-flash",
+   "status": 200,
+   "wall_s": 0.7881513340398669,
+   "answers": 4,
+   "input_tokens": 628,
+   "cost_usd": 2.3864e-05,
+   "provider": "Cloudflare",
+   "raw": "raw/20261211T085821/cloudflare_clef-flash_3.json",
+   "ok": true
+  },
+  {
+   "run": 3,
+   "model": "google/gemini-decision-1",
+   "status": 200,
+   "wall_s": 0.6307949158363044,
+   "answers": 4,
+   "input_tokens": 1415,
+   "cost_usd": 0.0001415,
+   "provider": "Google AI Studio",
+   "raw": "raw/20261211T085821/google_gemini-decision-1_3.json",
+   "ok": true
+  },
+  {
+   "run": 4,
+   "model": "typesafe/jev-1.14",
+   "status": 200,
+   "wall_s": 0.4109596670605242,
+   "answers": 4,
+   "input_tokens": 925,
+   "cost_usd": 3.885e-05,
+   "provider": "TypeSafe",
+   "raw": "raw/20261211T085821/typesafe_jev-1.14_4.json",
+   "ok": true
+  },
+  {
+   "run": 4,
+   "model": "cloudflare/clef-flash",
+   "status": 200,
+   "wall_s": 1.2156496248207986,
+   "answers": 4,
+   "input_tokens": 628,
+   "cost_usd": 2.14776e-05,
+   "provider": "DeepInfra",
+   "raw": "raw/20261211T085821/cloudflare_clef-flash_4.json",
+   "ok": true
+  },
+  {
+   "run": 4,
+   "model": "google/gemini-decision-1",
+   "status": 200,
+   "wall_s": 0.8863277924247086,
+   "answers": 4,
+   "input_tokens": 1415,
+   "cost_usd": 0.0001415,
+   "provider": "Google AI Studio",
+   "raw": "raw/20261211T085821/google_gemini-decision-1_4.json",
+   "ok": true
+  },
+  {
+   "run": 5,
+   "model": "typesafe/jev-1.14",
+   "status": 200,
+   "wall_s": 0.39324645791202784,
+   "answers": 4,
+   "input_tokens": 926,
+   "cost_usd": 3.8892e-05,
+   "provider": "TypeSafe",
+   "raw": "raw/20261211T085821/typesafe_jev-1.14_5.json",
+   "ok": true
+  },
+  {
+   "run": 5,
+   "model": "cloudflare/clef-flash",
+   "status": 200,
+   "wall_s": 0.9727806253358722,
+   "answers": 4,
+   "input_tokens": 628,
+   "cost_usd": 2.3864e-05,
+   "provider": "PrimeIntellect",
+   "raw": "raw/20261211T085821/cloudflare_clef-flash_5.json",
+   "ok": true
+  },
+  {
+   "run": 5,
+   "model": "google/gemini-decision-1",
+   "status": 200,
+   "wall_s": 0.5571209578774869,
+   "answers": 4,
+   "input_tokens": 1415,
+   "cost_usd": 0.0001415,
+   "provider": "Google AI Studio",
+   "raw": "raw/20261211T085821/google_gemini-decision-1_5.json",
+   "ok": true
+  }
+ ],
+ "total_cost_usd": 0.0010139947999999999,
+ "stopped_by_budget": false
+}

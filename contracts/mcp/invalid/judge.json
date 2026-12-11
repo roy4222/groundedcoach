@@ -1,0 +1,24 @@
+{
+  "$comment": "壞檔：tool 的 mounted_name 沒帶 namespace（應為 judge_ask_rep）。其他欄位都合法。",
+  "namespace": "judge",
+  "description": "Form Judge：某一下的關鍵幀 → 決策模型各選項機率。",
+  "tools": [
+    {
+      "local_name": "ask_rep",
+      "mounted_name": "ask_rep",
+      "description": "問某一下的固定選項題，回每題的選項機率、能不能判、用了哪幾幀。",
+      "params": [
+        { "name": "session_id", "type": "string", "required": true, "description": "分析結果的代號" },
+        { "name": "rep", "type": "integer", "required": true, "description": "第幾下（從 1 起）" }
+      ],
+      "returns": "judge_result[]",
+      "read_only": true,
+      "example": "contracts/fixtures/judge_result/",
+      "owner_ticket": "ROY-606",
+      "verified": false,
+      "deferred": false
+    }
+  ],
+  "resources": [],
+  "prompts": []
+}

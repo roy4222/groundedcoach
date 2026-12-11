@@ -6,12 +6,13 @@ import json
 import math
 import textwrap
 
+import jsonschema
 import pandas as pd
 import pytest
 
-from groundedcoach.config import EXERCISES_DIR
+from groundedcoach.config import EXERCISES_DIR, REPO_ROOT
 from groundedcoach.counting import rep_metrics, set_metrics
-from groundedcoach.counting.rep_metrics import METRIC_UNITS
+from groundedcoach.counting.rep_metrics import METRIC_UNITS, NULL_REASONS
 from groundedcoach.counting.rep_table import build_rep_row, rows_to_csv
 from groundedcoach.counting.rules import load_exercise
 from groundedcoach.counting.session import assert_no_image, build_session
@@ -27,12 +28,11 @@ MIDTERM_18 = (
     "min_elbow", "max_elbow", "shoulder_rise", "trunk_swing_deg", "body_line_deg",
     "min_knee", "keypoint_conf", "view", "view_confidence", "visible_joints", "flags",
 )  # fmt: skip
-# 合約 C1 步驟 1 Session 在期中 10 鍵之後的新鍵（ROY-618 票面）
-SESSION_NEW_KEYS = {
-    "schema_version", "user_id", "created_at", "keyframes", "set_metrics", "metrics_meta",
-    "framing", "set_bounds", "series_ref", "media",
-}  # fmt: skip
 META_KEYS = ("key", "label", "unit", "description", "null_reason")
+# 合約 C1 步驟 1 的匯出檔（contracts/src/session.ts → npm run export）
+CONTRACT = json.loads((REPO_ROOT / "contracts/schema/session.schema.json").read_text("utf-8"))
+SESSION_PROPS = CONTRACT["$defs"]["Session"]["properties"]
+REP_ROW_SCHEMA = CONTRACT["$defs"]["rep_row"]
 
 TOY = """
 NAME = "toy_const"
@@ -206,6 +206,7 @@ def test_relative_to_must_name_a_computed_rep_metric(rep_dir, curl_rules):
         "return True",
         "raise ZeroDivisionError('boom')",
         "return (None, 'Not A Code!')",
+        "return (None, 'hidden')",  # 格式對，但不在合約 null_reason 列舉裡
     ],
 )
 def test_bad_value_is_null_with_compute_error_and_rep_survives(rep_dir, set_dir, curl_rules, body):
@@ -258,7 +259,11 @@ def test_observer_finish_keys_are_allowed_session_keys(curl_rules):
         obs.on_rep(None, r)
     out = obs.finish()
     assert tuple(out) == ("set_metrics", "metrics_meta")
-    assert set(out) <= SESSION_NEW_KEYS
+    assert set(out) <= set(list(SESSION_PROPS)[10:])  # 合約 Session 在期中 10 鍵之後的新鍵
+    for k, v in out.items():
+        jsonschema.validate(v, SESSION_PROPS[k])
+    for r in rows:
+        jsonschema.validate(r.to_dict()["metrics"], REP_ROW_SCHEMA["properties"]["metrics"])
     assert_no_image(out)
     assert isinstance(out["metrics_meta"], list)
     for m in out["metrics_meta"]:
@@ -329,3 +334,30 @@ def test_pipeline_rep_rows_carry_metrics_as_19th_column(tmp_path):
         assert m["lr_diff_deg"] is None  # 假影片判成 34 視角，不是正面
         # 和第一下比的兩個要等 SetMetricsObserver（D2a2 掛進管線前，管線上是 None）
         assert m["rom_pct_of_first"] is None and m["peak_velocity_pct_of_first"] is None
+
+
+# ---- 和合約 C1 步驟 1 對一次（ROY-618 已合併）----
+
+
+def test_units_and_null_reasons_match_contract():
+    meta_item = SESSION_PROPS["metrics_meta"]["items"]
+    assert tuple(meta_item["properties"]["unit"]["enum"]) == METRIC_UNITS
+    reason = meta_item["properties"]["null_reason"]["anyOf"][0]["enum"]
+    assert tuple(reason) == NULL_REASONS
+    assert tuple(meta_item["required"]) == META_KEYS
+
+
+def test_rep_row_fields_match_contract_order():
+    # 合約 RepRow＝期中 18 欄＋metrics＋rule_checks（rule_checks 是 D2d 的，這張不加）
+    assert tuple(REP_ROW_SCHEMA["required"][:19]) == REP_ROW_FIELDS
+
+
+def test_metrics_meta_with_null_reasons_passes_contract(curl_rules):
+    rows = _rows(curl_rules, view="front")  # 正面：lr_diff_deg 有值
+    out = _observe(rows[:2], curl_rules)  # 2 下：velocity_loss_pct 是 too_few_reps
+    reasons = {m["key"]: m["null_reason"] for m in out["metrics_meta"]}
+    assert reasons["velocity_loss_pct"] == "too_few_reps"
+    jsonschema.validate(out["metrics_meta"], SESSION_PROPS["metrics_meta"])
+    bad = [dict(out["metrics_meta"][0], null_reason="hidden")]
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(bad, SESSION_PROPS["metrics_meta"])  # 先證明合約會擋列舉外的代碼

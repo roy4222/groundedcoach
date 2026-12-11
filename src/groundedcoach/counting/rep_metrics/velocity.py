@@ -1,7 +1,7 @@
 """速度：收縮段計次角度的峰值角速度（度每秒），以及和這組第一下比的百分比（D13）。
 
 角度已在 vision 層平滑；這裡對相鄰兩個看得到的點做差分，先用 3 點中位數濾一次
-（去掉單幀的跳點），再取峰值。速度的正負照外掛的 CONCENTRIC：往收縮方向動是正的。
+（去掉單幀的跳點），再取峰值。速度的正負照外掛的 concentric：往收縮方向動是正的。
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ def peak_velocity(window, side, rules, plugin, view):
     if phases is None:
         return None, LOW_CONFIDENCE
     seg = phases[0]
-    sign = -1.0 if plugin.CONCENTRIC == "decreasing" else 1.0
+    sign = -1.0 if plugin.concentric == "decreasing" else 1.0
     vel = [
         sign * (b[1] - a[1]) / (b[0] - a[0])
         for a, b in zip(seg, seg[1:], strict=False)

@@ -91,8 +91,9 @@ DESCRIPTION = "What it measures and how, in English."
 
 def compute(window, side, rules, plugin, view):
     # window: [(t_sec, per-frame features)] of this rep
-    # return a number, or (None, "<reason_code>") when it cannot be measured,
-    # e.g. (None, "low_confidence") or (None, "view_not_front")
+    # return a number, or (None, "<reason_code>") when it cannot be measured.
+    # Reason codes (contract MetricMeta.null_reason): "low_confidence",
+    # "view_not_front", "too_few_reps". Any other code is stored as "compute_error".
     ...
 ```
 
@@ -147,20 +148,17 @@ tmp=$(mktemp -d)
 mkdir -p "$tmp/<id>"
 cp src/groundedcoach/exercises/<id>/rules.json src/groundedcoach/exercises/<id>/features.py "$tmp/<id>/"
 GC_EXERCISES_DIR="$tmp" uv run python -c "
-from groundedcoach.config import load_settings
-from groundedcoach.counting.rules import load_exercise
 from groundedcoach.exercises import load_plugin
-s = load_settings()
-print(load_exercise('<id>', s.exercises_dir).counter['direction'])
 p = load_plugin('<id>')
-print(p.CONCENTRIC, p.JOINTS, p.COUNTER_JOINTS)
+print(p.rules.counter['direction'], p.concentric, p.joints, p.counter_joints)
 "
 rm -r "$tmp"
 ```
 
-Expected: the direction, then the plugin values, and exit code 0. A missing
-`features.py`, `JOINTS` or `frame_features` fails with an error that names the
-folder and what is missing.
+Expected: one line with the counter direction and the plugin values, and exit
+code 0. A missing `rules.json`, `features.py`, `JOINTS`, `CONCENTRIC` or
+`frame_features` fails with a `GCError` that names the folder and what is
+missing.
 
 Then run the tests:
 
