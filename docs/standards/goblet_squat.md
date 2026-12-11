@@ -77,7 +77,7 @@
 
 每條規則一筆：`{rule_id, proposed_value, calibrated}`。還沒校正時 `calibrated` 是 `null`、`rules.json` 的門檻等於 `proposed_value`。
 X2 校正後把 `calibrated` 填成物件（至少有 `value`），同時把 `rules.json` 的 `value` 改成它、`value_status` 改成 `calibrated`。
-測試 `test_calibration_record_matches_the_rules` 檢查兩個檔一致。格式是這張票先提的，等 PM 確認（ROY-612 留言）。
+測試 `test_calibration_record_matches_the_rules` 檢查兩個檔一致。格式是這張票提的，PM 代 Boss 12/11 同意（ROY-612 留言）。
 
 ## 測試影片
 
