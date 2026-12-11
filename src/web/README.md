@@ -47,6 +47,20 @@
 - 鍵：`mode`（`mock`｜`live`｜`replay`，預設 `mock`）、`apiBase`、`accessCode`、`lang`（`en`｜`zh`，預設 `en`）、`userId`。
 - 存在 `localStorage`，鍵名 `gc.settings.<鍵>`，值是 JSON。讀到壞值回預設值；別的分頁改了也會通知。
 
+## 外掛點（ROY-657）：畫面票只新增檔
+
+| 加什麼 | 放哪裡 | 格式 |
+|---|---|---|
+| 一個畫面 | `src/features/<畫面>/route.tsx` | 預設匯出 `{path, Component, nav?}`；`path` 用 `app/paths.ts` 的常數；`Component` 用 `lazy()` |
+| 畫面的字串 | `src/features/<畫面>/strings.ts` | `defineStrings({en, zh})`，英文是正本；`useStrings(strings)` 取；鍵缺漏時 `npm test` 會紅 |
+| 全域浮層 | `src/features/<畫面>/global.tsx` | 預設匯出元件，每頁都渲染 |
+| 設定頁區塊 | `src/features/settings/sections/<名>.tsx` | 預設匯出元件；`export const order = 數字` 排序 |
+| 資料來源 | `src/lib/api/sources/<模式>.ts` | 預設匯出 `Source`（`mode`、`base()`、`headers()`、選填 `fetch`） |
+
+- 畫面之間不互相 import：連結用 `PATHS`／`toPath()`，通知用 `lib/events.ts` 的 `emit`／`on`（`set_end`、`job_done`）。
+- 顏色、字級、間距只用 `src/app/tokens.css` 的變數（`bg-(--gc-surface)`）；判斷狀態用 `app/Status.tsx`（顏色＋圖示＋文字）。
+- 打後端只用 `lib/api`：`api.get('/api/jobs/{job_id}', { params })`、`useJob(jobId)`、`uploadWithProgress(file, fields, onProgress)`、`getTimings()`。路徑用合約的樣板；回應照合約驗過才回，不合丟 `ContractError`（帶 schema 名與 `$.欄位` 路徑）；10 秒沒回應丟 `ApiError`（`code: 'unreachable'`）。
+
 ## E2E
 
 - `mock`：預設 390×844 的 Chromium，開本機 dev server。要桌機尺寸的測試自己 `test.use({ viewport })`。
