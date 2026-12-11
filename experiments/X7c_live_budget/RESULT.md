@@ -32,7 +32,7 @@ These rules are fixed **before** the numbers:
 | Segment | How | Clock |
 |---|---|---|
 | uplink (phone → backend) | X6a timecode samples (`--uplink`). D14a events do not say which frame finished a rep, so the D14a run cannot measure uplink per rep. | X6a's method |
-| wait in queue / pose & count | `t_pose_start − t_recv` and `t_pose_done − t_pose_start`. **TBD**: D14a's `timing` has no `t_pose_start`. | backend only |
+| wait in queue / pose & count | `t_pose_start − t_recv` and `t_pose_done − t_pose_start`. **TBD by decision**: D14a's `timing` has no `t_pose_start`, and PM (for Boss) decided on 2026-12-11 to report only the combined row below and leave the contract alone. A separate small ticket adds `t_pose_start` if the split is ever needed. | backend only |
 | wait + pose & count | `t_pose_done − t_recv` on `rep_counted` | backend only |
 | cue decision | `t_emit − t_pose_done` on `cue` | backend only |
 | downlink (backend → phone) | `phone receive time − (event t − θ)`. θ is the clock offset from the ping/pong with the shortest round trip (Cristian). The error bound is ±(shortest round trip ÷ 2) and is printed under the table. **Estimate.** | offset-corrected |
@@ -72,8 +72,8 @@ Inputs: `fixed_clip` or `ccby_curl_1`, the same aliases and sha256 as X4c. The c
 | segment (ms, p50 / p95) | before | after |
 |---|---|---|
 | uplink (phone → backend, X6a timecode) | TBD | TBD |
-| wait in queue | TBD (no `t_pose_start` in D14a timing) | TBD |
-| pose & count | TBD (no `t_pose_start` in D14a timing) | TBD |
+| wait in queue | TBD (no `t_pose_start`; combined row only, PM 2026-12-11) | TBD |
+| pose & count | TBD (no `t_pose_start`; combined row only, PM 2026-12-11) | TBD |
 | wait + pose & count | TBD | TBD |
 | cue decision | TBD | TBD |
 | downlink (backend → phone, estimated) | TBD | TBD |
@@ -100,11 +100,11 @@ Raw files: `experiments/X7c_live_budget/raw/` (none yet).
 
 ### Gaps found in the prerequisite branches (2026-12-11, read-only)
 
-These are reported, not fixed: the ticket says not to change the engine.
+These were reported, not fixed here, because the ticket says not to change the engine. PM (for Boss) decided all three on 2026-12-11.
 
-1. **No pose-start stamp.** D14a's `timing` has only `t_recv`, `t_pose_done` and `t_emit`, so "wait" and "pose & count" cannot be split. The tool prints the split automatically once `timing` also carries `t_pose_start`. Because C1f's `timing` is a strict object, that needs a contract change.
-2. **Mixed clocks.** D7b2 (`webrtc.py`) and D7b3 (`ws_jpeg.py`) stamp `Frame.t_recv` with `time.monotonic()`, but D14a's engine clock defaults to `time.time`. So `t_pose_done − t_recv` would be about 1.7e9 s. The tool exits 3 on this instead of printing it.
-3. **No `pong` and no `seq`/`t` on events.** C1f says `ping` gets a `pong` that echoes `t_client`, and every event carries `seq` and `t`. D7b3 answers `ping` with `stats`, and no branch stamps `t`. Until that changes, the downlink rows stay TBD.
+1. **No pose-start stamp.** D14a's `timing` has only `t_recv`, `t_pose_done` and `t_emit`, so "wait" and "pose & count" cannot be split. **Decision:** report only the combined "wait + pose & count" and leave the contract alone. If the split is ever needed, a separate small ticket adds `t_pose_start` to C1f (`timing` is a strict object), and the tool then prints the split automatically.
+2. **Mixed clocks.** D7b2 (`webrtc.py`) and D7b3 (`ws_jpeg.py`) stamp `Frame.t_recv` with `time.monotonic()`, but D14a's engine clock defaults to `time.time`. So `t_pose_done − t_recv` would be about 1.7e9 s. The tool exits 3 on this instead of printing it. **Decision:** D14a (ROY-627) switches to `time.monotonic` everywhere.
+3. **No `pong` and no `seq`/`t` on events.** C1f says `ping` gets a `pong` that echoes `t_client`, and every event carries `seq` and `t`. D7b3 answers `ping` with `stats`, and no branch stamps `t`. Until that changes, the downlink rows stay TBD. **Decision:** the transports add both (D7b3 ROY-649, D7b2 ROY-640).
 4. **No frame identity in events.** Uplink comes from a separate X6a timecode run with the same transport and settings, not from the D14a run itself.
 
 ## Conclusion
@@ -114,4 +114,4 @@ TBD (no numbers yet).
 - Slowest segment: TBD.
 - Proposed end-to-end target for the KPI: TBD, by the rule in Question. Boss decides.
 - Limits of this measurement: camera capture is excluded, the loop is not a phone, downlink is an estimate (±ε printed with the table), and uplink comes from a separate X6a run.
-- Next: after the prerequisites merge, the gaps above get fixed in their own tickets. Then run the loop on the Mac mini, then the phone run.
+- Next: once the prerequisites merge and include fixes 2 and 3, run the loop on the Mac mini. Then do the phone run.

@@ -11,7 +11,8 @@
 各段怎麼算（毫秒，印 p50／p95／筆數；算不出來的印 TBD 和原因）：
   上行             X6a 的時間碼量的（--uplink 或事件檔的 uplink_ms）。這支程式不自己估。
   等待＋姿勢與計次  t_pose_done − t_recv（rep_counted）。同一台後端的時鐘相減。D14a 沒有「開始跑
-                   姿勢」的時間戳，所以兩段分不開；timing 多帶 t_pose_start 時才分開印。
+                   姿勢」的時間戳，兩段分不開，PM 12/11 定只列合併值、合約不改；之後另開票加了
+                   t_pose_start，才會分開印。
   提示判斷         t_emit − t_pose_done（cue）。
   回程（推算）      手機收到的時間 − 事件的 t。兩邊時鐘的差用 ping／pong 對（取來回最短的一次），
                    誤差在 ±（最短來回 ÷ 2）內，印在表下。不是兩台時鐘直接相減。
@@ -178,7 +179,7 @@ def analyze(run: dict) -> Budget:
         return [_ms(e["timing"][b] - e["timing"][a]) for e in evs]
 
     split = [e for e in reps if _num(e["timing"].get("t_pose_start"))]
-    no_split = "D14a timing has no t_pose_start; see the combined row"
+    no_split = "no t_pose_start; combined row only (PM 2026-12-11)"
     wait = Row("wait in queue", values=seg(split, "t_recv", "t_pose_start"))
     pose = Row("pose & count", values=seg(split, "t_pose_start", "t_pose_done"))
     if not split:
