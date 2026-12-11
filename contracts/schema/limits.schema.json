@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "limits.schema.json",
+  "$comment": "由 contracts/src 產生，不要手改；改 src 後跑 npm --prefix contracts run export",
+  "$ref": "#/$defs/Limits",
+  "$defs": {
+    "Limits": {
+      "type": "object",
+      "properties": {
+        "max_bytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 99000000
+        },
+        "max_duration_sec": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 600
+        },
+        "accepted_types": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 2000,
+            "allOf": [
+              {
+                "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+              },
+              {
+                "pattern": "^video\\/[a-z0-9.+-]+$"
+              }
+            ]
+          }
+        }
+      },
+      "required": [
+        "max_bytes",
+        "max_duration_sec",
+        "accepted_types"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

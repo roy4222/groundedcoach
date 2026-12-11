@@ -1,0 +1,102 @@
+{
+  "exercise": "bicep_curl",
+  "questions_version": "0.1.0",
+  "questions": [
+    {
+      "question_id": "arm_visible",
+      "type": "noul",
+      "instructions": "Are the shoulder, elbow and wrist of the working arm all visible in these frames?",
+      "criteria": {
+        "true": "all three joints visible",
+        "false": "any of them hidden or out of frame"
+      },
+      "maps_to_rule": null,
+      "source": {
+        "url": "https://www.acefitness.org/resources/everyone/blog/5241/4-upper-body-movements-for-beginners/",
+        "read_at": "2026-12-11"
+      },
+      "applicable_views": [
+        "front",
+        "side",
+        "34"
+      ]
+    },
+    {
+      "question_id": "upper_arm_swing",
+      "type": "choice",
+      "instructions": "How far does the upper arm swing away from the torso during the lift?",
+      "criteria": {
+        "none": "upper arm stays by the side",
+        "slight": null,
+        "large": "clearly swings forward",
+        "cannot_tell": "upper arm not clearly visible"
+      },
+      "maps_to_rule": "upper_arm_swing",
+      "source": {
+        "url": "https://arxiv.org/abs/2006.11718",
+        "read_at": "2026-10-29"
+      },
+      "applicable_views": [
+        "side",
+        "34"
+      ]
+    },
+    {
+      "question_id": "trunk_swing",
+      "type": "choice",
+      "instructions": "Does the torso rock back to help lift the weight?",
+      "criteria": {
+        "no": null,
+        "yes": "torso leans back or rocks",
+        "cannot_tell": null
+      },
+      "maps_to_rule": "trunk_swing",
+      "source": {
+        "url": "https://arxiv.org/abs/2006.11718",
+        "read_at": "2026-10-29"
+      },
+      "applicable_views": [
+        "side",
+        "34"
+      ]
+    },
+    {
+      "question_id": "elbow_flare",
+      "type": "choice",
+      "instructions": "Do the elbows drift away from the sides of the body?",
+      "criteria": {
+        "tucked": null,
+        "flared": null,
+        "cannot_tell": null
+      },
+      "maps_to_rule": "elbow_flare",
+      "source": {
+        "url": "https://arxiv.org/abs/2006.11718",
+        "read_at": "2026-10-29"
+      },
+      "applicable_views": [
+        "front"
+      ]
+    },
+    {
+      "question_id": "lowering_control",
+      "type": "score",
+      "instructions": "How controlled is the lowering phase?",
+      "criteria": [
+        "drops the weight",
+        "partly controlled",
+        "slow and controlled"
+      ],
+      "maps_to_rule": "eccentric_fast",
+      "source": {
+        "url": "https://www.acefitness.org/resources/everyone/blog/5241/4-upper-body-movements-for-beginners/",
+        "read_at": "2026-12-11"
+      },
+      "applicable_views": [
+        "front",
+        "side",
+        "34"
+      ]
+    }
+  ]
+}
