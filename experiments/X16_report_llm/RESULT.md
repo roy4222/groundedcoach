@@ -1,6 +1,24 @@
 # X16 報告用 LLM 量測結果（ROY-665）
 
-{{CONCLUSION}}
+## 結論
+
+| 用途 | 模型 | 供應商 | 思考 | 狀態 |
+|---|---|---|---|---|
+| coach、rewrite | 主用 `qwen/qwen4-35b-a3b`、備援 `deepseek/deepseek-v4.1-flash-1017` | 建議：主用鎖 `alibaba`、備援鎖 `deepinfra/fp8` | 關（`reasoning.enabled=false`；量到的思考 token 每次都是 0） | **待 PM 決定**（見下） |
+| system1 | `deepseek/deepseek-v4.1-flash-1017`（和期中同一顆） | 不鎖 | 不設（和期中一樣只送 model、messages） | 不變 |
+
+門檻是量之前寫好的提案值，看 `qwen_json`（不鎖供應商）那一列：
+
+- 過：格式合格 20/20（100%）≥ 95%
+- 過：延遲中位 2.44 秒 ≤ 8 秒
+- **沒過**：編造規則代號 1 次（`partial_range`），門檻是 0 次
+
+照預先寫好的規則，沒過就是「主用與備援對調」。但同一組設定的 DeepSeek 編造 3 次（`.`×2、空字串×1），比 Qwen 多；對調會讓這一項變差。四次編造都是同一種情況（見「觀察」3）。所以已在票上問 PM，建議：
+
+- 維持 Qwen 主用，鎖 `alibaba`：這一列三項都過（20/20、中位 2.38 秒、p95 3.09 秒、編造 0 次），每次費用中位 0.000126 USD。
+- DeepSeek 備援，鎖 `deepinfra/fp8`：20/20、中位 1.68 秒、編造 0 次。
+
+PM 回覆前，`src/groundedcoach/llm/settings.py` 與 `env.d/X16.env` 維持 Boss 12/10 的決定（Qwen 主用、DeepSeek 備援、不鎖供應商）。改的時候只動這兩個檔的幾行。
 
 ## 條件
 
@@ -8,7 +26,7 @@
 |---|---|
 | 機器 | Mac mini（Apple M4），macOS 26.2，Python 3.13.12，openai SDK 3.41.0 |
 | 網路 | Mac mini 平常的對外網路（台灣）；沒有另外量頻寬 |
-| 日期時間 | 探測 2026-12-11 01:05:35 UTC；正式 {{MAIN_WINDOW}} |
+| 日期時間 | 探測 2026-12-11 01:05:35 UTC；正式 2026-12-11 01:06:44–01:13:26 UTC（台灣 09:06–09:13） |
 | 端點 | `https://openrouter.ai/api/v1/chat/completions`（openai SDK，`max_retries=0`，逾時 90 秒） |
 | 模型 id | `qwen/qwen4-35b-a3b`、`deepseek/deepseek-v4.1-flash-1017` |
 | 順序 | 依序、不並行。表 1 第 i 輪把 5 個設定各跑一次，再換下一輪；表 1 跑完才跑表 2 |
@@ -75,7 +93,16 @@
 原始回應（掃過金鑰、`data:image`、`scan_public.sh --path` 加 denylist 都是 0 筆才放進來；內容與來源逐位元相同）：
 
 ```
-{{RUN0_SHA}}
+8cc2fda8f8ce73e3ddea9d1b9b7410934043cf49132285942c0c18adcaa3855c  raw/run0_1210/deepseek_deepseek-v4.1-flash-1017_1.json
+4524e271d0a606543a2a586608cec29d394fd21b538630a12f19a83cbae96d04  raw/run0_1210/deepseek_deepseek-v4.1-flash-1017_2.json
+e30613449709010de9c6c8e9a63355c37d1b4e98adda8ce2300428ecdd85cb1e  raw/run0_1210/deepseek_deepseek-v4.1-flash-1017_3.json
+2b44ae086c2bb922f6a67edece790d1b7f16168e3d088fd2451b3382996cb2d5  raw/run0_1210/deepseek_deepseek-v4.1-flash-1017_4.json
+18ffafe09f44b147d60b1684a88b41e629e72416327e5f4dbcdb4881e547213f  raw/run0_1210/deepseek_deepseek-v4.1-flash-1017_5.json
+2806aaf1a4ae3c3035a836ed9cd10b780d43ff4b1b565b66666690bdee1a7ef1  raw/run0_1210/qwen_qwen4-35b-a3b_1.json
+b57a32011bf08b6b1a6fba6127c7b90bf354a69d6ea3917d4df8b118b0546b74  raw/run0_1210/qwen_qwen4-35b-a3b_2.json
+1eed5a29d19f3616719c39f0849e7802f4966c5bd5ebe22c83c635843f3b9847  raw/run0_1210/qwen_qwen4-35b-a3b_3.json
+24cfd917d60501ca93d3a19a3ccec008f9675524c5f1a9438ef51c9e0dc83b90  raw/run0_1210/qwen_qwen4-35b-a3b_4.json
+07bc8e85b79c4a5266bbca0349bbd997687da1b147c77439e8da73b0e665a76d  raw/run0_1210/qwen_qwen4-35b-a3b_5.json
 ```
 
 ## 探測（`--n 1`，`raw/probe/`）
@@ -84,11 +111,45 @@
 
 ## 正式（`--n 20`，`raw/main/`）
 
-{{TABLES}}
+下面從 `tables.md` 原樣複製（`tables.md` 只由 `run.py` 從 `raw/main/` 算出）。
+
+run=main  n=20  開始=2026-12-11T01:06:44+00:00  機器=Mac mini (Apple silicon)  openai SDK=3.41.0  鎖定={"qwen": "alibaba", "deepseek": "deepinfra/fp8"}
+
+#### 表 1：報告（四份 session 輪流，每列 n 次）
+
+| 設定 | 模型 | 鎖定 | n | 格式合格 | 延遲中位（秒） | 延遲 p95（秒） | 輸入 token 中位 | 輸出 token 中位 | 思考 token 中位 | 每次費用中位（USD） | 實際供應商 | HTTP／連線錯誤 | 編造規則代號（次） | 自給休息秒數（次） |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| deepseek_json | deepseek/deepseek-v4.1-flash-1017 | — | 20 | 20/20（100%） | 1.97 | 3.20 | 1602 | 182 | 0 | 0.000201 | StepFun×5, Cohere×4, Pearl Research×2, Wafer×2, Baidu×1, DigitalOcean×1, Ionstream×1, Morph×1, Reka×1, Relace×1, River×1 | 0 | 3：``×1, `.`×2 | 0 |
+| deepseek_json_lock | deepseek/deepseek-v4.1-flash-1017 | deepinfra/fp8 | 20 | 20/20（100%） | 1.68 | 2.43 | 1352 | 185 | 0 | 0.000069 | DeepInfra×20 | 0 | 0 | 0 |
+| deepseek_midterm | deepseek/deepseek-v4.1-flash-1017 | — | 20 | 不驗（JSON 可解析 20/20，合 schema 0/20） | 9.29 | 13.65 | 1377 | 2076 | 1874 | 0.001077 | Relace×4, StepFun×4, River×3, Baidu×2, PrimeIntellect×2, Wafer×2, Alibaba×1, Nebius×1, Venice×1 | 0 | 0 | 0 |
+| qwen_json | qwen/qwen4-35b-a3b | — | 20 | 20/20（100%） | 2.44 | 5.56 | 1526 | 310 | 0 | 0.000201 | Makora×9, PrimeIntellect×6, Modal×2, AkashML×1, Darkbloom×1, Venice×1 | 0 | 1：`partial_range`×1 | 0 |
+| qwen_json_lock | qwen/qwen4-35b-a3b | alibaba | 20 | 20/20（100%） | 2.38 | 3.09 | 1779 | 290 | 0 | 0.000126 | Alibaba×20 | 0 | 0 | 0 |
+
+#### 表 2：改寫（5 句被擋的句子輪流，每列 n 次）
+
+| 設定 | 模型 | n | 格式合格 | 延遲中位（秒） | 延遲 p95（秒） | 輸入 token 中位 | 輸出 token 中位 | 思考 token 中位 | 每次費用中位（USD） | 實際供應商 | HTTP／連線錯誤 | 仍含被擋內容（次） |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| deepseek_json | deepseek/deepseek-v4.1-flash-1017 | 20 | 20/20（100%） | 0.82 | 1.06 | 224 | 22 | 0 | 0.000032 | DeepInfra×4, StepFun×4, Cohere×2, PrimeIntellect×2, Baidu×1, Doubleword×1, Fireworks×1, InferenceNet×1, Ionstream×1, Morph×1, Relace×1, River×1 | 0 | 0 |
+| qwen_json | qwen/qwen4-35b-a3b | 20 | 20/20（100%） | 0.65 | 0.89 | 244 | 25 | 0 | 0.000023 | PrimeIntellect×7, Makora×6, Io Net×3, AkashML×2, Modal×1, Venice×1 | 0 | 0 |
+
+總呼叫 140 次；OpenRouter 回報的總費用 0.037422 USD。
+
+#### 門檻（qwen_json 那一列）
+
+- 過：格式合格率 100% ≥ 95%
+- 過：延遲中位 2.44 秒 ≤ 8 秒
+- 沒過：編造規則代號 1 次 = 0
+- 結論：主用與備援對調（回報主腦）
 
 ## 觀察
 
-{{OBSERVATIONS}}
+1. **關思考有效，期中的慢重現了。** 結構化的 4 列與改寫 2 列，120 次的 `reasoning_tokens` 全是 0。期中預設那列（只送 model、messages）思考 token 中位 1874、輸出 token 中位 2076，延遲中位 9.29 秒、p95 13.65 秒，約是結構化那幾列的 4 倍；每次費用中位 0.001077 USD，約 5 倍。期中 17 次真實呼叫的延遲中位是 11.5 秒，同一個量級。
+2. **格式。** 結構化 4 列＋改寫 2 列共 120 次，直接 `json.loads` 再驗 schema 全部合格。期中預設那列 20 次都是合法 JSON，但 0 次符合 schema（自己發明 `message`、`cue`、`issue`、`advice` 等欄位）：不給 `response_format`，下游就得自己補欄位。
+3. **編造規則代號都是同一種情況。** 4 次都發生在第 3 下：那一下被計次器退件（`reject_reason: partial_range`，旗標也有 `partial_range`），模型把它寫成一條「要改的」，rule_id 找不到合法代號，就填了 `partial_range`（Qwen，供應商 Makora，bicep_single）、`.`（DeepSeek，Relace、Morph）、空字串（DeepSeek，Baidu）。這和 12/10 DeepSeek 把 `low_confidence` 當規則代號同一類：退件原因混在旗標裡。鎖定的兩列 20 次都沒發生，但 1/20 和 0/20 在 20 次下分不出真正的差別。根本的解法在 D6a：rule_id 由程式填，模型只寫句子。
+4. **鎖供應商讓延遲比較穩、也比較便宜。** 不鎖時 Qwen 走了 6 家、DeepSeek 走了 11 家。p95：Qwen 5.56 → 3.09 秒（鎖 alibaba）、DeepSeek 3.20 → 2.43 秒（鎖 deepinfra/fp8）。每次費用中位：Qwen 0.000201 → 0.000126、DeepSeek 0.000201 → 0.000069。同一份輸入在不同供應商算出的輸入 token 不同（例：Qwen 不鎖 1526、鎖 alibaba 1779）。
+5. **自給休息秒數 0 次（每一列）。** 這次 schema 沒有休息欄位，提示詞也說由程式填；12/10 第 0 輪的 schema 把 `rest_seconds` 列為必填，所以兩次不能直接比。
+6. **改寫兩顆都沒問題。** 各 20/20 合格，改完的句子 0 次仍含被擋的字；延遲中位 Qwen 0.65 秒、DeepSeek 0.82 秒。
+7. **沒有錯誤。** 140 次都是 HTTP 200，沒有連線錯誤或逾時。
 
 ## 重跑
 
@@ -103,7 +164,16 @@ scripts/scan_public.sh --path experiments/X16_report_llm
 
 ## 花費
 
-{{COST}}
+以 OpenRouter 回報的 `usage.cost` 加總：
+
+| 項目 | 次數 | USD |
+|---|---|---|
+| 步驟 1 真金鑰冒煙（`groundedcoach.llm.smoke --role coach`） | 1 | 0.0000325 |
+| 探測（`raw/probe/`） | 7 | 0.001787 |
+| 正式（`raw/main/`） | 140 | 0.037422 |
+| **合計** | 148 | **0.039242** |
+
+上限是 1 美元（Boss 12/11 同意）。
 
 ## 限制
 

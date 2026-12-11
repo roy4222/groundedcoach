@@ -461,6 +461,7 @@ def analyse(run: str) -> dict:
                 "rest_calls": 0,
                 "banned_calls": 0,
                 "unparsed": 0,
+                "json_ok": 0,
             },
         )
         row["n"] += 1
@@ -484,8 +485,10 @@ def analyse(run: str) -> dict:
         row["finish"][choices[0].get("finish_reason") or "—"] += 1
         text = _content(rec)
         strict = _parse(text, lenient=False)
-        if strict is not None and not list(validators[task].iter_errors(strict)):
-            row["ok"] += 1
+        if strict is not None:
+            row["json_ok"] += 1  # 直接 json.loads 成功（還沒驗 schema）
+            if not list(validators[task].iter_errors(strict)):
+                row["ok"] += 1
         obj = _parse(text, lenient=not row["checked"])  # 期中那列不驗格式，內容照樣檢查
         if obj is None:
             row["unparsed"] += 1
@@ -527,7 +530,7 @@ def render(run: str) -> str:
             str(r["n"]),
             f"{r['ok']}/{r['n']}（{100 * r['ok'] / r['n']:.0f}%）"
             if r["checked"]
-            else f"不驗（嚴格解析 {r['ok']}/{r['n']}）",
+            else f"不驗（JSON 可解析 {r['json_ok']}/{r['n']}，合 schema {r['ok']}/{r['n']}）",
             _fmt(_median(r["lat"])),
             _fmt(_p95(r["lat"])),
             _fmt(_median(r["pin"]), 0),
@@ -612,6 +615,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--check", action="store_true", help="搭配 --from-cache：和 tables.md 比，不同就回 1"
     )
+    ap.add_argument(
+        "--write", action="store_true", help="搭配 --from-cache：把重算的表寫回 tables.md"
+    )
     args = ap.parse_args(argv)
     if args.n < 1:
         ap.error("--n must be >= 1")
@@ -619,6 +625,8 @@ def main(argv: list[str] | None = None) -> int:
         run = args.run or "main"
         text = render(run)
         print(text)
+        if args.write and run == "main":
+            TABLES.write_text(text, encoding="utf-8")
         if args.check:
             same = TABLES.exists() and TABLES.read_text(encoding="utf-8") == text
             print(f"tables.md {'identical' if same else 'DIFFERENT'}", file=sys.stderr)

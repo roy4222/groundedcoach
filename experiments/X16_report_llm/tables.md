@@ -7,7 +7,7 @@ run=main  n=20  開始=2026-12-11T01:06:44+00:00  機器=Mac mini (Apple silicon
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | deepseek_json | deepseek/deepseek-v4.1-flash-1017 | — | 20 | 20/20（100%） | 1.97 | 3.20 | 1602 | 182 | 0 | 0.000201 | StepFun×5, Cohere×4, Pearl Research×2, Wafer×2, Baidu×1, DigitalOcean×1, Ionstream×1, Morph×1, Reka×1, Relace×1, River×1 | 0 | 3：``×1, `.`×2 | 0 |
 | deepseek_json_lock | deepseek/deepseek-v4.1-flash-1017 | deepinfra/fp8 | 20 | 20/20（100%） | 1.68 | 2.43 | 1352 | 185 | 0 | 0.000069 | DeepInfra×20 | 0 | 0 | 0 |
-| deepseek_midterm | deepseek/deepseek-v4.1-flash-1017 | — | 20 | 不驗（嚴格解析 0/20） | 9.29 | 13.65 | 1377 | 2076 | 1874 | 0.001077 | Relace×4, StepFun×4, River×3, Baidu×2, PrimeIntellect×2, Wafer×2, Alibaba×1, Nebius×1, Venice×1 | 0 | 0 | 0 |
+| deepseek_midterm | deepseek/deepseek-v4.1-flash-1017 | — | 20 | 不驗（JSON 可解析 20/20，合 schema 0/20） | 9.29 | 13.65 | 1377 | 2076 | 1874 | 0.001077 | Relace×4, StepFun×4, River×3, Baidu×2, PrimeIntellect×2, Wafer×2, Alibaba×1, Nebius×1, Venice×1 | 0 | 0 | 0 |
 | qwen_json | qwen/qwen4-35b-a3b | — | 20 | 20/20（100%） | 2.44 | 5.56 | 1526 | 310 | 0 | 0.000201 | Makora×9, PrimeIntellect×6, Modal×2, AkashML×1, Darkbloom×1, Venice×1 | 0 | 1：`partial_range`×1 | 0 |
 | qwen_json_lock | qwen/qwen4-35b-a3b | alibaba | 20 | 20/20（100%） | 2.38 | 3.09 | 1779 | 290 | 0 | 0.000126 | Alibaba×20 | 0 | 0 | 0 |
 
