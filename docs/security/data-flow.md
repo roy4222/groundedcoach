@@ -9,10 +9,10 @@ code yet; check the linked item before you describe them as enforced.
 ```
 phone browser ──HTTPS──▶ Pi ingress (Cloudflare Tunnel, /api/ only)
                           └─▶ API on 127.0.0.1 (D1e; guard D7a1)
-                                ├─ original upload   runs/uploads/<job_id>/source.<ext>
+                                ├─ original upload   runs/uploads/<job_id>/source<ext>
                                 ├─ normalised video  (D7a2)
                                 ├─ keyframes ──HTTPS──▶ cloud decision model (OpenRouter)
-                                └─ report + session JSON   runs/reports/, runs/sessions/
+                                └─ report + session JSON   $GC_DATA_DIR/users/<user_id>/reports/ (D5a store), runs/sessions/
 ```
 
 - Cloudflare hosts only the website. Uploads go straight to the Pi's ingress, so the
@@ -29,7 +29,7 @@ phone browser ──HTTPS──▶ Pi ingress (Cloudflare Tunnel, /api/ only)
 | Normalised video | 24 hours | D7a3 cleanup (*planned*) |
 | Keyframes on the Pi | 24 hours | D7a3 cleanup (*planned*) |
 | Keyframes sent to the decision model | per the model provider's policy (not under our control) | n/a |
-| Report and session JSON | kept, not deleted | D1e (stored); no cleanup by design |
+| Report and session JSON | kept, not deleted | D5a store (reports), D1e (sessions); no cleanup by design |
 | Job progress events (`runs/jobs/<job_id>.events.jsonl`) | kept; never contain images (D1e rejects `data:image/` in events) | D1e |
 | API access log (`runs/api_access.jsonl`) | kept; method, path, status, time, `key_id` only, no IP addresses or codes | D7a1 |
 | Live mode frames | memory only | D7b1+ (*planned*) |
