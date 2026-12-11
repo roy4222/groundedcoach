@@ -1,0 +1,112 @@
+{
+  "session_id": "squat_side_air_squat_coachmisch_yt-aznbQ-20261211T022953-f1bf",
+  "source": {
+    "type": "file",
+    "path_or_url": "squat/squat_side_air_squat_coachmisch_yt-aznbQpkS2Wc.mp4",
+    "license": null
+  },
+  "exercise": "squat",
+  "model": {
+    "pose": "mediapipe_full",
+    "onnx": "mediapipe/pose_landmarker_full.task",
+    "threads": null
+  },
+  "rules_version": "0.1.0",
+  "counter_mode": "hysteresis",
+  "summary": {
+    "reps_counted": 3,
+    "reps_rejected": 0,
+    "duration_sec": 13.633,
+    "dominant_view": "front",
+    "mean_keypoint_conf": 0.789
+  },
+  "reps": [
+    {
+      "rep": 1,
+      "exercise": "squat",
+      "side": "left",
+      "t_start": 4.833,
+      "t_end": 6.067,
+      "counted": true,
+      "reject_reason": null,
+      "min_elbow": null,
+      "max_elbow": null,
+      "shoulder_rise": null,
+      "trunk_swing_deg": 22.513,
+      "body_line_deg": 149.65,
+      "min_knee": 43.021,
+      "keypoint_conf": 0.983,
+      "view": "34",
+      "view_confidence": 0.664,
+      "visible_joints": [
+        "left_shoulder",
+        "left_hip",
+        "left_knee",
+        "left_ankle"
+      ],
+      "flags": []
+    },
+    {
+      "rep": 2,
+      "exercise": "squat",
+      "side": "left",
+      "t_start": 7.133,
+      "t_end": 8.333,
+      "counted": true,
+      "reject_reason": null,
+      "min_elbow": null,
+      "max_elbow": null,
+      "shoulder_rise": null,
+      "trunk_swing_deg": 17.059,
+      "body_line_deg": 160.125,
+      "min_knee": 34.366,
+      "keypoint_conf": 0.991,
+      "view": "front",
+      "view_confidence": 0.011,
+      "visible_joints": [
+        "left_shoulder",
+        "left_hip",
+        "left_knee",
+        "left_ankle"
+      ],
+      "flags": []
+    },
+    {
+      "rep": 3,
+      "exercise": "squat",
+      "side": "left",
+      "t_start": 9.567,
+      "t_end": 10.767,
+      "counted": true,
+      "reject_reason": null,
+      "min_elbow": null,
+      "max_elbow": null,
+      "shoulder_rise": null,
+      "trunk_swing_deg": 18.186,
+      "body_line_deg": 160.055,
+      "min_knee": 29.492,
+      "keypoint_conf": 0.989,
+      "view": "front",
+      "view_confidence": 0.022,
+      "visible_joints": [
+        "left_shoulder",
+        "left_hip",
+        "left_knee",
+        "left_ankle"
+      ],
+      "flags": []
+    }
+  ],
+  "unobservable": [
+    "spine_flexion",
+    "lower_back_rounding",
+    "heel_lift",
+    "toe_alignment",
+    "knee_valgus_from_side"
+  ],
+  "perf": {
+    "e2e_fps": 93.66,
+    "pose_ms_p50": 7.762,
+    "pose_ms_p95": 17.603
+  }
+}

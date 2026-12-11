@@ -11,6 +11,7 @@ ROY-670 步驟 2。期中 9 支 CC BY 片段（彎舉 5、深蹲 4），兩個�
 ## 先準備
 
 1. 在 repo 根目錄跑 `uv sync`。
+   Linux 另外要系統庫 libEGL、libGLESv2（Debian／Ubuntu：`apt install libegl1 libgles2`），不然 MediaPipe 後端會回一行錯誤。
 2. 模型檔：`scripts/fetch_pose_models.sh`（MediaPipe full、heavy）；MoveNet Thunder 放 `<GC_MODEL_DIR>/115T/model_float32.onnx`（期中就有）。
 3. 影片：`GC_VIDEO_DIR` 指到期中測試影片資料夾（清單在 `docs/standards/SOURCES.md`）。影片不進 repo。
 4. 固定測試片（選填）：`GC_FIXED_CLIP` 指到那支影片。沒設或檔案不在，輸出印 `SKIPPED: fixed clip not found`。它的結果每次現跑，不存檔，輸出也不印檔名。

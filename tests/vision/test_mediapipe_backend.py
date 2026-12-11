@@ -220,6 +220,34 @@ def test_mediapipe_not_installed_is_one_line(clean_pose_env, tmp_path, monkeypat
     assert "GC_POSE_BACKEND=movenet" in err[0]
 
 
+def test_missing_system_library_is_one_line(clean_pose_env, tmp_path, monkeypatch):
+    """乾淨的 Linux（例：python:3.13-slim）缺 libEGL／libGLESv2：建 landmarker 時 OSError ⇒ 一行 GCError。"""
+
+    def boom(options):
+        raise OSError("libEGL.so.1: cannot open shared object file: No such file or directory")
+
+    vision = SimpleNamespace(
+        PoseLandmarker=SimpleNamespace(create_from_options=boom),
+        PoseLandmarkerOptions=lambda **kw: kw,
+        RunningMode=SimpleNamespace(VIDEO="video"),
+    )
+    tasks = SimpleNamespace(
+        vision=vision,
+        BaseOptions=type("BaseOptions", (), {
+            "__init__": lambda self, **kw: None,
+            "Delegate": SimpleNamespace(CPU="cpu"),
+        }),
+    )  # fmt: skip
+    monkeypatch.setattr(mpb, "_import_mediapipe", lambda: SimpleNamespace(tasks=tasks))
+    _fake_model(tmp_path)
+    with pytest.raises(GCError) as ei:
+        make_backend(settings=load_pose_settings(_settings(tmp_path)))
+    msg = str(ei.value)
+    assert msg.startswith("mediapipe could not load its native library: libEGL.so.1")
+    assert "apt install libegl1 libgles2" in msg and "GC_POSE_BACKEND=movenet" in msg
+    assert "\n" not in msg
+
+
 def test_other_backends_work_without_mediapipe(clean_pose_env, monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, "mediapipe", None)
     assert "mediapipe" in available_backends()  # 只列檔名，不 import

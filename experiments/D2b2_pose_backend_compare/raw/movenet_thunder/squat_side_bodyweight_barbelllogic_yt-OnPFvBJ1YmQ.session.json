@@ -1,0 +1,395 @@
+{
+  "session_id": "squat_side_bodyweight_barbelllogic_yt-On-20261211T022929-6aea",
+  "source": {
+    "type": "file",
+    "path_or_url": "squat/squat_side_bodyweight_barbelllogic_yt-OnPFvBJ1YmQ.mp4",
+    "license": null
+  },
+  "exercise": "squat",
+  "model": {
+    "pose": "movenet_thunder",
+    "onnx": "115T/model_float32.onnx",
+    "threads": 4
+  },
+  "rules_version": "0.1.0",
+  "counter_mode": "hysteresis",
+  "summary": {
+    "reps_counted": 11,
+    "reps_rejected": 3,
+    "duration_sec": 57.015,
+    "dominant_view": "front",
+    "mean_keypoint_conf": 0.692
+  },
+  "reps": [
+    {
+      "rep": 1,
+      "exercise": "squat",
+      "side": "left",
+      "t_start": 15.432,
+      "t_end": 16.433,
+      "counted": true,
+      "reject_reason": null,
+      "min_elbow": null,
+      "max_elbow": null,
+      "shoulder_rise": null,
+      "trunk_swing_deg": 20.114,
+      "body_line_deg": 131.23,
+      "min_knee": 94.566,
+      "keypoint_conf": 0.887,
+      "view": "34",
+      "view_confidence": 0.253,
+      "visible_joints": [
+        "left_shoulder",
+        "left_hip",
+        "left_knee",
+        "left_ankle"
+      ],
+      "flags": []
+    },
+    {
+      "rep": 2,
+      "exercise": "squat",
+      "side": "left",
+      "t_start": 16.558,
+      "t_end": 18.143,
+      "counted": true,
+      "reject_reason": null,
+      "min_elbow": null,
+      "max_elbow": null,
+      "shoulder_rise": null,
+      "trunk_swing_deg": 20.462,
+      "body_line_deg": 118.997,
+      "min_knee": 67.29,
+      "keypoint_conf": 0.862,
+      "view": "front",
+      "view_confidence": 0.685,
+      "visible_joints": [
+        "left_shoulder",
+        "left_hip",
+        "left_knee",
+        "left_ankle"
+      ],
+      "flags": []
+    },
+    {
+      "rep": 3,
+      "exercise": "squat",
+      "side": "left",
+      "t_start": 19.728,
+      "t_end": 21.271,
+      "counted": true,
+      "reject_reason": null,
+      "min_elbow": null,
+      "max_elbow": null,
+      "shoulder_rise": null,
+      "trunk_swing_deg": 25.939,
+      "body_line_deg": 121.205,
+      "min_knee": 68.488,
+      "keypoint_conf": 0.877,
+      "view": "front",
+      "view_confidence": 0.161,
+      "visible_joints": [
+        "left_shoulder",
+        "left_hip",
+        "left_knee",
+        "left_ankle"
+      ],
+      "flags": []
+    },
+    {
+      "rep": 4,
+      "exercise": "squat",
+      "side": "left",
+      "t_start": 21.271,
+      "t_end": 21.73,
+      "counted": false,
+      "reject_reason": "too_fast",
+      "min_elbow": null,
+      "max_elbow": null,
+      "shoulder_rise": null,
+      "trunk_swing_deg": 11.639,
+      "body_line_deg": 122.068,
+      "min_knee": 69.866,
+      "keypoint_conf": 0.844,
+      "view": "front",
+      "view_confidence": 0.206,
+      "visible_joints": [
+        "left_shoulder",
+        "left_hip",
+        "left_knee",
+        "left_ankle"
+      ],
+      "flags": [
+        "too_fast"
+      ]
+    },
+    {
+      "rep": 5,
+      "exercise": "squat",
+      "side": "left",
+      "t_start": 23.482,
+      "t_end": 24.233,
+      "counted": true,
+      "reject_reason": null,
+      "min_elbow": null,
+      "max_elbow": null,
+      "shoulder_rise": null,
+      "trunk_swing_deg": 11.309,
+      "body_line_deg": 136.902,
+      "min_knee": 102.499,
+      "keypoint_conf": 0.895,
+      "view": "34",
+      "view_confidence": 0.024,
+      "visible_joints": [
+        "left_shoulder",
+        "left_hip",
+        "left_knee",
+        "left_ankle"
+      ],
+      "flags": [
+        "depth_shallow"
+      ]
+    },
+    {
+      "rep": 6,
+      "exercise": "squat",
+      "side": "left",
+      "t_start": 24.399,
+      "t_end": 24.983,
+      "counted": true,
+      "reject_reason": null,
+      "min_elbow": null,
+      "max_elbow": null,
+      "shoulder_rise": null,
+      "trunk_swing_deg": 9.134,
+      "body_line_deg": 120.072,
+      "min_knee": 73.127,
+      "keypoint_conf": 0.854,
+      "view": "front",
+      "view_confidence": 0.792,
+      "visible_joints": [
+        "left_shoulder",
+        "left_hip",
+        "left_knee",
+        "left_ankle"
+      ],
+      "flags": []
+    },
+    {
+      "rep": 7,
+      "exercise": "squat",
+      "side": "left",
+      "t_start": 25.108,
+      "t_end": 34.159,
+      "counted": false,
+      "reject_reason": "too_slow",
+      "min_elbow": null,
+      "max_elbow": null,
+      "shoulder_rise": null,
+      "trunk_swing_deg": 38.122,
+      "body_line_deg": 100.586,
+      "min_knee": 60.721,
+      "keypoint_conf": 0.823,
+      "view": "side",
+      "view_confidence": 1.0,
+      "visible_joints": [
+        "left_shoulder",
+        "left_hip",
+        "left_knee",
+        "left_ankle"
+      ],
+      "flags": [
+        "too_slow"
+      ]
+    },
+    {
+      "rep": 8,
+      "exercise": "squat",
+      "side": "right",
+      "t_start": 35.577,
+      "t_end": 38.121,
+      "counted": true,
+      "reject_reason": null,
+      "min_elbow": null,
+      "max_elbow": null,
+      "shoulder_rise": null,
+      "trunk_swing_deg": 41.569,
+      "body_line_deg": 107.925,
+      "min_knee": 57.342,
+      "keypoint_conf": 0.817,
+      "view": "side",
+      "view_confidence": 1.0,
+      "visible_joints": [
+        "right_shoulder",
+        "right_hip",
+        "right_knee",
+        "right_ankle"
+      ],
+      "flags": []
+    },
+    {
+      "rep": 9,
+      "exercise": "squat",
+      "side": "right",
+      "t_start": 40.165,
+      "t_end": 42.292,
+      "counted": true,
+      "reject_reason": null,
+      "min_elbow": null,
+      "max_elbow": null,
+      "shoulder_rise": null,
+      "trunk_swing_deg": 37.644,
+      "body_line_deg": 107.376,
+      "min_knee": 55.773,
+      "keypoint_conf": 0.761,
+      "view": "side",
+      "view_confidence": 1.0,
+      "visible_joints": [
+        "right_shoulder",
+        "right_hip",
+        "right_knee",
+        "right_ankle"
+      ],
+      "flags": []
+    },
+    {
+      "rep": 10,
+      "exercise": "squat",
+      "side": "left",
+      "t_start": 43.543,
+      "t_end": 44.211,
+      "counted": true,
+      "reject_reason": null,
+      "min_elbow": null,
+      "max_elbow": null,
+      "shoulder_rise": null,
+      "trunk_swing_deg": 18.724,
+      "body_line_deg": 125.918,
+      "min_knee": 84.83,
+      "keypoint_conf": 0.81,
+      "view": "front",
+      "view_confidence": 0.025,
+      "visible_joints": [
+        "left_shoulder",
+        "left_hip",
+        "left_knee",
+        "left_ankle"
+      ],
+      "flags": []
+    },
+    {
+      "rep": 11,
+      "exercise": "squat",
+      "side": "right",
+      "t_start": 44.753,
+      "t_end": 45.087,
+      "counted": false,
+      "reject_reason": "partial_range",
+      "min_elbow": null,
+      "max_elbow": null,
+      "shoulder_rise": null,
+      "trunk_swing_deg": 5.646,
+      "body_line_deg": 156.082,
+      "min_knee": 178.186,
+      "keypoint_conf": 0.814,
+      "view": "front",
+      "view_confidence": 0.909,
+      "visible_joints": [
+        "right_shoulder",
+        "right_hip",
+        "right_knee",
+        "right_ankle"
+      ],
+      "flags": [
+        "partial_range"
+      ]
+    },
+    {
+      "rep": 12,
+      "exercise": "squat",
+      "side": "left",
+      "t_start": 47.297,
+      "t_end": 48.173,
+      "counted": true,
+      "reject_reason": null,
+      "min_elbow": null,
+      "max_elbow": null,
+      "shoulder_rise": null,
+      "trunk_swing_deg": 26.942,
+      "body_line_deg": 115.768,
+      "min_knee": 71.28,
+      "keypoint_conf": 0.823,
+      "view": "front",
+      "view_confidence": 1.0,
+      "visible_joints": [
+        "left_shoulder",
+        "left_hip",
+        "left_knee",
+        "left_ankle"
+      ],
+      "flags": []
+    },
+    {
+      "rep": 13,
+      "exercise": "squat",
+      "side": "left",
+      "t_start": 48.257,
+      "t_end": 49.049,
+      "counted": true,
+      "reject_reason": null,
+      "min_elbow": null,
+      "max_elbow": null,
+      "shoulder_rise": null,
+      "trunk_swing_deg": 32.172,
+      "body_line_deg": 116.796,
+      "min_knee": 73.657,
+      "keypoint_conf": 0.841,
+      "view": "front",
+      "view_confidence": 1.0,
+      "visible_joints": [
+        "left_shoulder",
+        "left_hip",
+        "left_knee",
+        "left_ankle"
+      ],
+      "flags": []
+    },
+    {
+      "rep": 14,
+      "exercise": "squat",
+      "side": "left",
+      "t_start": 51.051,
+      "t_end": 52.177,
+      "counted": true,
+      "reject_reason": null,
+      "min_elbow": null,
+      "max_elbow": null,
+      "shoulder_rise": null,
+      "trunk_swing_deg": 17.903,
+      "body_line_deg": 121.352,
+      "min_knee": 73.285,
+      "keypoint_conf": 0.823,
+      "view": "front",
+      "view_confidence": 1.0,
+      "visible_joints": [
+        "left_shoulder",
+        "left_hip",
+        "left_knee",
+        "left_ankle"
+      ],
+      "flags": []
+    }
+  ],
+  "unobservable": [
+    "spine_flexion",
+    "lower_back_rounding",
+    "heel_lift",
+    "toe_alignment",
+    "knee_valgus_from_side"
+  ],
+  "perf": {
+    "e2e_fps": 58.51,
+    "pose_ms_p50": 11.134,
+    "pose_ms_p95": 20.084
+  }
+}

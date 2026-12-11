@@ -11,6 +11,10 @@ MediaPipe 自己會找人、跟人，所以不用期中的 crop 追蹤（vision/
   用 scripts/fetch_pose_models.sh 下載（Hugging Face litert-community，Apache-2.0）。
 
 `import mediapipe` 放在建後端時才做：沒裝 mediapipe 時，其他後端照樣能列出、能用。
+
+系統庫：mediapipe 的原生庫（mediapipe/tasks/c/libmediapipe.so）在 Linux 要 libEGL.so.1 與
+libGLESv2.so.2。乾淨的 Debian／Ubuntu（例：python:3.13-slim 容器）沒有，要
+`apt install libegl1 libgles2`；缺的時候建後端回一行 GCError（12/11 在 Debian 12 aarch64 容器實測）。
 """
 
 from __future__ import annotations
@@ -109,7 +113,13 @@ class MediaPipeBackend:
             min_tracking_confidence=MIN_TRACKING_CONF,
         )
         self._mp = mp
-        self._landmarker = vision.PoseLandmarker.create_from_options(options)
+        try:
+            self._landmarker = vision.PoseLandmarker.create_from_options(options)
+        except OSError as e:  # 原生庫載不起來（Linux 缺 libEGL／libGLESv2）：一行，不丟 traceback
+            raise GCError(
+                f"mediapipe could not load its native library: {e} (on Debian/Ubuntu: "
+                "apt install libegl1 libgles2; or set GC_POSE_BACKEND=movenet)"
+            ) from None
         self._smoother = KeypointSmoother()
         self._last_ts = -1
         self.name = f"mediapipe_{size}"
