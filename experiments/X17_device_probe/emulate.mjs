@@ -43,7 +43,10 @@ async function makeClip() {
     await stopped
     clearInterval(timer)
     const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer())
-    return btoa(String.fromCharCode(...bytes))
+    // Convert in slices: spreading a large file at once exceeds the argument limit
+    let text = ''
+    for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+    return btoa(text)
   })
   await browser.close()
   return Buffer.from(b64, 'base64')

@@ -106,4 +106,19 @@ describe('kindOf（畫面上的燈號）', () => {
     expect(kindOf({ status: 'ok', decodable: false })).toBe('fix')
     expect(kindOf({ status: 'ok', cameraKeptRunning: true, granted: true, decodable: true })).toBe('ok')
   })
+  it('錄不出 mp4（產出不是 mp4、支援清單沒有 mp4 或是空的）→ 要改：錄影流程假設 mp4', () => {
+    expect(kindOf({ status: 'ok', blobType: 'video/webm;codecs=vp8', decodable: true })).toBe('fix')
+    expect(kindOf({ status: 'ok', blobType: 'video/mp4; codecs=avc1.42000a', decodable: true })).toBe('ok')
+    expect(kindOf({ status: 'ok', supported: [] })).toBe('fix')
+    expect(kindOf({ status: 'ok', supported: ['video/webm'] })).toBe('fix')
+    expect(kindOf({ status: 'ok', supported: ['video/mp4', 'video/webm'] })).toBe('ok')
+  })
+  it('聲音或語音沒有正常播完 → 無法判斷（相機沒停不代表沒事，因為根本沒出聲）', () => {
+    expect(kindOf({ status: 'ok', audio: 'error:NotAllowedError', cameraKeptRunning: true })).toBe('unknown')
+    expect(kindOf({ status: 'ok', speech: 'timeout', speechStarted: false, cameraKeptRunning: true })).toBe('unknown')
+    expect(kindOf({ status: 'ok', speech: 'end', cameraKeptRunning: true })).toBe('ok')
+  })
+  it('相機被打斷優先於「沒出聲」：照樣算要改', () => {
+    expect(kindOf({ status: 'ok', speech: 'timeout', cameraKeptRunning: false })).toBe('fix')
+  })
 })

@@ -68,13 +68,21 @@ export function cameraVerdict(s: { events: TrackEvent[]; readyStateAfter: string
   return !s.events.some((e) => e.type === 'mute' || e.type === 'ended') && s.readyStateAfter === 'live' && s.framesAfter1s > 0
 }
 
+const isMp4 = (t: unknown) => typeof t === 'string' && t.startsWith('video/mp4')
+
 /**
- * 畫面上的燈號（app/Status 的三種）：還沒跑回 null；不支援＝無法判斷；檢查失敗＝要改；
- * 跑完但相機被打斷、螢幕喚醒被拒、影片解不開也是要改。細節看 JSON。
+ * 畫面上的燈號（app/Status 的三種），和 RESULT.md 的「過／不過」一致：
+ * - 還沒跑回 null；不支援＝無法判斷；檢查本身失敗＝要改。
+ * - 要改：相機被打斷、螢幕喚醒被拒、影片解不開、錄不出 mp4（錄影流程假設 mp4）。
+ * - 無法判斷：聲音或語音沒播完（沒出聲，相機沒停也不代表沒事）。
  */
 export function kindOf(r: { status: string } & Record<string, unknown>): 'ok' | 'fix' | 'unknown' | null {
   if (r.status === 'pending') return null
   if (r.status === 'unsupported') return 'unknown'
   if (r.status !== 'ok') return 'fix'
-  return r.cameraKeptRunning === false || r.granted === false || r.decodable === false ? 'fix' : 'ok'
+  if (r.cameraKeptRunning === false || r.granted === false || r.decodable === false) return 'fix'
+  if ('blobType' in r && !isMp4(r.blobType)) return 'fix'
+  if (Array.isArray(r.supported) && !r.supported.some(isMp4)) return 'fix'
+  if (('audio' in r && r.audio !== 'end') || ('speech' in r && r.speech !== 'end')) return 'unknown'
+  return 'ok'
 }

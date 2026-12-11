@@ -31,7 +31,10 @@ const MAKE_CLIP = `(async () => {
   await stopped
   clearInterval(timer)
   const bytes = new Uint8Array(await new Blob(chunks).arrayBuffer())
-  return btoa(String.fromCharCode(...bytes))
+  // 分段轉字串：一次展開整個檔案，檔案大時會超過函式參數上限
+  let text = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return btoa(text)
 })()`
 
 async function makeClip(page: Page): Promise<Buffer> {

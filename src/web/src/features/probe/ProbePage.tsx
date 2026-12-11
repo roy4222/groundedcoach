@@ -30,6 +30,8 @@ export default function ProbePage() {
   const video = useRef<HTMLVideoElement>(null)
   const audio = useRef<HTMLAudioElement | null>(null)
   const picker = useRef<HTMLInputElement>(null)
+  const sentinel = useRef<WakeLockSentinel | null>(null)
+  const abort = useRef<AbortController | null>(null)
   const [label, setLabel] = useState('')
   const [env, setEnv] = useState<Env | null>(null)
   const [checks, setChecks] = useState(fresh)
@@ -38,6 +40,16 @@ export default function ProbePage() {
   const [now, setNow] = useState(() => Date.now())
   const [copy, setCopy] = useState<'idle' | 'copied' | 'failed'>('idle')
   const set = (id: CheckId, r: Result) => setChecks((c) => ({ ...c, [id]: r }))
+
+  // 離開頁面：放掉螢幕喚醒（不然整個網站都不會自動鎖屏），也不再開相機。
+  useEffect(
+    () => () => {
+      abort.current?.abort()
+      void sentinel.current?.release().catch(() => {})
+      sentinel.current = null
+    },
+    [],
+  )
 
   // 螢幕喚醒還在時每秒更新秒數：人看得到「亮了多久」，結果裡也有。
   useEffect(() => {
@@ -50,20 +62,33 @@ export default function ProbePage() {
     // 這三件要在點擊當下做（iOS 只認點擊當下）：解鎖聲音與語音、要求螢幕喚醒。
     const player = (audio.current ??= new Audio())
     unlockInGesture(player)
-    let mine: Wake | null = null
-    const wakeLock = requestWakeLock(() => setWake((w) => (w && w === mine ? { ...w, releasedAt: Date.now() } : w)))
+    // 上一輪的螢幕喚醒先放掉：它的 release 不算這一輪的（聽的人會先比對 sentinel.current）。
+    const old = sentinel.current
+    sentinel.current = null
+    void old?.release().catch(() => {})
+    const wakeLock = requestWakeLock()
+    const controller = (abort.current = new AbortController())
+    setWake(null)
     setPhase('running')
     setChecks((c) => ({ ...fresh(), pick: c.pick }))
     setCopy('idle')
     void (async () => {
       try {
         setEnv(await envInfo())
-        const w = await wakeLock
-        if (w.granted) setWake((mine = { since: Date.now(), releasedAt: null }))
-        set('wakeLock', w)
+        const { result, sentinel: s, grantedAt } = await wakeLock
+        if (s) {
+          sentinel.current = s
+          s.addEventListener('release', () => {
+            if (sentinel.current === s) setWake({ since: grantedAt, releasedAt: Date.now() })
+          })
+          // 拿到之後、掛上監聽之前就被放掉的，也要記成放掉了
+          setNow(Date.now())
+          setWake({ since: grantedAt, releasedAt: s.released ? Date.now() : null })
+        }
+        set('wakeLock', result)
         set('recorderFormats', await guard(recorderFormats))
         set('peerConnection', await guard(peerConnection))
-        if (video.current) await runCameraChecks(video.current, player, set)
+        if (video.current) await runCameraChecks(video.current, player, set, controller.signal)
       } finally {
         setPhase('done')
       }
@@ -78,7 +103,8 @@ export default function ProbePage() {
     set('pick', await guard(() => pickInfo(file)))
   }
 
-  const heldSeconds = wake ? Math.round(((wake.releasedAt ?? now) - wake.since) / 1000) : 0
+  // 被放掉的時間是 release 事件處理到的時間：手機已經鎖屏時，要等解鎖後才處理，所以這個秒數是上限。
+  const heldSeconds = wake ? Math.max(0, Math.round(((wake.releasedAt ?? now) - wake.since) / 1000)) : 0
   const wakeLock =
     wake && checks.wakeLock.status === 'ok'
       ? { ...checks.wakeLock, heldSeconds, releasedByBrowser: wake.releasedAt !== null }

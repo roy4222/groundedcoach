@@ -147,7 +147,8 @@ async function withCamera<T>(video: HTMLVideoElement, fn: (stream: MediaStream) 
     video.srcObject = stream
     video.muted = true
     video.playsInline = true
-    await video.play()
+    // 軌被靜音時（bug 218815）play() 可能永遠不回：最多等 5 秒，之後照樣量（量到 0 畫面就是答案）
+    await withTimeout(video.play().catch(() => {}), 5000, undefined)
     return await fn(stream)
   } finally {
     stream.getTracks().forEach((t) => t.stop())
@@ -220,6 +221,8 @@ async function cameraDuring(
     return {
       status: 'ok',
       ...outcome,
+      // 沒有 requestVideoFrameCallback 時只能數 currentTime 變了幾次：直播串流被凍住時它可能照走，數字不可靠
+      frameSource: typeof video.requestVideoFrameCallback === 'function' ? 'requestVideoFrameCallback' : 'currentTime',
       framesBefore1s,
       framesDuring: during.read(),
       duringMs,
@@ -283,32 +286,39 @@ export function unlockInGesture(audio: HTMLAudioElement): void {
   if ('speechSynthesis' in window) speechSynthesis.speak(new SpeechSynthesisUtterance(' '))
 }
 
-/** 要在點擊的當下呼叫（不要先 await）。被拒（例如省電模式）不算檢查失敗，記成 granted: false。 */
-export async function requestWakeLock(onRelease: () => void): Promise<Result> {
-  if (!('wakeLock' in navigator)) return { status: 'unsupported' }
+export type WakeRequest = { result: Result; sentinel: WakeLockSentinel | null; grantedAt: number }
+
+/**
+ * 要在點擊的當下呼叫（不要先 await）。被拒（例如省電模式）不算檢查失敗，記成 granted: false。
+ * sentinel 交給畫面自己管：重跑、離開頁面時放掉，也由畫面聽 release。
+ */
+export async function requestWakeLock(): Promise<WakeRequest> {
+  if (!('wakeLock' in navigator)) return { result: { status: 'unsupported' }, sentinel: null, grantedAt: 0 }
   try {
     const sentinel = await navigator.wakeLock.request('screen')
-    sentinel.addEventListener('release', onRelease)
-    return { status: 'ok', granted: true }
+    return { result: { status: 'ok', granted: true }, sentinel, grantedAt: Date.now() }
   } catch (e) {
-    return { status: 'ok', granted: false, error: errText(e) }
+    return { result: { status: 'ok', granted: false, error: errText(e) }, sentinel: null, grantedAt: 0 }
   }
 }
 
 /**
  * 依序跑要相機的那幾項；每段各開一次相機，前一段被打斷不會拖累後一段。
  * 語音放最後（WebKit bug 218815：講話後相機軌被靜音、不會自己恢復）；被打斷時再試「重開相機救不救得回來」。
+ * signal 中止（離開頁面）後不再開相機。
  */
 export async function runCameraChecks(
   video: HTMLVideoElement,
   audio: HTMLAudioElement,
   set: (id: CheckId, r: Result) => void,
+  signal: AbortSignal,
 ): Promise<void> {
   if (!navigator.mediaDevices?.getUserMedia) {
     const r: Result = { status: 'unsupported', reason: 'no navigator.mediaDevices.getUserMedia (needs HTTPS)' }
     for (const id of ['videoFrameCallback', 'recording', 'audioVsCamera', 'speechVsCamera'] as const) set(id, r)
     return
   }
+  if (signal.aborted) return
   const first = await guard(() =>
     withCamera(video, async (stream) => {
       set('videoFrameCallback', await guard(() => frameCallbackCheck(video)))
@@ -321,13 +331,15 @@ export async function runCameraChecks(
     set('recording', first)
   }
 
+  if (signal.aborted) return
   set('audioVsCamera', await guard(() => withCamera(video, (s) => cameraDuring(video, s, () => playTone(audio)))))
 
   if (!('speechSynthesis' in window)) return set('speechVsCamera', { status: 'unsupported' })
+  if (signal.aborted) return
   const speech = await guard(() =>
     withCamera(video, (s) => cameraDuring(video, s, () => speak('Keep your elbows close to your body.'))),
   )
-  if (speech.cameraKeptRunning === false)
+  if (speech.cameraKeptRunning === false && !signal.aborted)
     speech.reopenFramesIn1s = await withCamera(video, () => countFrames(video, 1000)).catch(errText)
   set('speechVsCamera', speech)
 }
