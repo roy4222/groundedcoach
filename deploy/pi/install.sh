@@ -108,8 +108,10 @@ UV="$ROOT/.uv-venv/bin/uv"
 if [ -x "$UV" ] && [ "$("$UV" --version 2>/dev/null | awk '{print $2}')" = "$UV_VERSION" ]; then
   say "uv $UV_VERSION already in $ROOT/.uv-venv"
 else
-  run "$PY" -m venv --clear "$ROOT/.uv-venv" ||
-    die "python -m venv failed (Debian needs the python3-venv package; this script never installs system packages)"
+  if [ ! -x "$ROOT/.uv-venv/bin/python" ]; then
+    run "$PY" -m venv "$ROOT/.uv-venv" ||
+      die "python -m venv failed (Debian needs the python3-venv package; this script never installs system packages)"
+  fi
   run env PIP_CACHE_DIR="$ROOT/.cache/pip" PIP_DISABLE_PIP_VERSION_CHECK=1 \
     "$ROOT/.uv-venv/bin/python" -m pip install --quiet "uv==$UV_VERSION" ||
     die "pip install uv==$UV_VERSION failed (fallback: deploy/pi/INSTALL.md, 'If uv cannot be installed')"

@@ -37,23 +37,28 @@ refuse: deploy root must be under ~/fitness_coach        (exit 2)
 ~/fitness_coach/gc-final/
   .install_marker  touched before anything else is written (see "Proving nothing else changed")
   app/             the code (git archive of HEAD) + .gc_commit; replaced on every push
-  app.prev/        the previous app/ (one generation)
+  app.bak-<UTC>/   every earlier app/, renamed at the push that replaced it (never deleted)
   .venv/           product venv (UV_PROJECT_ENVIRONMENT); outside app/, so a re-push keeps it
   .uv-venv/        a venv that only holds uv (pip install uv==0.10.3); no system-wide uv
   .cache/ .config/ uv, pip and library caches: XDG_CACHE_HOME etc. point here, because
                    onnxruntime and matplotlib write on import (nothing goes to ~/.cache)
-  .probe-venv.*/   the probe's throwaway venv; removed when the probe ends
+  .probe-venv.*/   the probe's throwaway venv; the probe removes the one it created when it ends
+  .incoming.*/     staging for an unpack; left behind only if an unpack failed
 ```
 
 Later tickets add `env/`, `models/`, `private/`, `runs/`, `data/`, `run/` (see ROY-658).
 
-`push.sh` only moves or deletes an `app/` or `app.prev/` that it made itself (it holds
-`.gc_commit`). If something else sits there, for example a copy someone unpacked by hand, the push
-stops with exit 2 and leaves it alone:
+Nothing on the target is ever deleted. `push.sh` renames the old `app/` to `app.bak-<UTC time>`,
+whoever made it and whatever was written into it later (a benchmark writing its raw output under
+`app/` keeps it), and says so:
 
 ```
-push: refuse: ~/fitness_coach/gc-final/app was not made by push.sh (no .gc_commit); move it away first
+push: kept the old app/ as ~/fitness_coach/gc-final/app.bak-20261211T040000Z (commit 65e4ceb988da, 0 file(s) written after that push)
 ```
+
+Old copies (about 4 MB each) and a left-over `.incoming.*` are the owner's to clean up; the scripts
+never do. The only thing a script removes is the probe's own throwaway venv, created in the same
+run.
 
 onnxruntime writes a device id to `$XDG_CACHE_HOME/Microsoft/` on import and matplotlib a font
 cache. The scripts point `XDG_CACHE_HOME`, `XDG_CONFIG_HOME` and friends into the root, so they stay
@@ -80,6 +85,7 @@ Set them in the shell that runs the script (the scripts do not read `.env`; list
 ## What the scripts never do
 
 - No `sudo`, no system packages, no systemd, nothing outside `$GC_DEPLOY_ROOT`.
+- No deleting: an old `app/` is renamed, `.uv-venv` is upgraded in place (no `venv --clear`).
 - No Python downloads (`UV_PYTHON_DOWNLOADS=never`): a wrong Python fails instead.
 - No version loosening: `uv sync --locked` fails when `uv.lock` and `pyproject.toml` disagree.
   The course pins `fastmcp==4.0.3` and `mcp==2.2.0` are checked again after the install.
@@ -119,12 +125,13 @@ For the product install this is handled in `uv.lock`, not by hand: uv installs e
 lock lists, and ROY-670 adds MediaPipe with `opencv-contrib-python` excluded from the lock.
 
 Results (container = Debian 13 aarch64 image, Python 3.13.5, no X11 libraries, no uv; the
-probe log is in the PR):
+probe logs are in the PR). On the Pi the X11 libraries exist, so the contrib build imports, but it
+is not the version `uv.lock` pins; on a host without them it does not import at all:
 
 | Host | Date | Commit | As pip installs it | Headless only |
 |---|---|---|---|---|
 | container (Debian 13 aarch64) | 2026-12-11 | d4edf01 | `cv2` and `mediapipe` fail: `libxcb.so.1` missing; `cv2` owned by contrib + headless | all 8 import; `cv2` owned by headless only |
-| Pi 5 | TBD | TBD | TBD | TBD |
+| Pi 5 (Debian 13 aarch64, Python 3.13.5) | 2026-12-11 | 65e4ceb | all 8 import, but `cv2` is the contrib build (module 5.1.0 while headless says 5.0.0.93); owned by contrib + headless | all 8 import; `cv2` module 5.0.0, owned by headless only |
 
 ### If the locked pair fails
 

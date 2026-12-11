@@ -196,41 +196,49 @@ def test_push_unpacks_head_then_runs_install(mini_repo: Path, home: Path, fake_s
     assert sorted(p.name for p in (home / "pinto_bench").iterdir()) == []
 
 
-def test_second_push_replaces_app_and_keeps_one_previous(
+def _baks(home: Path) -> list[Path]:
+    return sorted((home / "fitness_coach" / "gc-final").glob("app.bak-*"))
+
+
+def test_every_push_renames_the_old_app_and_deletes_nothing(
     mini_repo: Path, home: Path, fake_ssh: Path
 ):
+    """Pi 上不刪任何檔：每次 push 把舊的 app/ 改名成 app.bak-<時間>，舊副本一個都不少。"""
+    first = _git(mini_repo, "rev-parse", "HEAD")
     assert _push(mini_repo, home, fake_ssh).returncode == 0
     _git(mini_repo, "rm", "-q", "old.txt")
     _git(mini_repo, "commit", "-q", "-m", "second")
-    r = _push(mini_repo, home, fake_ssh)
-    assert r.returncode == 0, r.stdout + r.stderr
+    for _ in range(2):  # 同一秒內推兩次也不會撞名
+        r = _push(mini_repo, home, fake_ssh)
+        assert r.returncode == 0, r.stdout + r.stderr
     root = home / "fitness_coach" / "gc-final"
-    assert not (root / "app" / "old.txt").exists()  # 舊 commit 的檔不會留下來
-    assert (root / "app.prev" / "old.txt").exists()
+    assert not (root / "app" / "old.txt").exists()  # 新的 app/ 沒有舊 commit 的檔
     assert (root / "app" / ".gc_commit").read_text().strip() == _git(mini_repo, "rev-parse", "HEAD")
-    assert not list(root.glob(".incoming.*"))
+    baks = _baks(home)
+    assert len(baks) == 2
+    assert any((b / "old.txt").exists() for b in baks)
+    assert any((b / ".gc_commit").read_text().strip() == first for b in baks)
+    assert (
+        f"push: kept the old app/ as ~/fitness_coach/gc-final/{baks[-1].name} (commit" in r.stdout
+    )
 
 
-@pytest.mark.parametrize("name", ["app", "app.prev"])
-def test_push_leaves_an_app_dir_it_did_not_make_alone(
-    mini_repo: Path, home: Path, fake_ssh: Path, name: str
+def test_an_app_dir_push_did_not_make_is_renamed_not_deleted(
+    mini_repo: Path, home: Path, fake_ssh: Path
 ):
-    """別人手放的 app/（沒有 .gc_commit）不搬、不刪，整個 push 停下來。"""
-    other = home / "fitness_coach" / "gc-final" / name
+    """別人手放的 app/（沒有 .gc_commit）：改名保留，內容一字不差。"""
+    other = home / "fitness_coach" / "gc-final" / "app"
     other.mkdir(parents=True)
     (other / "results.csv").write_text("someone's data\n")
     r = _push(mini_repo, home, fake_ssh)
-    assert r.returncode == 2, r.stdout + r.stderr
-    assert f"refuse: ~/fitness_coach/gc-final/{name} was not made by push.sh" in r.stderr
-    assert (other / "results.csv").read_text() == "someone's data\n"
-    assert not (home / "fitness_coach" / "gc-final" / ".install_marker").exists()
-    assert "push: install" not in r.stdout
+    assert r.returncode == 0, r.stdout + r.stderr
+    (bak,) = _baks(home)
+    assert (bak / "results.csv").read_text() == "someone's data\n"
+    assert "(not made by push.sh)" in r.stdout
 
 
-def test_push_keeps_output_written_into_app_after_the_push(
-    mini_repo: Path, home: Path, fake_ssh: Path
-):
-    """app/ 裡有 push 之後才寫進去的檔（例：量測輸出）→ 停下來，不搬成 app.prev、更不會下次刪掉。"""
+def test_output_written_into_app_is_kept_and_reported(mini_repo: Path, home: Path, fake_ssh: Path):
+    """app/ 裡有 push 之後才寫的檔（例：量測輸出）：跟著舊 app/ 改名保留，並印出有幾個。"""
     assert _push(mini_repo, home, fake_ssh).returncode == 0
     app = home / "fitness_coach" / "gc-final" / "app"
     out = app / "deploy" / "raw.csv"
@@ -238,11 +246,10 @@ def test_push_keeps_output_written_into_app_after_the_push(
     later = (app / ".gc_commit").stat().st_mtime + 5
     os.utime(out, (later, later))
     r = _push(mini_repo, home, fake_ssh)
-    assert r.returncode == 2, r.stdout + r.stderr
-    assert "files were written into ~/fitness_coach/gc-final/app after it was pushed" in r.stderr
-    assert "~/fitness_coach/gc-final/app/deploy/raw.csv" in r.stderr
-    assert out.read_text() == "measured\n"
-    assert not (home / "fitness_coach" / "gc-final" / "app.prev").exists()
+    assert r.returncode == 0, r.stdout + r.stderr
+    (bak,) = _baks(home)
+    assert (bak / "deploy" / "raw.csv").read_text() == "measured\n"
+    assert "1 file(s) written after that push" in r.stdout
 
 
 def test_push_warns_that_uncommitted_changes_are_not_sent(

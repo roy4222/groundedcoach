@@ -10,7 +10,8 @@
 #   GC_DEPLOY_PYTHON, GC_DEPLOY_UV_VERSION, GC_PROBE_KEEP (passed on to the target);
 #   GC_SSH (ssh command, default "ssh -o BatchMode=yes -o ConnectTimeout=15");
 #   GC_PUSH_INSTALL_ARGS (extra install.sh arguments, e.g. --dry-run).
-# The previous app/ is kept as app.prev/ (one generation). The target needs bash, tar and python3.
+# Nothing on the target is deleted: the previous app/ is renamed to app.bak-<UTC time>.
+# The target needs bash, tar and python3.
 # Exit: 0 ok; 2 usage or refused root; otherwise the exit code of the failing target step
 #   (ssh itself fails with 255).
 set -u
@@ -79,36 +80,32 @@ if [ "$MODE" = probe ]; then
 fi
 
 # Unpack into a fresh staging dir, then swap it in: no stale files from older commits survive.
-# app/ and app.prev/ are only moved or deleted when push.sh made them (they hold .gc_commit) and
-# nobody wrote files into them since (e.g. a benchmark's raw output); otherwise the push stops and
-# touches nothing.
-# The marker is touched before writing, so `find <dir> -newer .install_marker` covers this step.
+# Nothing on the target is ever deleted: the old app/ is renamed to app.bak-<UTC time>, whoever
+# made it and whatever was written into it (e.g. a benchmark's raw output). Old copies are the
+# owner's to clean up. The marker is touched first, so `find <dir> -newer .install_marker` covers
+# this step too.
 UNPACK="$(
   cat <<EOF
 set -e
-for d in $R/app $R/app.prev; do
-  [ -e "\$d" ] || continue
-  show="~/\${d#"\$HOME"/}"
-  if [ ! -f "\$d/.gc_commit" ]; then
-    echo "push: refuse: \$show was not made by push.sh (no .gc_commit); move it away first" >&2
-    exit 2
-  fi
-  new=\$(find "\$d" -type f -newer "\$d/.gc_commit" -not -path '*/__pycache__/*' | head -n 5)
-  if [ -n "\$new" ]; then
-    echo "push: refuse: files were written into \$show after it was pushed (output someone may need):" >&2
-    printf '%s\n' "\$new" | sed "s|^\$HOME/|  ~/|" >&2
-    echo "push: copy them out of \$show and remove them, then push again" >&2
-    exit 2
-  fi
-done
 mkdir -p $R
 touch $R/.install_marker
-rm -rf $R/.incoming.*
 T=\$(mktemp -d $R/.incoming.XXXXXX)
 tar -x -f - -C "\$T"
 printf '%s\n' $(gc_shq "$SHA") >"\$T/.gc_commit"
-rm -rf $R/app.prev
-if [ -d $R/app ]; then mv $R/app $R/app.prev; fi
+if [ -e $R/app ]; then
+  base=$R/app.bak-\$(date -u +%Y%m%dT%H%M%SZ)
+  B=\$base
+  n=0
+  while [ -e "\$B" ]; do n=\$((n + 1)); B="\$base-\$n"; done
+  if [ -f $R/app/.gc_commit ]; then
+    w=\$(find $R/app -type f -newer $R/app/.gc_commit -not -path '*/__pycache__/*' | wc -l | tr -d ' ')
+    why="commit \$(head -c 12 $R/app/.gc_commit), \$w file(s) written after that push"
+  else
+    why="not made by push.sh"
+  fi
+  mv $R/app "\$B"
+  echo "push: kept the old app/ as ~/\${B#"\$HOME"/} (\$why)"
+fi
 mv "\$T" $R/app
 EOF
 )"
