@@ -65,6 +65,8 @@ add "The backend answers on this machine" "you" "" \
 # The release notes list a SHA-256 per file: take the tag and the sum from the same release, download
 # that tag's .deb, and install only when sha256sum -c passes. The temp folder goes either way.
 # A subshell with set -e, so a copy pasted into a normal shell stops the same way and leaves no trap.
+# The sum's shape is checked before sha256sum -c: a BSD/macOS sha256sum skips a malformed line and
+# still exits 0 (GNU exits 1), so an empty sum must never reach it.
 read -r -d '' INSTALL_CLOUDFLARED << 'EOF'
 ( set -e
 arch=$(dpkg --print-architecture); deb=cloudflared-linux-$arch.deb
@@ -72,6 +74,7 @@ dl=$(mktemp -d); trap 'rm -rf "$dl"' EXIT
 curl -fsSL -o "$dl/release.json" https://api.github.com/repos/cloudflare/cloudflared/releases/latest
 tag=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["tag_name"])' "$dl/release.json")
 sum=$(python3 -I -c 'import json,re,sys; m=re.search(r"^\s*"+re.escape(sys.argv[2])+r":\s*([0-9a-f]{64})\s*$", json.load(open(sys.argv[1]))["body"], re.M); print(m.group(1)) if m else sys.exit("no SHA-256 for "+sys.argv[2]+" in the release notes")' "$dl/release.json" "$deb")
+[[ $sum =~ ^[0-9a-f]{64}$ ]] || { echo "no valid SHA-256 for $deb; not installing" >&2; exit 1; }
 curl -fL -o "$dl/$deb" "https://github.com/cloudflare/cloudflared/releases/download/$tag/$deb"
 echo "$sum  $dl/$deb" | sha256sum -c -
 sudo dpkg -i "$dl/$deb" )
@@ -80,7 +83,7 @@ EOF
 add "Install cloudflared" "you (sudo)" "$INSTALL_CLOUDFLARED" \
   'cloudflared --version' \
   'sha256sum prints "...deb: OK", dpkg installs it, then a line like "cloudflared version 2026.x.y"' \
-  'Download failed: check the network and retry; 403 from api.github.com is GitHub'"'"'s hourly limit for this address (common on phone hotspots): wait an hour or use another uplink. "FAILED" or "no SHA-256": nothing was installed; do not install that file by hand, retry later and tell Roy if it stays. dpkg failed: read its message; nothing else on the Pi depends on this package.' \
+  'Download failed: check the network and retry; 403 from api.github.com is GitHub'"'"'s hourly limit for this address (common on phone hotspots): wait an hour or use another uplink. "FAILED", "no SHA-256" or "no valid SHA-256": nothing was installed; do not install that file by hand, retry later and tell Roy if it stays. dpkg failed: read its message; nothing else on the Pi depends on this package.' \
   skip_if_ok
 
 add "Outbound port 7844 is reachable" "you" "" \
