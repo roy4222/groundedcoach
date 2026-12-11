@@ -2,13 +2,15 @@
 
 第 4 步（先紅後綠）用真的 app（D1e 的 create_app＋D7a1 的守門）：不帶示範碼問伺服器清單回 401、
 不存在的 live_id 送提案回 404、都帶對才回 200。守門沒裝時那幾條 skip（不拿假的守門充數）。
-其他條件（400、410、503、STUN 設定、一項一檔的掃描）不需要守門，用只有這兩個端點的 app 測。
+其他條件（400、已結束回 404、500、STUN 設定、一項一檔的掃描）不需要守門，用只有這兩個端點的 app 測。
+錯誤代碼只用合約代碼表（contracts/src/errors.ts），C1f 第 7 節。
 """
 
 from __future__ import annotations
 
 import asyncio
 import importlib.util
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -220,6 +222,22 @@ def test_provider_file_without_factory_is_rejected(tmp_path: Path):
         ice_providers.load_providers(tmp_path, env={})
 
 
+def test_error_codes_are_in_contract_table():
+    """端點回的錯誤代碼和狀態碼都在合約代碼表（contracts/src/errors.ts）裡，C1f 第 7 節。"""
+    src = (REPO_ROOT / "contracts" / "src" / "errors.ts").read_text(encoding="utf-8")
+    block = src.split("export const ERROR_CODES = {", 1)[1].split("} as const", 1)[0]
+    table = {c: int(st) for c, st in re.findall(r"^\s+(\w+): \{ status: (\d+),", block, re.M)}
+    assert table, "errors.ts 的格式變了，讀不到代碼表"
+    route_src = Path(live_rtc.__file__).read_text(encoding="utf-8")
+    calls = re.findall(r"return _error\(\s*([^,]+),\s*(\S+?),", route_src)
+    assert calls and all(st.isdigit() and c.startswith('"') for st, c in calls), (
+        calls
+    )  # 都寫死才查得到
+    used = {(int(st), c.strip('"')) for st, c in calls}
+    assert {c for _, c in used} == {"bad_request", "not_found", "internal"}
+    assert sorted((st, c) for st, c in used if table.get(c) != st) == []
+
+
 def test_offer_validation_errors():
     async def go():
         hub = _hub()
@@ -241,14 +259,15 @@ def test_offer_validation_errors():
                 r = await c.post(live_rtc.OFFER_PATH, **kw)
                 assert (r.status_code, r.json()["error"]["code"]) == (status, code), body
             await hub.close(live.live_id, "deleted")
-            r = await c.post(live_rtc.OFFER_PATH, json=base)
-            assert r.status_code == 410 and r.json()["error"]["code"] == "live_closed"
+            r = await c.post(live_rtc.OFFER_PATH, json=base)  # 那一場已結束：C1f 回 404
+            assert r.status_code == 404 and r.json()["error"]["code"] == "not_found"
+            assert "ended" in r.json()["error"]["message"]
         await hub.aclose()
 
     asyncio.run(go())
 
 
-def test_offer_without_aiortc_is_503(monkeypatch):
+def test_offer_without_aiortc_is_500(monkeypatch):
     monkeypatch.setattr(webrtc, "available", lambda: False)
 
     async def go():
@@ -258,7 +277,8 @@ def test_offer_without_aiortc_is_503(monkeypatch):
             r = await c.post(
                 live_rtc.OFFER_PATH, json={"live_id": live.live_id, "sdp": "v=0", "type": "offer"}
             )
-        assert r.status_code == 503 and r.json()["error"]["code"] == "webrtc_unavailable"
+        assert r.status_code == 500 and r.json()["error"]["code"] == "internal"
+        assert "webrtc is unavailable" in r.json()["error"]["message"]
         assert live.state == "waiting"  # 沒接上總機
         await hub.aclose()
 
@@ -272,12 +292,25 @@ def test_bad_offers_do_not_touch_the_hub():
         live = await hub.create("bicep_curl", "route_test")
         pc, sdp_no_video = await _offer_sdp(video=False)
         await pc.close()
+        pc, sdp = await _offer_sdp()
+        await pc.close()
+        # 沒等候選位址收集完就送（trickle 的做法）：C1f 說要擋
+        sdp_no_candidates = "".join(
+            ln for ln in sdp.splitlines(keepends=True) if not ln.startswith("a=candidate:")
+        )
+        cases = [
+            ("v=0 garbage\r\na=candidate:1 1 udp 1 127.0.0.1 9 typ host\r\n", "cannot parse"),
+            (sdp_no_video, "no video"),
+            (sdp_no_candidates, "no a=candidate"),
+        ]
         async with _client(_bare_app(hub)) as c:
-            for sdp in ("v=0 garbage", sdp_no_video):
+            for bad, why in cases:
                 r = await c.post(
-                    live_rtc.OFFER_PATH, json={"live_id": live.live_id, "sdp": sdp, "type": "offer"}
+                    live_rtc.OFFER_PATH, json={"live_id": live.live_id, "sdp": bad, "type": "offer"}
                 )
-                assert r.status_code == 400 and r.json()["error"]["code"] == "bad_offer", r.text
+                err = r.json()["error"]
+                assert (r.status_code, err["code"]) == (400, "bad_request"), r.text
+                assert why in err["message"], r.text
         assert live.state == "waiting" and hub.transports["webrtc"].connections == []
         await hub.aclose()
 
@@ -285,7 +318,7 @@ def test_bad_offers_do_not_touch_the_hub():
 
 
 def test_bad_stun_setting_disables_only_webrtc(monkeypatch, capsys):
-    """GC_STUN_URLS 寫錯：總機照樣建得起來（別的傳輸能用），WebRTC 的兩個端點回 503。"""
+    """GC_STUN_URLS 寫錯：總機照樣建得起來（別的傳輸能用），WebRTC 的兩個端點回 500 internal。"""
     monkeypatch.setenv("GC_STUN_URLS", "turn:not-a-stun.example:3478")
     transports = load_transports()
     t = transports["webrtc"]
@@ -297,11 +330,11 @@ def test_bad_stun_setting_disables_only_webrtc(monkeypatch, capsys):
         live = await hub.create("bicep_curl", "route_test")
         async with _client(_bare_app(hub)) as c:
             r = await c.get(live_rtc.ICE_PATH)
-            assert r.status_code == 503 and r.json()["error"]["code"] == "webrtc_unavailable"
+            assert r.status_code == 500 and r.json()["error"]["code"] == "internal"
             r = await c.post(
                 live_rtc.OFFER_PATH, json={"live_id": live.live_id, "sdp": "v=0", "type": "offer"}
             )
-            assert r.status_code == 503 and r.json()["error"]["code"] == "webrtc_unavailable"
+            assert r.status_code == 500 and r.json()["error"]["code"] == "internal"
         await hub.aclose()
 
     asyncio.run(go())

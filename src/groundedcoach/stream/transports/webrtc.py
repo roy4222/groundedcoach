@@ -24,7 +24,7 @@ trickle（aiortc 不支援，瀏覽器等候選位址收集完再送）。手機
   - 總機結束這一場（`close(live_id)`）：先把 closed 事件送完再關。
 
 aiortc 是選裝（`uv sync --extra live`，Python 3.11 以上）：這個檔不在 import 時載入它，沒裝時
-`make_transport()` 照樣成功、總機照樣能用別的傳輸，信令端點回 503。
+`make_transport()` 照樣成功、總機照樣能用別的傳輸，信令端點回 500 internal。
 """
 
 from __future__ import annotations
@@ -64,7 +64,7 @@ class OfferError(GCError):
 
 
 class WebRTCUnavailable(GCError):
-    """aiortc 沒裝。信令端點回 503。"""
+    """aiortc 沒裝。信令端點回 500 internal。"""
 
 
 def available() -> bool:
@@ -222,6 +222,8 @@ class WebRTCTransport:
             raise OfferError("type must be 'offer'")
         if rotate not in ROTATIONS:
             raise OfferError(f"rotate must be one of {ROTATIONS}")
+        if "a=candidate:" not in sdp:  # C1f：不做 trickle，手機要等候選位址收集完才送
+            raise OfferError("offer has no a=candidate; wait for iceGatheringState complete")
         from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
 
         async with self._accept_lock:

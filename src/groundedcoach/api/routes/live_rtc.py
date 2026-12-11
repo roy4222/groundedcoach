@@ -5,9 +5,10 @@ POST /api/live/rtc/offer  body {"live_id", "sdp", "type": "offer", "rotate"?: 0|
                           → 200 {"sdp", "type": "answer"}。靠 live_id 本身驗證（gc_auth＝live_id）。
 
 不做 trickle：手機等候選位址收集完再送整份提案，回覆也是整份。影像接上 `gc-events` 資料通道
-之後的事見 `stream/transports/webrtc.py`。錯誤格式照合約 {error:{code,message}}：
-  400 bad_request／bad_offer  404 not_found（live_id 不存在）  410 live_closed（那一場已結束）
-  503 webrtc_unavailable（這台沒裝 aiortc，或總機沒有 webrtc 傳輸）
+之後的事見 `stream/transports/webrtc.py`。錯誤照合約代碼表（contracts/src/errors.ts，C1f 第 7 節）：
+  400 bad_request  body 不對，或提案不能用（解不開、沒有影像、沒有 a=candidate）
+  404 not_found    live_id 不存在、過期或那一場已結束
+  500 internal     這台用不了 WebRTC（沒裝 aiortc、GC_STUN_URLS 寫錯）；原因寫在 message 和伺服器紀錄
 """
 
 from __future__ import annotations
@@ -37,7 +38,9 @@ def _transport(request: Request):
 async def get_ice(request: Request) -> JSONResponse:
     t = _transport(request)
     if t is None:
-        return _error(503, "webrtc_unavailable", "webrtc transport is not loaded or misconfigured")
+        return _error(
+            500, "internal", "webrtc is unavailable: transport not loaded or misconfigured"
+        )
     return JSONResponse({"iceServers": await t.ice_servers()})
 
 
@@ -57,7 +60,7 @@ async def post_offer(request: Request) -> JSONResponse:
     if session is None:
         return _error(404, "not_found", "live session not found")
     if session.state == "closed":
-        return _error(410, "live_closed", f"live session is closed ({session.close_reason})")
+        return _error(404, "not_found", f"live session has ended ({session.close_reason})")
     if not isinstance(sdp, str) or not sdp or len(sdp) > MAX_SDP_CHARS:
         return _error(400, "bad_request", f"sdp must be a non-empty string up to {MAX_SDP_CHARS}")
     if type_ != "offer":
@@ -66,16 +69,15 @@ async def post_offer(request: Request) -> JSONResponse:
         return _error(400, "bad_request", f"rotate must be one of {list(webrtc.ROTATIONS)}")
     t = _transport(request)
     if t is None or not webrtc.available():
-        return _error(503, "webrtc_unavailable", "WebRTC is not available on this server")
+        return _error(500, "internal", "webrtc is unavailable on this server")
     try:
         answer, _conn = await t.accept(hub, live_id, sdp, type_, rotate)
     except LiveError as e:  # 送提案的途中那一場剛好結束
-        status = 404 if e.code == "live_not_found" else 410
-        return _error(status, "not_found" if status == 404 else "live_closed", str(e))
+        return _error(404, "not_found", str(e))
     except webrtc.OfferError as e:
-        return _error(400, "bad_offer", str(e))
+        return _error(400, "bad_request", str(e))
     except webrtc.WebRTCUnavailable as e:
-        return _error(503, "webrtc_unavailable", str(e))
+        return _error(500, "internal", f"webrtc is unavailable: {e}")
     return JSONResponse(answer)
 
 
