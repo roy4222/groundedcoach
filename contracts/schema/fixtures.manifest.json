@@ -2,6 +2,56 @@
   "$comment": "由 contracts/src 產生，不要手改；路徑相對 contracts/。json_schema_blocks=false 的壞檔只有 npm run validate 擋得住",
   "fixtures": [
     {
+      "fixture": "fixtures/catalog/exercises.json",
+      "schema_file": "schema/catalog.schema.json",
+      "def": "Catalog",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/catalog/one_exercise.json",
+      "schema_file": "schema/catalog.schema.json",
+      "def": "Catalog",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/health/ok.json",
+      "schema_file": "schema/health.schema.json",
+      "def": "Health",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/history/demo_novice.json",
+      "schema_file": "schema/history.schema.json",
+      "def": "History",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/history/demo_injured.json",
+      "schema_file": "schema/history.schema.json",
+      "def": "History",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/history/demo_advanced.json",
+      "schema_file": "schema/history.schema.json",
+      "def": "History",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/history/empty.json",
+      "schema_file": "schema/history.schema.json",
+      "def": "History",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/history/invalid/negative_reps.json",
+      "schema_file": "schema/history.schema.json",
+      "def": "History",
+      "valid": false,
+      "expect": "$.sessions[1].reps_counted: Too small",
+      "json_schema_blocks": true
+    },
+    {
       "fixture": "fixtures/job/created.json",
       "schema_file": "schema/job.schema.json",
       "def": "JobCreated",
@@ -167,6 +217,60 @@
       "def": "JudgeResult",
       "valid": false,
       "expect": "verdict 是 yes，\"true\" 的機率卻是 0.05",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/limits/default.json",
+      "schema_file": "schema/limits.schema.json",
+      "def": "Limits",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/limits/invalid/over_cloudflare_cap.json",
+      "schema_file": "schema/limits.schema.json",
+      "def": "Limits",
+      "valid": false,
+      "expect": "max_bytes 要小於 Cloudflare 的上限",
+      "json_schema_blocks": true
+    },
+    {
+      "fixture": "fixtures/policy/demo_novice.json",
+      "schema_file": "schema/policy.schema.json",
+      "def": "Policy",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/policy/demo_injured.json",
+      "schema_file": "schema/policy.schema.json",
+      "def": "Policy",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/policy/demo_advanced.json",
+      "schema_file": "schema/policy.schema.json",
+      "def": "Policy",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/policy/invalid/with_rule_threshold.json",
+      "schema_file": "schema/policy.schema.json",
+      "def": "Policy",
+      "valid": false,
+      "expect": "Unrecognized key: \"upper_arm_swing_deg\"",
+      "json_schema_blocks": true
+    },
+    {
+      "fixture": "fixtures/questions/bicep_curl.json",
+      "schema_file": "schema/questions.schema.json",
+      "def": "Questions",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/questions/invalid/choice_without_cannot_tell.json",
+      "schema_file": "schema/questions.schema.json",
+      "def": "Questions",
+      "valid": false,
+      "expect": "$.questions[1].criteria: 選擇題要有「看不出來」選項 cannot_tell",
       "json_schema_blocks": false
     },
     {
@@ -336,6 +440,142 @@
       "json_schema_blocks": false
     },
     {
+      "fixture": "fixtures/rest_advice/bicep_curl.json",
+      "schema_file": "schema/rest_advice.schema.json",
+      "def": "RestAdvice",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/rest_advice/no_velocity.json",
+      "schema_file": "schema/rest_advice.schema.json",
+      "def": "RestAdvice",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/rest_advice/invalid/without_basis.json",
+      "schema_file": "schema/rest_advice.schema.json",
+      "def": "RestAdvice",
+      "valid": false,
+      "expect": "$.basis: 缺少必填鍵",
+      "json_schema_blocks": true
+    },
+    {
+      "fixture": "fixtures/series/bicep_curl_6reps.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/series/track_unavailable.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/series/invalid/kp_16_points.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "$.frames[0].kp: kp 要剛好 17 點",
+      "json_schema_blocks": true
+    },
+    {
+      "fixture": "fixtures/series/invalid/phase_name_concentric.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "$.reps[0].phases[0].name: Invalid option",
+      "json_schema_blocks": true
+    },
+    {
+      "fixture": "fixtures/series/invalid/phase_outside_rep.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "超出這一下的起訖",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/series/invalid/track_unit_meters.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "Unrecognized key: \"unit\"",
+      "json_schema_blocks": true
+    },
+    {
+      "fixture": "fixtures/series/invalid/keypoint_names_reordered.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "$.keypoint_names[1]",
+      "json_schema_blocks": true
+    },
+    {
+      "fixture": "fixtures/series/invalid/angle_without_meta.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "角度 knee_angle_right 沒有寫在 angle_meta",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/series/invalid/frame_after_duration.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "$.frames[14].t_sec: 時間 40 超過影片長度",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/series/invalid/phase_duplicate_name.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "$.reps[0].phases[1].name: 階段 ascent 重複",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/series/invalid/phase_out_of_order.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "重疊或順序顛倒",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/series/invalid/angle_meta_duplicate.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "$.angle_meta[4].key: 角度 elbow_angle_right 重複",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/series/invalid/track_points_backwards.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "$.track.points[5].t_sec: t_sec 要遞增",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/series/invalid/track_rep_times_duplicate.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "$.track.rep_times[1].rep: 第 1 下重複",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/series/invalid/track_unavailable_with_points.json",
+      "schema_file": "schema/series.schema.json",
+      "def": "Series",
+      "valid": false,
+      "expect": "available 是 false 時 points、rep_times 要是空陣列",
+      "json_schema_blocks": false
+    },
+    {
       "fixture": "fixtures/session/bicep_curl.json",
       "schema_file": "schema/session.schema.json",
       "def": "Session",
@@ -435,6 +675,98 @@
       "def": "Session",
       "valid": false,
       "expect": "reps 裡 counted 的有 6 下",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/standards/bicep_curl.json",
+      "schema_file": "schema/standards.schema.json",
+      "def": "Standards",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/standards/invalid/rule_without_source_url.json",
+      "schema_file": "schema/standards.schema.json",
+      "def": "Standards",
+      "valid": false,
+      "expect": "$.rules[1].source.url: 缺少必填鍵",
+      "json_schema_blocks": true
+    },
+    {
+      "fixture": "fixtures/user_profile/default.json",
+      "schema_file": "schema/user_profile.schema.json",
+      "def": "UserProfile",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/user_profile/demo_novice.json",
+      "schema_file": "schema/user_profile.schema.json",
+      "def": "UserProfile",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/user_profile/demo_injured.json",
+      "schema_file": "schema/user_profile.schema.json",
+      "def": "UserProfile",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/user_profile/demo_advanced.json",
+      "schema_file": "schema/user_profile.schema.json",
+      "def": "UserProfile",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/user_profile/update_example.json",
+      "schema_file": "schema/user_profile.schema.json",
+      "def": "ProfileUpdate",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/user_profile/invalid/level_expert.json",
+      "schema_file": "schema/user_profile.schema.json",
+      "def": "UserProfile",
+      "valid": false,
+      "expect": "$.level: Invalid option",
+      "json_schema_blocks": true
+    },
+    {
+      "fixture": "fixtures/user_profile/invalid/user_id_with_slash.json",
+      "schema_file": "schema/user_profile.schema.json",
+      "def": "UserProfile",
+      "valid": false,
+      "expect": "$.user_id: user_id 只能有小寫英文",
+      "json_schema_blocks": true
+    },
+    {
+      "fixture": "fixtures/weekly_stats/demo_novice.json",
+      "schema_file": "schema/weekly_stats.schema.json",
+      "def": "WeeklyStats",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/weekly_stats/demo_injured.json",
+      "schema_file": "schema/weekly_stats.schema.json",
+      "def": "WeeklyStats",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/weekly_stats/demo_advanced.json",
+      "schema_file": "schema/weekly_stats.schema.json",
+      "def": "WeeklyStats",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/weekly_stats/empty.json",
+      "schema_file": "schema/weekly_stats.schema.json",
+      "def": "WeeklyStats",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/weekly_stats/invalid/same_week_twice.json",
+      "schema_file": "schema/weekly_stats.schema.json",
+      "def": "WeeklyStats",
+      "valid": false,
+      "expect": "週 2026-11-30 重複",
       "json_schema_blocks": false
     }
   ]
