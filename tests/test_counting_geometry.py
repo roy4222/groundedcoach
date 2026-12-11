@@ -97,7 +97,7 @@ def test_frame_features_curl_and_counter_feature():
 
 
 def test_counter_feature_policies():
-    rules = load_exercise("squat", EXERCISES_DIR)  # side_policy best
+    rules = load_exercise("squat", EXERCISES_DIR)  # deepest：信心差 0.4 > margin，結果同 best
     f = {"knee_angle_left": 100.0, "knee_angle_right": 140.0, "side_conf_left": 0.4}
     f["side_conf_right"] = 0.8
     assert counter_feature(f, rules) == (140.0, "right")

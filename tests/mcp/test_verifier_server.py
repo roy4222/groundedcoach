@@ -241,6 +241,74 @@ def test_rewrite_prompt_plain_facts_and_session():
     assert "次數和 summary 的 reps_counted 不同" in text
 
 
+# ---- ROY-714：門檻換成 session 的姿勢後端那組（和 60 Verify、計次的旗標同一組） ----
+def _curl_with_backend_value(tmp_path: Path, monkeypatch, cal_text: str | None = None) -> Path:
+    """動作資料夾的副本；mediapipe 的 trunk_swing 改成 8（proposed 可以改值），rules.json 還是 10。"""
+    root = tmp_path / "exercises"
+    shutil.copytree(EXERCISES_DIR, root)
+    cal_path = root / "bicep_curl" / "calibration.json"
+    if cal_text is None:
+        cal = json.loads(cal_path.read_text(encoding="utf-8"))
+        trunk = next(r for r in cal["rules"] if r["rule_id"] == "trunk_swing")
+        trunk["by_backend"]["mediapipe"]["value"] = 8
+        cal_text = json.dumps(cal, ensure_ascii=False)
+    cal_path.write_text(cal_text, encoding="utf-8")
+    monkeypatch.setenv("GC_EXERCISES_DIR", str(root))
+    return root
+
+
+def _swing_session(runs: Path, pose: str) -> str:
+    """第 1 下 trunk_swing_deg 9、帶 trunk_swing 旗標（計次用後端的 8 會標）。"""
+    sid = f"swing-{pose}"
+    s = json.loads((FIX / "mcp" / "runs" / "sessions" / f"{CURL_ID}.json").read_text("utf-8"))
+    s["session_id"] = sid
+    s["model"]["pose"] = pose
+    s["reps"][0].update(trunk_swing_deg=9.0, shoulder_shift_norm=0.02, flags=["trunk_swing"])
+    (runs / "sessions" / f"{sid}.json").write_text(json.dumps(s), encoding="utf-8")
+    return sid
+
+
+def _swing_claim(sid: str) -> dict:
+    return {
+        "session_id": sid,
+        "claim_text": "Rep 1: your torso swung; keep it still.",
+        "claim_type": "form",
+        "rule_id": "trunk_swing",
+        "evidence": [{"rep": 1, "field": "trunk_swing_deg", "value": 9}],
+    }
+
+
+def test_check_claim_uses_the_sessions_backend_thresholds(runs, tmp_path, monkeypatch):
+    _curl_with_backend_value(tmp_path, monkeypatch)
+    out = _new(_swing_claim(_swing_session(runs, "mediapipe_full")))
+    _show("verifier_check_claim(trunk_swing, mediapipe_full, by_backend 8)", out)
+    assert (out["verdict"], out["status"]) == ("supported", "verified")
+    # 後端沒改值（movenet 還是 10）：9 度沒過門檻，照舊判 contradicted
+    out = _new(_swing_claim(_swing_session(runs, "movenet_thunder")))
+    _show("verifier_check_claim(trunk_swing, movenet_thunder)", out)
+    assert (out["verdict"], out["check"]) == ("contradicted", "threshold")
+    assert out["reason_code"] == "evidence_below_threshold"
+
+
+def test_check_claim_bad_calibration_file_is_one_line_without_host_path(
+    runs, tmp_path, monkeypatch
+):
+    _curl_with_backend_value(tmp_path, monkeypatch, cal_text="{not json")
+    sid = _swing_session(runs, "mediapipe_full")
+
+    async def go():
+        async with Client(build_main()) as c:
+            with pytest.raises(ToolError) as e:
+                await c.call_tool("verifier_check_claim", _swing_claim(sid))
+            return str(e.value)
+
+    err = anyio.run(go)
+    print(err)
+    assert err.startswith(f"cannot load rules for session {sid}: invalid calibration file")
+    assert "bicep_curl/calibration.json" in err and "\n" not in err
+    assert str(tmp_path) not in err
+
+
 def test_bad_session_files_give_one_line(runs):
     (runs / "sessions" / "broken.json").write_text("{not json", encoding="utf-8")
     (runs / "sessions" / "empty.json").write_text("[]", encoding="utf-8")

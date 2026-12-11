@@ -65,6 +65,7 @@ The module must define:
 | `CONCENTRIC` | `"decreasing"` or `"increasing"`: how the counter angle moves in the lifting phase. Curl: `"decreasing"`. Squat and shoulder press: `"increasing"` |
 | `frame_features(kp, px, helpers) -> dict` | Per-frame features. Put `None` for anything whose joints are not visible |
 | `rep_features(window, side, rules) -> dict` | Per-rep summary. Keys must match `form_checks[].feature` |
+| `SET_BOUNDARY` (optional) | Set boundary (D2d, `counting/set_bounds.py`): leave it out to use the default, which does not count a rep when the shoulders move a lot within the rep and the rep's shoulder height is far from the set's. Write `SET_BOUNDARY = None` to turn it off for exercises whose shoulders move a lot by design (squat, goblet squat) or that are done bent over (bent-over row) |
 
 The tempo, range-of-motion and velocity metrics use `CONCENTRIC` to decide
 which half of the rep is the lifting phase. A wrong value swaps
