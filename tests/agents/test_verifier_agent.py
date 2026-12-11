@@ -590,13 +590,22 @@ CONTRACT_COACH_STATION = COACH_STATION.replace(
 
 def test_station_through_main_server_stubs_and_x16_fake_client(tmp_path, monkeypatch):
     """主 server 用 D1a 的 build_main()：命名表上的 verifier_rewrite（提示詞）由 verifier 子站
-    （mcp/servers/verifier.py）提供，session_get_session 由 D1c 假站補上；語言模型是 X16 的
-    FakeClient。Coach 草稿是合約範例注入三種錯句。"""
+    （mcp/servers/verifier.py）提供；session_get_session 是真的（ROY-675），讀 runs/sessions 裡的
+    合約範例 session。語言模型是 X16 的 FakeClient。Coach 草稿是合約範例注入三種錯句。"""
+    import shutil
+
+    from groundedcoach.contracts import contracts_dir
     from groundedcoach.mcp import build_main
 
     monkeypatch.setenv("GC_RUNS_DIR", str(tmp_path / "runs"))
     monkeypatch.setenv("GC_MCP_STUBS", "on")
     case = d6b3.contract_case()
+    sessions = tmp_path / "runs" / "sessions"  # 正式流程由分析那一站寫這個檔
+    sessions.mkdir(parents=True)
+    shutil.copy(
+        contracts_dir() / "fixtures/session/bicep_curl.json",
+        sessions / f"{case.draft['session_id']}.json",
+    )
     stations = tmp_path / "stations"
     stations.mkdir()
     (stations / "50_coach.py").write_text(textwrap.dedent(CONTRACT_COACH_STATION), encoding="utf-8")
