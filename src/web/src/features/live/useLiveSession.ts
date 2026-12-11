@@ -146,6 +146,8 @@ function addStats(a: TransportStats | null, b: TransportStats): TransportStats {
     eventsReceived: a.eventsReceived + b.eventsReceived,
     fps: b.fps,
     frameSize: b.frameSize ?? a.frameSize,
+    transport: b.transport ?? a.transport,
+    path: b.path ?? a.path,
   }
 }
 
@@ -161,10 +163,11 @@ export function createLiveSession(opts: { now?: () => number; tickMs?: number } 
   const listeners = new Set<() => void>()
   const feedListeners = new Set<(event: FeedEvent) => void>()
 
-  function closeTransport() {
+  /** `suspend`：切到背景，傳輸只關連線、後端的場次留著，回前景續接同一場（D8d4）。 */
+  function closeTransport(reason?: 'suspend') {
     if (!transport) return
     carried = addStats(carried, transport.stats())
-    transport.stop()
+    transport.stop(reason)
     transport = null
   }
 
@@ -221,7 +224,7 @@ export function createLiveSession(opts: { now?: () => number; tickMs?: number } 
     },
     suspend() {
       if (snapshot.state !== 'connecting' && snapshot.state !== 'live' && snapshot.state !== 'reconnecting') return
-      closeTransport()
+      closeTransport('suspend')
       apply({ type: 'suspend', at: now() })
     },
     needsResume,

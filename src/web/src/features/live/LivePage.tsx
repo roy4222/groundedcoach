@@ -94,13 +94,25 @@ export default function LivePage() {
     <section data-testid="live-page" className="flex flex-col gap-(--gc-space-3)">
       <div className="flex items-baseline justify-between gap-(--gc-space-2)">
         <h1 className="text-(length:--gc-text-xl) font-bold">{t.title}</h1>
-        <span
-          data-testid="live-state"
-          data-state={snapshot.state}
-          role="status"
-          className="text-(length:--gc-text-sm) font-semibold text-(--gc-muted)"
-        >
-          {stateText}
+        <span className="flex items-baseline gap-(--gc-space-2)">
+          {/* 目前實際送影像的傳輸（自動會從 WebRTC 退回 WebSocket） */}
+          {transportStats?.transport && (
+            <span
+              data-testid="live-transport"
+              data-transport={transportStats.transport}
+              className="rounded-(--gc-radius) border border-(--gc-border) px-(--gc-space-1) text-(length:--gc-text-xs) text-(--gc-muted)"
+            >
+              {viaName(t, transportStats.transport)}
+            </span>
+          )}
+          <span
+            data-testid="live-state"
+            data-state={snapshot.state}
+            role="status"
+            className="text-(length:--gc-text-sm) font-semibold text-(--gc-muted)"
+          >
+            {stateText}
+          </span>
         </span>
       </div>
       {snapshot.state === 'idle' && <p className="text-(length:--gc-text-sm) text-(--gc-muted)">{t.intro}</p>}
@@ -159,11 +171,18 @@ export default function LivePage() {
   )
 }
 
+/** 傳輸 id → 短名稱（WebRTC／WebSocket）；不認得的照 id 顯示。 */
+function viaName(t: { via_webrtc: string; via_ws_jpeg: string }, id: string): string {
+  return id === 'webrtc' ? t.via_webrtc : id === 'ws_jpeg' ? t.via_ws_jpeg : id
+}
+
 /** 連線數字：實際送出的每秒張數、丟幀數等（驗收看這裡）。 */
 function StatsPanel({ stats, snapshot }: { stats: TransportStats | null; snapshot: LiveSnapshot }) {
   const t = useStrings(strings)
   if (!stats) return null
   const rows: [string, string, string][] = [
+    ['transport', t.stat_transport, stats.transport ? viaName(t, stats.transport) : '–'],
+    ['path', t.stat_path, stats.path ? t[`path_${stats.path}`] : '–'],
     ['fps', t.stat_fps, stats.fps.toFixed(1)],
     ['sent', t.stat_sent, String(stats.framesSent)],
     ['dropped', t.stat_dropped, String(stats.framesDropped)],

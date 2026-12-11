@@ -27,12 +27,17 @@ export type TransportStats = {
   reconnects: number
   eventsReceived: number
   frameSize: { width: number; height: number } | null
+  /** 現在實際送影像的傳輸 id（自動挑選的傳輸會在 webrtc、ws_jpeg 之間換）；畫面標示用 */
+  transport?: string
+  /** WebRTC 選上的路：direct＝直連、relay＝經 TURN；還不知道是 null */
+  path?: 'direct' | 'relay' | null
 }
 
 export type LiveTransport = {
   /** 開始送影像、收事件；斷線時送 `link_lost`，自己重連 */
   start(stream: MediaStream, onEvent: (event: FeedEvent) => void): void
-  stop(): void
+  /** 停止。`suspend`＝切到背景：只關連線，後端的場次留著，回前景用同一場續接（D8d4） */
+  stop(reason?: 'suspend'): void
   stats(): TransportStats
 }
 
