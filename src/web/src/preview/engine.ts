@@ -25,6 +25,7 @@ import {
   type PreviewStats,
   watchVisibility,
 } from './controls';
+import { pickError } from './errors';
 import type { Motion, MotionError } from './motion-format';
 import { applyPose } from './pose';
 import { createRig, type Rig, setHighlight } from './rig';
@@ -145,10 +146,7 @@ export class PreviewEngine {
     } else {
       const motion = this.motion;
       if (!motion) throw new Error('還沒有動作（先 setMotion），不能切錯誤版');
-      const error =
-        errorId === undefined
-          ? motion.errors[0]
-          : (motion.errors.find((e) => e.id === errorId) ?? motion.errors.find((e) => e.rule_id === errorId));
+      const error = pickError(motion, errorId);
       if (!error) throw new Error(`${motion.id} 沒有錯誤版 ${errorId ?? '（errors 是空的）'}`);
       this.error = error;
       setHighlight(this.rig, error.highlight);
@@ -189,6 +187,11 @@ export class PreviewEngine {
     return this.clock.phase;
   }
 
+  /** 目前的動作（setMotion 給的）。 */
+  get currentMotion(): Motion | null {
+    return this.motion;
+  }
+
   /** 目前的錯誤版；示範模式是 null。 */
   get activeError(): MotionError | null {
     return this.error;
@@ -217,6 +220,11 @@ export class PreviewEngine {
   /** 更新率與循環秒數（切動作、切模式、改節奏、重新開始播放時歸零）。 */
   getStats(): PreviewStats {
     return this.stats.snapshot();
+  }
+
+  /** 統計歸零，從現在重新算（量測時按「重新計時」）。 */
+  resetStats(): void {
+    this.stats.reset();
   }
 
   /** 剛剛那次按下到放開有沒有拖過；拖過就不該當成「點一下」。 */
