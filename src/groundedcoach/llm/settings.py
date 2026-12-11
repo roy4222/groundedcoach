@@ -17,7 +17,8 @@
   GC_LLM_<ROLE>_KEY_ENV            金鑰所在的環境變數「名稱」（預設 OPENROUTER_API_KEY）；值不進這裡
   GC_LLM_<ROLE>_REASONING          on／off（預設 off）
   GC_LLM_<ROLE>_MAX_TOKENS、GC_LLM_<ROLE>_TIMEOUT（秒）、GC_LLM_<ROLE>_TEMPERATURE
-system1 只用 MODEL；其他變數對它沒有作用（請求要和期中一模一樣）。
+system1 只看 MODEL 與 BASE_URL（預設 Settings.llm_model、Settings.llm_base_url）；金鑰固定
+OPENROUTER_API_KEY，其他變數對它沒有作用。請求 body 只有 model 與 messages，和期中一模一樣。
 """
 
 from __future__ import annotations
