@@ -61,7 +61,9 @@ def decode_idx(jpeg: Path) -> int:
     return round(right / 8) * 64 + round(left / 4)
 
 
-def drive(obs, values, *, w: int = 640, h: int = 480, image=frame_image) -> dict:
+def drive(
+    obs, values, *, w: int = 640, h: int = 480, image=frame_image, events: list | None = None
+) -> dict:
     """照 FrameProcessor 的順序餵觀察者：每幀 on_frame，這一幀剛完成一下就接著 on_rep。"""
     rules = load_exercise("bicep_curl", EXERCISES_DIR)
     counter = RepCounter(rules)
@@ -74,7 +76,15 @@ def drive(obs, values, *, w: int = 640, h: int = 480, image=frame_image) -> dict
         obs.on_frame(image(idx, w, h), out)
         if ev is not None:
             obs.on_rep(ev, row)
+            if events is not None:
+                events.append(ev)
     return obs.finish()
+
+
+def concentric_mid(vals: list, start: int, bottom: int) -> int:
+    """出力段在極值之前（彎舉）：開始到 bottom 之間，計次值最接近兩端中間值的那一幀（同樣近取最早）。"""
+    target = (vals[start] + vals[bottom]) / 2
+    return min(range(start, bottom), key=lambda i: (abs(vals[i] - target), i))
 
 
 @pytest.fixture
@@ -83,17 +93,24 @@ def runs(tmp_path) -> Path:
 
 
 def test_five_reps_give_three_real_jpegs_each(runs):
-    got = drive(KeyframeObserver("s1", runs, "bottom_mid_top"), synth_values())
+    seq, events = synth_values(), []
+    obs = KeyframeObserver("s1", runs, "bottom_mid_top", concentric="decreasing")  # 彎舉
+    got = drive(obs, seq, events=events)
 
     assert list(got) == ["keyframes"]
     kfs = got["keyframes"]
     assert len(kfs) == 15
-    for k in range(1, 6):
+    vals = [v for _, v in seq]
+    for k, ev in zip(range(1, 6), events, strict=True):
         mine = [kf for kf in kfs if kf["rep"] == k]
         assert [kf["role"] for kf in mine] == ["bottom", "mid", "top"]
-        # 序列的第 k 下從第 30+60(k-1) 幀開始：最低點在第 30 幀（40 度）；
-        # 回到 150 度以上第 3 幀（遲滯 min_frames=3）是第 55 幀；兩者中間值最近的是第 44 幀
-        assert [kf["frame_idx"] for kf in mine] == [60 * k, 60 * k + 14, 60 * k + 25]
+        # 第 k 下：計次視窗從肘角剛離開 150 度那一幀開始（第 60k-23 幀，153 度）；
+        # 最低點在第 60k 幀（40 度）；回到 150 度以上第 3 幀（遲滯 min_frames=3）是第 60k+25 幀。
+        # mid＝彎起那段（開始→最低點）中間值最近的一幀：第 60k-14 幀，還在 TOP 狀態（預錄）
+        start = round(ev.t_start * FPS)
+        assert start == 60 * k - 23
+        assert [kf["frame_idx"] for kf in mine] == [60 * k, 60 * k - 14, 60 * k + 25]
+        assert mine[1]["frame_idx"] == concentric_mid(vals, start, 60 * k)
     for kf in kfs:
         assert kf["id"] == f"rep{kf['rep']}_{kf['role']}"
         assert kf["ref"] == f"keyframes/s1/{kf['id']}.jpg"
@@ -233,6 +250,35 @@ def test_built_from_analysis_context(runs, monkeypatch):
         "keyframes/ctx-1/rep1_bottom.jpg",
         "keyframes/ctx-1/rep1_mid.jpg",
     ]
+
+
+@pytest.mark.parametrize(("exercise", "mid_offset"), [("bicep_curl", -14), ("squat", 14)])
+def test_mid_is_the_middle_of_the_lifting_phase(runs, exercise, mid_offset):
+    """mid＝出力段的中點（審查 r1 必修 1），出力段照 rep_metrics.split_at_turn 同一條規則判斷。
+
+    彎舉（down_then_up、CONCENTRIC=decreasing）出力在最低點之前：肘角還在變小＝彎起中。
+    深蹲（down_then_up、increasing）出力在最低點之後：膝角在變大＝起身中，維持原本的挑法。
+    兩個動作的計次方向相同，值序列都用彎舉的合成序列，只換 ctx.exercise（動作外掛）。
+    """
+    rules = load_exercise("bicep_curl", EXERCISES_DIR)
+    ctx = SimpleNamespace(
+        session_id="s1", exercise=exercise, rules=rules, counter_mode="hysteresis",
+        fps=30.0, settings=SimpleNamespace(runs_dir=runs), source=None,
+    )  # fmt: skip
+    seq, events = synth_values(3), []
+    kfs = drive(KeyframeObserver(ctx), seq, events=events)["keyframes"]
+    vals = [v for _, v in seq]
+    for k, ev in enumerate(events, 1):
+        mid = next(kf for kf in kfs if kf["rep"] == k and kf["role"] == "mid")
+        i, bottom, start = mid["frame_idx"], 60 * k, round(ev.t_start * FPS)
+        print(f"{exercise} rep{k}: start={start} bottom={bottom} mid={i} value={vals[i]:.1f}")
+        assert decode_idx(runs / mid["ref"]) == i
+        assert i == 60 * k + mid_offset
+        if exercise == "bicep_curl":
+            assert start <= i < bottom and vals[i - 1] > vals[i] > vals[i + 1]
+            assert i == concentric_mid(vals, start, bottom)
+        else:
+            assert bottom < i and vals[i - 1] < vals[i] < vals[i + 1]
 
 
 def test_up_then_down_takes_the_maximum_as_bottom(runs):
@@ -461,26 +507,34 @@ def _slow_rep_values(fps: int) -> list[tuple[float, float | None]]:
     return _curl_sequence()(1, fps, 40.0, 170.0, 8.0)
 
 
-def test_mid_is_right_even_on_a_slow_high_fps_rep(runs):
-    fps = 120  # 上升段約 360 幀；只留最後 96 張的話真正的 mid 早被擠掉
-    seq = _slow_rep_values(fps)
-    kfs = drive(KeyframeObserver("s1", runs), seq)["keyframes"]
+@pytest.mark.parametrize("concentric", ["decreasing", "increasing"])  # 彎舉類、深蹲類
+def test_mid_is_right_even_on_a_slow_high_fps_rep(runs, concentric):
+    fps = 120  # 出力段約 360–480 幀；只留最後 96 張的話真正的 mid 早被擠掉
+    seq, events = _slow_rep_values(fps), []
+    kfs = drive(KeyframeObserver("s1", runs, concentric=concentric), seq, events=events)
+    kfs = kfs["keyframes"]
     by_role = {kf["role"]: kf for kf in kfs}
     vals = [v for _, v in seq]
     b, t = by_role["bottom"]["frame_idx"], by_role["top"]["frame_idx"]
-    target = (vals[b] + vals[t]) / 2
-    true_mid = min(range(b + 1, t), key=lambda i: (abs(vals[i] - target), i))
+    if concentric == "decreasing":  # 出力段在極值之前：開始→bottom
+        start = round(events[0].t_start * fps)
+        true_mid, span = concentric_mid(vals, start, b), b - start
+    else:  # 出力段在極值之後：bottom→top
+        target = (vals[b] + vals[t]) / 2
+        true_mid = min(range(b + 1, t), key=lambda i: (abs(vals[i] - target), i))
+        span = t - b
     got = by_role["mid"]["frame_idx"]
-    print(f"bottom={b} top={t} true_mid={true_mid} got={got} span={t - b}")
-    assert abs(got - true_mid) <= (t - b) // 32  # 允許取樣間隔內的誤差
+    print(f"{concentric}: bottom={b} top={t} true_mid={true_mid} got={got} span={span}")
+    assert abs(got - true_mid) <= span // 32  # 允許取樣間隔內的誤差
     assert decode_idx(runs / by_role["mid"]["ref"]) == got
 
 
-def test_buffer_memory_is_bounded_on_a_slow_rep(runs):
+@pytest.mark.parametrize("concentric", [None, "decreasing"])  # 深蹲類、彎舉類（多了 TOP 預錄）
+def test_buffer_memory_is_bounded_on_a_slow_rep(runs, concentric):
     """1280×720 影格（縮圖 768×432 約 1 MB）、一下 8 秒 60 fps：峰值記憶體不隨幀數長。"""
     tracemalloc.start()
     try:
-        obs = KeyframeObserver("s1", runs)
+        obs = KeyframeObserver("s1", runs, concentric=concentric)
         drive(obs, _slow_rep_values(60), w=1280, h=720)
         _, peak = tracemalloc.get_traced_memory()
     finally:

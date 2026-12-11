@@ -1,13 +1,18 @@
 """關鍵幀（D2a3，ROY-656）：每一下挑幾張代表畫面存成 JPEG，session 只放相對路徑參照。
 
 掛在逐幀核心（D2a2 的 FrameProcessor）上當觀察者，上傳與即時同一套：
-  on_frame：一下進行中（計次狀態離開 TOP）把縮圖留在記憶體；回到 TOP／PAUSED 就清掉
+  on_frame：一下進行中（計次狀態離開 TOP）把縮圖留在記憶體；出力段在極值之前的動作，TOP 時
+            另留最近幾幀當預錄（計次器要連續幾幀過門檻才離開 TOP）；PAUSED 或一下結束就清掉
   on_rep：這一下有算進去 ⇒ 依計次值的極值位置挑圖、寫檔；沒算進去 ⇒ 不存
   finish：回 {"keyframes": [...]}，放 Session 頂層（合約 C1：contracts/src/session.ts 的 Keyframe）
 
 三個角色（計次值＝規則檔 counter.feature，例：彎舉的肘角）：
   bottom  這一下計次值到極值的那一幀（down_then_up 取最小、up_then_down 取最大；同值取最早）
-  mid     bottom 之後、top 之前，計次值最接近 bottom 與 top 中間值的那一幀（同樣近取最早）
+  mid     出力段的中點：計次值最接近出力段兩端中間值的那一幀（同樣近取最早）。出力段照
+          rep_metrics.split_at_turn 同一條規則（規則檔 counter.direction＋動作外掛 CONCENTRIC）：
+          - 出力段在極值之後（深蹲：蹲到底再起身）：bottom 之後、top 之前，兩端＝bottom、top
+          - 出力段在極值之前（彎舉、划船、肩推、側平舉）：這一下開始（RepEvent.t_start，也就是
+            計次視窗的第一幀）之後、bottom 之前，兩端＝開始那一幀、bottom
   top     這一下結束、回到起始位置：計次器判定完成這一下的那一幀
 
 檔案：`$GC_RUNS_DIR/keyframes/<session_id>/rep<k>_<role>.jpg`；清單的 ref 是相對 `$GC_RUNS_DIR`
@@ -21,6 +26,7 @@ import hashlib
 import math
 import os
 import re
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -49,6 +55,11 @@ _SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 # 找 mid 用的縮圖緩衝：最多佔這麼多位元組（768×432 約 48 張、1568×882 約 10 張），張數 8–64
 RING_BYTES = 48 * 2**20
 RING_MIN, RING_MAX = 8, 64
+# 出力段在極值之前時，TOP 狀態的預錄縮圖（離開 TOP 前那幾幀可能就是 mid）：最多這麼多位元組，
+# 張數 4–32（768×432 約 16 張）；只記計次值的歷史另存 PRE_VALUES 筆，用來查這一下開始那一幀的值
+PRE_ROLL_BYTES = 16 * 2**20
+PRE_ROLL_MIN, PRE_ROLL_MAX = 4, 32
+PRE_VALUES = 4096
 
 
 def parse_strategy(raw: str | None) -> tuple[str, ...]:
@@ -163,9 +174,12 @@ class KeyframeObserver:
 
     `KeyframeObserver(session_id, runs_dir, strategy)`：即時模式等呼叫端自己建。
     `KeyframeObserver(ctx)`：逐幀核心的預先登記（D2a2 的 AnalysisContext）；session_id、
-    settings.runs_dir、規則檔的 counter.direction 從 ctx 拿。
+    settings.runs_dir、規則檔的 counter.direction 從 ctx 拿，出力方向（CONCENTRIC）從
+    ctx.exercise 的動作外掛拿（外掛資料夾＝settings.exercises_dir）。
 
     strategy 沒給 ⇒ 讀 GC_KEYFRAME_STRATEGY；runs_dir 沒給 ⇒ GC_RUNS_DIR。
+    concentric（"decreasing"｜"increasing"，同動作外掛的 CONCENTRIC）決定 mid 在極值的哪一邊；
+    直接建又沒給 ⇒ 當成出力段在極值之後（深蹲類）。彎舉類要傳 concentric，或用 ctx 建。
     """
 
     def __init__(
@@ -175,6 +189,7 @@ class KeyframeObserver:
         strategy: str | None = None,
         *,
         direction: str = "down_then_up",
+        concentric: str | None = None,
     ):
         if not isinstance(session_id, str) and hasattr(session_id, "session_id"):
             ctx = session_id
@@ -185,6 +200,12 @@ class KeyframeObserver:
             rules = getattr(ctx, "rules", None)
             if rules is not None:
                 direction = rules.counter.get("direction", direction)
+            exercise = getattr(ctx, "exercise", None)
+            if concentric is None and exercise:
+                from groundedcoach.exercises import load_plugin
+
+                plugin = load_plugin(exercise, getattr(settings, "exercises_dir", None))
+                concentric = plugin.concentric
         self.session_id = check_session_id(session_id)
         self.runs_dir = Path(runs_dir) if runs_dir is not None else load_settings().runs_dir
         self.roles = parse_strategy(
@@ -193,16 +214,35 @@ class KeyframeObserver:
         self.max_side = max_side_from_env()
         if direction not in DIRECTIONS:
             raise GCError(f"unknown counter direction: {direction!r} (use one of {DIRECTIONS})")
+        if concentric not in (None, "decreasing", "increasing"):
+            raise GCError(f"concentric must be decreasing or increasing, got {concentric!r}")
         self._lower_is_extreme = direction == "down_then_up"
+        # 和 split_at_turn 同一條：極值之前那段的方向＝出力方向 ⇒ 出力段在極值之前
+        toward_extreme = "decreasing" if self._lower_is_extreme else "increasing"
+        self.mid_before_extreme = concentric == toward_extreme
         self._bottom: _Thumb | None = None
         self._ring = _SpanBuffer()
+        self._pre: deque[_Thumb] = deque()  # TOP 時的預錄縮圖（只在 mid_before_extreme 時收）
+        self._pre_values: deque[tuple[float, float]] = deque(maxlen=PRE_VALUES)  # (t_sec, 計次值)
         self._last: _Thumb | None = None
         self._keyframes: list[dict] = []
         self._folder_ready = False  # 第一次寫檔前清掉這場的舊圖（同一個 session_id 重跑）
 
-    def _reset(self) -> None:
+    def _reset(self, *, keep_pre: bool = False) -> None:
         self._bottom = None
         self._ring.clear()
+        if not keep_pre:
+            self._pre.clear()
+            self._pre_values.clear()
+
+    def _keep_pre_roll(self, rgb: np.ndarray, out) -> None:
+        """TOP 時記下計次值，並留最近幾幀縮圖：計次視窗從離開 TOP 前幾幀就開始了。"""
+        self._pre_values.append((out.t_sec, out.value))
+        thumb = self._thumb(rgb, out)
+        cap = max(PRE_ROLL_MIN, min(PRE_ROLL_MAX, PRE_ROLL_BYTES // max(1, thumb.img.nbytes)))
+        self._pre.append(thumb)
+        while len(self._pre) > cap:
+            self._pre.popleft()
 
     def _more_extreme(self, v: float, than: float) -> bool:
         return v < than if self._lower_is_extreme else v > than
@@ -213,16 +253,24 @@ class KeyframeObserver:
             if out.rep.counted:
                 self._last = self._thumb(rgb, out)
             return
-        if out.state in ("TOP", "PAUSED"):  # 不在一下裡：不留圖
-            self._reset()
+        want_mid = "mid" in self.roles
+        if out.state in ("TOP", "PAUSED"):  # 不在一下裡：一下的圖清掉；出力在前的動作 TOP 時留預錄
+            pre = out.state == "TOP" and want_mid and self.mid_before_extreme
+            self._reset(keep_pre=pre)
+            if pre and out.value is not None:
+                self._keep_pre_roll(rgb, out)
             return
         if out.value is None:
             return
         best = None if self._bottom is None else self._bottom.value  # bottom 只收有計次值的幀
         if best is None or self._more_extreme(out.value, best):
             self._bottom = self._thumb(rgb, out)
-            self._ring.clear()
-        elif "mid" in self.roles and self._ring.wants():
+            if self.mid_before_extreme:  # 新的極值之前的幀都是出力段：留著，只把這一幀也收進去
+                if want_mid and self._ring.wants():
+                    self._ring.push(self._bottom)
+            else:
+                self._ring.clear()
+        elif want_mid and self._ring.wants():
             self._ring.push(self._thumb(rgb, out))
 
     def _thumb(self, rgb: np.ndarray, out) -> _Thumb:
@@ -231,6 +279,7 @@ class KeyframeObserver:
     def on_rep(self, event, row) -> None:
         """核心的約定：完成這一下的那一幀先 on_frame、再 on_rep（D2a2 FrameProcessor.push）。"""
         top, bottom, ring = self._last, self._bottom, list(self._ring.items)
+        pre, pre_values = list(self._pre), list(self._pre_values)
         self._last = None
         self._reset()
         if not row.counted:
@@ -241,10 +290,47 @@ class KeyframeObserver:
                 "call on_frame(rgb, out) for that frame before on_rep"
             )
         bottom = bottom or top
-        picked = {"bottom": bottom, "top": top, "mid": self._pick_mid(bottom, top, ring)}
+        if self.mid_before_extreme:
+            t_start = getattr(event, "t_start", None)
+            mid = self._pick_mid_before(bottom, pre + ring, pre_values, t_start)
+        else:
+            mid = self._pick_mid(bottom, top, ring)
+        picked = {"bottom": bottom, "top": top, "mid": mid}
         for role in ROLES:
             if role in self.roles:
                 self._keyframes.append(self._save(row.rep, role, picked[role]))
+
+    @staticmethod
+    def _pick_mid_before(
+        bottom: _Thumb,
+        thumbs: list[_Thumb],
+        pre_values: list[tuple[float, float]],
+        t_start: float | None,
+    ) -> _Thumb:
+        """出力段在極值之前：這一下開始到 bottom 之間，計次值最接近兩端中間值的那一幀。
+
+        開始＝RepEvent.t_start（計次視窗第一幀，split_at_turn 也從這裡切）；它的計次值從 TOP 時
+        記下的歷史查。預錄只留最近幾幀，開始那一幀的圖不一定還在，但值一定查得到；查不到
+        （沒給 event）就用留著的最早一幀當開始。中間沒有幀 ⇒ 用 bottom。
+        """
+        start = t_start if t_start is not None else -math.inf
+        cands = [t for t in thumbs if start <= t.t_sec and t.frame_idx < bottom.frame_idx]
+        if not cands:
+            return bottom
+        cands.sort(key=lambda t: t.frame_idx)
+        start_value = cands[0].value
+        if t_start is not None:
+            seen = [(abs(ts - t_start), v) for ts, v in pre_values if ts <= t_start + 1e-9]
+            if seen:
+                start_value = min(seen, key=lambda x: x[0])[1]
+        if start_value is None or bottom.value is None:
+            t_mid = (cands[0].t_sec + bottom.t_sec) / 2.0
+            return min(cands, key=lambda t: (abs(t.t_sec - t_mid), t.frame_idx))
+        target = (start_value + bottom.value) / 2.0
+        return min(
+            cands,
+            key=lambda t: (math.inf if t.value is None else abs(t.value - target), t.frame_idx),
+        )
 
     @staticmethod
     def _pick_mid(bottom: _Thumb, top: _Thumb, ring: list[_Thumb]) -> _Thumb:
