@@ -320,6 +320,8 @@ def provisional_reason(spot: dict[str, Any] | None, decides: tuple[str, ...]) ->
     """切每一下還不準（或不知道準不準）⇒ 回原因：每個數字都靠每一下挑的關鍵幀，只能驗流程、不下結論。"""
     if spot is None:
         return "X0 rep-segmentation spot check (spotcheck/review.csv) not found, so its accuracy is unknown"
+    if spot["accuracy"] is None:
+        return "X0 rep-segmentation spot check has no ok/wrong verdicts yet, so its accuracy is unknown"
     accs = [spot["accuracy"]] + [spot["by_exercise"].get(ex, {}).get("accuracy") for ex in decides]
     if all(a is not None and a >= SEGMENT_MIN for a in accs):
         return None

@@ -615,6 +615,9 @@ def test_no_spotcheck_is_provisional_and_a_good_one_is_not(env):
     args = [*env["args"], "--models", "gemini", "--frames", "1"]
     assert run.main(args, transport=FakeAPI().transport(), api_key=lambda: KEY) == 0
     assert "not found" in _results(env)["provisional"]
+    _review(env, [""] * 10)  # 抽查頁產生了、還沒人填
+    assert run.main(args, transport=FakeAPI().transport(), api_key=lambda: KEY) == 0
+    assert "no ok/wrong verdicts yet" in _results(env)["provisional"]
     _review(env, ["ok"] * 19 + ["wrong"])  # 95%
     assert run.main(args, transport=FakeAPI().transport(), api_key=lambda: KEY) == 0
     assert _results(env)["provisional"] is None
