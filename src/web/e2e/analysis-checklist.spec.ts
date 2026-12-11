@@ -178,6 +178,13 @@ for (const viewport of SIZES) {
         await expect.poll(() => notCovered(row(page, id))).toBe(true)
       }
       await page.screenshot({ path: info.outputPath(`checklist-link-${tag}.png`) })
+      // 自己換到別的一下：不再標亮；回到第 6 下也不會又標亮
+      await page.locator('[data-rep-chip="2"]').click()
+      await expect(page.getByTestId('checklist')).toHaveAttribute('data-rep', '2')
+      await expect(page.locator('[data-check-row][data-highlighted="true"]')).toHaveCount(0)
+      await page.locator('[data-rep-chip="6"]').click()
+      await expect(page.getByTestId('checklist')).toHaveAttribute('data-rep', '6')
+      await expect(page.locator('[data-check-row][data-highlighted="true"]')).toHaveCount(0)
     })
 
     test('缺根據：要改的那句沒連到任何檢查 → 那句標「缺根據」，不當成正常句子', async ({ page }, info) => {

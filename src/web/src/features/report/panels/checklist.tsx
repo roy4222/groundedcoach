@@ -13,9 +13,14 @@ function Checklist({ ctx }: PanelProps) {
   const { report, session, playhead } = ctx
   const focus = useCheckFocus()
   useEffect(() => () => focusCheck(null), [])
+  const repNo = playhead.rep ?? report?.reps[0]?.rep ?? null
+  const rep = report?.reps.find((r) => r.rep === repNo)
+  // 換到別的一下（自己點色塊、播放經過）就不再標亮；回來時不會突然又捲過去
+  const stale = focus.checkId !== null && !rep?.checks.some((c) => c.check_id === focus.checkId)
+  useEffect(() => {
+    if (stale) focusCheck(null)
+  }, [stale])
   if (!report) return null
-  const repNo = playhead.rep ?? report.reps[0]?.rep ?? null
-  const rep = report.reps.find((r) => r.rep === repNo)
   const counted = session.reps.find((r) => r.rep === repNo)?.counted ?? true
   return (
     <div data-testid="checklist" data-rep={repNo ?? ''} className="flex flex-col gap-(--gc-space-2)">
