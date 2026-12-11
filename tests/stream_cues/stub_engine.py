@@ -2,19 +2,21 @@
 
 約定（ROY-627 工程細節＋PM 12/11 定案）：每一下結束時呼叫 `on_rep(row, now=偵測時間)`，回傳的每一則
 當 `cue` 事件送出；每組結束時 `set_end` 事件併上 `on_set_end()` 的內容（`cues_suppressed`），提示狀態歸零。
-`run_frames` 走真的計次狀態機與每下資料（`RepCounter`、`build_rep_row`），不是寫死的事件清單。
+`run_frames` 走 ROY-684 的逐幀核心（`FrameProcessor.push`，D14a 也用它），不是寫死的事件清單。
+不掛登記的觀察者與把關（關鍵幀會寫檔；D2d 的把關合併後另外驗）。
 D14a 合併後，整合測試改接真引擎，這個替身刪掉。
 """
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from pathlib import Path
 
+import numpy as np
+
+from groundedcoach.analysis.frame_processor import FrameProcessor
 from groundedcoach.config import EXERCISES_DIR
-from groundedcoach.counting.features import counter_feature
-from groundedcoach.counting.rep_table import build_rep_row
 from groundedcoach.counting.rules import load_exercise
-from groundedcoach.counting.state_machine import RepCounter
 
 EVENT_TYPES = ("rep_counted", "cue", "set_end")  # 這個替身會發的；C1f 的完整清單見 D7b1
 
@@ -55,25 +57,22 @@ class StubEngine:
 
     def run_frames(
         self,
-        frames: list[tuple[float, dict]],
+        backend,
+        times: Iterable[float],
         *,
         exercise: str,
-        view: str,
-        view_conf: float,
         exercises_dir: Path = EXERCISES_DIR,
     ) -> StubEngine:
-        """一幀一幀餵計次狀態機；完成一下就組每下資料、呼叫插槽。now＝偵測到的那一幀的時間。"""
+        """一幀一幀 push 進逐幀核心；這一幀剛完成一下就呼叫插槽。now＝那一幀的時間。"""
         rules = load_exercise(exercise, exercises_dir)
-        counter = RepCounter(rules)
-        for t, feats in frames:
-            value, side = counter_feature(feats, rules)
-            ev = counter.update(t, value, side, feats)
-            if ev is not None:
-                row = build_rep_row(
-                    ev, rules, exercise, view, view_conf, exercises_dir=exercises_dir
-                )
-                self.rep_done(row.to_dict(), now=t)
-        self.end_set(now=frames[-1][0] if frames else 0.0)
+        fp = FrameProcessor(exercise, rules, backend, exercises_dir=exercises_dir)
+        rgb = np.zeros((8, 8, 3), dtype=np.uint8)  # 測試後端不看影像
+        t = 0.0
+        for i, t in enumerate(times):
+            out = fp.push(rgb, i, t)
+            if out.rep is not None:
+                self.rep_done(out.rep.to_dict(), now=out.t_sec)
+        self.end_set(now=t)
         return self
 
     # ---- 查詢 ----
