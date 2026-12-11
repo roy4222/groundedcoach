@@ -44,6 +44,8 @@ def build_rep_checks(
     payload: Any = results if questions is None else {"results": results, "questions": questions}
     texts = _question_texts(questions)
     settings = load_xcheck_settings()
+    # 和 cross_check 讀同一份題庫：單選題哪些選項算「有」照它（choice_stance，含每題的對照）
+    bank = arbitration.question_bank(payload, rules_obj.exercise) if results else None
     keyframes = _keyframes_by_rep(session)
     units = _metric_units(session)
     out = []
@@ -52,7 +54,7 @@ def build_rep_checks(
         checks = []
         for fc in form_checks:
             cc = arbitration.cross_check(rep, fc, session, rules_obj, payload, settings)
-            model = _model_part(rep, cc, results, texts, settings)
+            model = _model_part(rep, cc, results, texts, settings, bank)
             checks.append(_check_row(rep, row, fc, cc, model, keyframes.get(rep, []), units))
         out.append(
             {
@@ -234,24 +236,35 @@ def _prob(x: Any) -> float | None:
     return p if p is not None and 0.0 <= p <= 1.0 else None
 
 
-def _stance_sum(probs: dict, side: str) -> float | None:
-    """裁定表當成 side（yes／no）的選項，機率加起來；cannot_tell 兩邊都不算。"""
-    stance = arbitration.load_table()["choice_stance"]["map"]
-    ps = [_prob(p) for k, p in probs.items() if stance.get(str(k).lower()) == side]
+def _stance_sum(
+    probs: dict, side: str, qid: str, bank: arbitration.QuestionBank | None
+) -> float | None:
+    """裁定表當成 side（yes／no）的選項，機率加起來；cannot_tell、剛好在門檻上的選項兩邊都不算。"""
+    ps = [_prob(p) for k, p in probs.items() if _stance(bank, qid, k) == side]
     if not ps or None in ps:
         return None
     return round(sum(p for p in ps if p is not None), 6)
 
 
+def _stance(bank: arbitration.QuestionBank | None, qid: str, option: Any) -> str | None:
+    """選項代號 → 有／沒有…：先查這一題的對照（choice_stance.by_question），再查共用的 map。"""
+    if bank is not None:
+        return arbitration.stance_for(bank, qid, option)
+    return arbitration.load_table()["choice_stance"]["map"].get(str(option).lower())
+
+
 def _probability_and_verdict(
-    probs: dict | None, settings: XCheckSettings
+    probs: dict | None,
+    settings: XCheckSettings,
+    qid: str,
+    bank: arbitration.QuestionBank | None = None,
 ) -> tuple[float | None, str | None]:
     """回（probability、verdict），照合約（618 步驟 2b）：
 
     - 是非題（probabilities 有 "true"）：probability＝"true" 的機率；≥ 高門檻 yes、≤ 低門檻 no、中間 uncertain。
     - 單選題：probability＝「有」的選項加總；「有」≥ 高門檻 yes，「沒有」加總 ≥ 1 − 低門檻 no，
-      其他 uncertain（例：cannot_tell 很高時「有」很低，但不能說沒有）。題庫還沒標哪些選項算
-      「有」「沒有」，先用裁定表的 choice_stance。
+      其他 uncertain（例：cannot_tell 很高時「有」很低，但不能說沒有）。哪些選項算「有」「沒有」
+      照裁定表的 choice_stance（彎舉只有 large 算有；划船、深蹲照 by_question）。
     - 等級題（score）與讀不出來的：兩個都是 null。
     """
     if not probs:
@@ -261,10 +274,10 @@ def _probability_and_verdict(
         if p is None:
             return None, None
         return p, "yes" if p >= settings.high else "no" if p <= settings.low else "uncertain"
-    p_yes = _stance_sum(probs, "yes")
+    p_yes = _stance_sum(probs, "yes", qid, bank)
     if p_yes is None:
         return None, None
-    p_no = _stance_sum(probs, "no")
+    p_no = _stance_sum(probs, "no", qid, bank)
     if p_yes >= settings.high:
         return p_yes, "yes"
     if p_no is not None and p_no >= settings.threshold_no and p_yes <= settings.low:
@@ -277,7 +290,12 @@ def _name(x: Any) -> str:
 
 
 def _model_part(
-    rep: int, cc: Any, results: list[dict], texts: dict[str, str], settings: XCheckSettings
+    rep: int,
+    cc: Any,
+    results: list[dict],
+    texts: dict[str, str],
+    settings: XCheckSettings,
+    bank: arbitration.QuestionBank | None = None,
 ) -> dict | None:
     """模型沒有結果（裁定表的 no_result）時是 null；合約：cross_check 是 no_model_result 時 model 填 null。"""
     if cc.model.state == "no_result" or cc.status == "no_model_result":
@@ -288,7 +306,7 @@ def _model_part(
         return None
     raw = r.get("probabilities")
     probs = raw if isinstance(raw, dict) and raw else None  # 606 判不了時回 {}，合約要 null
-    p_yes, verdict = _probability_and_verdict(probs, settings)
+    p_yes, verdict = _probability_and_verdict(probs, settings, str(qid), bank)
     judgeable = cc.model.state != "cannot_see" and r.get("judgeable") is not False
     if not judgeable:
         verdict = "not_visible"

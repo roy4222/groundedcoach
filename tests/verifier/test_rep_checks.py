@@ -619,6 +619,44 @@ def test_choice_question_probability_is_the_large_option_only():
         assert m["verdict"] != "no" or m["probability"] <= m["threshold_no"]
 
 
+def _row_session(tilt: float) -> dict:
+    """划船的合成 session（1 下）：只有 torso_upright 一條有值，其他規則都 ok。"""
+    rules = load_exercise("bent_over_row", EXERCISES_DIR)
+    s = _read(SESSION_EXAMPLE)
+    s["exercise"] = "bent_over_row"
+    s["reps"] = [{**s["reps"][0], "exercise": "bent_over_row", "flags": ["torso_upright"]}]
+    s["keyframes"] = [k for k in s["keyframes"] if k["rep"] == 1]
+    s["summary"].update(reps_counted=1, reps_rejected=0)
+    s["reps"][0]["rule_checks"] = [
+        {
+            "rule_id": fc["id"],
+            "status": "ok",
+            "reason": None,
+            "feature": fc["feature"],
+            "op": fc["op"],
+            "threshold": fc["value"],
+            "value": fc["value"],
+            "triggered_by": None,
+        }
+        for fc in rules.form_checks
+    ]
+    _rule_check(s, 1, "torso_upright").update(status="flagged", value=tilt, triggered_by="primary")
+    return s
+
+
+def test_choice_options_are_read_per_question():
+    # 裁定表 choice_stance.by_question：划船 torso_upright 的 upright 是「有」，共用的 map 沒有這個代號
+    probs = {"near_parallel": 0.1, "about_45": 0.1, "upright": 0.75, "cannot_tell": 0.05}
+    judges = [_service(1, "torso_upright", probs)]
+    reps = build_rep_checks(
+        _row_session(20.0), load_exercise("bent_over_row", EXERCISES_DIR), judges
+    )
+    row = _row(reps, "r1:torso_upright")
+    assert (row["model"]["probability"], row["model"]["verdict"]) == (0.75, "yes")
+    assert (row["cross_check"]["status"], row["outcome"]) == ("agree", "fix")
+    assert _check_row_problems(row) == []
+
+
 def test_arm_not_visible_makes_every_model_row_not_visible():
     # Form Judge 的做法（judge/service.py）：可見性題「是」低於 GC_JUDGE_VISIBLE_MIN，
     # 這一下的判斷題都回空白結果，judgeable false、reason not_visible
