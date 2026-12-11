@@ -1,0 +1,8 @@
+rep,exercise,side,t_start,t_end,counted,reject_reason,min_elbow,max_elbow,shoulder_rise,trunk_swing_deg,body_line_deg,min_knee,keypoint_conf,view,view_confidence,visible_joints,flags
+1,bicep_curl,right,1.76,3.28,True,,18.257,160.474,0.092,1.933,,,0.886,front,0.979,right_shoulder;right_elbow;right_wrist;right_hip,eccentric_fast
+2,bicep_curl,left,4.2,5.48,True,,21.049,163.358,0.056,1.986,,,0.875,front,0.926,left_shoulder;left_elbow;left_wrist;left_hip,eccentric_fast
+3,bicep_curl,right,6.48,8.04,True,,24.294,164.729,0.047,1.368,,,0.896,front,0.936,right_shoulder;right_elbow;right_wrist;right_hip,eccentric_fast
+4,bicep_curl,left,9.04,10.44,True,,23.062,165.096,0.038,2.003,,,0.86,front,0.814,left_shoulder;left_elbow;left_wrist;left_hip,eccentric_fast
+5,bicep_curl,right,11.36,15.88,False,low_confidence,16.794,176.199,0.03,2.22,,,0.688,front,1.0,right_shoulder;right_elbow;right_wrist;right_hip,low_confidence
+6,bicep_curl,right,16.2,17.88,True,,15.343,166.132,0.04,1.7,,,0.889,front,0.956,right_shoulder;right_elbow;right_wrist;right_hip,eccentric_fast
+7,bicep_curl,left,18.64,20.08,True,,22.501,160.006,0.063,2.032,,,0.874,front,0.868,left_shoulder;left_elbow;left_wrist;left_hip,eccentric_fast
