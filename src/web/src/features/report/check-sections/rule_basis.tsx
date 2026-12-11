@@ -8,7 +8,7 @@ import strings from './sections.strings'
 const label = 'text-(length:--gc-text-xs) text-(--gc-muted)'
 
 /**
- * 規則那一半的根據：規則代號、量到的值、門檻、門檻值的狀態（來源值／提案值／校正值）、出處（標題＋讀取日，可點）。
+ * 規則那一半的根據：規則代號、量到的值、門檻、誰觸發（主條件或「或」條件，C1 的 rule.triggered_by）、門檻值的狀態（來源值／提案值／校正值）、出處（標題＋讀取日，可點）。
  * 全部照報告這一列（reps[].checks[] 的 rule、source）顯示；出處沒有就寫沒有，不補網址。
  */
 function RuleBasis(props: CheckSectionProps) {
@@ -33,6 +33,16 @@ function RuleBasis(props: CheckSectionProps) {
         <dd data-basis-threshold className="tabular-nums">
           {r.op} {formatValue(r.threshold, r.unit, lang)}
         </dd>
+        {r.triggered_by !== null && (
+          <>
+            <dt className={label}>{t.triggeredBy}</dt>
+            <dd data-triggered-by={r.triggered_by}>
+              {r.triggered_by === 'primary'
+                ? fill(t.trig_primary, { feature: r.feature })
+                : fill(t.trig_or, { feature: r.triggered_by.slice('or:'.length) })}
+            </dd>
+          </>
+        )}
         <dt className={label}>{t.valueStatus}</dt>
         <dd>
           <span

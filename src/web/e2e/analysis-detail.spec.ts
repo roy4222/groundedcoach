@@ -129,6 +129,26 @@ test.describe('展開區：出處、模型機率、證據幀、原句', () => {
     await expectRuleBasis(await expand(page, PROPOSED), checkOf(changed, PROPOSED), '來源值')
   })
 
+  test('誰觸發（rule.triggered_by）：沒觸發不顯示；主條件寫特徵；「或」條件寫是哪個特徵', async ({ page }) => {
+    const data = makeData()
+    const rows = data.report.reps.flatMap((r: any) => r.checks)
+    const orRow = rows.find((c: any) => c.rule.triggered_by?.startsWith('or:'))
+    const primaryRow = rows.find((c: any) => c.rule.triggered_by === 'primary' && c.rep === orRow.rep)
+      ?? rows.find((c: any) => c.rule.triggered_by === 'primary')
+    expect(orRow).toBeTruthy()
+    await openZh(page, data)
+    expect(checkOf(data, MODEL).rule.triggered_by).toBeNull()
+    await expect((await expand(page, MODEL)).locator('[data-triggered-by]')).toHaveCount(0)
+    for (const c of [orRow, primaryRow]) {
+      await page.locator(`[data-rep-chip="${c.rep}"]`).click()
+      await expect(page.getByTestId('checklist')).toHaveAttribute('data-rep', String(c.rep))
+      const tb = (await expand(page, c.check_id)).locator('[data-triggered-by]')
+      await expect(tb).toHaveAttribute('data-triggered-by', c.rule.triggered_by)
+      if (c.rule.triggered_by === 'primary') await expect(tb).toContainText(`主條件（${c.rule.feature}）`)
+      else await expect(tb).toContainText(`「或」條件：${c.rule.triggered_by.slice(3)}`)
+    }
+  })
+
   test('出處跟著資料走（不是寫死的）：改標題、網址、讀取日畫面跟著變；沒有出處就寫沒有', async ({ page }) => {
     const data = makeData()
     checkOf(data, MODEL).source = { title: 'E2E source title', url: 'https://example.org/e2e-source', accessed: '2026-01-02' }
