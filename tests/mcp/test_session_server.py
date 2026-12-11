@@ -377,7 +377,7 @@ def test_session_components_through_list_components(dirs):
     for name, read_only in SESSION_TOOLS.items():
         assert tools[name]["annotations"]["readOnlyHint"] is read_only
     assert tools["session_weekly_stats"]["annotations"]["readOnlyHint"] is True  # ROY-667 的真工具
-    assert "session_rest_advice" not in tools  # 假站關著（tests/mcp/conftest.py）：缺的就是缺
+    assert tools["session_rest_advice"]["annotations"]["readOnlyHint"] is True  # D5a3 已在 main
 
 
 # ---- 公開介面（D1e 的 ReportStore 這樣呼叫） ---------------------------------------------
