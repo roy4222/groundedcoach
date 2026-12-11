@@ -7,8 +7,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Catalog } from "../src/catalog.ts";
+import { z } from "zod";
 import { Policy } from "../src/policy.ts";
 import { CANNOT_TELL, Questions } from "../src/questions.ts";
+import { Report } from "../src/report.ts";
 import { MIDTERM_RULE_FIELD_MAP, Standards } from "../src/standards.ts";
 import { DEMO_USERS, ProfileUpdate, UserId, UserProfile } from "../src/user_profile.ts";
 import { formatIssues, parse } from "../scripts/lib.ts";
@@ -105,6 +107,17 @@ test("policy：三份對到三位示範使用者；新手 2 個、其他 3 個�
   assert.equal(nov.tone, "plain");
   assert.ok(inj.escalate_joints.includes("shoulder"));
   assert.ok(inj.cautions.some((c: any) => c.basis === "injury:shoulder"));
+});
+
+test("policy.max_to_fix 的上限和 C1 報告的 policy.max_to_fix 一樣（審查 r1 必修 2）：4 擋", () => {
+  const max = (schema: any) => schema.maximum;
+  const policyMax = max((z.toJSONSchema(Policy) as any).properties.max_to_fix);
+  const reportMax = max((z.toJSONSchema(Report, { io: "input" }) as any).properties.policy.properties.max_to_fix);
+  assert.equal(policyMax, reportMax, `Policy 上限 ${policyMax}，Report 上限 ${reportMax}`);
+  const p = { ...load("policy/demo_advanced.json"), max_to_fix: reportMax };
+  assert.equal(parse(Policy, p).success, true);
+  const over = parse(Policy, { ...p, max_to_fix: reportMax + 1 });
+  assert.ok(formatIssues(over.error!).some((x) => x.startsWith("$.max_to_fix: Too big")), String(over.success));
 });
 
 test("policy 不收規則門檻：任何門檻鍵都擋", () => {
