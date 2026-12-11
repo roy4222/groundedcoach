@@ -13,7 +13,9 @@ API 自己發的 upload 佔第 1 則，總管的事件接著編，最後一則�
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import copy
+import importlib
 import json
 import os
 import re
@@ -462,57 +464,94 @@ class FixtureRunner:
         return {**copy.deepcopy(self._report), **ids}
 
 
-class OrchestratorRunner:
-    """接 D1d 的流程總管：run_stations(ctx, mode=…, on_event=…)，跑完回 ctx.report。
+class JobFailed(GCError):
+    """runner 判定整個工作失敗（不是程式錯）：execute 照 code、message 收尾，不印 traceback。"""
 
-    run_stations、make_context 可注入（測試用假的總管）；預設在第一次跑時才 import
-    groundedcoach.agents，所以沒有總管時 fixture 模式照常啟動。
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code, self.message = code, message
+
+
+MCP_HOOK = "groundedcoach.agents.runner"  # D1f：提供 open_mcp(job)
+
+
+def _hook_open_mcp():
+    try:
+        mod = importlib.import_module(MCP_HOOK)
+    except ModuleNotFoundError as e:
+        if e.name != MCP_HOOK:  # 模組在但它 import 的東西壞了：讓錯誤出去
+            raise
+        return None
+    return getattr(mod, "open_mcp", None)
+
+
+class OrchestratorRunner:
+    """接 D1d 的流程總管：建 JobContext → run_stations → job_state 判定 → 回 ctx.report。
+
+    - 事件：ctx.events 的每一則經 on_event 交給 JobStore.on_event 落檔（seq 由 JobStore 重編，
+      因為 upload、done 不經過 ctx.events；檔案裡 seq 連續、從 1 起）。
+    - 結果：job_state(records) 是 failed → 丟 JobFailed，代碼與訊息取第一個失敗的 required 站；
+      done 但 ctx.report 是空的 → execute 標 failed（no_report）。
+    - MCP 連線：`open_mcp(job)` 回 async context manager，進去後給 McpCaller（job_id 同 job）。
+      沒注入時用 groundedcoach.agents.runner（D1f）的 open_mcp；那個模組不存在時 ctx.mcp 是 None。
+    - 模式與逾時：mode 沒給時由 D1d 讀 GC_ORCH_MODE、GC_ORCH_STATION_TIMEOUT。
     """
 
     kind = "orchestrator"
 
-    def __init__(self, mode: str = "parallel", *, run_stations=None, make_context=None):
-        self.mode = mode
-        self._run_stations = run_stations
-        self._make_context = make_context
+    def __init__(self, *, stations_dir: Path | None = None, mode: str | None = None, open_mcp=None):
+        from groundedcoach.agents import load_orch_settings
 
-    def _resolve(self):
-        run_stations, make_context = self._run_stations, self._make_context
-        if run_stations is None:
-            from groundedcoach.agents.orchestrator import run_stations
-        if make_context is None:
-            make_context = _default_context
-        return run_stations, make_context
+        load_orch_settings()  # 設定值不合法 → 啟動時就拒絕（OrchSettingsError 是 GCError）
+        self.stations_dir = stations_dir
+        self.mode = mode
+        self._open_mcp = open_mcp
 
     async def run_job(self, job: JobRequest, store: JobStore) -> dict | None:
-        run_stations, make_context = self._resolve()
-        ctx = make_context(job)
+        from groundedcoach.agents import JobContext, job_state, run_stations
 
-        def on_event(ev: dict) -> None:
-            store.on_event(job.job_id, ev)
+        open_mcp = self._open_mcp or _hook_open_mcp()
+        cm = open_mcp(job) if open_mcp is not None else contextlib.nullcontext()
+        async with _as_async(cm) as mcp:
+            ctx = JobContext(
+                job_id=job.job_id,
+                user_id=job.user_id,
+                session_id=job.session_id,
+                exercise=job.exercise,
+                lang=job.lang,
+                video_ref=job.video_ref,
+                options=dict(job.options),
+                mcp=mcp,
+            )
+            records = await run_stations(
+                ctx,
+                stations_dir=self.stations_dir,
+                mode=self.mode,
+                on_event=lambda ev: store.on_event(job.job_id, ev),
+            )
+        if job_state(records) == "failed":
+            cause = next(r for r in records if r.required and r.status in ("failed", "timeout"))
+            raise JobFailed(
+                cause.error_code or cause.status,
+                cause.error or f"required station {cause.name} {cause.status}",
+            )
+        return ctx.report or None
 
-        await run_stations(ctx, mode=self.mode, on_event=on_event)
-        return getattr(ctx, "report", None)
 
-
-def _default_context(job: JobRequest):
-    from groundedcoach.agents.base import JobContext
-
-    return JobContext(
-        job_id=job.job_id,
-        user_id=job.user_id,
-        session_id=job.session_id,
-        exercise=job.exercise,
-        lang=job.lang,
-        video_ref=job.video_ref,
-        options=dict(job.options),
-    )
+@contextlib.asynccontextmanager
+async def _as_async(cm):
+    if hasattr(cm, "__aenter__"):
+        async with cm as value:
+            yield value
+    else:
+        with cm as value:
+            yield value
 
 
 def make_runner(settings) -> Runner:
     if settings.runner == "fixture":
         return FixtureRunner(settings.contracts_dir, settings.fixture_delay_ms)
-    return OrchestratorRunner(settings.orch_mode)
+    return OrchestratorRunner()
 
 
 def error_from_exc(exc: BaseException) -> dict:
@@ -530,10 +569,12 @@ async def execute(job: JobRequest, store: JobStore, runner: Runner) -> dict:
     except asyncio.CancelledError:
         store.finish(job.job_id, "failed", error=dict(INTERRUPTED))
         raise
+    except JobFailed as e:
+        return store.finish(job.job_id, "failed", error={"code": e.code, "message": e.message})
     except Exception as e:
         traceback.print_exc(file=sys.stderr)
         return store.finish(job.job_id, "failed", error=error_from_exc(e))
-    if report is None:
+    if not report:
         err = {"code": "no_report", "message": "pipeline finished without a report"}
         return store.finish(job.job_id, "failed", error=err)
     return store.finish(job.job_id, "done", report=report)

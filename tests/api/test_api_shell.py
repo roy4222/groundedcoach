@@ -8,7 +8,6 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import http.client
-import json
 import shutil
 import signal
 import subprocess
@@ -22,7 +21,7 @@ from websockets.sync.client import connect as ws_connect
 
 from groundedcoach.api import app as app_mod
 from groundedcoach.api.app import DEFAULT_ROUTES_DIR, create_app, discover_routes
-from groundedcoach.api.jobs import JobStore, OrchestratorRunner
+from groundedcoach.api.jobs import JobStore
 from groundedcoach.config import REPO_ROOT
 from groundedcoach.errors import GCError
 from tests.api.conftest import (
@@ -321,29 +320,16 @@ def test_health_counts_tools_per_namespace(api_settings, tmp_path, monkeypatch):
     assert h["namespaces"] == {"session_store": 3, "vision": 2}
 
 
-# ---- runner 接總管（假的總管；D1d 合併後改接真的）----
+# ---- orchestrator runner 的設定（D1d 的 GC_ORCH_*）在啟動時就驗 ----
 
 
-class StationError(Exception):
-    def __init__(self, code, message):
-        super().__init__(message)
-        self.code, self.message = code, message
-
-
-def test_orchestrator_failure_marks_job_failed_with_code(api_settings, tiny_mp4):
-    async def run_stations(ctx, *, mode, on_event=None):
-        raise StationError("pose_failed", "no person found\nsecond line")
-
-    runner = OrchestratorRunner(
-        run_stations=run_stations, make_context=lambda job: types.SimpleNamespace(report=None)
-    )
-    with LiveServer(create_app(api_settings, runner=runner)) as srv:
-        job_id = post_job(srv.url, tiny_mp4).json()["job_id"]
-        final = poll_job(srv.url, job_id)[-1]
-        events = httpx.get(f"{srv.url}/api/jobs/{job_id}/events").json()
-    assert final["state"] == "failed"
-    assert final["error"] == {"code": "pose_failed", "message": "no person found"}
-    assert final["session_id"] is None
-    assert contract_errors("job_status", final) == []
-    assert events[-1]["step_id"] == "done" and events[-1]["state"] == "failed"
-    assert json.dumps(events[-1]["error"]) == json.dumps(final["error"])
+def test_orchestrator_bad_mode_refuses_start(tmp_path):
+    env = {"GC_API_RUNNER": "orchestrator", "GC_ORCH_MODE": "bogus", "GC_API_OPEN": "1"}
+    p = ApiProcess(tmp_path / "runs", tmp_path / "api.log", **env).start(wait=False)
+    try:
+        rc = p.proc.wait(timeout=30)
+    finally:
+        p.stop()
+    lines = [ln for ln in p.log().splitlines() if ln.strip() and "WARNING" not in ln]
+    assert rc != 0
+    assert lines == ["groundedcoach.api: GC_ORCH_MODE 只能是 sequential｜parallel，收到 'bogus'"]

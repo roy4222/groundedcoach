@@ -40,7 +40,6 @@ class ApiSettings:
     default_lang: str = "en"
     contracts_dir: Path = field(default_factory=lambda: REPO_ROOT / "contracts")
     fixture_delay_ms: int = 0  # fixture runner 每則事件之間等多久（測重啟要讓 job 停在 running）
-    orch_mode: str = "parallel"  # 交給總管的 GC_ORCH_MODE
 
     def __post_init__(self) -> None:
         if self.runner not in RUNNERS:
@@ -63,5 +62,4 @@ def load_api_settings() -> ApiSettings:
         default_lang=base.lang,
         contracts_dir=Path(contracts).expanduser() if contracts else REPO_ROOT / "contracts",
         fixture_delay_ms=_env_int("GC_API_FIXTURE_DELAY_MS", 0),
-        orch_mode=os.environ.get("GC_ORCH_MODE", "parallel"),
     )
