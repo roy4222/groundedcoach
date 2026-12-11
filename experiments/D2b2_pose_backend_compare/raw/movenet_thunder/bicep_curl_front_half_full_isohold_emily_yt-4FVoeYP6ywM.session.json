@@ -1,7 +1,7 @@
 {
-  "session_id": "bicep_curl_front_half_full_isohold_emily-20261211T025030-daf7",
+  "session_id": "bicep_curl_front_half_full_isohold_emily-20261211T042121-6eae",
   "source": {
-    "type": "file",
+    "type": "upload",
     "path_or_url": "bicep_curl/bicep_curl_front_half_full_isohold_emily_yt-4FVoeYP6ywM.mp4",
     "license": null
   },
@@ -138,8 +138,10 @@
     "load_kg"
   ],
   "perf": {
-    "e2e_fps": 52.19,
-    "pose_ms_p50": 11.697,
-    "pose_ms_p95": 22.303
+    "e2e_fps": 29.82,
+    "pose_ms_p50": 25.262,
+    "pose_ms_p95": 39.893,
+    "pose_ms_total": 59503.801,
+    "count_ms_total": 456.747
   }
 }

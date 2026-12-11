@@ -1,7 +1,7 @@
 {
-  "session_id": "squat_side_bodyweight_barbelllogic_yt-On-20261211T025232-0f74",
+  "session_id": "squat_side_bodyweight_barbelllogic_yt-On-20261211T042422-79ed",
   "source": {
-    "type": "file",
+    "type": "upload",
     "path_or_url": "squat/squat_side_bodyweight_barbelllogic_yt-OnPFvBJ1YmQ.mp4",
     "license": null
   },
@@ -388,8 +388,10 @@
     "knee_valgus_from_side"
   ],
   "perf": {
-    "e2e_fps": 43.85,
-    "pose_ms_p50": 17.238,
-    "pose_ms_p95": 25.655
+    "e2e_fps": 51.46,
+    "pose_ms_p50": 13.732,
+    "pose_ms_p95": 22.715,
+    "pose_ms_total": 25143.658,
+    "count_ms_total": 227.751
   }
 }

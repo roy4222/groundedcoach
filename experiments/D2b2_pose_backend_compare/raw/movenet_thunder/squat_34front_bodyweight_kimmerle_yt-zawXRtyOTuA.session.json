@@ -1,7 +1,7 @@
 {
-  "session_id": "squat_34front_bodyweight_kimmerle_yt-zaw-20261211T025330-5828",
+  "session_id": "squat_34front_bodyweight_kimmerle_yt-zaw-20261211T042511-c450",
   "source": {
-    "type": "file",
+    "type": "upload",
     "path_or_url": "squat/squat_34front_bodyweight_kimmerle_yt-zawXRtyOTuA.mp4",
     "license": null
   },
@@ -280,8 +280,10 @@
     "knee_valgus_from_side"
   ],
   "perf": {
-    "e2e_fps": 46.46,
-    "pose_ms_p50": 15.7,
-    "pose_ms_p95": 23.455
+    "e2e_fps": 44.76,
+    "pose_ms_p50": 16.895,
+    "pose_ms_p95": 23.092,
+    "pose_ms_total": 16153.855,
+    "count_ms_total": 164.186
   }
 }

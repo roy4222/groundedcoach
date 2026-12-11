@@ -16,7 +16,7 @@ Pre-registered gate (proposed values from the ticket, written before the run):
 
 - Clips: the 9 CC BY midterm clips in `docs/standards/SOURCES.md` (bicep curl 5, squat 4). Not in the repo.
 - Both backends go through the product flow (`pipeline.analyze_video`), one call per clip and backend. Everything else (rules files, counter, view check, smoothing window) is the same.
-- MediaPipe: `mediapipe_full` (the default after ROY-668 found heavy too slow on the Pi 5). VIDEO running mode, one pose, MediaPipe's own detector and tracker (no midterm crop tracker), the midterm 5-frame median smoothing on x/y.
+- MediaPipe: `mediapipe_full` (the default after ROY-668 found heavy too slow on the Pi 5). VIDEO running mode, one pose, MediaPipe's own detector and tracker (no midterm crop tracker), the midterm 5-frame median smoothing on x/y (restarted after a frame with no person). `conf_min` 0.3, see below.
 - MoveNet: `movenet_thunder` with the midterm crop tracker and smoothing (unchanged).
 - A "rep" is any rep event, counted or rejected. Reps are matched one-to-one by time IoU (largest first, IoU ≥ 0.3, a proposed value).
 - Timings are per-frame pose inference on the Mac mini. They say nothing about the Pi (that is X4c, ROY-668).
@@ -27,11 +27,11 @@ Pre-registered gate (proposed values from the ticket, written before the run):
 
 | Item | Value |
 |---|---|
-| date | 2026-12-11 10:49 +0800 |
+| date | 2026-12-11 12:20 +0800 |
 | machine | Mac16,10 macOS 26.2 arm64 |
-| commit | `d6c730d+dirty` |
+| commit | `8037f8f` |
 | versions | Python 3.13.12, mediapipe 1.3.0, onnxruntime 1.31.1, opencv 5.0.0 |
-| mediapipe | `mediapipe_full`, model file `mediapipe/pose_landmarker_full.task` (sha256 `4eaa5eb7a983…`), conf_min for the ratio 0.5, view thresholds in use front_min 0.58 / side_max 0.26 |
+| mediapipe | `mediapipe_full`, model file `mediapipe/pose_landmarker_full.task` (sha256 `4eaa5eb7a983…`), conf_min for the ratio 0.3, view thresholds in use front_min 0.58 / side_max 0.26 |
 | movenet | `movenet_thunder`, model file `115T/model_float32.onnx` (sha256 `27b253e0606f…`), conf_min for the ratio 0.3, view thresholds in use front_min 0.66 / side_max 0.3 |
 | rep alignment | one-to-one by time IoU ≥ 0.3 (proposed) |
 
@@ -39,15 +39,15 @@ Pre-registered gate (proposed values from the ticket, written before the run):
 
 | Video | Exercise | Filmed | mediapipe_full counted | rejected | view | conf | ms p50 | movenet_thunder counted | rejected | view | conf | ms p50 | Δ counted | Rejects (mediapipe_full / movenet_thunder) |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| bicep_curl_front_alternating_amandaking | bicep_curl | front | 11 | 2 | front | 0.92 | 11.5 | 12 | 1 | front | 0.82 | 14.0 | -1 | partial_range×2 / low_confidence×1 |
-| bicep_curl_front_half_full_isohold_emily | bicep_curl | front | 2 | 2 | front | 0.96 | 9.2 | 3 | 1 | front | 0.81 | 11.7 | -1 | too_slow×2 / too_slow×1 |
-| bicep_curl_front_alternating_fitnessyard | bicep_curl | front | 8 | 0 | front | 0.67 | 7.3 | 6 | 1 | front | 0.65 | 13.7 | +2 | - / low_confidence×1 |
-| bicep_curl_34side_dumbbell_kimmerle | bicep_curl | 34 | 10 | 0 | 34 | 0.84 | 8.5 | 10 | 0 | 34 | 0.72 | 13.3 | +0 | - / - |
-| bicep_curl_34side_hammer_kimmerle | bicep_curl | 34 | 9 | 0 | 34 | 0.81 | 7.0 | 9 | 0 | 34 | 0.70 | 11.3 | +0 | - / - |
-| squat_side_bodyweight_barbelllogic | squat | side | 3 | 0 | side | 0.77 | 9.2 | 11 | 3 | front | 0.69 | 17.2 | -8 | - / partial_range×1, too_fast×1, too_slow×1 |
-| squat_side_air_squat_coachmisch | squat | side | 3 | 0 | front | 0.79 | 9.3 | 3 | 0 | 34 | 0.67 | 19.8 | +0 | - / - |
-| squat_34front_bodyweight_kimmerle | squat | 34 | 10 | 0 | front | 0.95 | 11.8 | 10 | 0 | front | 0.78 | 15.7 | +0 | - / - |
-| squat_34front_air_squat_sandburg | squat | 34 | 26 | 0 | side | 0.92 | 9.9 | 25 | 1 | side | 0.83 | 15.0 | +1 | - / low_confidence×1 |
+| bicep_curl_front_alternating_amandaking | bicep_curl | front | 11 | 2 | front | 0.92 | 12.3 | 12 | 1 | front | 0.82 | 21.0 | -1 | partial_range×2 / low_confidence×1 |
+| bicep_curl_front_half_full_isohold_emily | bicep_curl | front | 2 | 2 | front | 0.96 | 16.2 | 3 | 1 | front | 0.81 | 25.3 | -1 | too_slow×2 / too_slow×1 |
+| bicep_curl_front_alternating_fitnessyard | bicep_curl | front | 8 | 0 | front | 0.67 | 20.2 | 6 | 1 | front | 0.65 | 28.5 | +2 | - / low_confidence×1 |
+| bicep_curl_34side_dumbbell_kimmerle | bicep_curl | 34 | 10 | 0 | 34 | 0.84 | 19.6 | 10 | 0 | 34 | 0.72 | 19.1 | +0 | - / - |
+| bicep_curl_34side_hammer_kimmerle | bicep_curl | 34 | 9 | 0 | 34 | 0.81 | 12.4 | 9 | 0 | 34 | 0.70 | 12.4 | +0 | - / - |
+| squat_side_bodyweight_barbelllogic | squat | side | 3 | 0 | side | 0.77 | 8.2 | 11 | 3 | front | 0.69 | 13.7 | -8 | - / partial_range×1, too_fast×1, too_slow×1 |
+| squat_side_air_squat_coachmisch | squat | side | 3 | 0 | front | 0.79 | 9.7 | 3 | 0 | 34 | 0.67 | 15.7 | +0 | - / - |
+| squat_34front_bodyweight_kimmerle | squat | 34 | 10 | 0 | front | 0.95 | 8.9 | 10 | 0 | front | 0.78 | 16.9 | +0 | - / - |
+| squat_34front_air_squat_sandburg | squat | 34 | 26 | 0 | side | 0.92 | 10.9 | 25 | 1 | side | 0.83 | 17.8 | +1 | - / low_confidence×1 |
 
 ### Table 2: rule agreement on the same rep
 
@@ -78,10 +78,10 @@ Per video (shoulder width / torso length, original-frame pixels):
 |---|---|---|---|
 | bicep_curl_front_alternating_amandaking | front | 0.650 (0.439–0.780), 900/901 | 0.764 (0.575–0.861), 884/901 |
 | bicep_curl_front_half_full_isohold_emily | front | 0.628 (0.600–0.661), 1871/1871 | 0.733 (0.658–0.796), 1871/1871 |
-| bicep_curl_front_alternating_fitnessyard | front | 0.718 (0.681–0.739), 383/637 | 0.806 (0.768–0.944), 477/637 |
+| bicep_curl_front_alternating_fitnessyard | front | 0.716 (0.677–0.738), 436/637 | 0.806 (0.768–0.944), 477/637 |
 | bicep_curl_34side_dumbbell_kimmerle | 34 | 0.521 (0.491–0.552), 821/841 | 0.601 (0.532–0.662), 821/841 |
 | bicep_curl_34side_hammer_kimmerle | 34 | 0.498 (0.424–0.538), 698/718 | 0.564 (0.525–0.645), 698/718 |
-| squat_side_bodyweight_barbelllogic | side | 0.532 (0.049–0.726), 1101/1367 | 0.655 (0.034–0.802), 1110/1367 |
+| squat_side_bodyweight_barbelllogic | side | 0.533 (0.049–0.726), 1104/1367 | 0.655 (0.034–0.802), 1110/1367 |
 | squat_side_air_squat_coachmisch | side | 0.541 (0.467–0.594), 326/409 | 0.661 (0.612–0.711), 320/409 |
 | squat_34front_bodyweight_kimmerle | 34 | 0.526 (0.484–0.710), 743/763 | 0.599 (0.544–0.807), 743/763 |
 | squat_34front_air_squat_sandburg | 34 | 0.077 (0.028–0.877), 1326/1326 | 0.079 (0.024–0.916), 1326/1326 |
@@ -90,10 +90,10 @@ By filming angle (from docs/standards/SOURCES.md):
 
 | Group (per-video medians) | mediapipe_full min–max (videos) | movenet_thunder min–max (videos) |
 |---|---|---|
-| front | 0.628–0.718 (3) | 0.733–0.806 (3) |
+| front | 0.628–0.716 (3) | 0.733–0.806 (3) |
 | not front | 0.077–0.541 (6) | 0.079–0.661 (6) |
 | 34 | 0.077–0.526 (4) | 0.079–0.601 (4) |
-| side | 0.532–0.541 (2) | 0.655–0.661 (2) |
+| side | 0.533–0.541 (2) | 0.655–0.661 (2) |
 
 Median per-video ratio mediapipe / movenet: 0.87
 
@@ -124,7 +124,7 @@ The first full run (2026-12-11 10:13, working tree of `4ae1762` plus the uncommi
 | eccentric_fast | 100% | 100% |
 | bicep curl pairs with a different view | 6 of 40 | 0 of 40 |
 
-Rep counts were the same in both runs (the counter does not use the view). A third run at `d6c730d` (the tables above) added one change, restarting the 5-frame smoothing after a frame with no person: tables 1–3 kept every count, view, confidence and agreement, only the timings moved; on the fixed clip one MediaPipe `partial_range` event at 0.2–0.6 s disappeared. The run A output is not kept in `raw/`; the numbers above are copied from its printout.
+Rep counts were the same in both runs (the counter does not use the view). A third run at `d6c730d` added one change, restarting the 5-frame smoothing after a frame with no person: tables 1–3 kept every count, view, confidence and agreement, only the timings moved; on the fixed clip one MediaPipe `partial_range` event at 0.2–0.6 s disappeared. The tables above are a fourth run at `8037f8f`, after ROY-684 (D2a2) was merged; see the `conf_min` note below. The run A output is not kept in `raw/`; the numbers above are copied from its printout.
 
 ## Why the counts differ (table 1)
 
@@ -150,7 +150,7 @@ Squat rules agree on 93–100% of 42 aligned reps, but 11 MoveNet squat reps hav
 
 ## Fixed clip (`GC_FIXED_CLIP`)
 
-Run on the Mac mini at `d6c730d` through the product flow, exercise `bicep_curl`. The clip is not in the repo and its session files are not kept; the numbers are copied from the `run.py` printout. The 6-rep target belongs to D2d and is not a goal here.
+Run on the Mac mini at `8037f8f` through the product flow, exercise `bicep_curl`. The clip is not in the repo and its session files are not kept; the numbers are copied from the `run.py` printout. The 6-rep target belongs to D2d and is not a goal here.
 
 | Backend | Counted | Rejected | View | Reps (start–end s, result) |
 |---|---|---|---|---|
@@ -161,22 +161,22 @@ Run on the Mac mini at `d6c730d` through the product flow, exercise `bicep_curl`
 
 ## Left/right check
 
-`lr_check.py` at `8a2fbdc`, two front clips, three times each. Each backend first processes the 1 s before the target frame, so MoveNet's tracker is in crop mode as in the product. For all 6 frames, every left/right pair (left vs right shoulder, left vs right hip, left shoulder vs right hip, left hip vs right shoulder) has the same x order in both backends (`lr_consistent=True`), and the person's left shoulder is on the image right in both. The full 4-point order differs in 2 frames, both between two points of the same side (shoulder vs hip, whose x are within 0.01–0.04); in one of them MoveNet's shoulder scores are 0.08 and 0.02.
+`lr_check.py` at `8037f8f` (same result at `8a2fbdc`), two front clips, three times each. Each backend first processes the 1 s before the target frame, so MoveNet's tracker is in crop mode as in the product. For all 6 frames, every left/right pair (left vs right shoulder, left vs right hip, left shoulder vs right hip, left hip vs right shoulder) has the same x order in both backends (`lr_consistent=True`), and the person's left shoulder is on the image right in both. The full 4-point order differs in 2 frames, both between two points of the same side (shoulder vs hip, whose x are within 0.01–0.04); in one of them MoveNet's shoulder scores are 0.08 and 0.02.
 
 ## Other observations
 
 - MediaPipe gives higher mean keypoint confidence than MoveNet on every clip (table 1). The two numbers mean different things (visibility vs MoveNet score) and should not be compared as accuracy.
 - MediaPipe logs `Using NORM_RECT without IMAGE_DIMENSIONS is only supported for the square ROI` for the 16:9 clips. Overlaying both backends on a 1280×720 frame showed MediaPipe's points on the joints, so the warning did not shift the landmarks. It prints a lot of C++ log lines (LiteRT, XNNPACK) on stderr that the usual log variables do not silence.
-- Per-frame time (`ms p50`) is on a Mac mini shared with other jobs (load average 8–14 during the runs). MediaPipe full was faster than MoveNet Thunder on every clip here, but these numbers are not the Pi's.
-- `conf_min`: the pipeline at this commit (ROY-674) still takes `conf_min` from the rules file (0.3) for both backends, for the features and for the view ratio behind table 1's `view` column. Table 3 uses each backend's own `conf_min` (MediaPipe 0.5, proposed; MoveNet 0.3), which is what the pipeline uses once ROY-684 (D2a2) is merged. So the calibrated `front_min` matches the post-ROY-684 pipeline; after that merge all three tables have to be rerun.
+- Per-frame time (`ms p50`) is on a Mac mini shared with other jobs (load average 8–14 during the runs), and the same clip moved by up to about 2× between runs. In the run above MediaPipe full is faster than MoveNet Thunder on 7 of 9 clips (the two kimmerle curls are a tie or slightly slower). These numbers are not the Pi's.
+- `conf_min`: since ROY-684 the pipeline uses each backend's own `conf_min` for the features and the view ratio. MediaPipe's is set to **0.3** (proposed): the earlier runs on the ROY-674 pipeline used the rules file's 0.3, and with 0.3 the run at `8037f8f` reproduces tables 1 and 2 exactly (timings aside); table 3 moved by at most 0.002 on two clips and the proposed thresholds stayed 0.58 / 0.26. A pre-run on #36's head (`1d6f326`, merged locally, not pushed) compared other values: 0.5 changes 3 clips (ROY-687: fitnessyard 8→7, sandburg 26→25, amandaking rejects 2→0); 0.2 keeps table 1 but aligns 2 more curl reps and moves trunk_swing to 76% and eccentric_fast to 98%, and makes the fixed clip on heavy 6 counted instead of 4. Calibrating `conf_min` against labeled clips is ROY-714's.
 
 ## Conclusion
 
-The pre-registered gate is **not met**: 7 of 9 clips are within 1 rep (gate 8), and the lowest bicep curl rule agreement is 80% (gate 90%). Per the ticket, the default stays `mediapipe` and nothing is switched back here. What has to be fixed before the gate can pass:
+The pre-registered gate is **not met**: 7 of 9 clips are within 1 rep (gate 8), and the lowest bicep curl rule agreement is 80% (gate 90%). Per the ticket, the default stays `mediapipe` and nothing is switched back here; the PM accepted this result on 2026-12-11 and opened follow-ups ROY-712 (human counts), ROY-713 (squat side selection) and ROY-714 (per-backend rule values). What has to be fixed before the gate can pass:
 
 1. **Human rep counts for the 9 clips.** Without them, the two count differences cannot be called errors of either backend (fitnessyard looks like a MoveNet loss, barbelllogic like a counter policy problem).
 2. **Squat side selection.** `side_policy: best` picks the foreshortened leg when MediaPipe's visibility is near 1.0 on both sides (barbelllogic −8). A per-rep choice by range of motion, or `min` as for curls, needs to be tried in the counter (not in this ticket's paths).
 3. **Per-backend values for two curl rules.** `trunk_swing`'s `shoulder_shift_norm > 0.1` branch and `elbow_flare`'s `elbow_hip_dx_norm_max > 0.35` were set on MoveNet output. They need values per backend, checked against labeled form-error clips (the ROY-610 benchmark or the flaw cases), not against MoveNet's own output.
-4. **Rerun after ROY-684.** The backend `conf_min` and the final pipeline change the inputs to all three tables.
+4. **Calibrate MediaPipe's `conf_min`.** 0.3 is kept only because it reproduces these tables; it has not been checked against labeled clips.
 
 The view thresholds are now MediaPipe's own: `front_min` 0.58 (calibrated on these 9 clips, in-sample, the same way MoveNet's 0.66 was set) and `side_max` 0.26 (proposed).

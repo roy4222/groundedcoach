@@ -1,7 +1,7 @@
 {
-  "session_id": "bicep_curl_front_alternating_amandaking_-20261211T024935-55de",
+  "session_id": "bicep_curl_front_alternating_amandaking_-20261211T042005-471b",
   "source": {
-    "type": "file",
+    "type": "upload",
     "path_or_url": "bicep_curl/bicep_curl_front_alternating_amandaking_yt-owqeyGCYUlE.mp4",
     "license": null
   },
@@ -386,8 +386,10 @@
     "load_kg"
   ],
   "perf": {
-    "e2e_fps": 68.82,
-    "pose_ms_p50": 11.522,
-    "pose_ms_p95": 19.75
+    "e2e_fps": 67.72,
+    "pose_ms_p50": 12.334,
+    "pose_ms_p95": 18.892,
+    "pose_ms_total": 12041.474,
+    "count_ms_total": 208.324
   }
 }

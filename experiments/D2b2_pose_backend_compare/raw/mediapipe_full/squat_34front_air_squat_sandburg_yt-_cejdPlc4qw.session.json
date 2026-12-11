@@ -1,7 +1,7 @@
 {
-  "session_id": "squat_34front_air_squat_sandburg_yt-_cej-20261211T025346-0f19",
+  "session_id": "squat_34front_air_squat_sandburg_yt-_cej-20261211T042528-fcb9",
   "source": {
-    "type": "file",
+    "type": "upload",
     "path_or_url": "squat/squat_34front_air_squat_sandburg_yt-_cejdPlc4qw.mp4",
     "license": null
   },
@@ -734,8 +734,10 @@
     "knee_valgus_from_side"
   ],
   "perf": {
-    "e2e_fps": 78.77,
-    "pose_ms_p50": 9.909,
-    "pose_ms_p95": 17.707
+    "e2e_fps": 73.02,
+    "pose_ms_p50": 10.914,
+    "pose_ms_p95": 18.616,
+    "pose_ms_total": 16421.994,
+    "count_ms_total": 330.95
   }
 }

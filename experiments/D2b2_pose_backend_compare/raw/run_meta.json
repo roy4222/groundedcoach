@@ -1,7 +1,7 @@
 {
-  "date": "2026-12-11 10:49 +0800",
+  "date": "2026-12-11 12:20 +0800",
   "machine": "Mac16,10 macOS 26.2 arm64",
-  "commit": "d6c730d+dirty",
+  "commit": "8037f8f",
   "versions": {
     "python": "3.13.12",
     "onnxruntime": "1.31.1",
@@ -13,7 +13,7 @@
       "pose": "mediapipe_full",
       "model_file": "mediapipe/pose_landmarker_full.task",
       "model_sha256_12": "4eaa5eb7a983",
-      "conf_min_for_ratio": 0.5,
+      "conf_min_for_ratio": 0.3,
       "view_thresholds": {
         "front_min": 0.58,
         "side_max": 0.26,
