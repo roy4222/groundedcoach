@@ -26,6 +26,7 @@ from groundedcoach.config import EXERCISES_DIR, REPO_ROOT, Settings
 from groundedcoach.counting.features import counter_feature, frame_features
 from groundedcoach.counting.rep_table import build_rep_row, rep_features
 from groundedcoach.counting.rules import load_exercise
+from groundedcoach.counting.session import write_session
 from groundedcoach.counting.state_machine import RepCounter
 from groundedcoach.exercises import list_exercises, load_plugin
 from groundedcoach.mcp import build_main
@@ -41,7 +42,9 @@ from groundedcoach.vision.view import DEFAULT_VIEW_THRESHOLDS, classify_view, sh
 EX = "bent_over_row"
 FOLDER = EXERCISES_DIR / EX
 NFPT = "https://nfpt.com/proper-form-for-a-one-arm-dumbbell-row/"
-ACE_SINGLE_ARM = "https://www.acefitness.org/resources/everyone/exercise-library/126/single-arm-row/"
+ACE_SINGLE_ARM = (
+    "https://www.acefitness.org/resources/everyone/exercise-library/126/single-arm-row/"
+)
 RULE_IDS = ["torso_upright", "trunk_swing", "short_pull", "shrug"]
 CONTRACT = json.loads((REPO_ROOT / "contracts" / "mcp" / "standards.json").read_text("utf-8"))
 MOUNTED = {r["mounted_uri"].split("/")[3]: r["mounted_uri"] for r in CONTRACT["resources"]}
@@ -158,7 +161,11 @@ def test_plugin_is_just_its_folder():
     assert plugin.counter_joints == ("shoulder", "elbow", "wrist")
     assert plugin.concentric == "decreasing"
     c = plugin.rules.counter
-    assert (c["feature"], c["direction"], c["side_policy"]) == ("elbow_angle", "down_then_up", "best")
+    assert (c["feature"], c["direction"], c["side_policy"]) == (
+        "elbow_angle",
+        "down_then_up",
+        "best",
+    )
     assert (c["enter_threshold"], c["exit_threshold"]) == (120, 150)
 
 
@@ -462,3 +469,66 @@ def test_front_video_says_this_angle_cannot_be_judged(tmp_path):
         assert (v.verdict, v.check) == ("unobservable", "view"), rule_id
         assert v.detail == f"{rule_id}: required side/34, got front"
         assert to_status(v).reason_code == "view_unobservable"
+
+
+# ---- Form Judge（ROY-606）：題庫接上 judge_ask_rep（假模型） ----
+
+JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 60 + b"\xff\xd9"  # 假的小 JPEG；假模型不解碼
+
+
+def _ask_judge(monkeypatch, runs_dir: Path, session: dict, rep: int = 1) -> list[dict[str, Any]]:
+    """幫第 rep 下補三張關鍵幀（假圖），存回 session，經主 MCP server 呼叫 judge_ask_rep。"""
+    session["keyframes"] = []
+    for role in ("bottom", "mid", "top"):
+        ref = f"keyframes/{session['session_id']}/rep{rep}_{role}.jpg"
+        (runs_dir / ref).parent.mkdir(parents=True, exist_ok=True)
+        (runs_dir / ref).write_bytes(JPEG)
+        session["keyframes"].append(
+            {"id": f"rep{rep}_{role}", "rep": rep, "role": role, "ref": ref}
+        )
+    write_session(session, runs_dir)
+    for var in ("GC_MCP_SERVERS_DIR", "GC_EXERCISES_DIR", "GC_JUDGE_FAKE_SCRIPT"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("GC_JUDGE_PROVIDER", "fake")
+    monkeypatch.setenv("GC_RUNS_DIR", str(runs_dir))
+    args = {
+        "session_id": session["session_id"],
+        "exercise": EX,
+        "rep": rep,
+        "keyframe_ids": [k["id"] for k in session["keyframes"]],
+    }
+
+    async def go():
+        async with Client(build_main()) as c:
+            return await c.call_tool("judge_ask_rep", args, raise_on_error=False)
+
+    res = anyio.run(go)
+    assert not res.is_error, res.content[0].text
+    return res.structured_content["result"]
+
+
+def test_form_judge_asks_every_question_on_a_side_rep(monkeypatch, tmp_path):
+    """側拍的一下：可見性題＋4 題判斷題都問；假模型選每題第一個選項（＝沒毛病）。"""
+    s = _analyze(tmp_path, pose_sequence(reps=1), "row_judge_side").session
+    out = _ask_judge(monkeypatch, tmp_path / "runs", s)
+    assert [r["question_id"] for r in out] == ["row_side_visible", *RULE_IDS]
+    assert all(r["judgeable"] for r in out)
+    assert [r["choice"] for r in out] == [
+        "true",
+        "near_parallel",
+        "still",
+        "above_back",
+        "stays_down",
+    ]
+
+
+def test_form_judge_skips_judgement_questions_on_a_front_rep(monkeypatch, tmp_path):
+    """驗收 (4) 的合成版（模型那一側）：正面拍的一下，判斷題都回 view_not_supported、不可判。"""
+    s = _analyze(tmp_path, pose_sequence(reps=1, yaw=90.0), "row_judge_front").session
+    assert s["reps"][0]["view"] == "front"
+    out = _ask_judge(monkeypatch, tmp_path / "runs", s)
+    by_q = {r["question_id"]: r for r in out}
+    assert by_q["row_side_visible"]["judgeable"] is True
+    for rule_id in RULE_IDS:
+        r = by_q[rule_id]
+        assert (r["judgeable"], r["reason"], r["choice"]) == (False, "view_not_supported", None)
