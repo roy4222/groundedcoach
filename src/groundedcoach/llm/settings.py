@@ -35,6 +35,7 @@ DEFAULT_FALLBACK_MODEL = "deepseek/deepseek-v4.1-flash-1017"
 DEFAULT_KEY_ENV = "OPENROUTER_API_KEY"
 DEFAULT_TIMEOUT_SEC = {"coach": 20.0, "rewrite": 15.0}
 DEFAULT_MAX_TOKENS = {"coach": 1500, "rewrite": 300}
+DEFAULT_TEMPERATURE = 0.2  # 和 X16 量測（含 12/10 第 0 輪）同一個值
 
 
 @dataclass(frozen=True)
@@ -112,7 +113,7 @@ def load_role_settings(
         fallback_provider=_opt(_get(env, role, "FALLBACK_PROVIDER")),
         max_tokens=_num(_get(env, role, "MAX_TOKENS"), int, DEFAULT_MAX_TOKENS[role]),
         timeout_sec=_num(_get(env, role, "TIMEOUT"), float, DEFAULT_TIMEOUT_SEC[role]),
-        temperature=_num(_get(env, role, "TEMPERATURE"), float, None),
+        temperature=_num(_get(env, role, "TEMPERATURE"), float, DEFAULT_TEMPERATURE),
     )
 
 

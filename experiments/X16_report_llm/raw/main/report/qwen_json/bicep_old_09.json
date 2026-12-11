@@ -1,0 +1,155 @@
+{
+ "task": "report",
+ "config": "qwen_json",
+ "case": "bicep_old",
+ "i": 9,
+ "messages_sha256": "76a2811070cbb60a504bf7c2470efe98565c8f48a705da6f947dc5119f792568",
+ "request": {
+  "model": "qwen/qwen4-35b-a3b",
+  "response_format": {
+   "type": "json_schema",
+   "json_schema": {
+    "name": "report",
+    "strict": true,
+    "schema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "overview",
+      "fix",
+      "good",
+      "next_set"
+     ],
+     "properties": {
+      "overview": {
+       "type": "string"
+      },
+      "fix": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "rule_id",
+         "reps",
+         "text"
+        ],
+        "properties": {
+         "rule_id": {
+          "type": "string"
+         },
+         "reps": {
+          "type": "array",
+          "items": {
+           "type": "integer"
+          }
+         },
+         "text": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "good": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "rule_id",
+        "text"
+       ],
+       "properties": {
+        "rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      },
+      "next_set": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "focus_rule_id",
+        "text"
+       ],
+       "properties": {
+        "focus_rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "reasoning": {
+   "enabled": false
+  },
+  "provider": {
+   "require_parameters": true,
+   "data_collection": "deny"
+  },
+  "max_tokens": 1500,
+  "temperature": 0.2
+ },
+ "started_at": "2026-12-11T01:09:29+00:00",
+ "latency_s": 2.263,
+ "http_status": 200,
+ "response": {
+  "id": "gen-1796951369-7sua8iAop1XC90BhVxgP",
+  "object": "chat.completion",
+  "created": 1796951369,
+  "model": "qwen/qwen4-35b-a3b",
+  "provider": "AkashML",
+  "system_fingerprint": null,
+  "service_tier": null,
+  "choices": [
+   {
+    "index": 0,
+    "logprobs": null,
+    "finish_reason": "stop",
+    "native_finish_reason": "stop",
+    "message": {
+     "role": "assistant",
+     "content": "{\n  \"overview\": \"You completed 9 counted reps over 12 seconds from a 3/4 side view, with 1 rep rejected for not reaching full range of motion. The set shows generally solid form with a brief trunk swing on rep 2.\",\n  \"fix\": [\n    {\n      \"rule_id\": \"trunk_swing\",\n      \"reps\": [2],\n      \"text\": \"On rep 2, your trunk swung 12 degrees, exceeding the 10-degree limit. Brace your core and keep your body still; move only at the elbow.\"\n    },\n    {\n      \"rule_id\": \"eccentric_fast\",\n      \"reps\": [3],\n      \"text\": \"Rep 3 was rejected for partial range (elbow only reached 95 degrees at the bottom). Slow down the lowering phase to ensure you fully extend the elbow each rep.\"\n    }\n  ],\n  \"good\": {\n    \"rule_id\": \"upper_arm_swing\",\n    \"text\": \"Your upper arm stayed stable throughout the set with no excessive movement detected, keeping the tension on the biceps.\"\n  },\n  \"next_set\": {\n    \"focus_rule_id\": \"trunk_swing\",\n    \"text\": \"Focus on keeping your torso completely still this set. Imagine your ribs are pinned down — let the elbow do all the work.\"\n  }\n}",
+     "refusal": null,
+     "reasoning": null
+    }
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 1526,
+   "completion_tokens": 308,
+   "total_tokens": 1834,
+   "cost": 0.00020244,
+   "is_byok": false,
+   "prompt_tokens_details": {
+    "cached_tokens": 0,
+    "cache_write_tokens": 0,
+    "audio_tokens": 0,
+    "video_tokens": 0
+   },
+   "cost_details": {
+    "upstream_inference_cost": 0.00020244,
+    "upstream_inference_prompt_cost": 9.156e-05,
+    "upstream_inference_completions_cost": 0.00011088
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 0,
+    "image_tokens": 0,
+    "audio_tokens": 0
+   }
+  }
+ },
+ "error": null
+}

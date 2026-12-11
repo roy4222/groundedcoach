@@ -1,0 +1,155 @@
+{
+ "task": "report",
+ "config": "deepseek_json",
+ "case": "squat",
+ "i": 11,
+ "messages_sha256": "b10e799ea851c6e35aeeff2a8c2def1f84867fc87959c3719d4a4c6836447937",
+ "request": {
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "response_format": {
+   "type": "json_schema",
+   "json_schema": {
+    "name": "report",
+    "strict": true,
+    "schema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "overview",
+      "fix",
+      "good",
+      "next_set"
+     ],
+     "properties": {
+      "overview": {
+       "type": "string"
+      },
+      "fix": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "rule_id",
+         "reps",
+         "text"
+        ],
+        "properties": {
+         "rule_id": {
+          "type": "string"
+         },
+         "reps": {
+          "type": "array",
+          "items": {
+           "type": "integer"
+          }
+         },
+         "text": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "good": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "rule_id",
+        "text"
+       ],
+       "properties": {
+        "rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      },
+      "next_set": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "focus_rule_id",
+        "text"
+       ],
+       "properties": {
+        "focus_rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "reasoning": {
+   "enabled": false
+  },
+  "provider": {
+   "require_parameters": true,
+   "data_collection": "deny"
+  },
+  "max_tokens": 1500,
+  "temperature": 0.2
+ },
+ "started_at": "2026-12-11T01:10:08+00:00",
+ "latency_s": 1.744,
+ "http_status": 200,
+ "response": {
+  "id": "gen-1796951408-zAKgXcffH6TX8Zh9mJxk",
+  "object": "chat.completion",
+  "created": 1796951408,
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "provider": "River",
+  "system_fingerprint": null,
+  "service_tier": null,
+  "choices": [
+   {
+    "index": 0,
+    "logprobs": null,
+    "finish_reason": "stop",
+    "native_finish_reason": "stop",
+    "message": {
+     "role": "assistant",
+     "content": "{\n  \"overview\": \"Three reps were counted and one was rejected in this 12-second set, but the rep data does not contain the squat features needed to evaluate the squat rules.\",\n  \"fix\": [],\n  \"good\": {\n    \"rule_id\": null,\n    \"text\": \"The set was captured from the 3/4 view with usable keypoint confidence (mean 0.71), so the video is suitable for form review.\"\n  },\n  \"next_set\": {\n    \"focus_rule_id\": null,\n    \"text\": \"Re-record the set so the squat metrics (knee angle, trunk tilt, hip/shoulder rise ratio) are captured; the current rep data only contains bicep-curl measurements.\"\n  }\n}",
+     "refusal": null,
+     "reasoning": null
+    }
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 1431,
+   "completion_tokens": 157,
+   "total_tokens": 1588,
+   "cost": 0.00024708,
+   "is_byok": false,
+   "prompt_tokens_details": {
+    "cached_tokens": 0,
+    "cache_write_tokens": 0,
+    "audio_tokens": 0,
+    "video_tokens": 0
+   },
+   "cost_details": {
+    "upstream_inference_cost": 0.00024708,
+    "upstream_inference_prompt_cost": 0.00017172,
+    "upstream_inference_completions_cost": 7.536e-05
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 0,
+    "image_tokens": 0,
+    "audio_tokens": 0
+   }
+  }
+ },
+ "error": null
+}

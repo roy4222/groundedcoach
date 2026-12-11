@@ -50,6 +50,7 @@ def test_defaults_per_role():
     for rs in (coach, rewrite):
         assert rs.structured is True and rs.reasoning is False and rs.provider is None
         assert rs.api_key_env == "OPENROUTER_API_KEY" and rs.base_url == s.llm_base_url
+        assert rs.temperature == 0.2  # 和 X16 量測同條件
 
 
 def test_three_roles_send_their_own_model(tmp_path, monkeypatch, fixtures_dir):
