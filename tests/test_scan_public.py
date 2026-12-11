@@ -138,6 +138,23 @@ def test_denylist_only_when_set(tmp_path: Path):
     assert r.returncode == 1 and "notes.md:1: [denylist]" in r.stdout
 
 
+def test_denylisted_account_with_three_part_host_still_hits(tmp_path: Path):
+    """三段數字（版本號，也可能是 IPv4 簡寫）會被帳號規則放行；真的帳號名靠 denylist 擋。"""
+    name = "acct" + "-x9"
+    data = tmp_path / "data"
+    data.mkdir()
+    f = data / "notes.md"
+    f.write_text("ssh " + name + AT + "10.0.5\n" + name + AT + "1.2.3\n")
+    deny = tmp_path / "deny.txt"
+    deny.write_text(name + "\n")
+
+    assert _scan("--path", str(data)).returncode == 0  # 只靠帳號規則：兩行都放行
+    r = _scan("--path", str(data), env_extra={"GC_SCAN_DENYLIST": str(deny)})
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert f"{f}:1: [denylist]" in r.stdout and f"{f}:2: [denylist]" in r.stdout, r.stdout
+    assert name not in r.stdout
+
+
 def _git_repo(tmp_path: Path):
     """暫存 git repo；回傳 (repo, git)。不讀使用者的 git 設定，作者用 noreply。"""
     repo = tmp_path / "repo"
