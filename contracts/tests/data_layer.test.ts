@@ -7,8 +7,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Catalog } from "../src/catalog.ts";
+import { z } from "zod";
 import { Policy } from "../src/policy.ts";
 import { CANNOT_TELL, Questions } from "../src/questions.ts";
+import { Report } from "../src/report.ts";
 import { MIDTERM_RULE_FIELD_MAP, Standards } from "../src/standards.ts";
 import { DEMO_USERS, ProfileUpdate, UserId, UserProfile } from "../src/user_profile.ts";
 import { formatIssues, parse } from "../scripts/lib.ts";
@@ -107,6 +109,17 @@ test("policy：三份對到三位示範使用者；新手 2 個、其他 3 個�
   assert.ok(inj.cautions.some((c: any) => c.basis === "injury:shoulder"));
 });
 
+test("policy.max_to_fix 的上限和 C1 報告的 policy.max_to_fix 一樣（審查 r1 必修 2）：4 擋", () => {
+  const max = (schema: any) => schema.maximum;
+  const policyMax = max((z.toJSONSchema(Policy) as any).properties.max_to_fix);
+  const reportMax = max((z.toJSONSchema(Report, { io: "input" }) as any).properties.policy.properties.max_to_fix);
+  assert.equal(policyMax, reportMax, `Policy 上限 ${policyMax}，Report 上限 ${reportMax}`);
+  const p = { ...load("policy/demo_advanced.json"), max_to_fix: reportMax };
+  assert.equal(parse(Policy, p).success, true);
+  const over = parse(Policy, { ...p, max_to_fix: reportMax + 1 });
+  assert.ok(formatIssues(over.error!).some((x) => x.startsWith("$.max_to_fix: Too big")), String(over.success));
+});
+
 test("policy 不收規則門檻：任何門檻鍵都擋", () => {
   for (const k of ["value", "threshold", "upper_arm_swing_deg"]) {
     const p = { ...load("policy/demo_novice.json"), [k]: 40 };
@@ -145,4 +158,18 @@ test("catalog：A 區塊的 5 個動作；彎舉可用、常見錯誤都對到�
   const bad = structuredClone(c);
   bad.exercises[0].camera = null;
   assert.ok(formatIssues(parse(Catalog, bad).error!).some((x) => x.includes("available 的動作要有 camera")));
+});
+
+test("standards 的 extra 也不能放圖片（ROY-618 的無影像守門）：巢狀字串換成 base64 影像或超過 2000 字都擋", () => {
+  const s = load("standards/bicep_curl.json");
+  assert.equal(parse(Standards, s).success, true);
+  const at = s.rules.findIndex((r: any) => r.extra && Object.keys(r.extra).length > 0);
+  assert.ok(at >= 0, "範例要有一條規則帶 extra，這條測試才有東西驗");
+  for (const bad of ["data:image/jpeg;base64,/9j/4AAQSkZJRg", "x".repeat(2001)]) {
+    for (const extra of [{ note: bad }, { or: [{ feature: bad, op: ">", value: 0.1 }] }]) {
+      const copy = structuredClone(s);
+      copy.rules[at].extra = extra;
+      assert.equal(parse(Standards, copy).success, false, `${JSON.stringify(extra).slice(0, 60)} 沒被擋`);
+    }
+  }
 });

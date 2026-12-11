@@ -5,11 +5,12 @@
     {
       "local_name": "analyze_set",
       "mounted_name": "vision_analyze_set",
-      "description": "分析一支影片（一組）：骨架、每下切點、角度、關鍵幀；用 D2a2 的 session 寫檔函式存檔，回傳整份 session。",
+      "description": "分析一支影片（一組）：骨架、每下切點、角度、關鍵幀；用 D2a2 的 session 寫檔函式存檔，回傳整份 session。上傳工作呼叫時帶 session_id，網頁才查得到同一份。",
       "params": [
         { "name": "user_id", "type": "string", "required": true, "pattern": "^[a-z0-9_-]{3,64}$", "description": "使用者代號（C1c UserProfile 的格式）" },
         { "name": "exercise", "type": "string", "required": true, "description": "動作 id，例 bicep_curl" },
-        { "name": "video_ref", "type": "string", "required": true, "description": "上傳後影片檔的參照（路徑），不傳影片本體" }
+        { "name": "video_ref", "type": "string", "required": true, "description": "上傳後影片檔的參照（路徑），不傳影片本體" },
+        { "name": "session_id", "type": "string", "required": false, "pattern": "^[A-Za-z0-9_-]+$", "description": "上傳工作給的 session 代號（API 的 s_<job_id>）。給了就照它存檔，回傳的 session.session_id 等於它；不給由 vision 自己產生。只能有英數、底線、連字號（拿來當檔名）" }
       ],
       "returns": "session",
       "read_only": false,
