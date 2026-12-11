@@ -16,7 +16,7 @@
            或 upload 與 queue 重疊：queue 從伺服器的 upload end 起算，upload 算到發起端收到 202，
            兩段重疊「202 回程」那一小段（約半個來回）。
 
-假站（FAKE）：stub 的 MCP 呼叫、fixture runner／報告／session、報告沒用語言模型（llm_fallback）、
+假站（FAKE）：stub 的 MCP 呼叫（tool_calls[].stub 或 mcp_call 事件的 stub）、fixture runner／報告／session、報告沒用語言模型（llm_fallback）、
 沒跑查核（verified_by 是 null）、fake 姿勢後端或決策模型。FAKE 的那次不算進分段表；全部都 FAKE 時
 分段表照算但標 FAKE（不能當證據）。
 
@@ -291,7 +291,9 @@ def fake_reasons(
     report: dict[str, Any] | None,
     session: dict[str, Any] | None,
     health: dict[str, Any] | None,
+    events: list[dict[str, Any]] | None = None,
 ) -> list[str]:
+    """stub 看兩處：工作狀態的 tool_calls[].stub，和 mcp_call 事件的 stub（ROY-727 加，PM 12/11 定）。"""
     reasons: list[str] = []
     if (health or {}).get("runner") == "fixture":
         reasons.append("runner:fixture")
@@ -299,6 +301,9 @@ def fake_reasons(
         for call in stage.get("tool_calls") or []:
             if call.get("stub"):
                 reasons.append(f"stub:{stage.get('id')}/{call.get('name')}")
+    for ev in events or []:
+        if ev.get("phase") == "mcp_call" and ev.get("stub") is True:
+            reasons.append(f"stub:{ev.get('step_id')}/{ev.get('name')}")
     if report is not None:
         meta = report.get("meta") or {}
         if meta.get("source") == "fixture":
@@ -453,7 +458,7 @@ def run_once(
         status, run["events"], run["upload_ms"], run["total_ms"]
     )
     run["models"] = models_used(report, session)
-    run["fake"] = fake_reasons(status, report, session, health)
+    run["fake"] = fake_reasons(status, report, session, health, run["events"])
     run["report_meta"] = (report or {}).get("meta")
     run["ok"] = report is not None and run["error"] is None
     return run

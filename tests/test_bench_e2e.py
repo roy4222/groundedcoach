@@ -349,6 +349,19 @@ def test_fake_reasons_cover_each_fake_station() -> None:
     ]
 
 
+def test_stub_flag_on_mcp_call_event_is_fake() -> None:
+    """ROY-727 之後 mcp_call 事件帶 stub；D1e 沒照填 tool_calls 也抓得到，兩處都有只記一次。"""
+    events = copy.deepcopy(EVENTS)
+    call = next(e for e in events if e["phase"] == "mcp_call" and e["step_id"] == "judge")
+    call["stub"] = True
+    assert bench_e2e.fake_reasons(DONE, REPORT, SESSION, None, events) == ["stub:judge/judge_ask"]
+    status = copy.deepcopy(DONE)
+    next(st for st in status["stages"] if st["id"] == "judge")["tool_calls"][0]["stub"] = True
+    assert bench_e2e.fake_reasons(status, REPORT, SESSION, None, events) == ["stub:judge/judge_ask"]
+    call["stub"] = False
+    assert bench_e2e.fake_reasons(DONE, REPORT, SESSION, None, events) == []
+
+
 def test_target_kind_never_needs_the_host() -> None:
     assert bench_e2e.target_kind("http://127.0.0.1:8000") == "loopback"
     assert bench_e2e.target_kind("http://localhost:8000") == "loopback"
