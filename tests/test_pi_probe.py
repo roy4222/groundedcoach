@@ -275,3 +275,26 @@ def test_pi_bench_dry_run_lists_each_backend_and_core(tmp_path: Path):
     assert "GC_POSE_BACKEND=mediapipe GC_MEDIAPIPE_MODEL=heavy" in lines[0]
     assert "GC_ORT_THREADS=2" in lines[0] and "GC_ORT_THREADS=4" in lines[1]
     assert "GC_POSE_BACKEND=movenet" in lines[2]
+
+
+def test_csv_line_quotes_only_when_needed():
+    assert pi_probe._csv_line(["a", "1.5", "TBD"]) == "a,1.5,TBD"
+    line = pi_probe._csv_line(['my "q",x.mp4', "2"])
+    assert next(csv.reader([line])) == ['my "q",x.mp4', "2"]
+
+
+def test_pi_bench_label_with_quote_stays_parseable(tmp_path: Path):
+    """沒給代稱時代稱是檔名；檔名有引號，proc.jsonl 仍是合法 JSON、CSV 仍讀得回來。
+
+    （逗號是 --videos 的分隔字元，含逗號的路徑傳不進來；CSV 的逗號規則見上一條。）
+    """
+    video = make_synthetic_video(tmp_path / 'my "q" x.mp4', seconds=1.0)
+    env = _bench_env(tmp_path, GC_BENCH_VIDEO=str(video))
+    r = _run("pi_bench.sh", ["--exercise", "bicep_curl"], env, cwd=REPO_ROOT)
+    assert r.returncode == 0, r.stderr
+    raw = tmp_path / "r" / "pi_bench"
+    (out,) = raw.glob("*.csv")
+    assert [row["video"] for row in csv.DictReader(out.open())] == ['my "q" x.mp4']
+    (proc,) = raw.glob("*.proc.jsonl")
+    rec = json.loads(proc.read_text().splitlines()[0])
+    assert rec["video"] == 'my "q" x.mp4' and "cpu_pct" in rec["stats"]

@@ -39,12 +39,15 @@ export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$ROOT/.cache}" XDG_CONFIG_HOME="${XDG_C
   MPLCONFIGDIR="${MPLCONFIGDIR:-$ROOT/.config/matplotlib}" GC_ENV_FILE="${GC_ENV_FILE:-/nonexistent}"
 export GC_MODEL_DIR="${GC_MODEL_DIR:-$ROOT/models}"
 ENV_FILE="${GC_BENCH_ENV:-$HOME/fitness_coach/gc-final/private/bench.env}"
-if [ -z "${GC_BENCH_VIDEOS:-}" ] && [ -f "$ENV_FILE" ]; then
+if [ -z "${GC_BENCH_VIDEOS:-}${GC_BENCH_VIDEO:-}" ] && [ -f "$ENV_FILE" ]; then
   # shellcheck disable=SC1090
   . "$ENV_FILE"
 fi
 VIDEOS="${GC_BENCH_VIDEOS:-}"
-[ -n "$VIDEOS" ] || { echo "run_e2e: no videos (set GC_BENCH_VIDEOS or $ENV_FILE)" >&2; exit 2; }
+if [ -z "$VIDEOS" ] && [ -n "${GC_BENCH_VIDEO:-}" ]; then
+  VIDEOS="${GC_BENCH_LABEL:+$GC_BENCH_LABEL=}$GC_BENCH_VIDEO"
+fi
+[ -n "$VIDEOS" ] || { echo "run_e2e: no videos (set GC_BENCH_VIDEOS / GC_BENCH_VIDEO or $ENV_FILE)" >&2; exit 2; }
 MODELS="${GC_E2E_MODELS:-mediapipe:heavy,mediapipe:full,movenet:thunder,mediapipe:lite,movenet:lightning}"
 CORES="${GC_E2E_CORES:-2,4}"
 PARTS="${GC_E2E_PARTS:-upload,live}"
@@ -61,13 +64,25 @@ esac
 IFS=',' read -r -a VLIST <<< "$VIDEOS"
 IFS=',' read -r -a MLIST <<< "$MODELS"
 IFS=',' read -r -a CLIST <<< "$CORES"
-backend_env() {  # backend:variant -> env assignments (same as pi_bench.sh)
-  local name="${1%%:*}" size="${1#*:}"
+backend_env() {  # backend[:variant] -> env assignments (same as pi_bench.sh)
+  local name="${1%%:*}" size=""
+  [ "$name" != "$1" ] && size="${1#*:}"
   printf 'GC_POSE_MODEL= GC_POSE_BACKEND=%s' "$name"
   case "$name" in
-    mediapipe) printf ' GC_MEDIAPIPE_MODEL=%s' "$size" ;;
-    movenet) printf ' GC_MOVENET_VARIANT=%s' "$size" ;;
+    mediapipe) [ -n "$size" ] && printf ' GC_MEDIAPIPE_MODEL=%s' "$size" ;;
+    movenet) [ -n "$size" ] && printf ' GC_MOVENET_VARIANT=%s' "$size" ;;
   esac
+  return 0
+}
+# `alias=path` entries, parsed as in pi_bench.sh: the alias is [A-Za-z0-9_.-]+ (no /), else the
+# whole entry is a path and the alias is its file name; relative paths are under GC_VIDEO_DIR.
+has_label() { [[ "$1" =~ ^[A-Za-z0-9_.-]+= ]]; }
+label_of() { if has_label "$1"; then echo "${1%%=*}"; else basename "$1"; fi; }
+path_of() {
+  local p="$1"
+  has_label "$1" && p="${1#*=}"
+  case "$p" in /*) ;; *) [ -n "${GC_VIDEO_DIR:-}" ] && p="$GC_VIDEO_DIR/$p" ;; esac
+  echo "$p"
 }
 
 if [ "$DRY" = 1 ]; then
@@ -78,7 +93,7 @@ if [ "$DRY" = 1 ]; then
   case ",$PARTS," in *,live,*)
     for entry in "${VLIST[@]}"; do for m in "${MLIST[@]}"; do for c in "${CLIST[@]}"; do
       echo "timeout $LIVE_TIMEOUT env $(backend_env "$m") GC_ORT_THREADS=$c taskset -c 0-$((c - 1))" \
-        "$PY experiments/X4c_pi_pose/e2e/live_load.py --video <${entry%%=*}> --label ${entry%%=*}" \
+        "$PY experiments/X4c_pi_pose/e2e/live_load.py --video <$(label_of "$entry")> --label $(label_of "$entry")" \
         "--fps $LIVE_FPS --seconds $LIVE_SECONDS"
     done; done; done ;;
   esac
@@ -158,7 +173,7 @@ case ",$PARTS," in *,live,*)
   log "live: start fps=$LIVE_FPS seconds=$LIVE_SECONDS"
   first=1
   for entry in "${VLIST[@]}"; do
-    label="${entry%%=*}"; path="${entry#*=}"
+    label="$(label_of "$entry")"; path="$(path_of "$entry")"
     for m in "${MLIST[@]}"; do
       for c in "${CLIST[@]}"; do
         [ "$first" = 1 ] || sleep "$GC_BENCH_COOLDOWN"

@@ -17,7 +17,10 @@ from groundedcoach.eval.pi_probe. No /proc or vcgencmd (Mac) ⇒ TBD.
 
   python experiments/X4c_pi_pose/e2e/live_load.py --video V --label fixed_clip \
       --exercise bicep_curl --fps 15 --seconds 120 --out live.csv
-Exit: 0 ran to the end; 2 usage or setup error (bad video, backend cannot load).
+The feed rate cannot exceed the clip's own fps (frames are only skipped, never repeated): a
+--fps above it is refused (exit 2).
+Exit: 0 ran to the end; 1 the feeder failed mid-run (the row is still written, status=error...);
+2 usage or setup error (bad video, --fps above the clip's fps, backend cannot load).
 """
 
 from __future__ import annotations
@@ -124,12 +127,15 @@ def produce(
     stop: threading.Event,
     stats: dict,
     frames=None,
+    period: float | None = None,
 ) -> None:
     """Hand frames over on the clip's clock until `seconds` of stream time; loop the clip.
 
     `frames(video, max_fps)` yields (frame_idx, t_sec, rgb); default = product iter_frames.
     Pacing: frame with stream time t is handed over at start + t (sleep if early). If decoding
     falls behind, the frame goes out late; the worst lateness is producer_max_lag_ms.
+    period: the clip's length (frames ÷ fps), added to the stream time at each loop; None ⇒
+    last frame time + 1 / fps.
     """
     if frames is None:
         from groundedcoach.vision.video import iter_frames
@@ -160,7 +166,7 @@ def produce(
             if last_t is None:  # empty clip
                 stats["error"] = "no frames decoded"
                 return
-            offset += last_t + 1.0 / fps
+            offset += period if period else last_t + 1.0 / fps
     except Exception as e:  # noqa: BLE001 — surfaced in the row, not as a traceback
         stats["error"] = f"producer: {type(e).__name__}: {e}"
     finally:
@@ -216,9 +222,16 @@ def run(a) -> dict:
     from groundedcoach.analysis import frame_processor as fp
     from groundedcoach.config import load_settings
     from groundedcoach.counting.rules import load_exercise
+    from groundedcoach.errors import GCError
     from groundedcoach.eval import pi_probe
     from groundedcoach.pipeline import make_pose_model
+    from groundedcoach.vision.video import probe
 
+    info = probe(a.video)
+    if info.fps + 0.01 < a.fps:
+        raise GCError(
+            f"--fps {a.fps:g} is above the clip's {info.fps:.2f} fps (frames are never repeated)"
+        )
     settings = load_settings()
     rules = load_exercise(a.exercise, settings.exercises_dir)
     backend = make_pose_model(settings, a.fps)
@@ -273,7 +286,10 @@ def run(a) -> dict:
     sys0 = pi_probe.read_system_cpu()
     t0 = time.perf_counter()
     producer = threading.Thread(
-        target=produce, args=(a.video, a.fps, a.seconds, slot, stop, pstats), daemon=True
+        target=produce,
+        args=(a.video, a.fps, a.seconds, slot, stop, pstats),
+        kwargs={"period": info.n_frames / info.fps if info.fps > 0 else None},
+        daemon=True,
     )
     producer.start()
     try:
@@ -360,7 +376,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.out is not None:
         write_row(a.out, row)
     print("live: " + " ".join(f"{k}={row[k]}" for k in LIVE_FIELDS))
-    return 0
+    return 0 if row["status"] == "ok" else 1
 
 
 if __name__ == "__main__":

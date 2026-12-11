@@ -133,3 +133,23 @@ def test_live_rule_matches_result_page():
     assert sm.holds(_live(min_frames_per_rep="14"))[0] is False  # ROY-627 floor
     assert sm.holds(_live(min_frames_per_rep="TBD"))[0] is True  # no counted rep: floor n/a
     assert sm.holds(_live(status="error: x"))[0] is None
+
+
+def test_rule_checks_say_tbd_when_a_video_row_is_missing(capsys):
+    live = [dict(_live(), video="a", spec="mediapipe:full", cores="2")]
+    up = [{"video": "a", "spec": "mediapipe:full", "cores_req": "4", "e2e_fps": "30"}]
+    sm.print_rules(up, live, {"a": {}, "b": {}})
+    out = capsys.readouterr().out
+    assert "TBD (no row: b)" in out
+    assert "| yes |" not in out and "| MediaPipe full | 2 | yes |" not in out
+
+
+@pytest.mark.slow
+def test_feed_rate_above_clip_fps_is_refused(tmp_path: Path, monkeypatch):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from tests.test_pipeline import make_synthetic_video
+
+    video = make_synthetic_video(tmp_path / "v.mp4", seconds=1.0, fps=10)
+    monkeypatch.setenv("GC_POSE_MODEL", "fake")
+    monkeypatch.setenv("GC_ENV_FILE", "/nonexistent")
+    assert ll.main(["--video", str(video), "--label", "a", "--fps", "15", "--seconds", "1"]) == 2

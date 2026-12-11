@@ -202,14 +202,18 @@ for v in "${LIST[@]}"; do
         --temp-before "$t0" --temp-after "$t1" --throttled "$th" --spinning 0 --stats "$STATS")" \
         || exit 1
       echo "$row" >> "$OUT"
-      printf '{"video": "%s", "backend": "%s", "cores": "%s", "loadavg_before": "%s", "throttled_before": "%s", "stats": %s}\n' \
-        "$label" "${b:-setting}" "${c:-all}" "$load0" "$th0" "$(cat "$STATS")" >> "$PROCLOG"
+      $PY -c 'import json, sys
+keys = ("video", "backend", "cores", "loadavg_before", "throttled_before")
+rec = dict(zip(keys, sys.argv[1:6]))
+with open(sys.argv[6], encoding="utf-8") as fh:
+    rec["stats"] = json.load(fh)
+print(json.dumps(rec))' "$label" "${b:-setting}" "${c:-all}" "$load0" "$th0" "$STATS" >> "$PROCLOG" || exit 1
       rm -f "$STATS"
       # 一列摘要（重跑核對用）：欄位名＝值
       $PY - "$row" <<'PYEOF'
-import sys
+import csv, sys
 from groundedcoach.eval.pi_probe import BENCH_FIELDS
-vals = dict(zip(BENCH_FIELDS, sys.argv[1].split(",")))
+vals = dict(zip(BENCH_FIELDS, next(csv.reader([sys.argv[1]]))))
 keys = ("video", "backend", "variant", "threads", "e2e_fps", "pose_ms_p50", "pose_ms_p95",
         "cpu_pct", "rss_mb", "temp_before", "temp_after", "throttled")
 print("run: " + " ".join(f"{k}={vals.get(k, 'TBD')}" for k in keys))

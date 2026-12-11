@@ -12,7 +12,9 @@ CPU、記憶體、核心數一樣是 None／TBD。只用標準庫，不加相依
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
+import io
 import json
 import os
 import re
@@ -279,7 +281,10 @@ def video_info_line(path: Path, label: str) -> str:
 
 
 def _csv_line(values: list[str]) -> str:
-    return ",".join(values)
+    """一列 CSV；值裡有逗號或引號時照 CSV 規則加引號（一般的值不變）。"""
+    buf = io.StringIO()
+    csv.writer(buf, lineterminator="").writerow(values)
+    return buf.getvalue()
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -162,8 +162,10 @@ def print_live(rows: list[dict], vids: dict) -> None:
                   f"{r['min_frames_per_rep']} / {r['median_frames_per_rep']} | {r['producer_max_lag_ms']} | {mark} |")  # fmt: skip
 
 
-def print_rules(up: list[dict], live: list[dict]) -> None:
+def print_rules(up: list[dict], live: list[dict], vids: dict | None = None) -> None:
+    """A model × cores with a row missing for any video gets TBD, never a verdict."""
     print("\n#### Rule checks\n")
+    want = set(vids or {}) | {r["video"] for r in up} | {r["video"] for r in live}
     if up:
         print("Upload (rule 1): 4-core rows, slower video → 1800 ÷ e2e fps.\n")
         print("| model | e2e fps per video (4 cores) | slower | est. 60 s clip (s) | ≤ 90 s? |")
@@ -171,8 +173,10 @@ def print_rules(up: list[dict], live: list[dict]) -> None:
         for spec in ORDER:
             sel = [r for r in up if r["spec"] == spec and str(r["cores_req"]) == "4"]
             fps = {r["video"]: num(r["e2e_fps"]) for r in sel}
-            if not fps or None in fps.values():
-                print(f"| {NAMES[spec]} | TBD | TBD | TBD | TBD |")
+            missing = sorted(want - set(fps))
+            if not fps or None in fps.values() or missing:
+                note = f"TBD (no row: {', '.join(missing)})" if missing else TBD
+                print(f"| {NAMES[spec]} | {note} | TBD | TBD | TBD |")
                 continue
             slow = min(fps.values())
             est = FRAMES_60S / slow
@@ -190,7 +194,10 @@ def print_rules(up: list[dict], live: list[dict]) -> None:
                 if not sel:
                     continue
                 res = [holds(r) for r in sel]
-                if any(ok is None for ok, _ in res):
+                missing = sorted(want - {r["video"] for r in sel})
+                if missing:
+                    verdict = f"TBD (no row: {', '.join(missing)})"
+                elif any(ok is None for ok, _ in res):
                     verdict = TBD
                 elif all(ok for ok, _ in res):
                     verdict = "yes"
@@ -217,7 +224,7 @@ def main(argv: list[str]) -> int:
         print_upload(up, vids)
     if live:
         print_live(live, vids)
-    print_rules(up, live)
+    print_rules(up, live, vids)
     return 0
 
 
