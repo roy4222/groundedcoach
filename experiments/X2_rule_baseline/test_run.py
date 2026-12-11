@@ -10,6 +10,7 @@ import hashlib
 import importlib.util
 import json
 import math
+import re
 import shutil
 import socket
 import sys
@@ -207,10 +208,10 @@ def test_end_to_end(tmp_path, x0, capsys):
 
     md = (o / "RESULT.md").read_text(encoding="utf-8")
     block = md[md.index(run.BEGIN) : md.index(run.END)]
-    assert "### bicep_curl" in block and "TBD：等 D12b" in block
+    assert "### bicep_curl" in block and "TBD: waits for D12b" in block
     digest = hashlib.sha256((o / "results.json").read_bytes()).hexdigest()
     assert f"`{digest}`" in block
-    assert "## 「身體晃動」疑點" in md  # 標記外的手寫內容不動
+    assert '### Why "trunk swing" fired on every rep on 12/10' in md  # 標記外的手寫內容不動
 
     ex_dir = tmp_path / "exercises"
     rules_json = json.loads((ex_dir / "bicep_curl/rules.json").read_text("utf-8"))
@@ -415,8 +416,8 @@ def test_calibrate_skips_thresholds_the_data_says_nothing_about():
     assert by_key["trunk_swing"]["calibrated"] and th["trunk_swing"] == 10  # 同分取原值
     flat = by_key["upper_arm_swing"]
     assert not flat["calibrated"] and flat["after"] == 35
-    assert flat["skipped"] == "train 上怎麼調 F1 都一樣"
-    assert by_key["elbow_flare"]["skipped"].startswith("train 只有 0 下")  # 只判正面
+    assert flat["skipped"] == "train F1 is the same for every candidate"
+    assert by_key["elbow_flare"]["skipped"].startswith("only 0 train reps")  # 只判正面
     assert not by_key["trunk_swing.or[0]"]["calibrated"]
 
 
@@ -523,3 +524,27 @@ def test_result_md_has_no_hostname():
     text = Path(__file__).with_name("RESULT.md").read_text(encoding="utf-8").lower()
     for name in {host, host.split(".")[0]}:
         assert len(name) < 4 or name not in text, "RESULT.md 寫了這台的主機名"
+
+
+# ---- 必修 #4：RESULT.md 照 experiments/_template（英文、四段、Setup 五項）----
+CJK = re.compile(r"[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]")
+
+
+def test_result_md_follows_experiments_template():
+    text = Path(__file__).with_name("RESULT.md").read_text(encoding="utf-8")
+    heads = [line for line in text.splitlines() if line.startswith("## ")]
+    assert heads == ["## Question", "## Setup", "## Numbers", "## Conclusion"]
+    for item in ("machine", "network", "versions", "date", "commit"):
+        assert f"| {item} |" in text
+    order = ["## Numbers", run.BEGIN, run.END, "## Conclusion"]
+    assert [text.index(x) for x in order] == sorted(text.index(x) for x in order)
+    assert not CJK.findall(text), CJK.findall(text)[:10]
+
+
+def test_generated_block_is_english(tmp_path, x0):
+    rc, o = run_x2(tmp_path, x0, "--exercises", "bicep_curl,shoulder")
+    assert rc == 0
+    md = (o / "RESULT.md").read_text(encoding="utf-8")
+    block = md[md.index(run.BEGIN) : md.index(run.END)]
+    assert "### bicep_curl" in block and "TBD: waits for D12b" in block
+    assert not CJK.findall(block), CJK.findall(block)[:10]
