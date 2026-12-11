@@ -35,3 +35,9 @@ playwright/.cache/
 !.dev.vars.example
 .env*
 !.env.example
+
+# registry.test.ts 測試中寫出的暫時路由；測試被中斷時可能留下
+src/features/zz-dummy/
+
+# ROY-676 e2e「加面板只加檔」暫時寫入的假面板（測試結束會刪；被中斷時別 commit）
+src/features/report/panels/zz_e2e_dummy.tsx

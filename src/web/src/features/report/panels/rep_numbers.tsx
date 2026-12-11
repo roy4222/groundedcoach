@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { TriangleAlert } from 'lucide-react'
 import { useLang, useStrings } from '@/lib/i18n'
-import { formatValue, isKnownUnit } from '../format'
+import { formatValue } from '../format'
 import type { Session } from '../useAnalysisData'
 import type { PanelDef, PanelProps } from './index'
 import strings, { fill } from './top.strings'
@@ -36,10 +36,9 @@ function RepNumbers({ ctx }: PanelProps) {
   const [all, setAll] = useState(false)
   const { session, playhead, warnings } = ctx
   const rep = session.reps.find((r) => r.rep === playhead.rep) ?? session.reps[0]
-  // 單位守門的第二層：合約之後多了前端不認得的單位，也不顯示，一樣留警告
-  const unknown = session.metrics_meta.filter((m) => !isKnownUnit(m.unit)).map((m) => m.key)
-  const hidden = [...warnings.flatMap((w) => (w.kind === 'unit' ? [w.key] : [])), ...unknown]
-  const metas = session.metrics_meta.filter((m) => isKnownUnit(m.unit))
+  // 單位不認得的指標已在 useAnalysisData 拿掉（session 照合約驗過，留下的單位都認得）；這裡只列警告
+  const hidden = warnings.flatMap((w) => (w.kind === 'unit' ? [w.label] : []))
+  const metas = session.metrics_meta
   const repMetas = rep ? metas.filter((m) => m.key in rep.metrics) : []
   const setMetas = metas.filter((m) => m.key in session.set_metrics)
   return (

@@ -1,0 +1,13 @@
+{
+ "sha256": "93a009809a107f7136bcf79963fa20d3d62639f94ded11c6640ecbf17c0030ea",
+ "messages": [
+  {
+   "role": "system",
+   "content": "You fix one sentence of a fitness report. A checker blocked the sentence for the given reason. Rewrite it as ONE short English sentence that keeps the coaching intent but states only the given facts. Do not add numbers, codes or advice that are not in the facts."
+  },
+  {
+   "role": "user",
+   "content": "{\n \"blocked_sentence\": \"Rest 90 seconds, then do another set focusing on a steady torso.\",\n \"reason\": \"rest_sec_mismatch: the app decided rest_sec = 60\",\n \"facts\": {\n  \"exercise\": \"bicep_curl\",\n  \"focus_rule_id\": \"trunk_swing\",\n  \"rule_message\": \"Keep your body still; move only at the elbow\",\n  \"rest_sec\": 60\n }\n}"
+  }
+ ]
+}

@@ -60,17 +60,30 @@ for (const viewport of SIZES) {
         await seekVideo(page, (p.t_start + p.t_end) / 2)
         await expect(page.locator('[data-phase][data-active="true"]')).toHaveAttribute('data-phase', p.name)
       }
-      // 從第 2 下開頭播 1.5 秒，至少看到 3 個不同的階段亮過
+      // 從第 2 下開頭用 0.25 倍速播到這一下結束：頁面裡用 MutationObserver 記下每次亮的是哪一格（不靠固定的牆鐘時間抽樣），
+      // 每個階段都要依序亮過。top 只有 0.15 秒，0.25 倍速下約 0.6 秒。
       await seekVideo(page, r2.t_start)
-      const seen = new Set<string>()
+      await page.getByRole('button', { name: '0.25×' }).click()
+      await page.evaluate(() => {
+        const w = window as unknown as { __phases: string[] }
+        w.__phases = []
+        const panel = document.querySelector('[data-panel="phase"]')!
+        const record = () => {
+          const on = panel.querySelector('[data-phase][data-active="true"]')?.getAttribute('data-phase')
+          if (on && w.__phases.at(-1) !== on) w.__phases.push(on)
+        }
+        record()
+        new MutationObserver(record).observe(panel, { subtree: true, attributes: true, attributeFilter: ['data-active'] })
+      })
       await page.getByRole('button', { name: /^(play|播放)$/i }).click()
-      const until = Date.now() + 1800
-      while (Date.now() < until) {
-        const on = await page.locator('[data-phase][data-active="true"]').getAttribute('data-phase').catch(() => null)
-        if (on) seen.add(on)
-        await page.waitForTimeout(50)
-      }
-      expect(seen.size).toBeGreaterThanOrEqual(3)
+      await expect.poll(() => videoTime(page), { timeout: 20_000 }).toBeGreaterThan(r2.t_end + 0.05)
+      await page.getByRole('button', { name: /^(pause|暫停)$/i }).click()
+      const seen = await page.evaluate(() => (window as unknown as { __phases: string[] }).__phases)
+      // 交界那一幀可能來回閃一下，所以要求「依序出現過」，不要求完全相等
+      const expected = r2.phases.map((p: { name: string }) => p.name)
+      let matched = 0
+      for (const name of seen) if (name === expected[matched]) matched++
+      expect(matched, `亮燈順序：${seen.join(' → ')}`).toBe(expected.length)
     })
 
     test('欄位由資料決定：metrics_meta 多一個指標，面板多一個數字', async ({ page }) => {
@@ -121,7 +134,9 @@ for (const viewport of SIZES) {
       await openAnalysis(page)
       await expandNumbers(page)
       await expect(page.getByTestId('unit-warning')).toBeVisible()
-      await expect(page.getByTestId('unit-warning')).toContainText('rom_deg')
+      // 警告列出的是指標的名稱，不是內部 key
+      await expect(page.getByTestId('unit-warning')).toContainText(data.session.metrics_meta.find((m: { key: string }) => m.key === 'rom_deg').label)
+      await expect(page.getByTestId('unit-warning')).not.toContainText('rom_deg')
       await expect(metric(page, 'rom_deg')).toHaveCount(0)
       await expect(page.locator('[data-panel="rep_numbers"]')).not.toContainText(/\bcm\b|公分/)
       await expect(metric(page, 'tempo_eccentric_sec').locator('[data-value]')).toHaveText(`${rep(data, 1).metrics.tempo_eccentric_sec} s`)

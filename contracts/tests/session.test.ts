@@ -95,7 +95,9 @@ test("無影像守門：每個概念的合法範例裡，任何一個字串換�
     const leaves = stringLeaves(data);
     total += leaves.length;
     for (const leaf of leaves) {
-      for (const bad of ["data:image/jpeg;base64,/9j/4AAQSkZJRg", "x".repeat(2001)]) {
+      // 例外：報告的 system1.text 上限 8000（ROY-666），用 8001 字測
+      const long = leaf.slice(-2).join(".") === "system1.text" ? 8001 : 2001;
+      for (const bad of ["data:image/jpeg;base64,/9j/4AAQSkZJRg", "x".repeat(long)]) {
         const r = parse(schema, setAt(data, leaf, bad));
         assert.equal(r.success, false, `${rel} ${leaf.join(".")} 放 ${bad.slice(0, 12)}… 沒被擋`);
       }

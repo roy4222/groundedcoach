@@ -1,0 +1,155 @@
+{
+ "task": "report",
+ "config": "deepseek_json",
+ "case": "bicep_new",
+ "i": 4,
+ "messages_sha256": "85a26df2213c1b761989475d963ad7f4d65306d51170f0bb44a54f104fb824e1",
+ "request": {
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "response_format": {
+   "type": "json_schema",
+   "json_schema": {
+    "name": "report",
+    "strict": true,
+    "schema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "overview",
+      "fix",
+      "good",
+      "next_set"
+     ],
+     "properties": {
+      "overview": {
+       "type": "string"
+      },
+      "fix": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "rule_id",
+         "reps",
+         "text"
+        ],
+        "properties": {
+         "rule_id": {
+          "type": "string"
+         },
+         "reps": {
+          "type": "array",
+          "items": {
+           "type": "integer"
+          }
+         },
+         "text": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "good": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "rule_id",
+        "text"
+       ],
+       "properties": {
+        "rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      },
+      "next_set": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "focus_rule_id",
+        "text"
+       ],
+       "properties": {
+        "focus_rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "reasoning": {
+   "enabled": false
+  },
+  "provider": {
+   "require_parameters": true,
+   "data_collection": "deny"
+  },
+  "max_tokens": 1500,
+  "temperature": 0.2
+ },
+ "started_at": "2026-12-11T01:08:00+00:00",
+ "latency_s": 1.782,
+ "http_status": 200,
+ "response": {
+  "id": "gen-1796951280-058tzkzU6MQ8PenKDX5n",
+  "object": "chat.completion",
+  "created": 1796951280,
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "provider": "StepFun",
+  "system_fingerprint": null,
+  "service_tier": null,
+  "choices": [
+   {
+    "index": 0,
+    "logprobs": null,
+    "finish_reason": "stop",
+    "native_finish_reason": "stop",
+    "message": {
+     "role": "assistant",
+     "content": "{\"overview\": \"You completed 4 counted reps in 12.0 seconds, with one rep rejected for partial range. Trunk swing showed up on rep 2, so the set was mostly clean but not fully still.\", \"fix\": [{\"rule_id\": \"trunk_swing\", \"reps\": [2], \"text\": \"On rep 2 your trunk swing reached 12.0 degrees, above the 10 degree limit. Keep your body still and move only at the elbow.\"}], \"good\": {\"rule_id\": null, \"text\": \"Most reps stayed controlled, with trunk swing at 4.0 degrees on rep 1 and 3.0 degrees on rep 3, well within the limit.\"}, \"next_set\": {\"focus_rule_id\": \"trunk_swing\", \"text\": \"Brace your torso before each curl and keep it still, so every rep stays under 10 degrees of trunk swing.\"}}",
+     "refusal": null,
+     "reasoning": null
+    }
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 1602,
+   "completion_tokens": 202,
+   "total_tokens": 1804,
+   "cost": 0.00025305,
+   "is_byok": false,
+   "prompt_tokens_details": {
+    "cached_tokens": 0,
+    "cache_write_tokens": 0,
+    "audio_tokens": 0,
+    "video_tokens": 0
+   },
+   "cost_details": {
+    "upstream_inference_cost": 0.00025305,
+    "upstream_inference_prompt_cost": 0.00016821,
+    "upstream_inference_completions_cost": 8.484e-05
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 0,
+    "image_tokens": 0,
+    "audio_tokens": 0
+   }
+  }
+ },
+ "error": null
+}

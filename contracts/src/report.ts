@@ -16,25 +16,41 @@ import {
   SchemaVersion,
   Seconds,
   Str,
+  strMax,
   Unit,
   ValueStatus,
   View,
 } from "./common.ts";
 import { Stage } from "./job.ts";
+import { TriggeredBy } from "./session.ts";
 import { Choice, checkModelAnswer, JudgeVerdict, Probabilities } from "./judge.ts";
 
 /** 檢查清單一列的代號：`r<第幾下>:<rule_id>`，例 `r3:trunk_swing`。 */
 export const CheckId = Str.regex(/^r[1-9]\d*:[a-z0-9_]+$/, { error: "check_id 要是 r<第幾下>:<rule_id>，例 r3:trunk_swing" });
 
-const RuleBasis = z.strictObject({
-  rule_id: Id,
-  feature: Id,
-  op: Op,
-  threshold: z.number(),
-  value: z.number().nullable(),
-  value_status: ValueStatus,
-  source_url: Str.nullable(),
-});
+/** 規則成不成立（value op threshold）。 */
+export const opHolds = (value: number, op: z.infer<typeof Op>, threshold: number) =>
+  ({ ">": value > threshold, "<": value < threshold, ">=": value >= threshold, "<=": value <= threshold })[op];
+
+/**
+ * 句子的規則根據，寫法和檢查列的 rule 一樣：feature、value 寫主條件；triggered_by 寫誰觸發
+ * （primary、or:<feature>，沒觸發時 null）。「或」條件的實際值放在 evidence。
+ */
+const RuleBasis = z
+  .strictObject({
+    rule_id: Id,
+    feature: Id,
+    op: Op,
+    threshold: z.number(),
+    value: z.number().nullable(),
+    triggered_by: TriggeredBy.nullable(),
+    value_status: ValueStatus,
+    source_url: Str.nullable(),
+  })
+  .superRefine((b, ctx) => {
+    if (b.triggered_by === "primary" && b.value !== null && !opHolds(b.value, b.op, b.threshold))
+      ctx.addIssue({ code: "custom", path: ["value"], message: `${b.value} ${b.op} ${b.threshold} 不成立，不能寫主條件觸發` });
+  });
 
 const ModelBasis = z
   .strictObject({
@@ -128,6 +144,8 @@ export const CheckRow = z
       unit: Unit,
       value_status: ValueStatus,
       flagged: z.boolean().nullable(),
+      /** 和 session 的 rule_checks 一樣：feature、value 是主條件的；被「或」條件觸發時寫 or:<feature>。 */
+      triggered_by: TriggeredBy.nullable(),
       null_reason: Id.nullable(),
     }),
     /** 沒有問模型時是 null（例：tempo 規則、這個視角看不到）。 */
@@ -158,6 +176,15 @@ export const CheckRow = z
     keyframes: z.array(Id),
   })
   .superRefine((c, ctx) => {
+    const ru = c.rule;
+    const ruleIssue = (path: string, message: string) => ctx.addIssue({ code: "custom", path: ["rule", path], message });
+    if ((ru.flagged === true) !== (ru.triggered_by !== null))
+      ruleIssue("triggered_by", "flagged 是 true 時才有 triggered_by，其他時候填 null");
+    if (ru.value !== null && ru.flagged !== null) {
+      const hit = opHolds(ru.value, ru.op, ru.threshold);
+      if (ru.triggered_by === "primary" && !hit) ruleIssue("value", `${ru.value} ${ru.op} ${ru.threshold} 不成立，不能寫主條件觸發`);
+      if (ru.flagged === false && hit) ruleIssue("flagged", `${ru.value} ${ru.op} ${ru.threshold} 成立，flagged 卻是 false`);
+    }
     const m = c.model;
     if (m) {
       const issue = (path: (string | number)[], message: string) => ctx.addIssue({ code: "custom", path: ["model", ...path], message });
@@ -198,10 +225,13 @@ export const RepChecks = z
     });
   });
 
+/** System 1 原文上限（ROY-666）；超過時後端存 null＋error。 */
+export const SYSTEM1_TEXT_MAX = 8000;
+
 export const System1 = z
   .strictObject({
-    /** 模型回的原文，逐字不改；失敗時 null。 */
-    text: Str.nullable(),
+    /** 模型回的原文，逐字不改；失敗或超過 8000 字時 null（error 寫原因）。 */
+    text: strMax(SYSTEM1_TEXT_MAX).nullable(),
     model: Id,
     prompt_ref: Id,
     call_id: Id.nullable(),
@@ -301,6 +331,38 @@ export const Report = z
           if (!checkIds.has(id)) issue([key, i, "check_ids", j], `${id} 不在 reps[].checks 裡`);
         }),
       );
+    // 說出口的話要和檢查清單一致（D6b4：規則和模型對不上就不講）
+    const rows = new Map(r.reps.flatMap((rep) => rep.checks.map((c) => [c.check_id, c] as const)));
+    const fixRules = new Set(r.reps.flatMap((rep) => rep.checks.filter((c) => c.outcome === "fix").map((c) => c.rule_id)));
+    const focus = s.next_set.focus_rule_id;
+    if (focus !== null && !fixRules.has(focus))
+      issue(["sections", "next_set", "focus_rule_id"], `${focus} 沒有任何一列 outcome＝fix，不能當下一組的重點`);
+    r.claims.forEach((c, i) => {
+      // 只拿同一條規則、同一個特徵的列比；「或」條件觸發時檢查列記的是主條件，特徵不同就不比
+      const b = c.basis.rule;
+      const same = b ? r.reps.flatMap((rep) => rep.checks).filter((x) => x.rule_id === b.rule_id && x.rule.feature === b.feature) : [];
+      if (b && b.value !== null && same.length > 0 && !same.some((x) => x.rule.value === b.value))
+        issue(["claims", i, "basis", "rule", "value"], `basis.rule.value ${b.value} 對不到任何一列 ${b.rule_id}（${b.feature}）的值`);
+      const nReps = new Set(c.check_ids.map((id) => rows.get(id)?.rep)).size;
+      if (c.rank_reason && c.check_ids.length > 0 && c.rank_reason.n_reps !== nReps)
+        issue(["claims", i, "rank_reason", "n_reps"], `n_reps 是 ${c.rank_reason.n_reps}，check_ids 涵蓋 ${nReps} 下`);
+      const st = c.verifier.status;
+      if (st === "undecidable") return;
+      c.check_ids.forEach((id, j) => {
+        if (rows.get(id)?.cross_check.can_say === false)
+          issue(["claims", i, "check_ids", j], `${id} 的 can_say 是 false，${st} 的句子不能拿它當根據`);
+      });
+      const rid = c.basis.rule?.rule_id;
+      if ((c.section === "to_fix" || c.section === "next_set") && rid && !fixRules.has(rid))
+        issue(["claims", i, "basis", "rule", "rule_id"], `${rid} 沒有任何一列 outcome＝fix，${st} 的句子不能叫人改它`);
+    });
+    // 期中的 summary、next_set_tip 照抄查核過的概況句、下一組句，不另寫沒查核的話
+    const textOf = (id: string | null) => (id === null ? undefined : r.claims[ids.get(id) ?? -1]?.text);
+    const ov = textOf(s.overview.sentence_id);
+    if (ov !== undefined && r.summary !== ov) issue(["summary"], "summary 要等於概況句（sections.overview 指到的句子）的 text");
+    const ns = textOf(s.next_set.sentence_id);
+    if (ns !== undefined && r.next_set_tip !== ns)
+      issue(["next_set_tip"], "next_set_tip 要等於下一組句（sections.next_set 指到的句子）的 text");
   });
 
 export const schemas = { Report, sentence: Sentence, check_row: CheckRow };
@@ -339,4 +401,14 @@ export const fixtures: FixtureManifest = {
   "invalid/to_fix_duplicate.json": { schema: "Report", expect: "同一句不能在 to_fix 出現兩次" },
   "invalid/removed_id_clash.json": { schema: "Report", expect: "$.removed[0].id: 句子 id s1 和其他句子重複" },
   "invalid/omitted_bad_check_id.json": { schema: "Report", expect: "$.omitted[0].check_ids[0]: r99:upper_arm_swing 不在" },
+  "invalid/focus_rule_not_fix.json": { schema: "Report", expect: "$.sections.next_set.focus_rule_id: elbow_flare 沒有任何一列 outcome＝fix" },
+  "invalid/verified_sentence_on_cannot_say_rows.json": { schema: "Report", expect: "r1:trunk_swing 的 can_say 是 false，verified 的句子不能拿它當根據" },
+  "invalid/next_set_rule_not_fix.json": { schema: "Report", expect: "$.claims[4].basis.rule.rule_id: trunk_swing 沒有任何一列 outcome＝fix" },
+  "invalid/summary_not_overview_text.json": { schema: "Report", expect: "$.summary: summary 要等於概況句" },
+  "invalid/next_set_tip_not_sentence.json": { schema: "Report", expect: "$.next_set_tip: next_set_tip 要等於下一組句" },
+  "invalid/basis_value_not_in_rows.json": { schema: "Report", expect: "basis.rule.value 99 對不到任何一列 trunk_swing（trunk_swing_deg）的值" },
+  "invalid/check_flagged_without_triggered_by.json": { schema: "Report", expect: "$.reps[3].checks[1].rule.triggered_by: flagged 是 true 時才有 triggered_by" },
+  "invalid/check_primary_not_over_threshold.json": { schema: "Report", expect: "$.reps[5].checks[1].rule.value: 9.4 > 10 不成立，不能寫主條件觸發" },
+  "invalid/basis_primary_not_over_threshold.json": { schema: "Report", expect: "$.claims[1].basis.rule.value: 9.4 > 10 不成立，不能寫主條件觸發" },
+  "invalid/n_reps_mismatch.json": { schema: "Report", expect: "$.claims[1].rank_reason.n_reps: n_reps 是 5，check_ids 涵蓋 3 下" },
 };

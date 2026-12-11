@@ -12,6 +12,8 @@ export type OverlayFrame = {
   /** (y, x, score)，y／x 是畫面相對座標 0–1 */
   kp: Point[]
   angles: Frame['angles']
+  /** 每個關節在不在畫面內（後端沒給是 null）；內插時兩幀都在才算在 */
+  in_frame: boolean[] | null
   angle_meta: Series['angle_meta']
   keypoint_names: Series['keypoint_names']
 }
@@ -46,21 +48,22 @@ export function frameAt(series: Series, t: number): OverlayFrame | null {
   const b = frames[i + 1]
   const base = { angle_meta: series.angle_meta, keypoint_names: series.keypoint_names }
   const near = nearestFrame(series, t)!
-  if (!b || t <= a.t_sec) return { ...base, t_sec: t, kp: a.kp, angles: near.angles }
+  if (!b || t <= a.t_sec) return { ...base, t_sec: t, kp: a.kp, angles: near.angles, in_frame: a.in_frame ?? null }
   const w = Math.min(1, (t - a.t_sec) / (b.t_sec - a.t_sec))
   const kp = a.kp.map((p, k) => {
     const q = b.kp[k]!
     return [p[0] + (q[0] - p[0]) * w, p[1] + (q[1] - p[1]) * w, Math.min(p[2], q[2])] as Point
   })
-  return { ...base, t_sec: t, kp, angles: near.angles }
+  const in_frame =
+    a.in_frame && b.in_frame ? a.in_frame.map((v, k) => v && b.in_frame![k] !== false) : (a.in_frame ?? b.in_frame ?? null)
+  return { ...base, t_sec: t, kp, angles: near.angles, in_frame }
 }
 
 /** 這個關節在這一幀看不看得到（信心夠、在畫面內）。 */
 export function jointVisible(frame: Frame | OverlayFrame, index: number): boolean {
   const p = frame.kp[index]
   if (!p || p[2] < MIN_SCORE) return false
-  const inFrame = 'in_frame' in frame ? frame.in_frame?.[index] : undefined
-  return inFrame !== false
+  return frame.in_frame?.[index] !== false
 }
 
 type Span = { rep: number; t_start: number; t_end: number }

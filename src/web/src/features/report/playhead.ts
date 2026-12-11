@@ -76,9 +76,14 @@ export function createPlayhead(opts: { duration: number; reps: readonly Rep[] })
 
     /** 接上影片元素（null＝拔掉，改用內部時鐘）。 */
     attachVideo(el: HTMLVideoElement | null) {
+      const hadVideo = video !== null
       detach()
       video = el
-      if (!el) return
+      if (!el) {
+        // 影片拔掉（例：播到一半解碼失敗、改播骨架）：不能停在「播放中」，長度回到序列的長度
+        if (hadVideo) set({ playing: false, duration: opts.duration, t: Math.min(Math.max(0, state.t), opts.duration) })
+        return
+      }
       el.playbackRate = state.rate
       const onMeta = () => {
         if (Number.isFinite(el.duration) && el.duration > 0) set({ duration: el.duration })

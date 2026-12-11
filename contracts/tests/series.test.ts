@@ -25,12 +25,29 @@ test("6 下合成彎舉：過、17 點順序照期中、每下四個階段都在
   const r = parse(Series, s);
   assert.equal(r.success, true, r.error?.message);
   assert.deepEqual(s.keypoint_names, MIDTERM_KEYPOINTS);
-  assert.equal(s.reps.length, 6);
-  for (const rep of s.reps)
+  assert.equal(s.reps.filter((r: any) => r.counted).length, 6);
+  for (const rep of s.reps.filter((r: any) => r.counted))
     assert.deepEqual(rep.phases.map((p: any) => p.name).sort(), ["ascent", "bottom", "descent", "top"]);
   assert.ok(s.frames.length > 100 && s.frames.every((f: any) => f.kp.length === 17));
   assert.equal(s.track.available, true);
-  assert.deepEqual(s.track.rep_times.map((t: any) => t.rep), [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(s.track.rep_times.map((t: any) => t.rep), s.reps.map((r: any) => r.rep));
+});
+
+test("同一個 session_id 的 series 和 session 範例時間軸一致（PR #21 審查 r1）", () => {
+  const series = load("bicep_curl_6reps.json");
+  const session = JSON.parse(readFileSync(join(FIX, "..", "session", "bicep_curl.json"), "utf8"));
+  assert.equal(series.session_id, session.session_id);
+  assert.equal(session.series_ref, `series/${series.session_id}.json`);
+  assert.equal(series.duration_sec, session.summary.duration_sec);
+  assert.deepEqual(
+    series.reps.map((r: any) => [r.rep, r.counted, r.t_start, r.t_end]),
+    session.reps.map((r: any) => [r.rep, r.counted, r.t_start, r.t_end]),
+  );
+  for (const kf of session.keyframes) {
+    const rep = series.reps.find((r: any) => r.rep === kf.rep);
+    assert.equal(rep.key_times[kf.role], kf.t_sec, `第 ${kf.rep} 下 ${kf.role}`);
+    assert.ok(kf.t_sec <= series.duration_sec, `${kf.id} 超過影片長度`);
+  }
 });
 
 test("軌跡還沒做好時：available false＋原因，points 空陣列", () => {

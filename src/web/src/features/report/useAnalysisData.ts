@@ -4,7 +4,7 @@ import type { Catalog } from '@contracts/catalog'
 import type { Report as ReportSchema } from '@contracts/report'
 import type { Series as SeriesSchema } from '@contracts/series'
 import { Session as SessionSchema } from '@contracts/session'
-import { api } from '@/lib/api/client'
+import { api, TIMEOUT_MS } from '@/lib/api/client'
 import { ApiError, ContractError } from '@/lib/api/errors'
 import { currentSource } from '@/lib/api/source'
 import { isKnownUnit } from './format'
@@ -16,7 +16,7 @@ type CatalogData = z.infer<typeof Catalog>
 export type ExerciseName = CatalogData['exercises'][number]['name']
 
 /** 資料上的問題，畫面照常顯示其他部分，並把這些列出來（不默默吞掉）。 */
-export type DataWarning = { kind: 'unit'; key: string; unit: string } | { kind: 'series'; message: string }
+export type DataWarning = { kind: 'unit'; key: string; label: string; unit: string } | { kind: 'series'; message: string }
 
 export type ReportState = 'ready' | 'missing' | 'error'
 
@@ -44,12 +44,12 @@ export function dropUnknownUnits(raw: unknown): { session: unknown; warnings: Da
   if (!raw || typeof raw !== 'object' || !Array.isArray((raw as { metrics_meta?: unknown }).metrics_meta))
     return { session: raw, warnings: [] }
   const s = structuredClone(raw) as {
-    metrics_meta: { key: string; unit: string }[]
+    metrics_meta: { key: string; label?: string; unit: string }[]
     reps?: { metrics?: Record<string, unknown> }[]
     set_metrics?: Record<string, unknown>
   }
   const bad = s.metrics_meta.filter((m) => !isKnownUnit(m.unit))
-  const warnings: DataWarning[] = bad.map((m) => ({ kind: 'unit', key: m.key, unit: String(m.unit) }))
+  const warnings: DataWarning[] = bad.map((m) => ({ kind: 'unit', key: m.key, label: m.label ?? m.key, unit: String(m.unit) }))
   const badKeys = new Set(bad.map((m) => m.key))
   s.metrics_meta = s.metrics_meta.filter((m) => !badKeys.has(m.key))
   for (const key of badKeys) {
@@ -67,7 +67,9 @@ async function loadSession(sessionId: string): Promise<{ session: Session; warni
     const source = currentSource()
     const res = await (source.fetch ?? fetch)(`${source.base()}/api/sessions/${encodeURIComponent(sessionId)}`, {
       headers: { Accept: 'application/json', ...source.headers() },
+      signal: AbortSignal.timeout(TIMEOUT_MS),
     })
+    if (!res.ok) throw err
     const { session, warnings } = dropUnknownUnits(await res.json())
     const parsed = SessionSchema.safeParse(session)
     if (!warnings.length || !parsed.success) throw err

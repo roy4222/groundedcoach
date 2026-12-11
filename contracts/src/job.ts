@@ -52,6 +52,13 @@ export const Stage = z
 
 export const JobState = z.enum(["queued", "running", "done", "failed"]);
 
+/**
+ * 工作結束時各站怎麼記（PM 代 Boss 12/11 定）：
+ * - done＝必要站都沒失敗（D1d：只有 required 的站 failed／timeout 才讓 job 變 failed）。
+ *   這時不能有 running 或 pending 的站：完成的記 done、跳過的記 skipped、失敗的非必要站記 failed（帶 error）。
+ * - failed＝有必要站失敗；不能還有 running 的站。
+ * Stage 沒有 required 欄，「失敗的站是不是必要站」由後端負責，合約只擋還沒跑完的站。
+ */
 export const JobStatus = z
   .strictObject({
     job_id: Id,
@@ -70,8 +77,11 @@ export const JobStatus = z
     if ((j.state === "failed") !== (j.error !== null)) issue("error", "state 是 failed 時才有 error，其他時候填 null");
     if (j.state === "queued" && j.stages.some((s) => s.state !== "pending"))
       issue("stages", "queued 時每一站都要是 pending");
-    if (j.state === "done" && j.stages.some((s) => s.state !== "done" && s.state !== "skipped"))
-      issue("stages", "done 時每一站都要是 done 或 skipped");
+    if (j.state === "done")
+      j.stages.forEach((s, i) => {
+        if (s.state === "running" || s.state === "pending")
+          ctx.addIssue({ code: "custom", path: ["stages", i, "state"], message: "done 時不能有 running 或 pending 的站" });
+      });
     if (j.state === "failed" && j.stages.some((s) => s.state === "running"))
       issue("stages", "failed 時不能還有 running 的站");
   });
@@ -158,7 +168,7 @@ export const endpoints: Endpoint[] = [
     path: "/api/jobs/{job_id}",
     status: 200,
     response: "JobStatus",
-    fixtures: ["queued.json", "running_judge.json", "done.json", "failed.json"],
+    fixtures: ["queued.json", "running_judge.json", "done.json", "done_optional_failed.json", "failed.json"],
   },
   {
     method: "GET",
@@ -175,6 +185,7 @@ export const fixtures: FixtureManifest = {
   "queued.json": "JobStatus",
   "running_judge.json": "JobStatus",
   "done.json": "JobStatus",
+  "done_optional_failed.json": "JobStatus",
   "failed.json": "JobStatus",
   "events.json": "ProgressEventList",
   "error_not_found.json": "ErrorResponse",
@@ -182,7 +193,8 @@ export const fixtures: FixtureManifest = {
   "invalid/done_without_session_id.json": { schema: "JobStatus", expect: "done 時要有 session_id" },
   "invalid/events_seq_gap.json": { schema: "ProgressEventList", expect: "seq 要連續" },
   "invalid/mcp_call_without_name.json": { schema: "ProgressEventList", expect: "只有 mcp_call 有 name" },
-  "invalid/done_with_running_stage.json": { schema: "JobStatus", expect: "done 時每一站都要是 done 或 skipped" },
+  "invalid/done_with_running_stage.json": { schema: "JobStatus", expect: "$.stages[3].state: done 時不能有 running 或 pending 的站" },
+  "invalid/done_with_pending_stage.json": { schema: "JobStatus", expect: "$.stages[8].state: done 時不能有 running 或 pending 的站" },
   "invalid/progress_event_without_progress.json": { schema: "ProgressEventList", expect: "phase 是 progress 時要有 progress" },
   "invalid/event_with_args.json": { schema: "ProgressEventList", expect: 'Unrecognized key: "args"' },
 };

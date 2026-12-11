@@ -67,4 +67,9 @@ export const fixtures: FixtureManifest = {
   "demo_advanced.json": "WeeklyStats",
   "empty.json": "WeeklyStats",
   "invalid/same_week_twice.json": { schema: "WeeklyStats", expect: "週 2026-11-30 重複" },
+  // 票面草稿的欄名（avg_eccentric_sec、symmetry）不收：指標名跟 Session 的 metrics_meta 同名（審查 r1 必修 3）
+  "invalid/ticket_metric_names.json": {
+    schema: "WeeklyStats",
+    expect: '$.weeks[0].metrics: Unrecognized keys: "avg_eccentric_sec", "symmetry"',
+  },
 };
