@@ -7,8 +7,10 @@
 IceServerProvider（這台沒設定就回 None，不提供）。`load_providers()` 依檔名順序掃描，
 底線開頭的檔不掃。D7b4 之後加一個 TURN 檔，清單就多出 TURN。
 
-清單一項是 `{"urls": [...], "username"?: str, "credential"?: str}`（瀏覽器 RTCIceServer 的格式）。
-某個來源出錯（例：TURN 憑證發不出來）只印一行警告、跳過它，STUN 照樣回。
+清單一項是 `{"urls": [...], "username"?: str, "credential"?: str}`（瀏覽器 RTCIceServer 的格式，
+C1f 的 IceServer）。有 username、credential 的（TURN 短效憑證）要另帶 `expires_at`（帶時區的
+ISO 8601），`ice_response()` 拿最早的一個當回應的 `expires_at`，清單項本身不帶它。
+某個來源出錯（例：TURN 憑證發不出來）或格式不對，只印一行警告、跳過它，STUN 照樣回。
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ import importlib.util
 import os
 import sys
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from types import ModuleType
 from typing import Protocol, runtime_checkable
@@ -28,6 +31,9 @@ PROVIDERS_DIR = Path(__file__).parent
 DEFAULT_STUN_URLS = ("stun:stun.cloudflare.com:3478",)  # Cloudflare 的免費 STUN
 STUN_SCHEMES = ("stun:", "stuns:")
 ICE_SCHEMES = ("stun:", "stuns:", "turn:", "turns:")
+TURN_SCHEMES = ("turn:", "turns:")
+ICE_SERVER_KEYS = ("urls", "username", "credential")  # C1f IceServer 的欄位；其他的不傳
+MAX_FIELD_CHARS = 2000  # C1f 的字串上限
 
 
 @runtime_checkable
@@ -91,20 +97,54 @@ def load_providers(
     return found
 
 
-def _valid(entry: object) -> bool:
+def _when(value: object) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        t = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return t if t.tzinfo is not None else None
+
+
+def _text(value: object) -> bool:
+    return isinstance(value, str) and 0 < len(value) <= MAX_FIELD_CHARS
+
+
+def _normalize(entry: object) -> dict | None:
+    """一項 → C1f 的 IceServer（urls 一律是清單、只留該有的欄位）；格式不對回 None。"""
     if not isinstance(entry, dict):
-        return False
+        return None
     urls = entry.get("urls")
     urls = [urls] if isinstance(urls, str) else urls
-    return (
-        isinstance(urls, list)
-        and bool(urls)
-        and all(isinstance(u, str) and u.startswith(ICE_SCHEMES) for u in urls)
-    )
+    if not isinstance(urls, list) or not urls:
+        return None
+    for u in urls:
+        if not _text(u) or not u.startswith(ICE_SCHEMES) or any(c.isspace() for c in u):
+            return None
+    out: dict = {"urls": list(urls)}
+    user, cred = entry.get("username"), entry.get("credential")
+    if user is None and cred is None:
+        # C1f：TURN 一定要有憑證；STUN 不帶
+        return None if any(u.startswith(TURN_SCHEMES) for u in urls) else out
+    if not (_text(user) and _text(cred) and _when(entry.get("expires_at"))):
+        return None  # username、credential 要一起給，而且要說什麼時候到期
+    out.update(username=user, credential=cred, expires_at=entry["expires_at"])
+    return out
+
+
+def ice_response(entries: Sequence[dict]) -> dict:
+    """`GET /api/live/rtc/ice` 的回應（C1f IceServers）：只有 STUN 時 expires_at 是 null。"""
+    ends = [e["expires_at"] for e in entries if "expires_at" in e]
+    return {
+        "iceServers": [{k: e[k] for k in ICE_SERVER_KEYS if k in e} for e in entries],
+        "expires_at": min(ends, key=_when) if ends else None,
+    }
 
 
 async def gather_ice_servers(providers: Sequence[IceServerProvider]) -> list[dict]:
-    """依序問每個來源、接成一份清單。出錯或格式不對的來源跳過（印一行，不印內容：可能有憑證）。"""
+    """依序問每個來源、接成一份清單（每項照 `_normalize`）。出錯或格式不對的來源整個跳過
+    （印一行，不印內容：可能有憑證）。"""
     out: list[dict] = []
     for p in providers:
         name = type(p).__name__
@@ -113,8 +153,9 @@ async def gather_ice_servers(providers: Sequence[IceServerProvider]) -> list[dic
         except Exception as e:
             print(f"[live] ICE provider {name} failed: {type(e).__name__}", file=sys.stderr)
             continue
-        if not isinstance(entries, list) or not all(_valid(e) for e in entries):
+        clean = [_normalize(e) for e in entries] if isinstance(entries, list) else []
+        if not isinstance(entries, list) or any(e is None for e in clean):
             print(f"[live] ICE provider {name} returned a malformed list; skipped", file=sys.stderr)
             continue
-        out.extend(dict(e) for e in entries)
+        out.extend(e for e in clean if e is not None)
     return out

@@ -27,6 +27,7 @@ from groundedcoach.stream.settings import LiveSettings
 from groundedcoach.stream.transports import load_transports, webrtc
 
 CODE = "test-code-640"
+NO_SUCH_LIVE_ID = "nosuchlive_0123456789"  # 格式對（C1f LiveId），但沒有這一場
 HAS_AIORTC = importlib.util.find_spec("aiortc") is not None
 HAS_GUARD = importlib.util.find_spec("groundedcoach.api.security") is not None
 C1F_SCHEMA = REPO_ROOT / "contracts" / "schema" / "live_event.schema.json"
@@ -36,6 +37,17 @@ def c1f(name: str):
     """C1f（ROY-623）匯出的 JSON Schema 裡的一個定義；合約還沒合併就 skip。"""
     if not C1F_SCHEMA.is_file():
         pytest.skip("C1f contract (contracts/schema/live_event.schema.json) is not merged yet")
+    return _c1f(name)
+
+
+def c1f_errors(name: str, doc) -> list[str]:
+    """照 C1f 驗一份文件；合約還沒合併就不驗（回空清單），測試其他部分照跑。"""
+    if not C1F_SCHEMA.is_file():
+        return []
+    return [f"{list(e.path)}: {e.message}" for e in _c1f(name).iter_errors(doc)]
+
+
+def _c1f(name: str):
     import json
 
     from jsonschema import Draft202012Validator
@@ -122,10 +134,10 @@ async def _red_then_green(app, real_offer: bool) -> None:
         r = await c.get(live_rtc.ICE_PATH, headers={"Authorization": "Bearer wrong"})
         assert r.status_code == 401, r.text
         r = await c.get(live_rtc.ICE_PATH, headers=auth)
-        assert r.status_code == 200 and r.json() == {"iceServers": []}
+        assert r.status_code == 200 and r.json() == {"iceServers": [], "expires_at": None}
 
         r = await c.post(
-            live_rtc.OFFER_PATH, json={"live_id": "no-such-live-id", "sdp": "v=0", "type": "offer"}
+            live_rtc.OFFER_PATH, json={"live_id": NO_SUCH_LIVE_ID, "sdp": "v=0", "type": "offer"}
         )
         assert r.status_code == 404 and r.json()["error"]["code"] == "not_found"
 
@@ -140,11 +152,12 @@ async def _red_then_green(app, real_offer: bool) -> None:
             return
         pc, sdp = await _offer_sdp()
         try:
-            r = await c.post(
-                live_rtc.OFFER_PATH, json={"live_id": live_id, "sdp": sdp, "type": "offer"}
-            )
+            offer = {"live_id": live_id, "type": "offer", "sdp": sdp, "rotate": None}
+            assert c1f_errors("RtcOffer", offer) == []  # 測試送的就是合約的形狀
+            r = await c.post(live_rtc.OFFER_PATH, json=offer)
             assert r.status_code == 200, r.text  # 送提案不用示範碼，靠 live_id
             ans = r.json()
+            assert c1f_errors("RtcAnswer", ans) == []
             assert ans["type"] == "answer" and ans["sdp"].startswith("v=0")
             assert "a=recvonly" in ans["sdp"]  # 後端只收不送影像
         finally:
@@ -167,7 +180,12 @@ def test_ice_lists_default_stun_and_scanned_providers(monkeypatch):
         async with _client(_bare_app(hub)) as c:
             r = await c.get(live_rtc.ICE_PATH)
         assert r.status_code == 200
-        assert r.json() == {"iceServers": [{"urls": ["stun:stun.cloudflare.com:3478"]}]}
+        body = r.json()
+        assert body == {
+            "iceServers": [{"urls": ["stun:stun.cloudflare.com:3478"]}],
+            "expires_at": None,
+        }
+        assert c1f_errors("IceServers", body) == []
 
     asyncio.run(go())
 
@@ -190,11 +208,32 @@ def test_provider_scan_adds_one_file_one_source(tmp_path: Path, capsys):
     (tmp_path / "turn.py").write_text(
         "class P:\n"
         "    async def ice_servers(self):\n"
-        "        return [{'urls': ['turn:t.example:3478'], 'username': 'u', 'credential': 'c'}]\n"
+        "        return [\n"
+        "            {'urls': 'turn:t.example:3478', 'username': 'u', 'credential': 'c',\n"
+        "             'expires_at': '2026-12-11T13:00:00+08:00', 'ttl': 3600},\n"
+        "            {'urls': ['turns:t.example:5349'], 'username': 'u2', 'credential': 'c2',\n"
+        "             'expires_at': '2026-12-11T04:30:00Z'},\n"
+        "        ]\n"
         "def make_provider():\n"
         "    return P()\n",
         encoding="utf-8",
     )
+    # 格式不對的來源整個跳過：TURN 沒憑證、有憑證沒到期時間、只給 username
+    for i, entry in enumerate(
+        [
+            "{'urls': ['turn:x.example:3478']}",
+            "{'urls': ['turn:x.example:3478'], 'username': 'u', 'credential': 'c'}",
+            "{'urls': ['stun:x.example:3478'], 'username': 'u'}",
+        ]
+    ):
+        (tmp_path / f"y{i}.py").write_text(
+            "class P:\n"
+            "    async def ice_servers(self):\n"
+            f"        return [{entry}]\n"
+            "def make_provider():\n"
+            "    return P()\n",
+            encoding="utf-8",
+        )
     (tmp_path / "unset.py").write_text("def make_provider():\n    return None\n", encoding="utf-8")
     (tmp_path / "zbroken.py").write_text(
         "class P:\n"
@@ -206,12 +245,31 @@ def test_provider_scan_adds_one_file_one_source(tmp_path: Path, capsys):
     )
     (tmp_path / "_private.py").write_text("raise SystemExit('must not be imported')\n")
     providers = ice_providers.load_providers(tmp_path, env={"GC_STUN_URLS": "stun:s.example:3478"})
-    assert len(providers) == 3  # STUN、turn、zbroken；unset 回 None 不算
+    assert len(providers) == 6  # STUN、turn、y0–y2、zbroken；unset 回 None 不算
     servers = asyncio.run(ice_providers.gather_ice_servers(providers))
     assert servers == [
         {"urls": ["stun:s.example:3478"]},
-        {"urls": ["turn:t.example:3478"], "username": "u", "credential": "c"},
+        {
+            "urls": ["turn:t.example:3478"],
+            "username": "u",
+            "credential": "c",
+            "expires_at": "2026-12-11T13:00:00+08:00",
+        },
+        {
+            "urls": ["turns:t.example:5349"],
+            "username": "u2",
+            "credential": "c2",
+            "expires_at": "2026-12-11T04:30:00Z",
+        },
     ]
+    body = ice_providers.ice_response(servers)  # 到期時間取最早的；清單項不帶 expires_at
+    assert body["expires_at"] == "2026-12-11T04:30:00Z"
+    assert [sorted(e) for e in body["iceServers"]] == [
+        ["urls"],
+        ["credential", "urls", "username"],
+        ["credential", "urls", "username"],
+    ]
+    assert c1f_errors("IceServers", body) == []
     err = capsys.readouterr().err
     assert "P failed: RuntimeError" in err and "secret-should-not-print" not in err
 
@@ -248,6 +306,11 @@ def test_offer_validation_errors():
                 (b"not json", 400, "bad_request"),
                 ([1, 2], 400, "bad_request"),
                 ({**base, "live_id": None}, 400, "bad_request"),
+                ({**base, "live_id": "short"}, 400, "bad_request"),  # 不合 C1f LiveId
+                ({**base, "live_id": NO_SUCH_LIVE_ID}, 404, "not_found"),
+                ({**base, "extra": 1}, 400, "bad_request"),  # C1f RtcOffer 是 strictObject
+                ({**base, "rotate": "90"}, 400, "bad_request"),
+                ({**base, "rotate": False}, 400, "bad_request"),
                 ({**base, "type": "answer"}, 400, "bad_request"),
                 ({**base, "sdp": ""}, 400, "bad_request"),
                 ({**base, "sdp": "x" * (live_rtc.MAX_SDP_CHARS + 1)}, 400, "bad_request"),
@@ -342,15 +405,32 @@ def test_bad_stun_setting_disables_only_webrtc(monkeypatch, capsys):
 
 @pytest.mark.skipif(not HAS_AIORTC, reason="needs the live extra: uv sync --extra live")
 def test_extra_ice_fields_are_not_passed_to_aiortc():
-    servers = webrtc.rtc_ice_servers(
-        [{"urls": ["turn:t.example:3478"], "username": "u", "credential": "c", "ttl": 86400}]
-    )
+    entry = {"urls": ["turn:t.example:3478"], "username": "u", "credential": "c"}
+    servers = webrtc.rtc_ice_servers([{**entry, "expires_at": "2026-12-11T04:30:00Z"}])
     assert len(servers) == 1
     assert (servers[0].urls, servers[0].username, servers[0].credential) == (
         ["turn:t.example:3478"],
         "u",
         "c",
     )
+
+
+@pytest.mark.skipif(not HAS_AIORTC, reason="needs the live extra: uv sync --extra live")
+def test_rotate_is_clockwise():
+    """rotate＝順時針轉幾度才正：橫拿的畫面左上角的點，轉 90 度後到右上角。"""
+    import av
+    import cv2
+    import numpy as np
+
+    img = np.zeros((480, 640, 3), np.uint8)
+    img[:40, :40] = 255  # 左上角
+    frame = av.VideoFrame.from_ndarray(img, format="bgr24")
+    for rotate, corner in [(0, (0, 0)), (90, (0, -1)), (180, (-1, -1)), (270, (-1, 0))]:
+        bgr, jpeg = webrtc._to_bgr_jpeg(frame, rotate, 90)
+        assert bgr.shape == ((640, 480, 3) if rotate in (90, 270) else (480, 640, 3))
+        y, x = corner
+        assert bgr[y, x].mean() > 200, rotate
+        assert cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR).shape == bgr.shape
 
 
 # ---- C1f 的上行控制與事件編號（不需要 aiortc）----

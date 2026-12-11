@@ -89,9 +89,8 @@ class Phone:
     async def connect(self, client: httpx.AsyncClient, live_id: str) -> httpx.Response:
         await self.pc.setLocalDescription(await self.pc.createOffer())
         offer = self.pc.localDescription
-        r = await client.post(
-            live_rtc.OFFER_PATH, json={"live_id": live_id, "sdp": offer.sdp, "type": offer.type}
-        )
+        body = {"live_id": live_id, "type": offer.type, "sdp": offer.sdp, "rotate": None}  # C1f
+        r = await client.post(live_rtc.OFFER_PATH, json=body)
         if r.status_code == 200:
             await self.pc.setRemoteDescription(RTCSessionDescription(**r.json()))
         return r

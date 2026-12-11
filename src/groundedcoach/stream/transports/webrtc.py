@@ -33,6 +33,7 @@ import asyncio
 import importlib.util
 import json
 import math
+import re
 import sys
 import time
 
@@ -43,6 +44,7 @@ from groundedcoach.stream.engine_api import event
 from groundedcoach.stream.frames import Frame
 from groundedcoach.stream.hub import LiveError
 from groundedcoach.stream.ice_providers import (
+    ICE_SERVER_KEYS,
     IceServerProvider,
     gather_ice_servers,
     load_providers,
@@ -51,12 +53,12 @@ from groundedcoach.stream.ice_providers import (
 NAME = "webrtc"
 EVENTS_LABEL = "gc-events"  # 手機建的資料通道名稱（C1f）
 ROTATIONS = (0, 90, 180, 270)  # 順時針轉幾度才是正的（保險用；直拍靠瀏覽器先轉正）
+CANDIDATE_RE = re.compile(r"(^|\n)a=candidate:")  # C1f RtcOffer 的 sdp 規則
 JPEG_QUALITY = 80
 RECV_GRACE_SEC = 1.0  # recv 逾時＝GC_LIVE_STALL_SEC＋這個：通常總機先發 stalled，這是保險
 CONNECT_TIMEOUT_SEC = 15.0  # 第一張畫面最多等多久（打洞、DTLS、第一個關鍵幀；行動網路可能要幾秒）
 FLUSH_SEC = 0.5  # 關連線前等資料通道把最後幾則事件送出去，最多這麼久
 MAX_CONTROL_BYTES = 4096  # 手機往上送的控制訊息，太大的丟掉
-ICE_SERVER_KEYS = ("urls", "username", "credential")  # aiortc RTCIceServer 收的欄位；其他的不傳
 
 
 class OfferError(GCError):
@@ -90,7 +92,7 @@ def _to_bgr_jpeg(av_frame, rotate: int, quality: int) -> tuple[np.ndarray, bytes
 
 
 def rtc_ice_servers(entries: list[dict]) -> list:
-    """清單 → aiortc 的 RTCIceServer；只傳它收的欄位（來源多給的欄位，例 ttl，不讓提案失敗）。"""
+    """清單 → aiortc 的 RTCIceServer；只傳它收的欄位（expires_at 之類的不傳，不讓提案失敗）。"""
     from aiortc import RTCIceServer
 
     return [RTCIceServer(**{k: e[k] for k in ICE_SERVER_KEYS if k in e}) for e in entries]
@@ -222,7 +224,7 @@ class WebRTCTransport:
             raise OfferError("type must be 'offer'")
         if rotate not in ROTATIONS:
             raise OfferError(f"rotate must be one of {ROTATIONS}")
-        if "a=candidate:" not in sdp:  # C1f：不做 trickle，手機要等候選位址收集完才送
+        if not CANDIDATE_RE.search(sdp):  # C1f：不做 trickle，手機要等候選位址收集完才送
             raise OfferError("offer has no a=candidate; wait for iceGatheringState complete")
         from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
 

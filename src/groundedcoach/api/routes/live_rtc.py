@@ -1,8 +1,10 @@
 """WebRTC 信令（ROY-640 D7b2）。路徑照 C1f（ROY-623）草稿；合約定案後以合約為準。
 
-GET  /api/live/rtc/ice    → 200 {"iceServers": [...]}。要示範碼（gc_auth＝code）。
-POST /api/live/rtc/offer  body {"live_id", "sdp", "type": "offer", "rotate"?: 0|90|180|270}
-                          → 200 {"sdp", "type": "answer"}。靠 live_id 本身驗證（gc_auth＝live_id）。
+GET  /api/live/rtc/ice    → 200 {"iceServers": [...], "expires_at"}（C1f IceServers；只有 STUN 時
+                          expires_at 是 null）。要示範碼（gc_auth＝code）。
+POST /api/live/rtc/offer  body {"live_id", "type": "offer", "sdp", "rotate": 0|90|180|270|null}
+                          （C1f RtcOffer；rotate 是順時針轉幾度才正，null 或沒給＝不用轉）
+                          → 200 {"type": "answer", "sdp"}。靠 live_id 本身驗證（gc_auth＝live_id）。
 
 不做 trickle：手機等候選位址收集完再送整份提案，回覆也是整份。影像接上 `gc-events` 資料通道
 之後的事見 `stream/transports/webrtc.py`。錯誤照合約代碼表（contracts/src/errors.ts，C1f 第 7 節）：
@@ -13,17 +15,22 @@ POST /api/live/rtc/offer  body {"live_id", "sdp", "type": "offer", "rotate"?: 0|
 
 from __future__ import annotations
 
+import re
+
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from groundedcoach.api.routes.live import get_hub
 from groundedcoach.stream.hub import LiveError
+from groundedcoach.stream.ice_providers import ice_response
 from groundedcoach.stream.transports import webrtc
 
 ICE_PATH = "/api/live/rtc/ice"
 OFFER_PATH = "/api/live/rtc/offer"
-MAX_SDP_CHARS = 64 * 1024  # 瀏覽器的整份提案通常幾 KB
+MAX_SDP_CHARS = 20_000  # C1f MAX_SDP_LEN；瀏覽器的整份提案通常幾 KB
+OFFER_KEYS = {"live_id", "type", "sdp", "rotate"}  # C1f RtcOffer 是 strictObject
+LIVE_ID_RE = re.compile(r"[A-Za-z0-9_-]{16,64}")  # C1f LiveId
 
 
 def _error(status: int, code: str, message: str) -> JSONResponse:
@@ -41,7 +48,7 @@ async def get_ice(request: Request) -> JSONResponse:
         return _error(
             500, "internal", "webrtc is unavailable: transport not loaded or misconfigured"
         )
-    return JSONResponse({"iceServers": await t.ice_servers()})
+    return JSONResponse(ice_response(await t.ice_servers()))
 
 
 async def post_offer(request: Request) -> JSONResponse:
@@ -51,10 +58,13 @@ async def post_offer(request: Request) -> JSONResponse:
         return _error(400, "bad_request", "body must be JSON")
     if not isinstance(body, dict):
         return _error(400, "bad_request", "body must be a JSON object")
+    if not set(body) <= OFFER_KEYS:
+        return _error(400, "bad_request", "body accepts only live_id, type, sdp and rotate")
     live_id, sdp, type_ = body.get("live_id"), body.get("sdp"), body.get("type")
-    rotate = body.get("rotate", 0)
-    if not isinstance(live_id, str) or not live_id:
-        return _error(400, "bad_request", "live_id is required")
+    rotate = body.get("rotate")
+    rotate = 0 if rotate is None else rotate  # null 或沒給＝不用轉
+    if not isinstance(live_id, str) or not LIVE_ID_RE.fullmatch(live_id):
+        return _error(400, "bad_request", "live_id must be 16-64 of A-Z a-z 0-9 _ -")
     hub = get_hub(request.app)
     session = hub.get(live_id)
     if session is None:
