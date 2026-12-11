@@ -1,6 +1,6 @@
 """C5 evidence：每筆 evidence 的值要和數據列對得上；form／count／tempo 句不能沒有 evidence。
 
-欄位要是期中 18 欄之一，或是那一下的數據列實際帶的欄位。
+欄位要是期中 18 欄之一，或是那一下的數據列實際帶的純量欄位。
 
 count 句的整數已在 C1 對過 summary（ctx.count_grounded），算有根據。
 """
@@ -8,12 +8,14 @@ count 句的整數已在 C1 對過 summary（ctx.count_grounded），算有根�
 from __future__ import annotations
 
 from groundedcoach.schema import REP_ROW_FIELDS
+from groundedcoach.verifier.checks import CheckContext, CheckResult
 
 ID = "evidence"
 APPLIES_TO = None
 
 ANGLE_FIELDS = ("min_elbow", "max_elbow", "trunk_swing_deg", "body_line_deg", "min_knee")
 NEEDS_EVIDENCE = ("form", "count", "tempo")
+SCALAR_TYPES = (int, float, str, bool, type(None))
 
 
 def _close(said, real, field_name: str, tol_deg: float, tol_rel: float) -> bool:
@@ -29,14 +31,19 @@ def _close(said, real, field_name: str, tol_deg: float, tol_rel: float) -> bool:
     return abs(float(said) - float(real)) <= tol
 
 
-def _check_evidence(claim: dict, ctx):
+def _scalar_extra(row: dict | None, fld) -> bool:
+    return row is not None and fld in row and isinstance(row[fld], SCALAR_TYPES)
+
+
+def _check_evidence(claim: dict, ctx: CheckContext) -> CheckResult | None:
     rows = {r["rep"]: r for r in ctx.session.get("reps", [])}
     for ev in claim.get("evidence") or []:
         if not isinstance(ev, dict) or not {"rep", "field", "value"} <= set(ev):
             return "contradicted", f"malformed evidence {ev!r}"
         rep, fld, said = ev["rep"], ev["field"], ev["value"]
-        # 期中 18 欄以外，數據列實際帶的欄位也認（例：實際觸發旗標的 shoulder_shift_norm）
-        if fld not in REP_ROW_FIELDS and fld not in rows.get(rep, {}):
+        # 期中 18 欄以外，數據列實際帶的純量欄位也認（例：實際觸發旗標的 shoulder_shift_norm）。
+        # dict、list 這類值（metrics、rule_checks、時間序列）不認，免得不可信的 evidence 弄壞查核。
+        if fld not in REP_ROW_FIELDS and not _scalar_extra(rows.get(rep), fld):
             return "contradicted", f"unknown field {fld!r}"
         if rep not in rows:
             return "contradicted", f"rep {rep} not in table"
@@ -46,7 +53,7 @@ def _check_evidence(claim: dict, ctx):
     return None
 
 
-def run(claim: dict, ctx):
+def run(claim: dict, ctx: CheckContext) -> CheckResult | None:
     r = _check_evidence(claim, ctx)
     if r:
         return r

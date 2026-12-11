@@ -190,7 +190,7 @@ def test_verify_claim_takes_judge_results(tmp_path, curl_session, curl_rules):
     c = _claim(evidence=[{"rep": 1, "field": "min_elbow", "value": 52}])
     plain = verify_claim(c, curl_session, curl_rules)
     with_judge = verify_claim(c, curl_session, curl_rules, judge_results={"q1": 0.9})
-    assert plain == with_judge  # 內建六項不看 judge_results
+    assert plain == with_judge  # 內建查核項都不看 judge_results
     ctx = CheckContext(session=curl_session, rules=curl_rules, judge_results={"q1": 0.9})
     v = run_checks(c, ctx, list_checks(extra_dirs=[tmp_path]))
     assert v.detail == "judge={'q1': 0.9}"

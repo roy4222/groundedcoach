@@ -22,3 +22,5 @@ ROY-644（D6b1）步驟 2 的固定素材；D6a、D1i、X11b 也會用。全部�
 
 - `r1210_trunk_swing`：旗標是身體晃動，句子拿 7.2 度當證據，但門檻是 10 度。期中查核只對數字，判成 supported。
 - `r1210_low_confidence`：語言模型把退件原因 `low_confidence` 當成規則代號。期中只說「規則不存在」，看不出是哪一種錯。
+
+兩句都帶 `section: "to_fix"`（C1 合約的名字；C7 也認 D6a 草稿的 `fix`／`good`）。

@@ -6,7 +6,7 @@ rule_id 是退件原因（12/10：語言模型把 low_confidence 當成規則代
 
 from __future__ import annotations
 
-from groundedcoach.verifier.checks import form_check
+from groundedcoach.verifier.checks import CheckContext, CheckResult, form_check
 
 ID = "rule_exists"
 APPLIES_TO = ("form", "safety")
@@ -22,7 +22,7 @@ REJECT_REASONS = (
 )
 
 
-def run(claim: dict, ctx):
+def run(claim: dict, ctx: CheckContext) -> CheckResult | None:
     rule_id = claim.get("rule_id")
     if rule_id is None or form_check(ctx.rules, rule_id) is not None:
         return None

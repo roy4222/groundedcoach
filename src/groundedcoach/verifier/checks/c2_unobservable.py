@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+from groundedcoach.verifier.checks import CheckContext, CheckResult
+
 ID = "unobservable_topic"
 APPLIES_TO = None
 
@@ -44,7 +46,7 @@ def _hits(text: str, kw: str) -> bool:
     return kw in text
 
 
-def run(claim: dict, ctx):
+def run(claim: dict, ctx: CheckContext) -> CheckResult | None:
     joint = str(claim.get("joint") or "").replace("_", " ")
     text = str(claim.get("text") or "")
     for where, s in (("joint", joint), ("text", text)):

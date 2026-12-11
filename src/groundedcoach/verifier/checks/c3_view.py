@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from groundedcoach.verifier.checks import form_check
+from groundedcoach.verifier.checks import CheckContext, CheckResult, form_check
 
 ID = "view"
 APPLIES_TO = None
 
 
-def run(claim: dict, ctx):
+def run(claim: dict, ctx: CheckContext) -> CheckResult | None:
     fc = form_check(ctx.rules, claim.get("rule_id"))
     required = (fc or {}).get("required_view") or []
     got = ctx.session["summary"].get("dominant_view")

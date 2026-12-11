@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from groundedcoach.verifier.checks import CheckContext, CheckResult
+
 ID = "praise"
 APPLIES_TO = ("encouragement",)
 
 PRAISE_WORDS = ["perfect", "excellent", "flawless", "完美", "非常標準"]
 
 
-def run(claim: dict, ctx):
+def run(claim: dict, ctx: CheckContext) -> CheckResult | None:
     text = str(claim.get("text") or "")
     word = next((w for w in PRAISE_WORDS if w.lower() in text.lower()), None)
     if word is None:

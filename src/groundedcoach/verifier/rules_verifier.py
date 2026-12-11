@@ -40,7 +40,8 @@ class ClaimVerdict:
     verdict: Verdict
     check: str
     detail: str
-    reason_code: str | None = None  # 查核項給的原因代碼；None ⇒ outcome 用「查核項名_裁定」
+    # 原因代碼：查核項給的細代碼，否則「查核項名_裁定」；supported 是 None
+    reason_code: str | None = None
 
 
 def run_checks(claim: dict, ctx: CheckContext, checks: Sequence[Check]) -> ClaimVerdict:
@@ -54,7 +55,9 @@ def run_checks(claim: dict, ctx: CheckContext, checks: Sequence[Check]) -> Claim
         if r is None or r[0] == "supported":
             continue
         verdict, detail, *code = r
-        return ClaimVerdict(cid, verdict, chk.id, detail, code[0] if code else None)
+        return ClaimVerdict(
+            cid, verdict, chk.id, detail, code[0] if code else f"{chk.id}_{verdict}"
+        )
     span = f"C{checks[0].num}-C{checks[-1].num}" if checks else "no checks"
     return ClaimVerdict(cid, "supported", "all", f"passed {span}")
 

@@ -5,7 +5,7 @@
       "id": "r1210_trunk_swing",
       "text": "Your torso swung on rep 1 (7.2 degrees); keep your body still and move only at the elbow.",
       "type": "form",
-      "section": "fix",
+      "section": "to_fix",
       "evidence": [
         {
           "rep": 1,
@@ -24,7 +24,7 @@
       "id": "r1210_low_confidence",
       "text": "Several reps were low confidence; keep your whole body in view.",
       "type": "form",
-      "section": "fix",
+      "section": "to_fix",
       "evidence": [],
       "rule_id": "low_confidence",
       "joint": null,

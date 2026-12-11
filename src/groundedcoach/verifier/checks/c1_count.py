@@ -7,13 +7,15 @@ from __future__ import annotations
 
 import re
 
+from groundedcoach.verifier.checks import CheckContext, CheckResult
+
 ID = "count"
 APPLIES_TO = ("count",)
 
 _INT_RE = re.compile(r"-?\d+")
 
 
-def run(claim: dict, ctx):
+def run(claim: dict, ctx: CheckContext) -> CheckResult | None:
     m = _INT_RE.search(str(claim.get("text") or ""))
     if m is None:
         return None
