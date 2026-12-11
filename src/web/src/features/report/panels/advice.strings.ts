@@ -1,6 +1,6 @@
 import { defineStrings } from '@/lib/i18n'
 
-/** AI 建議（四段、每句的查核標記與根據）與「看不到的項目」的字串。 */
+/** AI 建議（四段、每句的查核標記與根據、沒寫進建議的其他小問題）與「看不到的項目」的字串。 */
 export default defineStrings({
   en: {
     title: 'AI advice',
@@ -9,6 +9,10 @@ export default defineStrings({
     section_did_well: 'Done well',
     section_next_set: 'Next set',
     emptyToFix: 'Nothing to fix in this set.',
+    emptyToFixMajor: 'Nothing major to fix in this set.',
+    omittedTitle: 'Other minor issues',
+    omitted_below_min_severity: "Minor at your level, so it isn't in the advice.",
+    omitted_over_quota: 'Left out to keep the advice short.',
     emptyDidWell: 'Nothing singled out this time.',
     emptyNextSet: 'No suggestion for the next set.',
     rest: 'Rest {sec} s',
@@ -32,6 +36,10 @@ export default defineStrings({
     section_did_well: '做得好的',
     section_next_set: '下一組建議',
     emptyToFix: '這組沒有要改的。',
+    emptyToFixMajor: '這組沒有大問題要改。',
+    omittedTitle: '其他小問題',
+    omitted_below_min_severity: '依你的程度這是小問題，沒寫進建議。',
+    omitted_over_quota: '為了讓建議簡短，沒寫進建議。',
     emptyDidWell: '這次沒有特別要提的。',
     emptyNextSet: '下一組沒有建議。',
     rest: '休息 {sec} 秒',
