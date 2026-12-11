@@ -116,7 +116,7 @@ describe('單位守門：dropUnknownUnits', () => {
 
 describe('外掛點：只加檔就多一塊', () => {
   it('面板照 order 排；多一個檔就多一塊；id 重複直接丟錯', () => {
-    expect(panels.map((p) => p.id)).toEqual(['header', 'phase', 'rep_chips', 'angle_chart', 'rep_numbers', 'frame_values'])
+    expect(panels.map((p) => p.id)).toEqual(['header', 'phase', 'rep_chips', 'angle_chart', 'rep_numbers', 'frame_values', 'checklist', 'advice', 'not_visible'])
     const dummy: PanelDef = { id: 'zz', order: 1, Component: () => null }
     const more = collectPanels({ ...Object.fromEntries(panels.map((p) => [`./${p.id}.tsx`, p])), './zz.tsx': dummy })
     expect(more.map((p) => p.id)).toEqual(['zz', ...panels.map((p) => p.id)])
