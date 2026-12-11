@@ -27,6 +27,9 @@ function withStage(id: string, state: "pending" | "running" | "failed" | "skippe
   return job;
 }
 
+/** 站在 stages 裡的位置（C1 之後可能加站，不寫死）。 */
+const at = (job: any, id: string) => `$.stages[${job.stages.findIndex((s: any) => s.id === id)}].state`;
+
 function assertBlocked(job: unknown, path: string) {
   const r = parse(JobStatus, job);
   assert.equal(r.success, false, "應該被擋");
@@ -55,14 +58,18 @@ test("done 時 done／failed／skipped 混在一起都過", () => {
 });
 
 test("壞例子：done 時有 pending 的站 → 擋，指出是第幾站", () => {
-  assertBlocked(withStage("persist", "pending"), "$.stages[8].state");
+  const job = withStage("persist", "pending");
+  assertBlocked(job, at(job, "persist"));
 });
 
 test("壞例子：done 時有 running 的站 → 擋，指出是第幾站", () => {
-  assertBlocked(withStage("count", "running"), "$.stages[3].state");
+  const job = withStage("count", "running");
+  assertBlocked(job, at(job, "count"));
 });
 
 test("壞例子範例檔 done_with_running_stage.json、done_with_pending_stage.json 都被擋", () => {
-  assertBlocked(load("job/invalid/done_with_running_stage.json"), "$.stages[3].state");
-  assertBlocked(load("job/invalid/done_with_pending_stage.json"), "$.stages[8].state");
+  const running = load("job/invalid/done_with_running_stage.json");
+  assertBlocked(running, at(running, "count"));
+  const pending = load("job/invalid/done_with_pending_stage.json");
+  assertBlocked(pending, at(pending, "persist"));
 });
