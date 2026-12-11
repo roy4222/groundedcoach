@@ -22,6 +22,7 @@ from groundedcoach.analysis.series import (
     PHASES_ECCENTRIC_FIRST,
     SeriesObserver,
     angle_meta,
+    feature_unit,
     first_move_is_concentric,
     rep_phases,
     series_path,
@@ -243,6 +244,80 @@ def test_angle_meta_without_plugin_meta_is_null_filled():
     meta = angle_meta(load_plugin("squat"))
     assert [a["key"] for a in meta] == ["knee_angle_left", "knee_angle_right", "trunk_tilt"]
     assert all(a["marker"] is None and a["anchor"] is None and a["label"] is None for a in meta)
+
+
+def test_angle_meta_unit_follows_the_feature():
+    """計次值不是角度的動作（側平舉的手肘高度，軀幹長倍數）不能標成度。"""
+    assert [feature_unit(k) for k in ("elbow_angle_left", "trunk_tilt", "trunk_swing_deg")] == [
+        "deg"
+    ] * 3
+    assert feature_unit("elbow_height_left") == "torso_len"
+    meta = {a["key"]: a["unit"] for a in angle_meta(load_plugin("lateral_raise"))}
+    assert meta == {
+        "elbow_height_left": "torso_len",
+        "elbow_height_right": "torso_len",
+        "trunk_tilt": "deg",
+    }
+
+
+def test_lateral_raise_through_the_core_has_four_real_phases(tmp_path):
+    """側平舉（計次值是軀幹長倍數，幅度約 0.5）走分析核心：極值範圍不能照「至少 1 度」，
+    不然整下都算停在頂點。每下 3 秒、餘弦 0→1→0 ⇒ 第一段 ascent，頂點在每下的中間。"""
+    from tests.exercises.test_lateral_raise import H, W, raise_set  # 同一套合成姿勢
+
+    rep_sec, n_reps = 3.0, 3
+    frames = raise_set(reps=n_reps, rep_sec=rep_sec, view="front")
+    settings = Settings(data_dir=tmp_path, runs_dir=tmp_path / "runs", pose_model="fake")
+    rules = load_exercise("lateral_raise", settings.exercises_dir)
+    ctx = AnalysisContext(
+        session_id="t-raise-0001",
+        exercise="lateral_raise",
+        rules=rules,
+        counter_mode="hysteresis",
+        fps=FPS,
+        settings=settings,
+    )
+
+    class Frames:
+        conf_min = 0.3
+        view_thresholds = None
+
+        def process(self, rgb, frame_idx, t_sec):
+            return FramePose(frame_idx, t_sec, frames[frame_idx][1], frame_w=W, frame_h=H)
+
+        def meta(self):
+            return {"pose": "scripted", "onnx": None, "threads": 1}
+
+        def close(self):
+            pass
+
+    obs = SeriesObserver(ctx)
+    proc = FrameProcessor(
+        "lateral_raise",
+        rules,
+        Frames(),
+        "hysteresis",
+        [obs],
+        [],
+        session_id=ctx.session_id,
+        exercises_dir=settings.exercises_dir,
+    )
+    rgb = np.zeros((4, 4, 3), np.uint8)
+    for i, (t, _) in enumerate(frames):
+        proc.push(rgb, i, t)
+    res = proc.finish({"type": "fixture", "path_or_url": None, "license": None}, len(frames) / FPS)
+    data = json.loads((settings.runs_dir / res.session["series_ref"]).read_text("utf-8"))
+    assert len(data["reps"]) == len(res.session["reps"]) == n_reps
+    for k, rep in enumerate(data["reps"]):
+        names = [p["name"] for p in rep["phases"]]
+        dur = {p["name"]: p["t_end"] - p["t_start"] for p in rep["phases"]}
+        assert names == list(PHASES_CONCENTRIC_FIRST)
+        assert dur["ascent"] > 0.3 and dur["descent"] > 0.3  # 不是整下都停在頂點
+        assert dur["top"] < rep_sec / 2
+        peak = 1.0 + k * rep_sec + rep_sec / 2  # 前面停 1 秒，每下中間舉到頂
+        assert abs(rep["t_peak"] - peak) <= 1 / FPS + 1e-9
+    assert {a["key"]: a["unit"] for a in data["angle_meta"]}["elbow_height_left"] == "torso_len"
+    assert contracts.validate("series", data) == [] and refine_problems(data) == []
 
 
 def test_track_follows_one_wrist_in_relative_coords(curl):

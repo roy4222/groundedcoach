@@ -4,7 +4,8 @@ SeriesObserver 掛在分析核心（D2a2 的 OBSERVER_REGISTRY 預先登記）�
 `<runs_dir>/sessions/<session_id>.series.json`，回 {"series_ref": "sessions/<id>.series.json"}
 （相對 runs_dir）。檔案格式照合約 C1 的 Series（contracts/src/series.ts）。
 
-單位只有角度（度）、秒、畫面相對座標（0 到 1）；沒有尺度校正，不出長度。
+單位只有角度（度）、秒、畫面相對座標（0 到 1），以及計次值不是角度的動作（例：側平舉的手肘
+高度）用的軀幹長倍數（合約 Unit 的 torso_len）；沒有尺度校正，不出長度。
 
 每一下的階段（名字照動作的意思，不照角度大小）：
 - 第一段是出力還是下放：看計次方向（rules.counter.direction，先變小或先變大）和外掛的
@@ -40,6 +41,10 @@ SERIES_SUFFIX = ".series.json"
 NDIGITS = 4  # 數字四捨五入到小數 4 位
 PEAK_BAND = 0.10  # 停在極值的範圍：這一下幅度的 10%
 PEAK_BAND_MIN_DEG = 1.0  # 幅度很小時至少 1 度
+# 極值範圍的下限照計次值的單位：軀幹長倍數的幅度約 0.5，下限若照 1（度）整下都會算成停在極值
+PEAK_BAND_MIN = {"deg": PEAK_BAND_MIN_DEG, "torso_len": 0.01}
+# 合約 Unit 裡角度說明可用的單位（contracts/src/common.ts）
+ANGLE_META_UNITS = ("deg", "torso_len", "ratio")
 TRACK_SOURCE = "wrist"
 
 # 階段名：第一段是出力（ascent）⇒ 彎舉這種；第一段是下放（descent）⇒ 深蹲這種
@@ -88,6 +93,13 @@ def _side_of(key: str) -> str | None:
     return None
 
 
+def feature_unit(key: str) -> str:
+    """外掛沒寫單位時，照特徵名判斷：名字有 angle、tilt（或 _deg 結尾）是角度（deg）；
+    其他的幾何特徵在引擎裡都除以軀幹長（沒有尺度校正），是 torso_len。
+    計次值是別種單位（例：像素、比例）的外掛，要在 ANGLES_META 寫 unit。"""
+    return "deg" if "angle" in key or "tilt" in key or key.endswith("_deg") else "torso_len"
+
+
 def plugin_angles_meta(plugin: ExercisePlugin) -> dict | None:
     """外掛選填的 ANGLES_META（features.py 的模組變數）；沒寫 ⇒ None。
 
@@ -105,7 +117,8 @@ def plugin_angles_meta(plugin: ExercisePlugin) -> dict | None:
 def angle_meta(plugin: ExercisePlugin) -> list[dict]:
     """angle_meta[]：外掛寫了 ANGLES_META 就照它（順序也照它）。
 
-    沒寫的外掛：計次角度左右兩側＋引擎的軀幹傾角（trunk_tilt），label、marker、anchor 填 null。
+    沒寫的外掛：計次值左右兩側＋引擎的軀幹傾角（trunk_tilt），label、marker、anchor 填 null。
+    unit 沒寫 ⇒ feature_unit(key)。
     """
     meta = plugin_angles_meta(plugin)
     if meta is None:
@@ -121,11 +134,17 @@ def angle_meta(plugin: ExercisePlugin) -> list[dict]:
             raise GCError(
                 f"exercise plugin {plugin.folder}: ANGLES_META[{key!r}] anchor {anchor!r}"
             )
+        unit = m.get("unit", feature_unit(key))
+        if unit not in ANGLE_META_UNITS:
+            raise GCError(
+                f"exercise plugin {plugin.folder}: ANGLES_META[{key!r}] unit {unit!r}"
+                f" (use one of {ANGLE_META_UNITS})"
+            )
         out.append(
             {
                 "key": key,
                 "label": m.get("label"),
-                "unit": m.get("unit", "deg"),
+                "unit": unit,
                 "marker": m.get("marker"),
                 "anchor": anchor,
                 "side": m.get("side", _side_of(key)),
@@ -159,10 +178,12 @@ def rep_phases(
     direction: str,
     concentric: str,
     exit_threshold: float,
+    min_band: float = PEAK_BAND_MIN_DEG,
 ) -> RepPhases:
     """一下的四個階段、關鍵時間、t_peak。times／values 是這一下（含起訖）每一幀的時間與計次值。
 
     計次值 None 的幀不參與。輸出的時間都夾在 [t_start, t_end] 內，四段首尾相接、不重疊。
+    min_band：極值範圍的下限，單位和計次值相同（PEAK_BAND_MIN）。
     """
     names = (
         PHASES_CONCENTRIC_FIRST
@@ -184,7 +205,7 @@ def rep_phases(
     vs = [p[1] for p in pts]
     i_peak = int(np.argmin(vs))  # 先往下的方向裡，極值＝最小
     v_peak = vs[i_peak]
-    band = max(PEAK_BAND * (max(vs) - v_peak), PEAK_BAND_MIN_DEG)
+    band = max(PEAK_BAND * (max(vs) - v_peak), min_band)
     i0 = i_peak
     while i0 > 0 and vs[i0 - 1] <= v_peak + band:
         i0 -= 1
@@ -318,6 +339,7 @@ class SeriesObserver:
             direction=c.get("direction", "down_then_up"),
             concentric=self.plugin.concentric,
             exit_threshold=float(c["exit_threshold"]),
+            min_band=PEAK_BAND_MIN.get(self._counter_unit(), PEAK_BAND_MIN_DEG),
         )
         return {
             "rep": int(row.rep),
@@ -329,6 +351,14 @@ class SeriesObserver:
             "key_times": ph.key_times,
             "t_peak": ph.t_peak,
         }
+
+    def _counter_unit(self) -> str:
+        """計次值的單位：angle_meta 裡有計次特徵就照它，沒有照名字判斷。"""
+        feat = self.rules.counter["feature"]
+        for m in self.angle_meta:
+            if m["key"] in (feat, f"{feat}_left", f"{feat}_right"):
+                return m["unit"]
+        return feature_unit(feat)
 
     def _frame_phases(self, reps: list[dict]) -> list[str | None]:
         out: list[str | None] = []
