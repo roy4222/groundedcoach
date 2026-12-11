@@ -14,14 +14,10 @@ from starlette.routing import Route
 
 from groundedcoach.api.app import error_response
 from groundedcoach.errors import GCError
-
-# 存檔層在函式裡才 import：D5a 合併前，API 測試會把 groundedcoach.store 換成只有報告的假模組，
-# 放在檔頭會讓整個端點收集失敗、API 起不來。
+from groundedcoach.store.sessions import MAX_LIST_LIMIT, SessionStore, check_user_id
 
 
 def parse_limit(raw: str | None) -> int | None:
-    from groundedcoach.store.sessions import MAX_LIST_LIMIT
-
     if raw is None:
         return None
     # 只收 ASCII 數字：int() 還會吃空白、+、底線（1_0）和全形數字
@@ -32,8 +28,6 @@ def parse_limit(raw: str | None) -> int | None:
 
 
 async def list_sessions(request: Request):
-    from groundedcoach.store.sessions import SessionStore, check_user_id
-
     try:
         user_id = check_user_id(request.path_params["user_id"])
         limit = parse_limit(request.query_params.get("limit"))

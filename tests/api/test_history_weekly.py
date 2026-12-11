@@ -15,19 +15,8 @@ from groundedcoach import contracts
 from groundedcoach.store import mockgen
 from groundedcoach.store.settings import StoreSettings
 from groundedcoach.store.weekly import session_weekly_stats
-from tests.api import conftest as api_conftest
-from tests.api.conftest import ApiProcess
+from tests.api.conftest import ApiProcess, poll_job, post_job
 from tests.store.test_weekly import history_rule_problems, weekly_rule_problems
-
-# 這支要真的存檔層（D5a 的 groundedcoach.store）。tests/api/conftest.py 在 D5a 合併前會換上假模組
-# （子程序的 LAUNCH、程序內的 report_store）；這裡兩個都蓋掉，conftest 改用真模組後這兩處沒有作用。
-REAL_LAUNCH = "import sys; from groundedcoach.api.__main__ import main; sys.exit(main())"
-
-
-@pytest.fixture(autouse=True)
-def report_store():
-    """蓋掉 conftest 同名的 autouse fixture：不把 groundedcoach.store 換成假的。"""
-    return None
 
 
 @pytest.fixture(scope="module")
@@ -35,18 +24,14 @@ def api(tmp_path_factory):
     root = tmp_path_factory.mktemp("history_weekly")
     data = root / "data"
     mockgen.generate(data, users=3, weeks=4, seed=7, end=date.today())
-    patch = pytest.MonkeyPatch()
-    patch.setattr(api_conftest, "LAUNCH", REAL_LAUNCH, raising=False)
     proc = ApiProcess(
         data, root / "api.log", GC_DATA_DIR=str(data), GC_API_RUNNER="orchestrator", GC_API_OPEN="1"
-    )
+    ).start()
+    proc.data = data
     try:
-        proc.start()
-        proc.data = data
         yield proc
     finally:
         proc.stop()
-        patch.undo()
 
 
 def _get(api, path: str) -> httpx.Response:
@@ -113,3 +98,22 @@ def test_bad_user_id_is_400(api, user_id):
         r = _get(api, path)
         assert r.status_code == 400, (path, r.text)
         assert r.json()["error"]["code"] == "bad_request"
+
+
+def test_set_uploaded_through_d1e_shows_up_for_that_user_only(tmp_path, tiny_mp4):
+    """D1e 存報告時用送出工作的使用者：那組出現在他的紀錄與這週的彙總，別人看不到。"""
+    proc = ApiProcess(tmp_path / "runs", tmp_path / "api.log", GC_DATA_DIR=str(tmp_path / "data"))
+    try:
+        proc.start()
+        job_id = post_job(proc.url, tiny_mp4, user_id="lifter_a").json()["job_id"]
+        final = poll_job(proc.url, job_id)[-1]
+        assert final["state"] == "done", final
+        mine = _get(proc, "/api/users/lifter_a/sessions").json()
+        assert contracts.validate("history", mine) == []
+        assert [s["session_id"] for s in mine["sessions"]] == [final["session_id"]]
+        week = _get(proc, "/api/users/lifter_a/weekly?weeks=1").json()
+        assert contracts.validate("weekly_stats", week) == []
+        assert (week["weeks"][0]["sessions"], week["weeks"][0]["sets"]) == (1, 1)
+        assert _get(proc, "/api/users/demo/sessions").json()["sessions"] == []
+    finally:
+        proc.stop()
