@@ -1,5 +1,6 @@
 /// <reference types="node" />
 // ROY-641 步驟 1：高腳杯深蹲、啞鈴肩推的動作檔。要讀 repo 根目錄的動作檔與後端規則檔，需要 Node 的型別。
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
@@ -12,6 +13,7 @@ import {
   leanFromVertical,
   readMotion,
   readRules,
+  REPO,
   ruleOf,
   shoulderMid,
   side,
@@ -241,5 +243,30 @@ describe('啞鈴肩推：先上後下、姿勢對到規則', () => {
     const b = sampleError(motion, error, 0.5);
     expect(b.spine.angleTo(a.spine)).toBeGreaterThan(0.4);
     expect(b.left_shoulder.angleTo(a.left_shoulder)).toBeLessThan(1e-6);
+  });
+});
+
+describe('動作目錄的 motion_id 指到這裡的動作檔', () => {
+  const exercises = new URL('src/groundedcoach/exercises/', REPO);
+  /** 後端每個動作的 catalog.json（C1c）裡的 motion_id；沒有 catalog.json 的資料夾跳過。 */
+  const catalogMotionIds = () =>
+    readdirSync(exercises)
+      .filter((ex) => existsSync(new URL(`${ex}/catalog.json`, exercises)))
+      .map((ex) => ({
+        ex,
+        motionId: JSON.parse(readFileSync(new URL(`${ex}/catalog.json`, exercises), 'utf8')).motion_id as string | null,
+      }));
+  /** motion_id 不是 null 時，要有 motions/<motion_id>.json，而且通過格式檢查、id 一致。 */
+  const checkMotionId = (motionId: string) => expect(readMotion(motionId).motion.id).toBe(motionId);
+
+  it('每個不是 null 的 motion_id 都對得到通過格式檢查的動作檔；肩推、划船已填（PM 12/11 定）', () => {
+    const linked = catalogMotionIds().filter((c) => c.motionId !== null);
+    for (const { motionId } of linked) checkMotionId(motionId as string);
+    expect(linked.map((c) => c.ex)).toEqual(expect.arrayContaining(['shoulder_press', 'bent_over_row']));
+    for (const { ex, motionId } of linked) expect(motionId).toBe(ex);
+  });
+
+  it('不存在的 motion_id 會被擋', () => {
+    expect(() => checkMotionId('no_such_motion_for_test')).toThrow(/ENOENT/);
   });
 });

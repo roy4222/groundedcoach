@@ -24,5 +24,5 @@
     {"rule_id": "drift_forward", "label": {"en": "Finish with the dumbbells directly over your shoulders, not in front", "zh": "推到頂時啞鈴在肩膀正上方，不要往前飄"}}
   ],
   "rest_sec_by_level": {"beginner": 90, "intermediate": 75, "advanced": 60},
-  "motion_id": null
+  "motion_id": "shoulder_press"
 }

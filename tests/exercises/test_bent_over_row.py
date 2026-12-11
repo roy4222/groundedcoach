@@ -283,7 +283,8 @@ def test_catalog_follows_the_c1c_shape():
     c = _json("catalog.json")
     keys = {"id", "name", "status", "camera", "cues", "common_errors", "rest_sec_by_level"}
     assert set(c) == keys | {"motion_id"}
-    assert c["id"] == EX and c["status"] == "available" and c["motion_id"] is None
+    # motion_id 指向 3D 示範的動作檔 motions/bent_over_row.json（ROY-641）
+    assert c["id"] == EX and c["status"] == "available" and c["motion_id"] == EX
     texts = [c["name"], c["camera"]["tips"], *c["cues"], *(e["label"] for e in c["common_errors"])]
     assert all(set(t) == {"en", "zh"} and t["en"].strip() and t["zh"].strip() for t in texts)
     assert set(c["camera"]) == {"views", "must_include", "tips"}

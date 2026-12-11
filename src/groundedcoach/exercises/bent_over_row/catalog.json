@@ -47,5 +47,5 @@
     {"rule_id": "shrug", "label": {"en": "Shrugging the shoulders", "zh": "聳肩"}}
   ],
   "rest_sec_by_level": {"beginner": 90, "intermediate": 75, "advanced": 60},
-  "motion_id": null
+  "motion_id": "bent_over_row"
 }

@@ -129,7 +129,7 @@
 
 - `camera.views` 是 `side`、`front`：側面能判兩條、正面能判兩條，見上表。頭上要留空間給推高的啞鈴。
 - `rest_sec_by_level`（90／75／60 秒）照 C1c 彎舉範例，沒有出處。
-- `motion_id` 是 `null`：3D 示範動作是 ROY-641 的事。
+- `motion_id` 是 `"shoulder_press"`：指向 3D 示範的動作檔 `motions/shoulder_press.json`（ROY-641 填上）。
 - 沒有 `calibration.json`：還沒有門檻校正過。
 
 ## 真影片驗收（還沒做）

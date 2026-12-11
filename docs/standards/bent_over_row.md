@@ -144,7 +144,7 @@
   「不要轉身、不要拱背」只提醒。
 - 常見錯誤：四條規則。
 - 組間休息 90／75／60 秒（初／中／高）：三個出處都沒寫，先和彎舉（ROY-689）、高腳杯深蹲一樣。
-- `motion_id`：3D 示範動作不在這張票（D 區塊、ROY-641），先填 `null`。
+- `motion_id`：`"bent_over_row"`，指向 3D 示範的動作檔 `motions/bent_over_row.json`（ROY-641 填上）。
 
 ## 校正紀錄（`calibration.json`）
 

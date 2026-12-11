@@ -14,6 +14,10 @@ node src/web/scripts/export-motion-schema.ts   # from the repo root, Node 22.18+
 `npm --prefix src/web test -- src/preview` checks every file in this folder and fails if
 `motion.schema.json` is out of date.
 
+The backend catalog points here: `motion_id` in `src/groundedcoach/exercises/<id>/catalog.json` is the
+motion's id (the same as the exercise folder name), or `null` when there is no motion yet. The same
+test fails if a `motion_id` has no file here.
+
 ## Fields
 
 | Field | Type | Meaning |
