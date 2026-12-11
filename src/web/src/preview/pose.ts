@@ -1,0 +1,43 @@
+import { Quaternion, Vector3 } from 'three';
+import { JOINT_NAMES, type JointName } from './joints';
+import { type JointAngles, jointAnglesSchema, type Motion } from './motion-format';
+import { createRig, type Rig } from './rig';
+import { type JointRotations, sample } from './sampler';
+
+const REST = new Quaternion();
+
+/** 把關節旋轉套到人偶上；沒給的關節回到站姿。 */
+export function applyPose(rig: Rig, rotations: Partial<JointRotations>): void {
+  for (const name of JOINT_NAMES) rig.joints[name].quaternion.copy(rotations[name] ?? REST);
+}
+
+/** 只拿來算位置的人偶：不加進場景、不畫，建一次重複用。 */
+let skeleton: Rig | null = null;
+
+/**
+ * 動作進度 `phase` 時每個關節的 3D 位置，不需要畫面（給標準姿勢疊圖用）。
+ * 座標是人偶自己的：腳底 y = 0、面向 +z、人偶的左邊在 +x，單位跟人偶一樣（全身約 2.2 高）。
+ */
+export function poseToJointPositions(motion: Pick<Motion, 'keyframes'>, phase: number): Record<JointName, Vector3> {
+  skeleton ??= createRig();
+  applyPose(skeleton, sample(motion, phase));
+  skeleton.root.updateMatrixWorld(true);
+  const positions = {} as Record<JointName, Vector3>;
+  for (const name of JOINT_NAMES) positions[name] = skeleton.joints[name].getWorldPosition(new Vector3());
+  return positions;
+}
+
+/**
+ * dev 頁 `?pose=` 的值：`left_elbow:-140,0,0;right_elbow:-140,0,0`，手調姿勢用。
+ * 格式跟動作檔的 `joints` 一樣（關節要在清單裡、整數度）；不合就丟錯。
+ */
+export function parsePoseParam(raw: string): JointAngles {
+  const joints: Record<string, number[]> = {};
+  for (const item of raw.split(';').filter((s) => s.trim() !== '')) {
+    const [name, angles = ''] = item.split(':');
+    joints[name.trim()] = angles.split(',').map((s) => (s.trim() === '' ? Number.NaN : Number(s)));
+  }
+  const parsed = jointAnglesSchema.safeParse(joints);
+  if (!parsed.success) throw new Error(`?pose= 寫錯了（${raw}）：${parsed.error.message}`);
+  return parsed.data;
+}
