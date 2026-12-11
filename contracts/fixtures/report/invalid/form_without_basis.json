@@ -163,6 +163,7 @@
         "tool_calls": [{"kind": "tool", "name": "verifier_check_claims", "ms": 340, "ok": true, "stub": false}],
         "error": null
       },
+      {"id": "system1", "name": {"en": "System 1 compare", "zh": "System 1 對照"}, "state": "skipped", "started_at": null, "ms": null, "progress": null, "mcp_tool": null, "tool_calls": [], "error": null},
       {"id": "persist", "name": {"en": "Save"}, "state": "done", "started_at": "2026-12-11T09:29:43.915+08:00", "ms": 60, "progress": null, "mcp_tool": null, "tool_calls": [], "error": null}
     ]
   },

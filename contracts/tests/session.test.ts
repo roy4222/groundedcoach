@@ -113,7 +113,8 @@ test("job 範例有四種：排隊中、問決策模型第 3 下／共 6 下、�
   assert.deepEqual(judge.progress, { current: 3, total: 6 });
   const done = load("job/done.json");
   assert.equal(done.state, "done");
-  assert.ok(done.stages.every((s: any) => s.state === "done"));
+  assert.ok(done.stages.every((s: any) => s.state === "done" || s.state === "skipped"));
+  assert.ok(done.stages.some((s: any) => s.state === "skipped"), "完成的範例要有一站被跳過（沒帶 compare）");
   const failed = load("job/failed.json");
   assert.equal(failed.state, "failed");
   assert.equal(failed.stages.filter((s: any) => s.state === "failed").length, 1);
@@ -129,6 +130,10 @@ test("事件清單：upload → 各站 start／end、有 mcp_call 與 progress �
   const steps = new Set(ev.filter((e: any) => e.phase === "start").map((e: any) => e.step_id));
   for (const s of steps)
     assert.ok(ev.some((e: any) => e.step_id === s && e.phase === "end"), `${s} 有 start 沒有 end`);
+  // 被跳過的站：總管只發 end（state＝skipped），不發 start
+  const skipped = ev.filter((e: any) => e.phase === "end" && e.state === "skipped");
+  assert.ok(skipped.length >= 1, "要有一站被跳過");
+  for (const e of skipped) assert.ok(!steps.has(e.step_id), `${e.step_id} 被跳過卻有 start`);
 });
 
 test("匯出的 JSON Schema：每個有 properties 的物件都 additionalProperties: false", async () => {
