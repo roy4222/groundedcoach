@@ -10,12 +10,19 @@ Real users will have only a handful of sets by 12/18, so the weekly analysis pag
 
 | Item | Value |
 |---|---|
-| machine | Linux x86_64 VM, Intel Xeon w7-2595X, 12 logical CPUs, Python 3.13.15 (not a Pi 5) |
-| code | ROY-667 commit `bcd4f8c`, stacked locally on the unmerged ROY-650 (C1c), ROY-675 (D5a), ROY-682 (D1e), ROY-618 step 2 (Report) branches |
+| machine | Linux x86_64 VM (dev machine), Intel Xeon w7-2595X, 12 logical CPUs. Not a Pi 5 |
+| network | n/a: client and API on the same machine over 127.0.0.1 |
+| versions | Linux 6.17, Python 3.13.15, starlette 1.10.0, uvicorn 0.54.0, httpx 0.28.1, fastmcp 4.0.3 |
 | date | 2026-12-11 10:19 +08:00 |
-| command | `uv run python experiments/X13_mock_longterm/run.py --seed 7 --weeks 4 --n 50` |
-| data | `python -m groundedcoach.store.mockgen --users 3 --weeks 4 --seed 7 --end 2026-12-11`; tree sha256 `cf83f601…bddb9b392` (identical on two runs; the report wording was polished after the timing run, which changed the bytes but not the counts) |
-| API | `python -m groundedcoach.api` on 127.0.0.1, `GC_DATA_DIR` = `GC_RUNS_DIR` = the mock folder, `GC_API_OPEN=1` |
+| commit | `bcd4f8c`, local only, stacked on the unmerged ROY-650 (C1c), ROY-675 (D5a), ROY-682 (D1e) and ROY-618 step 2 (Report) branches |
+
+Command used, copied exactly:
+
+```bash
+uv run python experiments/X13_mock_longterm/run.py --seed 7 --weeks 4 --n 50
+```
+
+Inputs: no videos and no model calls. `run.py` generates the data with `python -m groundedcoach.store.mockgen --users 3 --weeks 4 --seed 7 --end 2026-12-11` (end = the day of the run) into a temp folder. Rerunning that mockgen command twice gives tree sha256 `cf83f601…bddb9b392` both times. The report wording was polished after the timing run, which changed the bytes but not the counts. It then starts `python -m groundedcoach.api` on 127.0.0.1 with `GC_DATA_DIR` = `GC_RUNS_DIR` = that folder and `GC_API_OPEN=1`.
 
 ## Data format
 
