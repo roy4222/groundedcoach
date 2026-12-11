@@ -1,0 +1,5119 @@
+{
+ "env": {
+  "date": "2026-12-11T11:24:15+08:00",
+  "commit": "e551606",
+  "machine": "Mac mini (Apple M4, 4P+6E cores), Mac16,10, macOS 26.2 arm64",
+  "remote_machine": null,
+  "network": null,
+  "python": "3.13.12",
+  "fastmcp": "4.0.3",
+  "mcp": "2.2.0",
+  "remote_given": false,
+  "cpu_count": 10,
+  "load_avg_1_5_15": [
+   6.69,
+   6.98,
+   7.46
+  ],
+  "load_avg_end": [
+   8.87,
+   7.62,
+   7.66
+  ]
+ },
+ "params": {
+  "rounds": 30,
+  "warmup_rounds": 1,
+  "calls_per_batch": 4,
+  "wait_ms": 100.0,
+  "cpu_iters": 1200000,
+  "targets": [
+   "inproc",
+   "http",
+   "proxy",
+   "direct"
+  ],
+  "target_paths": {
+   "inproc": "client → main server (in-memory transport, same process) → mounted bench server",
+   "http": "client → HTTP on 127.0.0.1 → main server (child process) → mounted bench server",
+   "proxy": "client → main server (same process) → fastmcp proxy → HTTP → remote bench server",
+   "direct": "client → HTTP → remote bench server"
+  },
+  "pipeline_jobs": 10,
+  "pipeline_exercise": "bicep_curl"
+ },
+ "table1": [
+  {
+   "target": "inproc",
+   "tool": "wait",
+   "mode": "sequential",
+   "n": 30,
+   "p50_ms": 421.7,
+   "p95_ms": 433.48,
+   "min_ms": 415.07,
+   "max_ms": 445.48,
+   "tool_ms_p50": 101.8,
+   "overhead_per_call_p50_ms": 3.98
+  },
+  {
+   "target": "inproc",
+   "tool": "wait",
+   "mode": "parallel",
+   "n": 30,
+   "p50_ms": 110.96,
+   "p95_ms": 130.75,
+   "min_ms": 107.27,
+   "max_ms": 137.6,
+   "tool_ms_p50": 102.43,
+   "speedup": 3.8
+  },
+  {
+   "target": "inproc",
+   "tool": "cpu",
+   "mode": "sequential",
+   "n": 30,
+   "p50_ms": 396.81,
+   "p95_ms": 590.25,
+   "min_ms": 326.69,
+   "max_ms": 893.23,
+   "tool_ms_p50": 93.63,
+   "overhead_per_call_p50_ms": 3.93
+  },
+  {
+   "target": "inproc",
+   "tool": "cpu",
+   "mode": "parallel",
+   "n": 30,
+   "p50_ms": 415.17,
+   "p95_ms": 584.66,
+   "min_ms": 328.33,
+   "max_ms": 642.01,
+   "tool_ms_p50": 123.01,
+   "speedup": 0.96
+  },
+  {
+   "target": "http",
+   "tool": "wait",
+   "mode": "sequential",
+   "n": 30,
+   "p50_ms": 436.94,
+   "p95_ms": 485.8,
+   "min_ms": 430.12,
+   "max_ms": 564.45,
+   "tool_ms_p50": 102.09,
+   "overhead_per_call_p50_ms": 7.63
+  },
+  {
+   "target": "http",
+   "tool": "wait",
+   "mode": "parallel",
+   "n": 30,
+   "p50_ms": 118.79,
+   "p95_ms": 129.85,
+   "min_ms": 114.38,
+   "max_ms": 145.1,
+   "tool_ms_p50": 102.22,
+   "speedup": 3.68
+  },
+  {
+   "target": "http",
+   "tool": "cpu",
+   "mode": "sequential",
+   "n": 30,
+   "p50_ms": 421.0,
+   "p95_ms": 607.11,
+   "min_ms": 340.58,
+   "max_ms": 661.21,
+   "tool_ms_p50": 100.53,
+   "overhead_per_call_p50_ms": 7.96
+  },
+  {
+   "target": "http",
+   "tool": "cpu",
+   "mode": "parallel",
+   "n": 30,
+   "p50_ms": 434.16,
+   "p95_ms": 599.0,
+   "min_ms": 326.09,
+   "max_ms": 671.11,
+   "tool_ms_p50": 115.66,
+   "speedup": 0.97
+  },
+  {
+   "target": "proxy",
+   "not_measured": "no --remote given: needs the bench server running on a second machine (see experiments/X7a_mcp_parallel/README.md)"
+  },
+  {
+   "target": "direct",
+   "not_measured": "no --remote given: needs the bench server running on a second machine (see experiments/X7a_mcp_parallel/README.md)"
+  }
+ ],
+ "table2": {
+  "not_measured": "no stations in src/groundedcoach/agents/stations/ yet (D1f / ROY-633 adds the real pipeline)"
+ },
+ "raw": {
+  "table1_samples": [
+   {
+    "round": 0,
+    "warmup": true,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 457.764,
+    "call_ms": [
+     144.25,
+     104.794,
+     103.391,
+     105.287
+    ],
+    "tool_ms": [
+     100.308,
+     101.354,
+     100.278,
+     102.11
+    ]
+   },
+   {
+    "round": 0,
+    "warmup": true,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 115.893,
+    "call_ms": [
+     115.025,
+     115.168,
+     115.222,
+     115.236
+    ],
+    "tool_ms": [
+     100.466,
+     101.138,
+     101.649,
+     102.399
+    ]
+   },
+   {
+    "round": 0,
+    "warmup": true,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 316.138,
+    "call_ms": [
+     80.002,
+     80.594,
+     80.069,
+     75.44
+    ],
+    "tool_ms": [
+     74.443,
+     77.353,
+     76.21,
+     71.285
+    ]
+   },
+   {
+    "round": 0,
+    "warmup": true,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 385.583,
+    "call_ms": [
+     385.047,
+     385.209,
+     385.287,
+     385.345
+    ],
+    "tool_ms": [
+     84.57,
+     75.145,
+     117.096,
+     99.315
+    ]
+   },
+   {
+    "round": 0,
+    "warmup": true,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 436.306,
+    "call_ms": [
+     112.77,
+     107.219,
+     108.321,
+     107.958
+    ],
+    "tool_ms": [
+     102.09,
+     100.833,
+     102.086,
+     102.098
+    ]
+   },
+   {
+    "round": 0,
+    "warmup": true,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 112.281,
+    "call_ms": [
+     110.449,
+     110.634,
+     112.035,
+     112.072
+    ],
+    "tool_ms": [
+     101.424,
+     100.12,
+     100.59,
+     100.926
+    ]
+   },
+   {
+    "round": 0,
+    "warmup": true,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 311.493,
+    "call_ms": [
+     79.869,
+     67.994,
+     78.315,
+     85.28
+    ],
+    "tool_ms": [
+     72.432,
+     61.463,
+     68.892,
+     78.449
+    ]
+   },
+   {
+    "round": 0,
+    "warmup": true,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 471.349,
+    "call_ms": [
+     179.25,
+     470.129,
+     470.931,
+     470.969
+    ],
+    "tool_ms": [
+     134.985,
+     91.833,
+     209.918,
+     160.685
+    ]
+   },
+   {
+    "round": 1,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 118.551,
+    "call_ms": [
+     118.105,
+     118.082,
+     118.073,
+     118.176
+    ],
+    "tool_ms": [
+     102.453,
+     102.783,
+     102.838,
+     103.114
+    ]
+   },
+   {
+    "round": 1,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 429.345,
+    "call_ms": [
+     108.925,
+     106.758,
+     107.383,
+     106.242
+    ],
+    "tool_ms": [
+     102.946,
+     102.01,
+     102.887,
+     102.123
+    ]
+   },
+   {
+    "round": 1,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 390.056,
+    "call_ms": [
+     389.642,
+     389.627,
+     389.656,
+     389.694
+    ],
+    "tool_ms": [
+     111.045,
+     116.411,
+     108.71,
+     105.358
+    ]
+   },
+   {
+    "round": 1,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 375.338,
+    "call_ms": [
+     101.851,
+     91.179,
+     89.124,
+     93.135
+    ],
+    "tool_ms": [
+     96.312,
+     85.735,
+     83.168,
+     89.821
+    ]
+   },
+   {
+    "round": 1,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 116.875,
+    "call_ms": [
+     114.732,
+     116.592,
+     116.642,
+     116.656
+    ],
+    "tool_ms": [
+     100.815,
+     101.111,
+     101.376,
+     101.509
+    ]
+   },
+   {
+    "round": 1,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 446.183,
+    "call_ms": [
+     108.908,
+     109.538,
+     115.157,
+     112.544
+    ],
+    "tool_ms": [
+     102.078,
+     102.091,
+     102.095,
+     102.217
+    ]
+   },
+   {
+    "round": 1,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 352.01,
+    "call_ms": [
+     173.962,
+     211.007,
+     351.727,
+     351.764
+    ],
+    "tool_ms": [
+     80.313,
+     79.056,
+     91.032,
+     82.785
+    ]
+   },
+   {
+    "round": 1,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 341.754,
+    "call_ms": [
+     82.763,
+     77.88,
+     101.266,
+     79.812
+    ],
+    "tool_ms": [
+     75.807,
+     71.3,
+     94.397,
+     73.056
+    ]
+   },
+   {
+    "round": 2,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 420.456,
+    "call_ms": [
+     105.897,
+     105.088,
+     104.135,
+     105.303
+    ],
+    "tool_ms": [
+     101.757,
+     101.542,
+     100.889,
+     102.13
+    ]
+   },
+   {
+    "round": 2,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 109.596,
+    "call_ms": [
+     109.367,
+     109.357,
+     109.368,
+     109.383
+    ],
+    "tool_ms": [
+     102.098,
+     102.551,
+     102.709,
+     102.957
+    ]
+   },
+   {
+    "round": 2,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 397.941,
+    "call_ms": [
+     96.335,
+     111.779,
+     92.557,
+     97.23
+    ],
+    "tool_ms": [
+     92.046,
+     107.64,
+     88.317,
+     93.417
+    ]
+   },
+   {
+    "round": 2,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 383.565,
+    "call_ms": [
+     383.278,
+     383.274,
+     383.304,
+     383.319
+    ],
+    "tool_ms": [
+     100.248,
+     157.699,
+     122.189,
+     94.691
+    ]
+   },
+   {
+    "round": 2,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 436.519,
+    "call_ms": [
+     110.259,
+     108.98,
+     108.737,
+     108.513
+    ],
+    "tool_ms": [
+     102.197,
+     102.085,
+     102.086,
+     102.162
+    ]
+   },
+   {
+    "round": 2,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 114.376,
+    "call_ms": [
+     114.013,
+     114.092,
+     114.115,
+     114.168
+    ],
+    "tool_ms": [
+     101.33,
+     101.377,
+     101.304,
+     102.536
+    ]
+   },
+   {
+    "round": 2,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 363.45,
+    "call_ms": [
+     83.341,
+     81.313,
+     110.528,
+     88.235
+    ],
+    "tool_ms": [
+     77.776,
+     74.225,
+     96.637,
+     78.841
+    ]
+   },
+   {
+    "round": 2,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 370.119,
+    "call_ms": [
+     262.194,
+     369.784,
+     369.844,
+     369.906
+    ],
+    "tool_ms": [
+     88.877,
+     131.031,
+     115.27,
+     103.127
+    ]
+   },
+   {
+    "round": 3,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 108.575,
+    "call_ms": [
+     108.293,
+     108.327,
+     108.341,
+     108.353
+    ],
+    "tool_ms": [
+     100.145,
+     100.724,
+     100.882,
+     101.064
+    ]
+   },
+   {
+    "round": 3,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 417.931,
+    "call_ms": [
+     105.172,
+     104.041,
+     104.873,
+     103.814
+    ],
+    "tool_ms": [
+     102.107,
+     100.55,
+     101.473,
+     100.301
+    ]
+   },
+   {
+    "round": 3,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 389.666,
+    "call_ms": [
+     389.317,
+     389.4,
+     389.333,
+     389.425
+    ],
+    "tool_ms": [
+     82.237,
+     129.786,
+     171.362,
+     96.844
+    ]
+   },
+   {
+    "round": 3,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 398.686,
+    "call_ms": [
+     105.229,
+     91.464,
+     94.57,
+     107.349
+    ],
+    "tool_ms": [
+     102.154,
+     87.627,
+     91.984,
+     103.268
+    ]
+   },
+   {
+    "round": 3,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 121.274,
+    "call_ms": [
+     118.007,
+     120.844,
+     120.954,
+     120.953
+    ],
+    "tool_ms": [
+     101.613,
+     101.113,
+     101.489,
+     101.837
+    ]
+   },
+   {
+    "round": 3,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 434.616,
+    "call_ms": [
+     107.662,
+     108.16,
+     108.456,
+     110.303
+    ],
+    "tool_ms": [
+     100.167,
+     102.126,
+     100.676,
+     102.113
+    ]
+   },
+   {
+    "round": 3,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 409.664,
+    "call_ms": [
+     214.305,
+     300.359,
+     409.248,
+     409.329
+    ],
+    "tool_ms": [
+     113.224,
+     84.666,
+     85.01,
+     104.867
+    ]
+   },
+   {
+    "round": 3,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 537.956,
+    "call_ms": [
+     134.046,
+     124.269,
+     127.946,
+     151.657
+    ],
+    "tool_ms": [
+     124.135,
+     114.719,
+     115.951,
+     139.442
+    ]
+   },
+   {
+    "round": 4,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 445.481,
+    "call_ms": [
+     112.05,
+     110.007,
+     116.278,
+     107.109
+    ],
+    "tool_ms": [
+     101.2,
+     101.592,
+     102.452,
+     100.673
+    ]
+   },
+   {
+    "round": 4,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 111.204,
+    "call_ms": [
+     110.943,
+     110.934,
+     110.949,
+     110.963
+    ],
+    "tool_ms": [
+     102.11,
+     102.602,
+     103.32,
+     103.417
+    ]
+   },
+   {
+    "round": 4,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 364.086,
+    "call_ms": [
+     79.828,
+     89.124,
+     88.209,
+     106.891
+    ],
+    "tool_ms": [
+     76.292,
+     85.717,
+     84.563,
+     102.831
+    ]
+   },
+   {
+    "round": 4,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 428.257,
+    "call_ms": [
+     427.974,
+     428.021,
+     428.053,
+     428.071
+    ],
+    "tool_ms": [
+     90.408,
+     123.406,
+     120.485,
+     85.451
+    ]
+   },
+   {
+    "round": 4,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 443.007,
+    "call_ms": [
+     111.234,
+     110.626,
+     110.98,
+     110.13
+    ],
+    "tool_ms": [
+     102.494,
+     102.084,
+     101.798,
+     102.259
+    ]
+   },
+   {
+    "round": 4,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 118.715,
+    "call_ms": [
+     118.149,
+     118.237,
+     118.426,
+     118.469
+    ],
+    "tool_ms": [
+     101.384,
+     102.099,
+     102.769,
+     102.835
+    ]
+   },
+   {
+    "round": 4,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 386.028,
+    "call_ms": [
+     86.358,
+     87.469,
+     109.019,
+     103.148
+    ],
+    "tool_ms": [
+     75.765,
+     79.982,
+     100.522,
+     89.826
+    ]
+   },
+   {
+    "round": 4,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 573.916,
+    "call_ms": [
+     200.379,
+     302.267,
+     518.295,
+     573.707
+    ],
+    "tool_ms": [
+     103.306,
+     135.741,
+     254.797,
+     272.439
+    ]
+   },
+   {
+    "round": 5,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 130.884,
+    "call_ms": [
+     129.537,
+     130.199,
+     130.596,
+     130.641
+    ],
+    "tool_ms": [
+     101.875,
+     101.54,
+     101.388,
+     101.454
+    ]
+   },
+   {
+    "round": 5,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 421.068,
+    "call_ms": [
+     105.576,
+     105.727,
+     104.781,
+     104.953
+    ],
+    "tool_ms": [
+     100.79,
+     102.092,
+     101.589,
+     101.951
+    ]
+   },
+   {
+    "round": 5,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 367.994,
+    "call_ms": [
+     367.728,
+     367.748,
+     367.777,
+     367.791
+    ],
+    "tool_ms": [
+     76.211,
+     121.375,
+     132.338,
+     96.76
+    ]
+   },
+   {
+    "round": 5,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 419.561,
+    "call_ms": [
+     102.119,
+     78.702,
+     112.989,
+     125.712
+    ],
+    "tool_ms": [
+     97.495,
+     72.56,
+     108.435,
+     119.551
+    ]
+   },
+   {
+    "round": 5,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 119.358,
+    "call_ms": [
+     119.064,
+     119.069,
+     119.08,
+     119.091
+    ],
+    "tool_ms": [
+     102.239,
+     101.953,
+     101.902,
+     102.192
+    ]
+   },
+   {
+    "round": 5,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 440.993,
+    "call_ms": [
+     108.026,
+     110.346,
+     112.244,
+     110.33
+    ],
+    "tool_ms": [
+     101.892,
+     101.874,
+     102.139,
+     102.109
+    ]
+   },
+   {
+    "round": 5,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 386.975,
+    "call_ms": [
+     291.188,
+     386.668,
+     386.745,
+     386.78
+    ],
+    "tool_ms": [
+     95.11,
+     122.376,
+     120.22,
+     92.857
+    ]
+   },
+   {
+    "round": 5,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 395.707,
+    "call_ms": [
+     115.545,
+     92.273,
+     110.126,
+     77.727
+    ],
+    "tool_ms": [
+     106.789,
+     83.918,
+     103.353,
+     70.636
+    ]
+   },
+   {
+    "round": 6,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 420.315,
+    "call_ms": [
+     105.745,
+     104.764,
+     104.706,
+     105.071
+    ],
+    "tool_ms": [
+     102.088,
+     102.102,
+     101.399,
+     102.083
+    ]
+   },
+   {
+    "round": 6,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 109.161,
+    "call_ms": [
+     108.956,
+     108.946,
+     108.96,
+     108.971
+    ],
+    "tool_ms": [
+     102.104,
+     102.569,
+     102.833,
+     103.13
+    ]
+   },
+   {
+    "round": 6,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 364.102,
+    "call_ms": [
+     88.816,
+     86.285,
+     82.282,
+     106.687
+    ],
+    "tool_ms": [
+     85.655,
+     83.082,
+     78.63,
+     103.188
+    ]
+   },
+   {
+    "round": 6,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 385.034,
+    "call_ms": [
+     384.71,
+     384.812,
+     384.725,
+     384.804
+    ],
+    "tool_ms": [
+     93.527,
+     183.682,
+     138.492,
+     100.096
+    ]
+   },
+   {
+    "round": 6,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 431.352,
+    "call_ms": [
+     106.453,
+     108.582,
+     107.492,
+     108.791
+    ],
+    "tool_ms": [
+     100.384,
+     102.107,
+     101.355,
+     102.086
+    ]
+   },
+   {
+    "round": 6,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 115.898,
+    "call_ms": [
+     115.634,
+     115.655,
+     115.67,
+     115.681
+    ],
+    "tool_ms": [
+     101.019,
+     101.337,
+     101.47,
+     101.735
+    ]
+   },
+   {
+    "round": 6,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 399.359,
+    "call_ms": [
+     94.237,
+     97.246,
+     101.868,
+     105.975
+    ],
+    "tool_ms": [
+     87.619,
+     90.272,
+     96.123,
+     99.045
+    ]
+   },
+   {
+    "round": 6,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 419.751,
+    "call_ms": [
+     258.159,
+     418.279,
+     419.495,
+     419.524
+    ],
+    "tool_ms": [
+     119.539,
+     178.169,
+     144.495,
+     84.484
+    ]
+   },
+   {
+    "round": 7,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 107.266,
+    "call_ms": [
+     107.014,
+     107.062,
+     107.079,
+     107.093
+    ],
+    "tool_ms": [
+     100.186,
+     100.831,
+     101.154,
+     101.463
+    ]
+   },
+   {
+    "round": 7,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 420.735,
+    "call_ms": [
+     105.243,
+     105.495,
+     104.774,
+     105.196
+    ],
+    "tool_ms": [
+     102.115,
+     102.092,
+     102.111,
+     102.159
+    ]
+   },
+   {
+    "round": 7,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 358.028,
+    "call_ms": [
+     357.81,
+     357.852,
+     357.791,
+     357.841
+    ],
+    "tool_ms": [
+     74.502,
+     180.039,
+     105.953,
+     95.438
+    ]
+   },
+   {
+    "round": 7,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 380.947,
+    "call_ms": [
+     92.28,
+     105.054,
+     92.874,
+     90.712
+    ],
+    "tool_ms": [
+     89.275,
+     102.136,
+     89.963,
+     87.71
+    ]
+   },
+   {
+    "round": 7,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 117.481,
+    "call_ms": [
+     114.588,
+     116.405,
+     117.244,
+     117.282
+    ],
+    "tool_ms": [
+     102.09,
+     102.498,
+     102.761,
+     103.028
+    ]
+   },
+   {
+    "round": 7,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 430.699,
+    "call_ms": [
+     107.656,
+     107.195,
+     108.16,
+     107.66
+    ],
+    "tool_ms": [
+     102.109,
+     102.099,
+     102.014,
+     102.105
+    ]
+   },
+   {
+    "round": 7,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 326.087,
+    "call_ms": [
+     235.283,
+     305.178,
+     325.456,
+     325.898
+    ],
+    "tool_ms": [
+     70.138,
+     78.036,
+     75.097,
+     87.267
+    ]
+   },
+   {
+    "round": 7,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 360.52,
+    "call_ms": [
+     90.412,
+     95.022,
+     72.112,
+     102.944
+    ],
+    "tool_ms": [
+     84.777,
+     89.316,
+     66.36,
+     97.198
+    ]
+   },
+   {
+    "round": 8,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 422.944,
+    "call_ms": [
+     105.647,
+     104.629,
+     105.475,
+     107.158
+    ],
+    "tool_ms": [
+     102.158,
+     100.906,
+     101.464,
+     102.113
+    ]
+   },
+   {
+    "round": 8,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 110.405,
+    "call_ms": [
+     109.954,
+     110.169,
+     110.191,
+     110.203
+    ],
+    "tool_ms": [
+     102.043,
+     102.479,
+     102.615,
+     102.624
+    ]
+   },
+   {
+    "round": 8,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 460.344,
+    "call_ms": [
+     119.344,
+     105.29,
+     125.714,
+     109.964
+    ],
+    "tool_ms": [
+     115.206,
+     87.52,
+     121.538,
+     106.398
+    ]
+   },
+   {
+    "round": 8,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 442.957,
+    "call_ms": [
+     442.703,
+     442.73,
+     442.741,
+     442.751
+    ],
+    "tool_ms": [
+     159.878,
+     145.613,
+     125.032,
+     105.087
+    ]
+   },
+   {
+    "round": 8,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 433.114,
+    "call_ms": [
+     109.131,
+     108.101,
+     107.825,
+     108.026
+    ],
+    "tool_ms": [
+     102.084,
+     102.086,
+     102.244,
+     102.071
+    ]
+   },
+   {
+    "round": 8,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 116.203,
+    "call_ms": [
+     115.702,
+     115.735,
+     115.753,
+     115.995
+    ],
+    "tool_ms": [
+     102.112,
+     102.547,
+     102.754,
+     103.101
+    ]
+   },
+   {
+    "round": 8,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 443.405,
+    "call_ms": [
+     107.117,
+     113.151,
+     107.294,
+     115.813
+    ],
+    "tool_ms": [
+     101.178,
+     104.189,
+     100.54,
+     109.17
+    ]
+   },
+   {
+    "round": 8,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 427.662,
+    "call_ms": [
+     395.742,
+     426.62,
+     427.424,
+     427.487
+    ],
+    "tool_ms": [
+     153.848,
+     113.428,
+     116.647,
+     95.582
+    ]
+   },
+   {
+    "round": 9,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 108.919,
+    "call_ms": [
+     108.718,
+     108.707,
+     108.719,
+     108.73
+    ],
+    "tool_ms": [
+     102.087,
+     102.51,
+     102.578,
+     102.769
+    ]
+   },
+   {
+    "round": 9,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 430.032,
+    "call_ms": [
+     106.095,
+     114.034,
+     105.696,
+     104.173
+    ],
+    "tool_ms": [
+     101.878,
+     107.867,
+     102.124,
+     101.409
+    ]
+   },
+   {
+    "round": 9,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 420.115,
+    "call_ms": [
+     419.913,
+     419.906,
+     419.914,
+     419.923
+    ],
+    "tool_ms": [
+     106.497,
+     185.359,
+     160.79,
+     96.517
+    ]
+   },
+   {
+    "round": 9,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 402.382,
+    "call_ms": [
+     100.255,
+     95.085,
+     100.251,
+     106.753
+    ],
+    "tool_ms": [
+     97.342,
+     92.042,
+     97.215,
+     102.819
+    ]
+   },
+   {
+    "round": 9,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 121.934,
+    "call_ms": [
+     121.671,
+     121.665,
+     121.656,
+     121.65
+    ],
+    "tool_ms": [
+     102.09,
+     102.886,
+     103.316,
+     103.681
+    ]
+   },
+   {
+    "round": 9,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 432.502,
+    "call_ms": [
+     107.864,
+     108.694,
+     107.933,
+     107.979
+    ],
+    "tool_ms": [
+     102.093,
+     102.231,
+     102.079,
+     102.187
+    ]
+   },
+   {
+    "round": 9,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 468.038,
+    "call_ms": [
+     323.893,
+     358.572,
+     466.825,
+     467.798
+    ],
+    "tool_ms": [
+     107.596,
+     121.429,
+     112.406,
+     109.419
+    ]
+   },
+   {
+    "round": 9,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 420.144,
+    "call_ms": [
+     118.811,
+     102.15,
+     102.919,
+     96.233
+    ],
+    "tool_ms": [
+     112.709,
+     95.18,
+     96.629,
+     89.437
+    ]
+   },
+   {
+    "round": 10,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 416.812,
+    "call_ms": [
+     104.816,
+     103.228,
+     104.812,
+     103.925
+    ],
+    "tool_ms": [
+     102.124,
+     100.432,
+     102.092,
+     100.543
+    ]
+   },
+   {
+    "round": 10,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 116.633,
+    "call_ms": [
+     115.87,
+     115.929,
+     115.972,
+     116.023
+    ],
+    "tool_ms": [
+     101.309,
+     100.702,
+     100.736,
+     101.102
+    ]
+   },
+   {
+    "round": 10,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 458.565,
+    "call_ms": [
+     133.184,
+     95.939,
+     129.667,
+     99.74
+    ],
+    "tool_ms": [
+     128.344,
+     92.734,
+     123.536,
+     94.238
+    ]
+   },
+   {
+    "round": 10,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 482.065,
+    "call_ms": [
+     481.747,
+     481.506,
+     481.744,
+     481.835
+    ],
+    "tool_ms": [
+     360.504,
+     218.445,
+     184.641,
+     158.664
+    ]
+   },
+   {
+    "round": 10,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 438.341,
+    "call_ms": [
+     113.38,
+     109.759,
+     106.935,
+     108.235
+    ],
+    "tool_ms": [
+     102.091,
+     102.106,
+     100.605,
+     102.091
+    ]
+   },
+   {
+    "round": 10,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 118.169,
+    "call_ms": [
+     117.906,
+     117.95,
+     117.964,
+     117.975
+    ],
+    "tool_ms": [
+     101.705,
+     102.232,
+     102.039,
+     102.413
+    ]
+   },
+   {
+    "round": 10,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 462.138,
+    "call_ms": [
+     119.458,
+     104.45,
+     119.672,
+     118.526
+    ],
+    "tool_ms": [
+     112.557,
+     96.848,
+     112.252,
+     105.964
+    ]
+   },
+   {
+    "round": 10,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 506.737,
+    "call_ms": [
+     431.225,
+     506.284,
+     506.451,
+     506.512
+    ],
+    "tool_ms": [
+     165.161,
+     193.04,
+     150.1,
+     126.693
+    ]
+   },
+   {
+    "round": 11,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 111.238,
+    "call_ms": [
+     110.683,
+     110.622,
+     110.62,
+     110.63
+    ],
+    "tool_ms": [
+     102.107,
+     102.658,
+     102.681,
+     102.91
+    ]
+   },
+   {
+    "round": 11,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 419.029,
+    "call_ms": [
+     103.308,
+     103.653,
+     104.541,
+     107.49
+    ],
+    "tool_ms": [
+     100.389,
+     100.155,
+     100.606,
+     102.346
+    ]
+   },
+   {
+    "round": 11,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 339.447,
+    "call_ms": [
+     339.009,
+     338.912,
+     339.069,
+     339.005
+    ],
+    "tool_ms": [
+     120.997,
+     94.453,
+     80.107,
+     77.601
+    ]
+   },
+   {
+    "round": 11,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 370.94,
+    "call_ms": [
+     88.198,
+     101.004,
+     100.821,
+     80.885
+    ],
+    "tool_ms": [
+     85.203,
+     97.909,
+     97.485,
+     77.334
+    ]
+   },
+   {
+    "round": 11,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 120.582,
+    "call_ms": [
+     119.874,
+     120.102,
+     120.156,
+     120.223
+    ],
+    "tool_ms": [
+     102.167,
+     102.564,
+     102.849,
+     103.119
+    ]
+   },
+   {
+    "round": 11,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 436.188,
+    "call_ms": [
+     109.376,
+     108.773,
+     108.56,
+     109.435
+    ],
+    "tool_ms": [
+     102.136,
+     102.117,
+     100.959,
+     101.914
+    ]
+   },
+   {
+    "round": 11,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 383.276,
+    "call_ms": [
+     247.585,
+     321.777,
+     382.625,
+     383.034
+    ],
+    "tool_ms": [
+     73.204,
+     92.369,
+     95.916,
+     104.079
+    ]
+   },
+   {
+    "round": 11,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 414.824,
+    "call_ms": [
+     86.736,
+     96.184,
+     119.225,
+     112.648
+    ],
+    "tool_ms": [
+     80.103,
+     89.913,
+     113.049,
+     106.396
+    ]
+   },
+   {
+    "round": 12,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 422.33,
+    "call_ms": [
+     104.933,
+     104.333,
+     105.245,
+     107.789
+    ],
+    "tool_ms": [
+     102.013,
+     101.27,
+     102.092,
+     100.184
+    ]
+   },
+   {
+    "round": 12,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 110.953,
+    "call_ms": [
+     110.741,
+     110.736,
+     110.748,
+     110.758
+    ],
+    "tool_ms": [
+     102.097,
+     102.531,
+     102.849,
+     103.255
+    ]
+   },
+   {
+    "round": 12,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 395.674,
+    "call_ms": [
+     93.882,
+     89.159,
+     117.62,
+     94.985
+    ],
+    "tool_ms": [
+     90.529,
+     85.298,
+     114.638,
+     91.89
+    ]
+   },
+   {
+    "round": 12,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 439.298,
+    "call_ms": [
+     439.037,
+     439.07,
+     439.084,
+     439.098
+    ],
+    "tool_ms": [
+     96.118,
+     147.308,
+     137.891,
+     115.989
+    ]
+   },
+   {
+    "round": 12,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 430.347,
+    "call_ms": [
+     107.33,
+     106.978,
+     108.13,
+     107.879
+    ],
+    "tool_ms": [
+     101.108,
+     100.357,
+     102.107,
+     102.092
+    ]
+   },
+   {
+    "round": 12,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 121.281,
+    "call_ms": [
+     120.889,
+     121.004,
+     121.062,
+     121.094
+    ],
+    "tool_ms": [
+     102.124,
+     103.052,
+     103.768,
+     104.656
+    ]
+   },
+   {
+    "round": 12,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 416.008,
+    "call_ms": [
+     109.861,
+     95.801,
+     108.714,
+     101.599
+    ],
+    "tool_ms": [
+     100.793,
+     88.923,
+     102.525,
+     95.568
+    ]
+   },
+   {
+    "round": 12,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 413.312,
+    "call_ms": [
+     205.774,
+     285.958,
+     412.187,
+     413.119
+    ],
+    "tool_ms": [
+     93.861,
+     99.78,
+     78.956,
+     125.195
+    ]
+   },
+   {
+    "round": 13,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 115.491,
+    "call_ms": [
+     113.955,
+     114.333,
+     114.799,
+     114.96
+    ],
+    "tool_ms": [
+     104.354,
+     104.584,
+     104.594,
+     104.859
+    ]
+   },
+   {
+    "round": 13,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 427.46,
+    "call_ms": [
+     106.394,
+     105.153,
+     104.94,
+     110.939
+    ],
+    "tool_ms": [
+     100.782,
+     101.841,
+     101.27,
+     100.973
+    ]
+   },
+   {
+    "round": 13,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 328.332,
+    "call_ms": [
+     327.865,
+     327.996,
+     328.051,
+     328.136
+    ],
+    "tool_ms": [
+     71.166,
+     91.108,
+     76.959,
+     80.249
+    ]
+   },
+   {
+    "round": 13,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 417.464,
+    "call_ms": [
+     104.883,
+     106.846,
+     112.845,
+     92.859
+    ],
+    "tool_ms": [
+     92.959,
+     102.351,
+     109.081,
+     89.12
+    ]
+   },
+   {
+    "round": 13,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 116.503,
+    "call_ms": [
+     116.144,
+     116.183,
+     116.201,
+     116.213
+    ],
+    "tool_ms": [
+     102.1,
+     102.688,
+     102.299,
+     102.49
+    ]
+   },
+   {
+    "round": 13,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 433.173,
+    "call_ms": [
+     107.58,
+     108.035,
+     107.163,
+     110.359
+    ],
+    "tool_ms": [
+     100.522,
+     102.089,
+     100.372,
+     102.097
+    ]
+   },
+   {
+    "round": 13,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 393.19,
+    "call_ms": [
+     114.801,
+     391.032,
+     392.943,
+     392.992
+    ],
+    "tool_ms": [
+     94.363,
+     97.31,
+     104.769,
+     178.009
+    ]
+   },
+   {
+    "round": 13,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 421.865,
+    "call_ms": [
+     84.15,
+     109.898,
+     116.491,
+     111.295
+    ],
+    "tool_ms": [
+     77.216,
+     103.574,
+     110.122,
+     105.297
+    ]
+   },
+   {
+    "round": 14,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 417.657,
+    "call_ms": [
+     103.173,
+     105.052,
+     104.745,
+     104.66
+    ],
+    "tool_ms": [
+     100.084,
+     102.092,
+     102.091,
+     102.085
+    ]
+   },
+   {
+    "round": 14,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 110.971,
+    "call_ms": [
+     110.724,
+     110.729,
+     110.743,
+     110.782
+    ],
+    "tool_ms": [
+     102.248,
+     103.013,
+     103.393,
+     103.784
+    ]
+   },
+   {
+    "round": 14,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 365.528,
+    "call_ms": [
+     86.208,
+     75.148,
+     93.282,
+     110.852
+    ],
+    "tool_ms": [
+     82.589,
+     72.102,
+     89.927,
+     107.111
+    ]
+   },
+   {
+    "round": 14,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 410.22,
+    "call_ms": [
+     410.01,
+     409.995,
+     410.006,
+     410.018
+    ],
+    "tool_ms": [
+     121.693,
+     150.037,
+     134.959,
+     71.626
+    ]
+   },
+   {
+    "round": 14,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 432.684,
+    "call_ms": [
+     108.607,
+     108.146,
+     109.22,
+     106.677
+    ],
+    "tool_ms": [
+     102.119,
+     101.656,
+     101.513,
+     100.409
+    ]
+   },
+   {
+    "round": 14,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 115.566,
+    "call_ms": [
+     115.414,
+     115.293,
+     115.364,
+     115.372
+    ],
+    "tool_ms": [
+     101.134,
+     101.423,
+     101.657,
+     101.646
+    ]
+   },
+   {
+    "round": 14,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 340.576,
+    "call_ms": [
+     95.591,
+     79.653,
+     85.147,
+     80.154
+    ],
+    "tool_ms": [
+     87.279,
+     73.386,
+     79.14,
+     74.615
+    ]
+   },
+   {
+    "round": 14,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 370.182,
+    "call_ms": [
+     270.964,
+     369.83,
+     369.945,
+     370.004
+    ],
+    "tool_ms": [
+     96.347,
+     71.716,
+     90.71,
+     96.283
+    ]
+   },
+   {
+    "round": 15,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 108.591,
+    "call_ms": [
+     108.337,
+     108.363,
+     108.402,
+     108.419
+    ],
+    "tool_ms": [
+     101.996,
+     102.348,
+     102.518,
+     102.805
+    ]
+   },
+   {
+    "round": 15,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 415.074,
+    "call_ms": [
+     103.114,
+     103.375,
+     103.726,
+     104.826
+    ],
+    "tool_ms": [
+     100.124,
+     100.421,
+     100.258,
+     100.728
+    ]
+   },
+   {
+    "round": 15,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 523.45,
+    "call_ms": [
+     523.111,
+     523.113,
+     523.144,
+     523.116
+    ],
+    "tool_ms": [
+     206.807,
+     178.383,
+     143.113,
+     142.783
+    ]
+   },
+   {
+    "round": 15,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 528.821,
+    "call_ms": [
+     145.135,
+     135.131,
+     100.048,
+     148.445
+    ],
+    "tool_ms": [
+     139.334,
+     129.375,
+     95.96,
+     143.333
+    ]
+   },
+   {
+    "round": 15,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 128.106,
+    "call_ms": [
+     127.864,
+     127.82,
+     127.808,
+     127.792
+    ],
+    "tool_ms": [
+     102.216,
+     102.429,
+     102.642,
+     102.716
+    ]
+   },
+   {
+    "round": 15,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 439.747,
+    "call_ms": [
+     107.614,
+     112.351,
+     109.816,
+     109.901
+    ],
+    "tool_ms": [
+     100.387,
+     100.363,
+     100.259,
+     100.31
+    ]
+   },
+   {
+    "round": 15,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 527.385,
+    "call_ms": [
+     373.123,
+     526.992,
+     524.147,
+     527.012
+    ],
+    "tool_ms": [
+     136.898,
+     256.143,
+     89.616,
+     149.237
+    ]
+   },
+   {
+    "round": 15,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 534.781,
+    "call_ms": [
+     146.177,
+     153.837,
+     140.945,
+     93.784
+    ],
+    "tool_ms": [
+     136.232,
+     143.391,
+     121.891,
+     80.441
+    ]
+   },
+   {
+    "round": 16,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 420.534,
+    "call_ms": [
+     105.403,
+     104.852,
+     105.18,
+     105.071
+    ],
+    "tool_ms": [
+     102.09,
+     102.086,
+     102.101,
+     101.166
+    ]
+   },
+   {
+    "round": 16,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 107.307,
+    "call_ms": [
+     107.109,
+     107.103,
+     107.112,
+     107.123
+    ],
+    "tool_ms": [
+     100.649,
+     101.211,
+     101.515,
+     101.887
+    ]
+   },
+   {
+    "round": 16,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 346.13,
+    "call_ms": [
+     83.796,
+     84.976,
+     80.957,
+     96.361
+    ],
+    "tool_ms": [
+     80.717,
+     78.378,
+     77.307,
+     91.036
+    ]
+   },
+   {
+    "round": 16,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 374.495,
+    "call_ms": [
+     374.226,
+     374.223,
+     374.28,
+     374.294
+    ],
+    "tool_ms": [
+     82.926,
+     72.793,
+     85.013,
+     124.658
+    ]
+   },
+   {
+    "round": 16,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 430.115,
+    "call_ms": [
+     107.939,
+     108.726,
+     106.463,
+     106.954
+    ],
+    "tool_ms": [
+     102.086,
+     102.092,
+     100.134,
+     100.448
+    ]
+   },
+   {
+    "round": 16,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 118.385,
+    "call_ms": [
+     118.03,
+     118.088,
+     118.104,
+     118.138
+    ],
+    "tool_ms": [
+     102.117,
+     102.597,
+     102.923,
+     102.878
+    ]
+   },
+   {
+    "round": 16,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 434.793,
+    "call_ms": [
+     90.744,
+     90.469,
+     140.324,
+     113.225
+    ],
+    "tool_ms": [
+     80.775,
+     82.64,
+     129.435,
+     102.014
+    ]
+   },
+   {
+    "round": 16,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 469.312,
+    "call_ms": [
+     251.347,
+     381.467,
+     468.994,
+     469.033
+    ],
+    "tool_ms": [
+     119.535,
+     96.245,
+     124.516,
+     113.707
+    ]
+   },
+   {
+    "round": 17,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 111.193,
+    "call_ms": [
+     110.703,
+     110.724,
+     110.762,
+     110.932
+    ],
+    "tool_ms": [
+     102.108,
+     102.458,
+     102.675,
+     102.935
+    ]
+   },
+   {
+    "round": 17,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 420.31,
+    "call_ms": [
+     105.108,
+     103.629,
+     105.215,
+     106.323
+    ],
+    "tool_ms": [
+     102.085,
+     100.393,
+     101.073,
+     102.152
+    ]
+   },
+   {
+    "round": 17,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 501.729,
+    "call_ms": [
+     500.852,
+     501.331,
+     501.447,
+     501.353
+    ],
+    "tool_ms": [
+     78.802,
+     115.043,
+     233.204,
+     139.067
+    ]
+   },
+   {
+    "round": 17,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 509.294,
+    "call_ms": [
+     124.384,
+     171.603,
+     111.704,
+     101.52
+    ],
+    "tool_ms": [
+     119.152,
+     164.404,
+     101.71,
+     96.397
+    ]
+   },
+   {
+    "round": 17,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 129.691,
+    "call_ms": [
+     128.145,
+     128.53,
+     129.045,
+     129.239
+    ],
+    "tool_ms": [
+     101.507,
+     102.162,
+     104.649,
+     105.677
+    ]
+   },
+   {
+    "round": 17,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 499.994,
+    "call_ms": [
+     112.523,
+     113.364,
+     119.96,
+     154.113
+    ],
+    "tool_ms": [
+     100.757,
+     100.4,
+     102.58,
+     115.468
+    ]
+   },
+   {
+    "round": 17,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 586.613,
+    "call_ms": [
+     347.607,
+     583.079,
+     585.828,
+     586.106
+    ],
+    "tool_ms": [
+     143.429,
+     289.08,
+     275.296,
+     115.475
+    ]
+   },
+   {
+    "round": 17,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 571.995,
+    "call_ms": [
+     146.432,
+     163.441,
+     125.553,
+     136.33
+    ],
+    "tool_ms": [
+     125.388,
+     152.802,
+     118.787,
+     124.366
+    ]
+   },
+   {
+    "round": 18,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 435.883,
+    "call_ms": [
+     117.545,
+     105.789,
+     107.383,
+     105.129
+    ],
+    "tool_ms": [
+     101.334,
+     102.107,
+     102.243,
+     102.1
+    ]
+   },
+   {
+    "round": 18,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 115.907,
+    "call_ms": [
+     115.674,
+     115.654,
+     115.66,
+     115.669
+    ],
+    "tool_ms": [
+     102.187,
+     102.635,
+     103.107,
+     103.619
+    ]
+   },
+   {
+    "round": 18,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 574.918,
+    "call_ms": [
+     194.368,
+     125.741,
+     122.934,
+     131.842
+    ],
+    "tool_ms": [
+     182.801,
+     121.405,
+     117.028,
+     127.543
+    ]
+   },
+   {
+    "round": 18,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 642.006,
+    "call_ms": [
+     471.527,
+     541.542,
+     541.969,
+     641.707
+    ],
+    "tool_ms": [
+     219.102,
+     212.989,
+     314.777,
+     249.756
+    ]
+   },
+   {
+    "round": 18,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 564.446,
+    "call_ms": [
+     151.975,
+     144.24,
+     144.177,
+     124.007
+    ],
+    "tool_ms": [
+     104.361,
+     101.933,
+     101.663,
+     102.171
+    ]
+   },
+   {
+    "round": 18,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 127.659,
+    "call_ms": [
+     126.172,
+     126.782,
+     126.925,
+     126.953
+    ],
+    "tool_ms": [
+     104.312,
+     104.525,
+     104.444,
+     104.643
+    ]
+   },
+   {
+    "round": 18,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 571.383,
+    "call_ms": [
+     162.595,
+     151.138,
+     127.903,
+     129.706
+    ],
+    "tool_ms": [
+     132.631,
+     125.858,
+     116.835,
+     120.264
+    ]
+   },
+   {
+    "round": 18,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 671.113,
+    "call_ms": [
+     379.72,
+     511.445,
+     637.464,
+     670.132
+    ],
+    "tool_ms": [
+     145.131,
+     122.551,
+     129.571,
+     149.383
+    ]
+   },
+   {
+    "round": 19,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 137.597,
+    "call_ms": [
+     136.937,
+     136.424,
+     136.47,
+     136.485
+    ],
+    "tool_ms": [
+     104.237,
+     106.642,
+     107.964,
+     108.465
+    ]
+   },
+   {
+    "round": 19,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 430.536,
+    "call_ms": [
+     114.26,
+     105.84,
+     104.33,
+     106.071
+    ],
+    "tool_ms": [
+     101.021,
+     102.322,
+     101.087,
+     101.18
+    ]
+   },
+   {
+    "round": 19,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 495.147,
+    "call_ms": [
+     493.302,
+     493.459,
+     494.122,
+     494.76
+    ],
+    "tool_ms": [
+     99.075,
+     122.614,
+     160.137,
+     135.5
+    ]
+   },
+   {
+    "round": 19,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 602.787,
+    "call_ms": [
+     143.838,
+     170.47,
+     154.26,
+     134.148
+    ],
+    "tool_ms": [
+     134.568,
+     153.256,
+     131.284,
+     129.111
+    ]
+   },
+   {
+    "round": 19,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 145.102,
+    "call_ms": [
+     144.805,
+     144.809,
+     144.813,
+     144.824
+    ],
+    "tool_ms": [
+     102.62,
+     103.796,
+     104.226,
+     104.558
+    ]
+   },
+   {
+    "round": 19,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 458.815,
+    "call_ms": [
+     109.685,
+     114.954,
+     117.428,
+     116.711
+    ],
+    "tool_ms": [
+     101.322,
+     102.904,
+     102.109,
+     102.657
+    ]
+   },
+   {
+    "round": 19,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 550.687,
+    "call_ms": [
+     428.283,
+     548.333,
+     550.253,
+     550.299
+    ],
+    "tool_ms": [
+     242.42,
+     198.839,
+     153.852,
+     82.72
+    ]
+   },
+   {
+    "round": 19,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 367.384,
+    "call_ms": [
+     87.533,
+     86.802,
+     86.755,
+     106.258
+    ],
+    "tool_ms": [
+     80.122,
+     80.534,
+     78.707,
+     97.54
+    ]
+   },
+   {
+    "round": 20,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 429.396,
+    "call_ms": [
+     104.637,
+     110.561,
+     108.577,
+     105.588
+    ],
+    "tool_ms": [
+     100.856,
+     100.359,
+     100.471,
+     102.127
+    ]
+   },
+   {
+    "round": 20,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 113.972,
+    "call_ms": [
+     113.27,
+     113.325,
+     113.511,
+     113.624
+    ],
+    "tool_ms": [
+     102.666,
+     103.041,
+     103.058,
+     103.24
+    ]
+   },
+   {
+    "round": 20,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 530.843,
+    "call_ms": [
+     119.399,
+     127.314,
+     142.785,
+     141.298
+    ],
+    "tool_ms": [
+     114.953,
+     117.177,
+     126.244,
+     129.921
+    ]
+   },
+   {
+    "round": 20,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 522.931,
+    "call_ms": [
+     522.483,
+     522.505,
+     522.612,
+     522.563
+    ],
+    "tool_ms": [
+     214.17,
+     230.701,
+     275.143,
+     203.107
+    ]
+   },
+   {
+    "round": 20,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 447.048,
+    "call_ms": [
+     111.225,
+     116.388,
+     109.871,
+     109.524
+    ],
+    "tool_ms": [
+     101.516,
+     103.702,
+     101.229,
+     102.099
+    ]
+   },
+   {
+    "round": 20,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 121.738,
+    "call_ms": [
+     121.38,
+     121.362,
+     121.37,
+     121.393
+    ],
+    "tool_ms": [
+     100.675,
+     101.232,
+     102.728,
+     103.606
+    ]
+   },
+   {
+    "round": 20,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 568.344,
+    "call_ms": [
+     137.941,
+     130.764,
+     124.543,
+     175.048
+    ],
+    "tool_ms": [
+     121.535,
+     119.381,
+     116.974,
+     136.326
+    ]
+   },
+   {
+    "round": 20,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 485.575,
+    "call_ms": [
+     360.325,
+     385.887,
+     385.829,
+     484.009
+    ],
+    "tool_ms": [
+     134.395,
+     181.197,
+     147.82,
+     122.685
+    ]
+   },
+   {
+    "round": 21,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 112.31,
+    "call_ms": [
+     112.057,
+     111.958,
+     111.963,
+     111.967
+    ],
+    "tool_ms": [
+     102.144,
+     102.345,
+     102.183,
+     102.374
+    ]
+   },
+   {
+    "round": 21,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 424.503,
+    "call_ms": [
+     106.1,
+     107.539,
+     105.809,
+     105.014
+    ],
+    "tool_ms": [
+     101.125,
+     100.783,
+     102.103,
+     102.096
+    ]
+   },
+   {
+    "round": 21,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 463.476,
+    "call_ms": [
+     463.147,
+     463.27,
+     463.205,
+     463.285
+    ],
+    "tool_ms": [
+     125.92,
+     219.848,
+     150.682,
+     107.611
+    ]
+   },
+   {
+    "round": 21,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 436.734,
+    "call_ms": [
+     93.029,
+     107.236,
+     96.975,
+     139.463
+    ],
+    "tool_ms": [
+     89.481,
+     102.937,
+     93.698,
+     135.139
+    ]
+   },
+   {
+    "round": 21,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 129.985,
+    "call_ms": [
+     129.676,
+     129.691,
+     129.691,
+     129.701
+    ],
+    "tool_ms": [
+     102.179,
+     103.458,
+     102.529,
+     103.905
+    ]
+   },
+   {
+    "round": 21,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 440.578,
+    "call_ms": [
+     109.756,
+     110.152,
+     110.026,
+     110.603
+    ],
+    "tool_ms": [
+     102.115,
+     100.657,
+     101.456,
+     102.119
+    ]
+   },
+   {
+    "round": 21,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 499.162,
+    "call_ms": [
+     347.127,
+     498.664,
+     498.726,
+     498.754
+    ],
+    "tool_ms": [
+     156.31,
+     218.455,
+     151.522,
+     148.117
+    ]
+   },
+   {
+    "round": 21,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 565.188,
+    "call_ms": [
+     169.435,
+     141.302,
+     121.146,
+     133.264
+    ],
+    "tool_ms": [
+     163.079,
+     130.173,
+     111.714,
+     126.414
+    ]
+   },
+   {
+    "round": 22,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 427.149,
+    "call_ms": [
+     107.053,
+     107.817,
+     105.017,
+     107.186
+    ],
+    "tool_ms": [
+     101.901,
+     102.101,
+     101.556,
+     102.122
+    ]
+   },
+   {
+    "round": 22,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 108.242,
+    "call_ms": [
+     107.965,
+     107.954,
+     107.963,
+     107.975
+    ],
+    "tool_ms": [
+     100.348,
+     100.766,
+     100.801,
+     101.06
+    ]
+   },
+   {
+    "round": 22,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 443.52,
+    "call_ms": [
+     119.898,
+     96.887,
+     106.041,
+     120.658
+    ],
+    "tool_ms": [
+     116.684,
+     93.565,
+     102.377,
+     114.903
+    ]
+   },
+   {
+    "round": 22,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 506.394,
+    "call_ms": [
+     506.126,
+     506.134,
+     506.174,
+     506.199
+    ],
+    "tool_ms": [
+     155.637,
+     200.849,
+     144.215,
+     116.606
+    ]
+   },
+   {
+    "round": 22,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 438.621,
+    "call_ms": [
+     110.107,
+     111.073,
+     110.076,
+     107.329
+    ],
+    "tool_ms": [
+     101.444,
+     102.104,
+     102.097,
+     100.626
+    ]
+   },
+   {
+    "round": 22,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 121.526,
+    "call_ms": [
+     120.975,
+     121.05,
+     121.098,
+     121.293
+    ],
+    "tool_ms": [
+     100.441,
+     101.266,
+     101.853,
+     103.458
+    ]
+   },
+   {
+    "round": 22,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 536.79,
+    "call_ms": [
+     117.579,
+     141.778,
+     123.402,
+     153.979
+    ],
+    "tool_ms": [
+     108.264,
+     130.661,
+     114.788,
+     136.331
+    ]
+   },
+   {
+    "round": 22,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 609.126,
+    "call_ms": [
+     305.85,
+     307.637,
+     606.094,
+     607.422
+    ],
+    "tool_ms": [
+     132.595,
+     137.049,
+     150.008,
+     144.696
+    ]
+   },
+   {
+    "round": 23,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 117.583,
+    "call_ms": [
+     117.287,
+     117.267,
+     117.312,
+     117.155
+    ],
+    "tool_ms": [
+     102.106,
+     102.733,
+     103.077,
+     103.514
+    ]
+   },
+   {
+    "round": 23,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 426.019,
+    "call_ms": [
+     106.012,
+     107.061,
+     107.095,
+     105.814
+    ],
+    "tool_ms": [
+     102.149,
+     101.768,
+     102.094,
+     102.349
+    ]
+   },
+   {
+    "round": 23,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 393.92,
+    "call_ms": [
+     392.848,
+     392.972,
+     393.222,
+     393.603
+    ],
+    "tool_ms": [
+     170.915,
+     106.474,
+     126.897,
+     150.264
+    ]
+   },
+   {
+    "round": 23,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 391.411,
+    "call_ms": [
+     120.172,
+     99.701,
+     95.176,
+     76.327
+    ],
+    "tool_ms": [
+     108.021,
+     95.949,
+     91.402,
+     71.777
+    ]
+   },
+   {
+    "round": 23,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 116.269,
+    "call_ms": [
+     113.304,
+     115.971,
+     116.017,
+     116.045
+    ],
+    "tool_ms": [
+     100.104,
+     101.078,
+     101.426,
+     101.711
+    ]
+   },
+   {
+    "round": 23,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 468.458,
+    "call_ms": [
+     116.636,
+     127.931,
+     110.516,
+     113.25
+    ],
+    "tool_ms": [
+     102.296,
+     100.302,
+     102.109,
+     100.297
+    ]
+   },
+   {
+    "round": 23,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 512.679,
+    "call_ms": [
+     159.938,
+     375.623,
+     415.906,
+     512.456
+    ],
+    "tool_ms": [
+     104.128,
+     115.84,
+     125.402,
+     148.542
+    ]
+   },
+   {
+    "round": 23,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 661.212,
+    "call_ms": [
+     173.433,
+     163.223,
+     172.843,
+     151.675
+    ],
+    "tool_ms": [
+     150.808,
+     152.795,
+     157.046,
+     136.815
+    ]
+   },
+   {
+    "round": 24,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 423.459,
+    "call_ms": [
+     106.574,
+     105.484,
+     105.303,
+     106.062
+    ],
+    "tool_ms": [
+     101.216,
+     100.254,
+     100.601,
+     100.262
+    ]
+   },
+   {
+    "round": 24,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 130.576,
+    "call_ms": [
+     125.048,
+     125.882,
+     126.495,
+     128.229
+    ],
+    "tool_ms": [
+     103.789,
+     107.184,
+     107.261,
+     107.285
+    ]
+   },
+   {
+    "round": 24,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 893.232,
+    "call_ms": [
+     220.204,
+     222.755,
+     250.044,
+     200.2
+    ],
+    "tool_ms": [
+     184.49,
+     200.591,
+     238.448,
+     195.151
+    ]
+   },
+   {
+    "round": 24,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 634.745,
+    "call_ms": [
+     511.817,
+     561.123,
+     634.352,
+     634.398
+    ],
+    "tool_ms": [
+     168.925,
+     219.817,
+     336.318,
+     320.325
+    ]
+   },
+   {
+    "round": 24,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 440.651,
+    "call_ms": [
+     110.266,
+     108.846,
+     109.778,
+     111.718
+    ],
+    "tool_ms": [
+     102.099,
+     102.108,
+     102.199,
+     102.37
+    ]
+   },
+   {
+    "round": 24,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 121.915,
+    "call_ms": [
+     121.631,
+     121.602,
+     121.612,
+     121.622
+    ],
+    "tool_ms": [
+     102.198,
+     102.373,
+     102.333,
+     102.824
+    ]
+   },
+   {
+    "round": 24,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 635.833,
+    "call_ms": [
+     145.746,
+     141.386,
+     180.284,
+     168.374
+    ],
+    "tool_ms": [
+     133.475,
+     133.927,
+     157.654,
+     143.363
+    ]
+   },
+   {
+    "round": 24,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 519.313,
+    "call_ms": [
+     246.253,
+     424.009,
+     518.447,
+     518.793
+    ],
+    "tool_ms": [
+     126.959,
+     105.215,
+     131.88,
+     133.778
+    ]
+   },
+   {
+    "round": 25,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 112.325,
+    "call_ms": [
+     111.883,
+     111.869,
+     111.892,
+     111.904
+    ],
+    "tool_ms": [
+     100.969,
+     101.975,
+     102.363,
+     102.615
+    ]
+   },
+   {
+    "round": 25,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 420.836,
+    "call_ms": [
+     105.885,
+     106.264,
+     104.463,
+     104.185
+    ],
+    "tool_ms": [
+     101.718,
+     101.258,
+     101.147,
+     101.17
+    ]
+   },
+   {
+    "round": 25,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 390.727,
+    "call_ms": [
+     390.188,
+     390.533,
+     390.389,
+     390.409
+    ],
+    "tool_ms": [
+     93.429,
+     287.298,
+     133.399,
+     111.119
+    ]
+   },
+   {
+    "round": 25,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 335.372,
+    "call_ms": [
+     83.828,
+     76.032,
+     81.174,
+     94.306
+    ],
+    "tool_ms": [
+     80.189,
+     72.432,
+     77.979,
+     90.732
+    ]
+   },
+   {
+    "round": 25,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 121.092,
+    "call_ms": [
+     120.729,
+     120.811,
+     120.834,
+     120.852
+    ],
+    "tool_ms": [
+     102.109,
+     102.441,
+     102.592,
+     102.846
+    ]
+   },
+   {
+    "round": 25,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 437.358,
+    "call_ms": [
+     109.737,
+     109.103,
+     108.601,
+     109.881
+    ],
+    "tool_ms": [
+     102.114,
+     102.104,
+     102.112,
+     100.582
+    ]
+   },
+   {
+    "round": 25,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 469.4,
+    "call_ms": [
+     341.902,
+     441.806,
+     468.629,
+     468.889
+    ],
+    "tool_ms": [
+     144.803,
+     158.658,
+     122.662,
+     104.772
+    ]
+   },
+   {
+    "round": 25,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 374.651,
+    "call_ms": [
+     92.006,
+     86.146,
+     97.922,
+     98.54
+    ],
+    "tool_ms": [
+     85.822,
+     75.771,
+     89.157,
+     91.269
+    ]
+   },
+   {
+    "round": 26,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 420.819,
+    "call_ms": [
+     106.476,
+     105.071,
+     104.316,
+     104.923
+    ],
+    "tool_ms": [
+     102.294,
+     101.84,
+     101.067,
+     102.159
+    ]
+   },
+   {
+    "round": 26,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 110.599,
+    "call_ms": [
+     110.37,
+     110.359,
+     110.372,
+     110.387
+    ],
+    "tool_ms": [
+     102.184,
+     102.63,
+     102.821,
+     103.032
+    ]
+   },
+   {
+    "round": 26,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 334.414,
+    "call_ms": [
+     75.993,
+     77.715,
+     91.091,
+     89.582
+    ],
+    "tool_ms": [
+     72.862,
+     74.401,
+     87.379,
+     86.013
+    ]
+   },
+   {
+    "round": 26,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 442.549,
+    "call_ms": [
+     441.69,
+     441.966,
+     442.286,
+     442.366
+    ],
+    "tool_ms": [
+     71.978,
+     85.807,
+     142.739,
+     134.639
+    ]
+   },
+   {
+    "round": 26,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 430.978,
+    "call_ms": [
+     107.381,
+     108.498,
+     106.808,
+     108.258
+    ],
+    "tool_ms": [
+     100.236,
+     102.146,
+     100.633,
+     102.08
+    ]
+   },
+   {
+    "round": 26,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 116.478,
+    "call_ms": [
+     116.215,
+     116.253,
+     116.266,
+     116.28
+    ],
+    "tool_ms": [
+     100.853,
+     101.508,
+     101.414,
+     101.641
+    ]
+   },
+   {
+    "round": 26,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 367.588,
+    "call_ms": [
+     97.892,
+     92.664,
+     88.902,
+     88.101
+    ],
+    "tool_ms": [
+     91.821,
+     85.607,
+     82.313,
+     81.855
+    ]
+   },
+   {
+    "round": 26,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 353.138,
+    "call_ms": [
+     261.904,
+     352.605,
+     352.83,
+     352.943
+    ],
+    "tool_ms": [
+     80.019,
+     125.457,
+     97.167,
+     88.115
+    ]
+   },
+   {
+    "round": 27,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 108.635,
+    "call_ms": [
+     108.419,
+     108.404,
+     108.422,
+     108.443
+    ],
+    "tool_ms": [
+     101.871,
+     102.069,
+     101.993,
+     102.022
+    ]
+   },
+   {
+    "round": 27,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 425.714,
+    "call_ms": [
+     110.075,
+     107.354,
+     104.196,
+     104.033
+    ],
+    "tool_ms": [
+     102.505,
+     102.11,
+     101.166,
+     100.8
+    ]
+   },
+   {
+    "round": 27,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 340.775,
+    "call_ms": [
+     340.442,
+     340.421,
+     340.486,
+     340.514
+    ],
+    "tool_ms": [
+     124.289,
+     76.615,
+     96.595,
+     76.806
+    ]
+   },
+   {
+    "round": 27,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 331.002,
+    "call_ms": [
+     79.21,
+     84.846,
+     95.203,
+     71.708
+    ],
+    "tool_ms": [
+     75.897,
+     80.977,
+     90.439,
+     68.536
+    ]
+   },
+   {
+    "round": 27,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 117.003,
+    "call_ms": [
+     116.747,
+     116.783,
+     116.797,
+     116.814
+    ],
+    "tool_ms": [
+     101.438,
+     101.258,
+     101.539,
+     101.904
+    ]
+   },
+   {
+    "round": 27,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 442.291,
+    "call_ms": [
+     108.405,
+     108.268,
+     110.855,
+     114.72
+    ],
+    "tool_ms": [
+     102.15,
+     100.46,
+     100.683,
+     102.106
+    ]
+   },
+   {
+    "round": 27,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 344.424,
+    "call_ms": [
+     101.713,
+     341.081,
+     343.896,
+     343.956
+    ],
+    "tool_ms": [
+     85.083,
+     79.254,
+     151.976,
+     143.107
+    ]
+   },
+   {
+    "round": 27,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 357.954,
+    "call_ms": [
+     106.923,
+     80.228,
+     87.83,
+     82.939
+    ],
+    "tool_ms": [
+     100.505,
+     74.108,
+     81.53,
+     73.971
+    ]
+   },
+   {
+    "round": 28,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 419.264,
+    "call_ms": [
+     104.508,
+     105.732,
+     104.364,
+     104.631
+    ],
+    "tool_ms": [
+     100.734,
+     102.842,
+     101.297,
+     101.674
+    ]
+   },
+   {
+    "round": 28,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 107.679,
+    "call_ms": [
+     107.455,
+     107.455,
+     107.468,
+     107.481
+    ],
+    "tool_ms": [
+     102.134,
+     102.44,
+     102.422,
+     102.428
+    ]
+   },
+   {
+    "round": 28,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 326.686,
+    "call_ms": [
+     82.539,
+     76.195,
+     83.862,
+     84.061
+    ],
+    "tool_ms": [
+     79.264,
+     73.05,
+     80.805,
+     80.678
+    ]
+   },
+   {
+    "round": 28,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 377.327,
+    "call_ms": [
+     375.589,
+     376.836,
+     377.137,
+     376.845
+    ],
+    "tool_ms": [
+     90.784,
+     154.119,
+     232.972,
+     91.795
+    ]
+   },
+   {
+    "round": 28,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 433.508,
+    "call_ms": [
+     108.098,
+     107.11,
+     109.035,
+     109.232
+    ],
+    "tool_ms": [
+     101.211,
+     100.984,
+     102.122,
+     102.099
+    ]
+   },
+   {
+    "round": 28,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 118.859,
+    "call_ms": [
+     118.241,
+     118.371,
+     118.42,
+     118.655
+    ],
+    "tool_ms": [
+     102.154,
+     101.862,
+     102.576,
+     103.079
+    ]
+   },
+   {
+    "round": 28,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 398.549,
+    "call_ms": [
+     96.705,
+     96.876,
+     90.734,
+     114.194
+    ],
+    "tool_ms": [
+     89.613,
+     90.066,
+     84.025,
+     107.395
+    ]
+   },
+   {
+    "round": 28,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 435.225,
+    "call_ms": [
+     312.346,
+     314.79,
+     434.096,
+     435.044
+    ],
+    "tool_ms": [
+     107.717,
+     106.033,
+     85.366,
+     118.253
+    ]
+   },
+   {
+    "round": 29,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 108.888,
+    "call_ms": [
+     108.674,
+     108.668,
+     108.677,
+     108.684
+    ],
+    "tool_ms": [
+     102.099,
+     102.366,
+     102.354,
+     102.422
+    ]
+   },
+   {
+    "round": 29,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 418.657,
+    "call_ms": [
+     104.399,
+     105.154,
+     105.255,
+     103.812
+    ],
+    "tool_ms": [
+     101.618,
+     102.103,
+     102.104,
+     100.721
+    ]
+   },
+   {
+    "round": 29,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 366.631,
+    "call_ms": [
+     366.427,
+     366.418,
+     366.433,
+     366.453
+    ],
+    "tool_ms": [
+     73.975,
+     128.498,
+     133.241,
+     100.209
+    ]
+   },
+   {
+    "round": 29,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 372.393,
+    "call_ms": [
+     78.8,
+     91.671,
+     100.932,
+     100.955
+    ],
+    "tool_ms": [
+     75.713,
+     88.353,
+     97.368,
+     97.663
+    ]
+   },
+   {
+    "round": 29,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 116.136,
+    "call_ms": [
+     115.848,
+     115.917,
+     115.939,
+     115.956
+    ],
+    "tool_ms": [
+     102.096,
+     102.382,
+     102.369,
+     102.535
+    ]
+   },
+   {
+    "round": 29,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 433.408,
+    "call_ms": [
+     107.13,
+     107.119,
+     110.142,
+     108.98
+    ],
+    "tool_ms": [
+     101.037,
+     100.172,
+     101.381,
+     100.196
+    ]
+   },
+   {
+    "round": 29,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 416.534,
+    "call_ms": [
+     255.726,
+     403.388,
+     416.005,
+     416.254
+    ],
+    "tool_ms": [
+     155.173,
+     81.007,
+     73.743,
+     83.652
+    ]
+   },
+   {
+    "round": 29,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 459.727,
+    "call_ms": [
+     106.784,
+     106.905,
+     137.321,
+     108.684
+    ],
+    "tool_ms": [
+     100.64,
+     100.523,
+     129.624,
+     99.276
+    ]
+   },
+   {
+    "round": 30,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 426.099,
+    "call_ms": [
+     105.904,
+     105.335,
+     105.601,
+     109.225
+    ],
+    "tool_ms": [
+     102.092,
+     102.11,
+     101.935,
+     102.25
+    ]
+   },
+   {
+    "round": 30,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 110.897,
+    "call_ms": [
+     110.682,
+     110.654,
+     110.661,
+     110.67
+    ],
+    "tool_ms": [
+     102.153,
+     102.21,
+     101.961,
+     102.059
+    ]
+   },
+   {
+    "round": 30,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 388.951,
+    "call_ms": [
+     74.369,
+     94.572,
+     94.771,
+     125.207
+    ],
+    "tool_ms": [
+     71.013,
+     91.443,
+     91.354,
+     121.099
+    ]
+   },
+   {
+    "round": 30,
+    "warmup": false,
+    "target": "inproc",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 420.165,
+    "call_ms": [
+     419.739,
+     419.703,
+     419.709,
+     419.717
+    ],
+    "tool_ms": [
+     116.888,
+     117.381,
+     114.863,
+     99.848
+    ]
+   },
+   {
+    "round": 30,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "sequential",
+    "wall_ms": 433.468,
+    "call_ms": [
+     109.254,
+     108.174,
+     108.574,
+     107.433
+    ],
+    "tool_ms": [
+     102.095,
+     101.231,
+     102.093,
+     102.09
+    ]
+   },
+   {
+    "round": 30,
+    "warmup": false,
+    "target": "http",
+    "tool": "wait",
+    "mode": "parallel",
+    "wall_ms": 115.625,
+    "call_ms": [
+     115.37,
+     115.405,
+     115.422,
+     115.434
+    ],
+    "tool_ms": [
+     102.101,
+     102.802,
+     102.818,
+     103.107
+    ]
+   },
+   {
+    "round": 30,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "sequential",
+    "wall_ms": 512.201,
+    "call_ms": [
+     135.003,
+     126.04,
+     94.096,
+     157.022
+    ],
+    "tool_ms": [
+     128.443,
+     116.846,
+     84.897,
+     147.116
+    ]
+   },
+   {
+    "round": 30,
+    "warmup": false,
+    "target": "http",
+    "tool": "cpu",
+    "mode": "parallel",
+    "wall_ms": 433.095,
+    "call_ms": [
+     214.298,
+     309.556,
+     432.548,
+     432.872
+    ],
+    "tool_ms": [
+     95.39,
+     102.257,
+     94.368,
+     121.187
+    ]
+   }
+  ],
+  "table2_jobs": []
+ }
+}
