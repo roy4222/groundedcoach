@@ -54,6 +54,12 @@ def write_server(servers_dir: Path, filename: str, namespace: str, *, extra: str
     return path
 
 
+@pytest.fixture(autouse=True)
+def _isolated_runs_dir(tmp_path, monkeypatch):
+    """裝了稽核後每次呼叫都寫 runs/mcp_audit.jsonl：測試（含子程序）一律寫到暫存資料夾。"""
+    monkeypatch.setenv("GC_RUNS_DIR", str(tmp_path / "runs"))
+
+
 @pytest.fixture
 def servers_dir(tmp_path) -> Path:
     d = tmp_path / "servers"

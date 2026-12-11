@@ -1,0 +1,159 @@
+{
+ "task": "report",
+ "config": "qwen_json_lock",
+ "case": "squat",
+ "i": 11,
+ "messages_sha256": "b10e799ea851c6e35aeeff2a8c2def1f84867fc87959c3719d4a4c6836447937",
+ "request": {
+  "model": "qwen/qwen4-35b-a3b",
+  "response_format": {
+   "type": "json_schema",
+   "json_schema": {
+    "name": "report",
+    "strict": true,
+    "schema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "overview",
+      "fix",
+      "good",
+      "next_set"
+     ],
+     "properties": {
+      "overview": {
+       "type": "string"
+      },
+      "fix": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "rule_id",
+         "reps",
+         "text"
+        ],
+        "properties": {
+         "rule_id": {
+          "type": "string"
+         },
+         "reps": {
+          "type": "array",
+          "items": {
+           "type": "integer"
+          }
+         },
+         "text": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "good": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "rule_id",
+        "text"
+       ],
+       "properties": {
+        "rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      },
+      "next_set": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "focus_rule_id",
+        "text"
+       ],
+       "properties": {
+        "focus_rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "reasoning": {
+   "enabled": false
+  },
+  "provider": {
+   "require_parameters": true,
+   "data_collection": "deny",
+   "order": [
+    "alibaba"
+   ],
+   "allow_fallbacks": false
+  },
+  "max_tokens": 1500,
+  "temperature": 0.2
+ },
+ "started_at": "2026-12-11T01:10:05+00:00",
+ "latency_s": 2.842,
+ "http_status": 200,
+ "response": {
+  "id": "gen-1796951405-qRTQLOxKCAbfCyQkY0mF",
+  "object": "chat.completion",
+  "created": 1796951405,
+  "model": "qwen/qwen4-35b-a3b",
+  "provider": "Alibaba",
+  "system_fingerprint": null,
+  "service_tier": null,
+  "choices": [
+   {
+    "index": 0,
+    "logprobs": null,
+    "finish_reason": "stop",
+    "native_finish_reason": "stop",
+    "message": {
+     "role": "assistant",
+     "content": "{\n  \"overview\": \"The set registered 3 counted reps and 1 rejected rep over 12 seconds, but the movement was detected as bicep_curl rather than squat — no knee-angle or trunk data was captured, so squat-specific form rules could not be evaluated.\",\n  \"fix\": [\n    {\n      \"rule_id\": \"depth_shallow\",\n      \"reps\": [],\n      \"text\": \"Knee angle was not recorded on any rep; ensure you are performing a squat (not a curl) so depth can be measured.\"\n    },\n    {\n      \"rule_id\": \"trunk_lean\",\n      \"reps\": [],\n      \"text\": \"Trunk tilt data is missing because the exercise was misidentified; face the camera from a side or 3/4 angle and perform full squats to enable torso-lean tracking.\"\n    },\n    {\n      \"rule_id\": \"hip_rise_first\",\n      \"reps\": [],\n      \"text\": \"Hip-to-shoulder rise ratio could not be assessed; make sure your hips and shoulders are visible in frame during each squat rep.\"\n    }\n  ],\n  \"good\": {\n    \"rule_id\": null,\n    \"text\": \"Rep 2 showed only 12 degrees of trunk swing, indicating a relatively stable torso during that repetition.\"\n  },\n  \"next_set\": {\n    \"focus_rule_id\": \"depth_shallow\",\n    \"text\": \"Perform proper squats with your full body visible from a side or 3/4 angle so that knee depth is captured and can be checked against the parallel threshold.\"\n  }\n}",
+     "refusal": null,
+     "reasoning": null
+    }
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 1867,
+   "completion_tokens": 360,
+   "total_tokens": 2227,
+   "cost": 0.000139476,
+   "is_byok": false,
+   "prompt_tokens_details": {
+    "cached_tokens": 1792,
+    "cache_write_tokens": 0,
+    "audio_tokens": 0,
+    "video_tokens": 0
+   },
+   "cost_details": {
+    "upstream_inference_cost": 0.000139476,
+    "upstream_inference_prompt_cost": 9.876e-06,
+    "upstream_inference_completions_cost": 0.0001296
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 0,
+    "image_tokens": 0,
+    "audio_tokens": 0
+   }
+  }
+ },
+ "error": null
+}

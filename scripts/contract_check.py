@@ -146,8 +146,12 @@ def check_stubs(strict: bool) -> int:
     tally = Tally(strict)
     for e, payload, meta, error in asyncio.run(_collect(entries)):
         what = f"{e.kind:<8} {e.mounted}"
+        broken = meta.get("stub_example_error")
         if error:
             tally.line("FAIL", what, [error])
+        elif broken and (not e.returns or not contracts.has_schema(e.returns)):
+            # 沒有 schema 可驗時也不能 SKIP：範例檔本身壞了
+            tally.line("FAIL", f"{what}（範例檔壞了）", [f"範例檔讀不出來：{broken}"])
         elif e.kind == "prompt":
             tally.line("PASS", f"{what}（prompt，沒有回傳 schema；呼叫成功）")
         elif not e.returns:
@@ -156,8 +160,8 @@ def check_stubs(strict: bool) -> int:
             tally.line("SKIP", f"{what}（schema {e.returns} 還沒匯出）")
         else:
             problems = contracts.validate(e.returns, payload)
-            if meta.get("stub_example_error"):
-                problems = [f"範例檔讀不出來：{meta['stub_example_error']}", *problems]
+            if broken:
+                problems = [f"範例檔讀不出來：{broken}", *problems]
             source = meta.get("stub_example") or "沒有範例檔，回空物件"
             tally.line(
                 "FAIL" if problems else "PASS", f"{what}（{e.returns} ← {source}）", problems
