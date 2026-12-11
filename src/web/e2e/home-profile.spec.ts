@@ -94,12 +94,20 @@ for (const viewport of SIZES) {
       expect(puts).toHaveLength(1)
       await expect(dialog).toBeHidden()
 
-      // 首頁：清單來自目錄，可用的能點、即將推出的分開列且不能點
-      await expect(page.getByTestId('exercises-available').getByRole('link')).toHaveText([/Dumbbell biceps curl/])
+      // 首頁：清單來自目錄，可用的能點、即將推出的分開列且不能點。期望值從同一個端點讀，範例檔加動作不用改測試
+      const { exercises } = (await (await page.request.get('/api/exercises')).json()) as {
+        exercises: { status: string; name: { en: string } }[]
+      }
+      const names = (available: boolean) => exercises.filter((e) => (e.status === 'available') === available).map((e) => e.name.en)
+      expect(names(true)).toContain('Dumbbell biceps curl')
+      expect(names(false).length).toBeGreaterThan(0)
+      await expect(page.getByTestId('exercises-available').getByRole('link')).toHaveCount(names(true).length)
+      for (const [i, name] of names(true).entries())
+        await expect(page.getByTestId('exercises-available').getByRole('link').nth(i)).toContainText(name)
       const soon = page.getByTestId('exercises-coming-soon')
-      await expect(soon.getByRole('listitem')).toHaveCount(4)
+      await expect(soon.getByRole('listitem')).toHaveCount(names(false).length)
+      await expect(soon.getByRole('listitem')).toContainText(names(false)) // 每一列依序含名稱（另有「即將推出」標籤）
       await expect(soon.getByRole('link')).toHaveCount(0)
-      await expect(soon).toContainText('Goblet squat')
       await shot('home')
 
       // 重新整理：不再跳表單，背景頁看得到剛存的值

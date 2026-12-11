@@ -104,9 +104,15 @@ test('文字來自資料：把目錄範例的鏡頭提示改掉，畫面跟著�
 })
 
 test('守門：「即將推出」的動作直接開網址會被擋回首頁；沒有的動作也回首頁；可用的進得去', async ({ page }) => {
-  await page.goto('/exercise/goblet_squat')
+  // 「即將推出」的動作從目錄挑第一個（範例檔改了哪些動作開放，不用改測試）
+  const { exercises } = (await (await page.request.get('/api/exercises')).json()) as {
+    exercises: { id: string; status: string; name: { en: string } }[]
+  }
+  const soon = exercises.find((e) => e.status !== 'available')!
+  expect(soon).toBeDefined()
+  await page.goto(`/exercise/${soon.id}`)
   await expect(page).toHaveURL(/\/$/)
-  await expect(page.getByTestId('exercises-coming-soon')).toContainText('Goblet squat')
+  await expect(page.getByTestId('exercises-coming-soon')).toContainText(soon.name.en)
 
   await page.goto('/exercise/no_such_exercise')
   await expect(page).toHaveURL(/\/$/)
