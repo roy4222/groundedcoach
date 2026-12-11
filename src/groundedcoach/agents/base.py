@@ -5,7 +5,8 @@
   `timeout_s`（覆寫 GC_ORCH_STATION_TIMEOUT）。失敗時丟 `StationError(code, message)`。
 - 站裡要呼叫 MCP 一律經 `ctx.mcp`／`ctx.mcp_readonly`（fastmcp.Client），不直接 import server 或
   store、vision（tests/agents 會檢查）。Coach 與 Verifier 只拿 `ctx.mcp_readonly`。
-- 每次 MCP 呼叫自動記 kind、名稱、毫秒、成功與否，記進該站的 StageRecord 並發一則 mcp_call 事件；
+- 每次 MCP 呼叫自動記 kind、名稱、毫秒、成功與否、是不是假站（回應 meta 的 stub），
+  記進該站的 StageRecord 並發一則 mcp_call 事件；
   參數值不進紀錄也不進事件。job_id 放在 MCP request 的 meta 帶給 server。
   例外：站的 end 發出之後（逾時或取消後還沒停的站）才回來的呼叫，不記也不發。
 - 呼叫要設逾時，一律用 `call_tool(..., timeout=秒)`：逾時記 failed＋error.code＝timeout。
@@ -62,6 +63,9 @@ class ToolCall:
     name: str
     ms: int
     ok: bool
+    stub: bool = (
+        False  # MCP 回應的 meta 標了 stub（D1c 假站）；D1e 照填 JobStatus 的 tool_calls[].stub
+    )
 
 
 @dataclass
@@ -137,11 +141,17 @@ class StepScope:
         self.record.progress_note = note
 
     def mcp_call(
-        self, kind: Kind, name: str, ms: int, ok: bool, error: dict[str, str] | None
+        self,
+        kind: Kind,
+        name: str,
+        ms: int,
+        ok: bool,
+        error: dict[str, str] | None,
+        stub: bool = False,
     ) -> None:
         if self.reject_if_closed("mcp_call 事件"):
             return
-        self.record.tool_calls.append(ToolCall(kind=kind, name=name, ms=ms, ok=ok))
+        self.record.tool_calls.append(ToolCall(kind=kind, name=name, ms=ms, ok=ok, stub=stub))
         self.events.emit(
             step_id=self.step_id,
             step_name=self.step_name,
@@ -152,7 +162,19 @@ class StepScope:
             kind=kind,
             name=name,
             ok=ok,
+            stub=stub,
         )
+
+
+def response_is_stub(result: Any) -> bool:
+    """MCP 回應的 meta 有沒有標 stub＝true（D1c 假站會標）。
+
+    工具、prompt 的結果看 .meta；resource 回的是內容清單，看每一段的 .meta。沒標或讀不到＝false。
+    """
+    parts = result if isinstance(result, list) else [result]
+    return any(
+        isinstance(m := getattr(p, "meta", None), Mapping) and m.get("stub") is True for p in parts
+    )
 
 
 _URI_VAR = re.compile(r"\{([^}]*)\}")
@@ -265,10 +287,12 @@ class McpCaller:
         scope = current_scope()
         t0 = time.perf_counter()
         ok = False
+        stub = False
         error: dict[str, str] | None = None
         try:
             result = await call()
             ok = not getattr(result, "is_error", False)
+            stub = response_is_stub(result)
             if not ok:
                 error = make_error("tool_error", "is_error")
             return result
@@ -277,7 +301,7 @@ class McpCaller:
             raise
         finally:
             if scope is not None:
-                scope.mcp_call(kind, name, ms_since(t0), ok, error)
+                scope.mcp_call(kind, name, ms_since(t0), ok, error, stub)
 
     async def call_tool(
         self,

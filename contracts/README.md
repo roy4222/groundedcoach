@@ -64,7 +64,7 @@ API 的規則（非同步、上傳限制、錯誤代碼、守門、mock 情境�
 
 - **Session**：`reps[].rep` 不重複；`summary` 的次數和 `reps[].counted` 對得上；關鍵幀 id 不重複、同一下同一角色只有一張、`rep` 要在 `reps` 裡；`metrics_meta` 的 key 不重複，`reps[].metrics`、`set_metrics` 的鍵都要在裡面；`t_start ≤ t_end`；`rule_checks` 的 unobservable ⇔ 有 `reason`、flagged ⇔ 有 `triggered_by`。
 - **JobStatus**：站的 `ms`、`started_at`、`error` 和 `state` 對得上；job 的 `total_ms`、`session_id`、`error` 和 `state` 對得上；queued 時每站 pending、done 時每站 done 或 skipped、failed 時沒有 running；`progress.current ≤ total`。
-- **ProgressEvent**：`ms` 只有 end、mcp_call 有；start、progress 的 `state` 是 running；progress 事件要有 `progress`；`kind`、`name`、`ok` 只有 mcp_call 有，成功 done、失敗 failed；failed／timeout ⇔ 有 `error`。清單：`seq` 連續、同一個 job。
+- **ProgressEvent**：`ms` 只有 end、mcp_call 有；start、progress 的 `state` 是 running；progress 事件要有 `progress`；`kind`、`name`、`ok`、`stub` 只有 mcp_call 有，成功 done、失敗 failed；failed／timeout ⇔ 有 `error`。清單：`seq` 連續、同一個 job。
 - **JudgeResult**：機率至少兩個選項、加總 1 ± 0.02；`status` 和 `choice`、`probabilities`、`verdict`、`judgeable` 對得上；`choice` 是選項之一；不可判 ⇔ not_visible；題型和形狀對得上（noul 的鍵是 true／false，score 的 choice 是數字）；verdict 和 true 的機率同方向。
 - **Series**：幀的 `t_sec` 遞增；`angles` 的鍵要在 `angle_meta`、`angle_meta` 的 key 不重複；`reps[].rep` 不重複、照 `t_start` 排不重疊；每下的階段名稱不重複、照時間順序不重疊、在這一下的起訖內，`key_times`、`t_peak` 也在起訖內；所有時間不超過 `duration_sec`（容許半幀）；`sample_fps ≤ fps`；`track` 的 `available` 和 `unavailable_reason`、`points` 對得上，點的時間遞增，`rep_times` 每下一筆、`rep` 要在 `reps` 裡。
 - **Report**：`basis.kind` 和 `rule`、`model` 對得上；form 類句子要有根據；不是 verified 要有 `reason_code`、rewritten ⇔ 有原句；檢查列的 `check_id` 和 `rep`、`rule_id` 對得上，`probability`＝`probabilities.true`、`verdict` 照門檻，`cross_check` 和 `model` 有無對得上；每一下 `n_issues`＝fix 列數、有 fix 才是 fix；`system1.text` 是 null 要有 `error`；句子 id 不重複（含 `removed`）；四段指到的句子存在、`section` 一致；`to_fix` 不重複、不超過 `policy.max_to_fix`；`reps` 筆數＝`reps_counted`、`rep` 不重複；`check_id` 不重複；`claims`、`removed`、`omitted` 的 `check_ids` 指得到；`summary`、`next_set_tip` 等於概況句、下一組句；重點規則與要改的句子要有 fix 列；說出口的句子不拿 `can_say: false` 的列當根據；`basis.rule.value`（同特徵時）、`rank_reason.n_reps` 和檢查列對得上；`meta.llm_fallback` 是 true 時 `meta.model` 是 null。
@@ -101,7 +101,8 @@ API 的規則（非同步、上傳限制、錯誤代碼、守門、mock 情境�
 **JobStatus、ProgressEvent**（`src/job.ts`）
 
 - stage 的 `state` 沒有 timeout：總管回的 timeout 轉成 failed＋`error.code`＝timeout。
-- 事件的 `kind`、`name`、`ok` 只有 `phase`＝mcp_call 有值，其他 phase 填 null。mcp_call 成功時 `state` 是 done，失敗是 failed。
+- 事件的 `kind`、`name`、`ok`、`stub` 只有 `phase`＝mcp_call 有值，其他 phase 填 null。mcp_call 成功時 `state` 是 done，失敗是 failed。
+- mcp_call 的 `stub`：這次 MCP 回應的 meta 標了 `stub: true`（D1c 假站回的是合約範例）就是 true，沒標是 false。D1d 從回應 meta 帶進事件，D1e 照它填 JobStatus 的 `tool_calls[].stub`。
 - `ms`：只有 end 與 mcp_call 有值。`error`：`state` 是 failed／timeout 才有。
 
 **Report**（`src/report.ts`）＝期中 coach 輸出 5 鍵＋`schema_version`、`session_id`、`user_id`、`exercise`、`trace`、`system1`、`removed`、`omitted`、`errors`、`meta`、`policy`、`sections`、`reps`。
@@ -146,4 +147,4 @@ API 的規則（非同步、上傳限制、錯誤代碼、守門、mock 情境�
 | 版本 | 票 | 改了什麼 |
 | -- | -- | -- |
 | 1.0 | ROY-618 | 期末合約第一版 |
-| 1.1 | ROY-727 | 報告 `meta` 加 `model`（寫報告的語言模型 id；`llm_fallback` 是 true 時 null） |
+| 1.1 | ROY-727 | 報告 `meta` 加 `model`（寫報告的語言模型 id；`llm_fallback` 是 true 時 null）；進度事件加 `stub`（mcp_call 的回應是不是假站，其他 phase 填 null） |

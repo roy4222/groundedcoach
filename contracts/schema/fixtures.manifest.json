@@ -132,6 +132,14 @@
       "json_schema_blocks": false
     },
     {
+      "fixture": "fixtures/job/invalid/mcp_call_stub_null.json",
+      "schema_file": "schema/job.schema.json",
+      "def": "ProgressEventList",
+      "valid": false,
+      "expect": "$[5].stub: 只有 mcp_call 有 stub，其他 phase 填 null",
+      "json_schema_blocks": false
+    },
+    {
       "fixture": "fixtures/job/invalid/done_with_running_stage.json",
       "schema_file": "schema/job.schema.json",
       "def": "JobStatus",

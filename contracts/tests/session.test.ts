@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { z } from "zod";
+import { ProgressEventList } from "../src/job.ts";
 import { RepRow, Session } from "../src/session.ts";
 import { buildSchemaFile, formatIssues, loadConcepts, parse } from "../scripts/lib.ts";
 
@@ -136,6 +137,37 @@ test("事件清單：upload → 各站 start／end、有 mcp_call 與 progress �
   const skipped = ev.filter((e: any) => e.phase === "end" && e.state === "skipped");
   assert.ok(skipped.length >= 1, "要有一站被跳過");
   for (const e of skipped) assert.ok(!steps.has(e.step_id), `${e.step_id} 被跳過卻有 start`);
+});
+
+// ROY-727：mcp_call 的 stub＝回應 meta 標了假站；其他 phase 填 null（和 kind、name、ok 同一條規則）
+test("事件的 stub：mcp_call 是布林（假站 true 也過），其他 phase 一定是 null", () => {
+  const ev = load("job/events.json");
+  for (const e of ev) assert.equal(e.stub, e.phase === "mcp_call" ? false : null, `seq ${e.seq}`);
+  const iCall = ev.findIndex((e: any) => e.phase === "mcp_call");
+  const iStart = ev.findIndex((e: any) => e.phase === "start");
+  const blockedAtStub = (list: unknown, i: number) => {
+    const res = parse(ProgressEventList, list);
+    return !res.success && res.error.issues.some((x) => x.path.join(".") === `${i}.stub`);
+  };
+
+  const fake = structuredClone(ev);
+  fake[iCall].stub = true;
+  const ok = parse(ProgressEventList, fake);
+  assert.equal(ok.success, true, ok.error?.issues.map((x) => x.message).join("\n"));
+
+  const noStub = structuredClone(ev);
+  noStub[iCall].stub = null;
+  assert.equal(blockedAtStub(noStub, iCall), true, "mcp_call 的 stub 是 null 要擋");
+
+  for (const v of [false, true]) {
+    const onStart = structuredClone(ev);
+    onStart[iStart].stub = v;
+    assert.equal(blockedAtStub(onStart, iStart), true, `start 事件帶 stub ${v} 要擋`);
+  }
+
+  const missing = structuredClone(ev);
+  delete missing[iStart].stub;
+  assert.equal(parse(ProgressEventList, missing).success, false, "不省略 key：少了 stub 要擋");
 });
 
 test("匯出的 JSON Schema：每個有 properties 的物件都 additionalProperties: false", async () => {
