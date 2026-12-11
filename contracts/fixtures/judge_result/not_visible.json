@@ -1,0 +1,14 @@
+{
+  "rep": 2,
+  "question_id": "q_elbow_flare",
+  "type": "noul",
+  "choice": "false",
+  "probabilities": {"true": 0.48, "false": 0.52},
+  "confidence": 0.1,
+  "verdict": "not_visible",
+  "used_frames": ["rep2_bottom", "rep2_mid", "rep2_top"],
+  "latency_ms": 1580,
+  "judgeable": false,
+  "status": "ok",
+  "cost_usd": 0.0004
+}
