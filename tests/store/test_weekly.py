@@ -256,6 +256,20 @@ def test_default_is_four_weeks(store):
     assert DEFAULT_WEEKS == 4 and got["weeks"] == EXPECTED
 
 
+def test_user_with_data_but_none_recent_gets_zero_weeks(store):
+    """PM 12/11 定：有資料但這幾週都沒練 → N 個全 0 的週（前端顯示「這幾週沒練」）；
+    完全沒資料才回 weeks: []（下一個測試）。"""
+    got = session_weekly_stats(USER, 4, today=date(2027, 3, 3), settings=store.settings)
+    assert [w["week_start"] for w in got["weeks"]] == [
+        "2027-02-08",
+        "2027-02-15",
+        "2027-02-22",
+        "2027-03-01",
+    ]
+    assert all(w["sessions"] == w["sets"] == w["reps"] == 0 for w in got["weeks"])
+    assert weekly_rule_problems(got) == []
+
+
 def test_unknown_user_gets_empty_weeks_and_nothing_is_written(tmp_path):
     settings = StoreSettings(data_dir=tmp_path / "data", runs_dir=tmp_path / "runs")
     got = session_weekly_stats("nobody_yet", 4, today=TODAY, settings=settings)
