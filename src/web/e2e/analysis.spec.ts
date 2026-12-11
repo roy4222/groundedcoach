@@ -87,14 +87,19 @@ for (const viewport of SIZES) {
 
     test('疊圖跟著影片時間動：兩個時間點手腕位置不同、編號標記跟著關節；開關可關掉', async ({ page }, info) => {
       const data = makeData()
+      const r2 = data.series.reps.find((r: { rep: number }) => r.rep === 2)
+      // 範例的右手肘每一幀都在同一個位置：在 top 前後 0.3 秒把它往右移 0.2，才驗得到「編號跟著關節動」
+      for (const f of data.series.frames)
+        if (Math.abs(f.t_sec - r2.key_times.top) <= 0.3) f.kp[R_ELBOW][1] += 0.2
       const errors = collectErrors(page)
       await mockApi(page, data, { video: true })
       await openAnalysis(page)
       await videoReady(page)
       await expect(page.getByTestId('video-stage')).toHaveAttribute('data-source', 'url')
 
-      const r2 = data.series.reps.find((r: { rep: number }) => r.rep === 2)
       const wrists: { x: number; y: number }[] = []
+      const markers: { x: number; y: number }[] = []
+      const elbows: { x: number; y: number }[] = []
       for (const [i, target] of [r2.key_times.bottom, r2.key_times.top].entries()) {
         const t = await seekVideo(page, target)
         await expect.poll(async () => Math.abs((await playheadT(page)) - t)).toBeLessThan(0.1)
@@ -111,9 +116,16 @@ for (const viewport of SIZES) {
         expect(Math.abs(marker.x - (vp.x + f.kp[R_ELBOW][1] * vp.w))).toBeLessThan(30)
         expect(Math.abs(marker.y - (vp.y + f.kp[R_ELBOW][0] * vp.h))).toBeLessThan(30)
         expect(await inkAt(page, marker.x, marker.y)).toBe(true)
+        markers.push(marker)
+        elbows.push({ x: vp.x + f.kp[R_ELBOW][1] * vp.w, y: vp.y + f.kp[R_ELBOW][0] * vp.h })
         await page.screenshot({ path: info.outputPath(`overlay-${tag}-t${i + 1}.png`) })
       }
       expect(Math.hypot(wrists[0]!.x - wrists[1]!.x, wrists[0]!.y - wrists[1]!.y)).toBeGreaterThan(20)
+      // 兩個時間點之間，編號①的位移和右手肘的位移一樣
+      const elbowMove = { x: elbows[1]!.x - elbows[0]!.x, y: elbows[1]!.y - elbows[0]!.y }
+      const markerMove = { x: markers[1]!.x - markers[0]!.x, y: markers[1]!.y - markers[0]!.y }
+      expect(Math.hypot(elbowMove.x, elbowMove.y)).toBeGreaterThan(20)
+      expect(Math.hypot(markerMove.x - elbowMove.x, markerMove.y - elbowMove.y)).toBeLessThan(8)
 
       // 播放時畫布有內容、時間往前走
       const t0 = await videoTime(page)
