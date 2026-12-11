@@ -1,0 +1,15 @@
+{
+  "user_id": "demo_injured",
+  "exercise": "bicep_curl",
+  "level": "intermediate",
+  "max_to_fix": 3,
+  "tone": "careful",
+  "report_min_severity": "low",
+  "escalate_joints": ["shoulder"],
+  "cautions": [
+    {"text": "Stop the set if your shoulder hurts.", "basis": "Profile lists a shoulder injury; general safety advice, not a diagnosis."}
+  ],
+  "rest_multiplier": 1.0,
+  "fallback": false,
+  "value_status": "proposed"
+}
