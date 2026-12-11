@@ -303,6 +303,7 @@ class Finding:
     reason: str | None = None  # unobservable 的原因代碼
     trigger: str | None = None  # flagged 時：primary 或 or:<feature>（合約的 triggered_by）
     primary_value: float | None = None  # 這一下主條件特徵的值（basis.rule.value 寫它）
+    ev: dict[str, Any] | None = None  # flagged 時句子引用的 evidence（頂層數字，或 flags）
 
     @property
     def num(self) -> float:
@@ -351,8 +352,9 @@ def _evidence(
             present.append((c, v))
             if c.met(v):
                 trigger = "primary" if c == rule.primary else f"or:{c.feature}"
+                ev = {"rep": rep, "field": c.feature, "value": _plain(float(v))}
                 return Finding(
-                    rep, rule.id, "flagged", c.feature, float(v), c, None, trigger, primary
+                    rep, rule.id, "flagged", c.feature, float(v), c, None, trigger, primary, ev
                 )
     if present:
         shown = ", ".join(f"{c.feature}={_num_text(v)} (needs {c.show()})" for c, v in present)
@@ -369,6 +371,44 @@ def _evidence(
             rule.id,
         )
     return Finding(rep, rule.id, "bad")
+
+
+def _rule_check_evidence(
+    ctx: _Ctx, row: Mapping[str, Any], rule: Rule, cond: Cond, rc: Mapping[str, Any]
+) -> Finding:
+    """rule_checks 說 flagged 的那一下：用實際觸發的那個條件當證據。
+
+    - 觸發的特徵是數據列頂層欄位（例 trunk_swing_deg）→ 引用那個數字，而且要真的過門檻。
+    - 不是頂層欄位（合約的數據列是 strictObject，eccentric_sec 之類只在 rule_checks／metrics）
+      → 照合約範例（ROY-618 步驟 2b）引用 `{rep, "flags", <rule_id>}`，數字放在 basis.rule。
+      條件：規則代號真的在這一下的 flags 裡；主條件觸發的話，rule_checks 的值要真的過門檻。
+    """
+    rep = int(row["rep"])
+    has, _ = _row_scalar(row, cond.feature)
+    if has:
+        return _evidence(ctx, row, rule, [cond], rc.get("value"))
+    pv = rc.get("value")
+    primary = float(pv) if _is_num(pv) else None
+    trigger = "primary" if cond == rule.primary else f"or:{cond.feature}"
+    if rule.id not in (row.get("flags") or []):
+        ctx.error(
+            "evidence_field_missing",
+            f"rep {rep} {rule.id}: no top-level value for {cond.feature}, and the rule is not in flags",
+            rule.id,
+        )
+        return Finding(rep, rule.id, "bad")
+    if trigger == "primary" and not (primary is not None and rule.primary.met(primary)):
+        shown = "null" if primary is None else _num_text(primary)
+        ctx.error(
+            "evidence_below_threshold",
+            f"rep {rep} {rule.id}: rule_checks {rule.feature}={shown} "
+            f"(needs {rule.primary.show()}); not used as evidence",
+            rule.id,
+        )
+        return Finding(rep, rule.id, "bad")
+    value = primary if trigger == "primary" else None  # 「或」條件的值不在數據列，不寫
+    ev = {"rep": rep, "field": "flags", "value": rule.id}
+    return Finding(rep, rule.id, "flagged", cond.feature, value, cond, None, trigger, primary, ev)
 
 
 def _visible(row: Mapping[str, Any], joints: Iterable[str]) -> bool:
@@ -405,7 +445,7 @@ def _from_rule_checks(ctx: _Ctx, row: Mapping[str, Any]) -> list[Finding]:
                     )
                     continue
                 conds = [cond]
-            out.append(_evidence(ctx, row, rule, conds, rc.get("value")))
+            out.append(_rule_check_evidence(ctx, row, rule, conds[0], rc))
         elif status == "ok":
             has, v = _row_scalar(row, rule.feature)
             if has and _is_num(v):
@@ -905,14 +945,17 @@ def _fix_candidate(
     priority = bool(set(rule.joints) & set(pol.escalate_joints))
     severity = _severity(rule, priority)
     cautions = _cautions_for(rule, pol) if priority else []
-    evidence = [{"rep": f.rep, "field": f.field, "value": _plain(f.num)} for f in flagged]
+    evidence = [dict(f.ev or {}) for f in flagged]
     # basis：有主條件觸發的下，就取離門檻最遠的那一下（value 一定過門檻）；
     # 只有「或」條件觸發時，取「或」條件離門檻最遠的那一下，value 寫它的主條件值、triggered_by 寫 or:<特徵>
     prim = [f for f in flagged if f.trigger == "primary"]
     if prim:
         worst = max(prim, key=lambda f: abs(f.num - rule.value))
     else:
-        worst = max(flagged, key=lambda f: abs(f.num - f.cond.value) if f.cond else 0.0)
+        worst = max(
+            flagged,
+            key=lambda f: abs(f.num - f.cond.value) if f.cond and f.value is not None else 0.0,
+        )
     basis_value = worst.num if prim else worst.primary_value
     model = None
     for jr in sorted(judge, key=lambda j: j.get("rep", 0)):
@@ -936,7 +979,7 @@ def _fix_candidate(
             {
                 "measure": _measure(c.feature, lang),
                 "limit": c.show(),
-                "values": [_plain(f.num) for f in flagged if f.cond == c],
+                "values": [_plain(f.num) for f in flagged if f.cond == c and f.value is not None],
             }
             for c in sorted(conds, key=lambda c: c.feature)
         ],  # fmt: skip

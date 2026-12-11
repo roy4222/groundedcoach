@@ -31,7 +31,7 @@ from groundedcoach.mcp.main import build_main
 from groundedcoach.mcp.settings import McpSettings
 
 sys.path.insert(0, str(Path(__file__).parent))
-from test_claims import JUDGE_DIR, RULES, d2d_session, load, policy, rest  # noqa: E402
+from test_claims import JUDGE_DIR, RULES, contract_session, load, policy, rest  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 COACH_SERVER = ROOT / "src/groundedcoach/mcp/servers/coach.py"
@@ -113,7 +113,7 @@ def servers_dir(tmp_path) -> Path:
     d = tmp_path / "servers"
     d.mkdir()
     session = tmp_path / "session.json"
-    session.write_text(json.dumps(d2d_session()), encoding="utf-8")
+    session.write_text(json.dumps(contract_session()), encoding="utf-8")
     pol = tmp_path / "policy.json"
     pol.write_text(json.dumps(policy("beginner")), encoding="utf-8")
     subs = {
@@ -474,7 +474,9 @@ def test_reps_that_are_not_integers_count_as_changed(servers_dir, stations_dir, 
     ],
 )
 def test_number_check_edges(text, ok):
-    d = build_candidates(d2d_session(), load(RULES), judge_results(), policy("beginner"), rest())
+    d = build_candidates(
+        contract_session(), load(RULES), judge_results(), policy("beginner"), rest()
+    )
     trunk = next(c for c in d.to_fix if c.rule_id == "trunk_swing")
     assert (check_text(trunk, text, d) is None) is ok
 

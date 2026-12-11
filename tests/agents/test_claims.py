@@ -58,15 +58,11 @@ def contract_session() -> dict:
     return load(SESSION)
 
 
-def d2d_session() -> dict:
-    """合約範例＋數據列帶上 rule_checks 用到的特徵值（D2d 之後的數據列；查核 C5 認頂層純量欄位）。"""
+def flags_only_session() -> dict:
+    """合約範例拿掉 rule_checks：D2d 之前的數據列，只能退回 flags（數字要真的過門檻）。"""
     s = contract_session()
     for row in s["reps"]:
-        for rc in row["rule_checks"]:
-            if rc["value"] is not None:
-                row.setdefault(rc["feature"], rc["value"])
-        if row["rep"] == 6:
-            row["shoulder_shift_norm"] = 0.12  # trunk_swing 由「或」條件觸發
+        row.pop("rule_checks")
     return s
 
 
@@ -166,7 +162,8 @@ def test_contract_sample_has_four_sections_and_every_candidate_is_grounded(rules
             assert c.evidence, c.id
         for ev in c.evidence:
             assert set(ev) == {"rep", "field", "value"}
-            assert rows[ev["rep"]][ev["field"]] == ev["value"]  # 證據就是數據列的值
+            real = rows[ev["rep"]][ev["field"]]  # 證據就是數據列頂層欄位的值（flags 是清單）
+            assert ev["value"] in real if isinstance(real, list) else real == ev["value"]
     n_ok, n_all = d.grounded_count()
     assert n_all == len(cands) and n_ok == n_all  # 100%
 
@@ -184,14 +181,14 @@ def test_model_answer_is_attached_next_to_the_rule_not_judged(rules, judge):
     assert trunk.basis["rule"]["threshold"] == 10
     assert trunk.certainty == "suggestion"  # trunk_swing 的 value_status 是 proposed
     assert trunk.joint == "shoulder"  # 從 required_joints 帶出，不是 None
-    assert trunk.check_ids == ["r4:trunk_swing", "r5:trunk_swing"]
+    assert trunk.check_ids == ["r4:trunk_swing", "r5:trunk_swing", "r6:trunk_swing"]
 
 
 # ---- 2. 名額 -----------------------------------------------------------------------------
 
 
 def test_quota_beginner_two_others_three_and_overflow_goes_to_omitted(rules, judge):
-    s = d2d_session()
+    s = contract_session()
     beginner = build(s, rules, judge, policy("beginner"), rest())
     advanced = build(s, rules, judge, policy("advanced"), rest())
     assert [c.rule_id for c in advanced.to_fix] == [
@@ -212,7 +209,7 @@ def test_quota_beginner_two_others_three_and_overflow_goes_to_omitted(rules, jud
 
 
 def test_did_well_at_most_one(rules, judge):
-    d = build(d2d_session(), rules, judge, policy("advanced"), rest())
+    d = build(contract_session(), rules, judge, policy("advanced"), rest())
     report = d.to_report()
     assert sum(1 for c in report["claims"] if c["section"] == "did_well") <= 1
 
@@ -221,7 +218,7 @@ def test_did_well_at_most_one(rules, judge):
 
 
 def test_ranking_is_stable_and_explained(rules, judge):
-    s = d2d_session()
+    s = contract_session()
     a = build(s, rules, judge, policy("advanced"), rest()).to_report()
     b = build(
         copy.deepcopy(s), rules, list(reversed(judge)), policy("advanced"), rest()
@@ -240,7 +237,7 @@ def test_injured_joint_errors_rank_first_and_carry_the_caution(rules, judge):
         "escalate_joints": ["wrist"],
         "cautions": [{"text": "Stop if your wrist hurts.", "basis": "profile: wrist injury"}],
     }
-    d = build(d2d_session(), rules, judge, pol, rest())
+    d = build(contract_session(), rules, judge, pol, rest())
     first = d.to_fix[0]
     # eccentric_fast 只有 1 下、預設嚴重度最低，但它要手腕，所以排第一
     assert first.rule_id == "eccentric_fast"
@@ -254,7 +251,7 @@ def test_injured_joint_errors_rank_first_and_carry_the_caution(rules, judge):
 
 
 def test_cannot_judge_has_a_reason_code_for_each_case(rules, judge):
-    s = d2d_session()
+    s = contract_session()
     for row in s["reps"]:  # upper_arm_swing：每下都說手肘出鏡
         for rc in row["rule_checks"]:
             if rc["rule_id"] == "upper_arm_swing":
@@ -322,15 +319,31 @@ def test_flag_without_value_over_threshold_makes_no_candidate(rules):
 
 
 def test_rule_checks_use_the_condition_that_actually_fired(rules):
-    s = d2d_session()
+    s = contract_session()
     d = build(s, rules, [], policy("advanced"), rest())
     trunk = next(c for c in d.to_fix if c.rule_id == "trunk_swing")
-    # 第 6 下的 trunk_swing_deg 是 9.4（沒過 10），是「或」條件 shoulder_shift_norm 0.12 > 0.1 觸發的
-    assert {"rep": 6, "field": "shoulder_shift_norm", "value": 0.12} in trunk.evidence
+    # 第 4、5 下主條件觸發，trunk_swing_deg 是頂層欄位 → 引用數字，而且真的過門檻
+    for ev in trunk.evidence[:2]:
+        assert ev["field"] == "trunk_swing_deg" and OPS[">"](ev["value"], 10)
+    # 第 6 下的 trunk_swing_deg 是 9.4（沒過 10），是「或」條件 shoulder_shift_norm 觸發的；
+    # 它不是頂層欄位 → 照合約範例引用 flags，不拿 9.4 當證據
+    assert {"rep": 6, "field": "flags", "value": "trunk_swing"} in trunk.evidence
     assert {"rep": 6, "field": "trunk_swing_deg", "value": 9.4} not in trunk.evidence
-    for ev in trunk.evidence:
-        cond = {"trunk_swing_deg": (">", 10), "shoulder_shift_norm": (">", 0.1)}[ev["field"]]
-        assert OPS[cond[0]](ev["value"], cond[1])
+    assert trunk.check_ids == ["r4:trunk_swing", "r5:trunk_swing", "r6:trunk_swing"]
+
+
+def test_feature_not_on_the_row_cites_flags_and_keeps_the_number_in_basis(rules):
+    """合約的數據列是 strictObject：eccentric_sec、upper_arm_range_deg 只在 rule_checks 裡。"""
+    d = build(contract_session(), rules, [], policy("advanced"), rest())
+    ecc = next(c for c in d.to_fix if c.rule_id == "eccentric_fast")
+    assert ecc.evidence == [{"rep": 5, "field": "flags", "value": "eccentric_fast"}]
+    rb = ecc.basis["rule"]
+    assert (rb["feature"], rb["op"], rb["threshold"], rb["value"], rb["triggered_by"]) == (
+        "eccentric_sec", "<", 0.8, 0.74, "primary",
+    )  # fmt: skip
+    upper = next(c for c in d.to_fix if c.rule_id == "upper_arm_swing")
+    assert upper.evidence == [{"rep": 5, "field": "flags", "value": "upper_arm_swing"}]
+    assert upper.basis["rule"]["value"] == 38.5
 
 
 # ---- 7. 已知會被擋 -------------------------------------------------------------------------
@@ -345,7 +358,7 @@ def test_flag_naming_a_rule_not_in_the_file_is_blocked(rules):
 
 
 def test_rule_check_naming_a_rule_not_in_the_file_is_blocked(rules):
-    s = d2d_session()
+    s = contract_session()
     s["reps"][3]["rule_checks"].append(
         {"rule_id": "hip_hinge", "status": "flagged", "reason": None, "feature": "hip_deg",
          "op": ">", "threshold": 5, "value": 9.0, "triggered_by": "primary"}
@@ -356,15 +369,34 @@ def test_rule_check_naming_a_rule_not_in_the_file_is_blocked(rules):
 
 
 def test_evidence_field_not_in_the_row_is_blocked(rules):
-    # 合約範例的數據列沒有 upper_arm_range_deg、eccentric_sec 頂層欄位（值只在 rule_checks 裡）
-    d = build(contract_session(), rules, [], policy("advanced"))
+    # 只有 flags（沒有 rule_checks）：upper_arm_range_deg、eccentric_sec 不在數據列 → 不產生候選
+    d = build(flags_only_session(), rules, [], policy("advanced"))
     assert {c.rule_id for c in all_candidates(d)} <= {"trunk_swing", None}
-    missing = {(e["rule_id"], e["code"]) for e in d.errors}
-    assert ("upper_arm_swing", "evidence_field_missing") in missing
-    assert ("eccentric_fast", "evidence_field_missing") in missing
-    # 第 6 下 trunk_swing 是「或」條件觸發，數據列沒有 shoulder_shift_norm → 只用第 4、5 下
+    codes = {(e["rule_id"], e["code"]) for e in d.errors}
+    assert ("upper_arm_swing", "evidence_field_missing") in codes
+    assert ("eccentric_fast", "evidence_field_missing") in codes
+    # 第 6 下的 trunk_swing_deg 9.4 沒過 10、又沒有 shoulder_shift_norm → 只用第 4、5 下
+    assert ("trunk_swing", "evidence_below_threshold") in codes
     trunk = next(c for c in d.to_fix if c.rule_id == "trunk_swing")
     assert [e["rep"] for e in trunk.evidence] == [4, 5]
+
+
+def test_rule_check_without_flag_or_without_crossing_value_is_blocked(rules):
+    s = contract_session()
+    rep5 = s["reps"][4]
+    rep5["flags"] = [
+        f for f in rep5["flags"] if f != "upper_arm_swing"
+    ]  # rule_checks 說有，flags 沒有
+    for rc in rep5["rule_checks"]:
+        if rc["rule_id"] == "eccentric_fast":
+            rc["value"] = 0.95  # rule_checks 說 flagged，值卻沒過 < 0.8
+    d = build(s, rules, [], policy("advanced"))
+    assert {c.rule_id for c in all_candidates(d)} == {"trunk_swing", None}
+    codes = {(e["rule_id"], e["code"]) for e in d.errors}
+    assert codes == {
+        ("upper_arm_swing", "evidence_field_missing"),
+        ("eccentric_fast", "evidence_below_threshold"),
+    }
 
 
 # ---- 8. 休息秒數 ---------------------------------------------------------------------------
@@ -390,7 +422,7 @@ def test_rest_sec_is_null_with_a_reason_without_rest_advice(rules, judge):
 
 
 @pytest.mark.parametrize("pol", ["beginner", "injured", "advanced"])
-@pytest.mark.parametrize("make", [contract_session, d2d_session])
+@pytest.mark.parametrize("make", [contract_session, flags_only_session])
 def test_report_without_llm_passes_the_contract(rules, judge, pol, make):
     d = build(make(), rules, judge, policy(pol), rest())
     report = d.to_report()
@@ -421,20 +453,19 @@ def test_did_well_never_generic_praise_when_there_are_flags(rules, judge):
 
 
 def test_did_well_points_to_a_rule_never_triggered_and_visible(rules):
-    rows = [legacy_row(i, upper_arm_range_deg=20.0 + i) for i in (1, 2, 3)]
-    rows[1].update(flags=["trunk_swing"], trunk_swing_deg=12.0)
+    rows = [legacy_row(i, trunk_swing_deg=v) for i, v in ((1, 3.0), (2, 8.5), (3, 6.0))]
     d = build(legacy_session(rows), rules, [], policy("beginner"))
     good = d.did_well
-    assert good is not None and good.rule_id == "upper_arm_swing"
+    assert good is not None and good.rule_id == "trunk_swing"
     assert [e["rep"] for e in good.evidence] == [1, 2, 3]
-    assert all(e["value"] < 35 for e in good.evidence)
+    assert all(e["field"] == "trunk_swing_deg" and e["value"] < 10 for e in good.evidence)
     assert good.text.startswith("All 3 counted reps met this cue")
     assert_report_ok(d.to_report(), d)
 
 
 def test_zh_keeps_facts_and_only_changes_sentences(rules, judge):
-    en = build(d2d_session(), rules, judge, policy("beginner"), rest(), lang="en")
-    zh = build(d2d_session(), rules, judge, policy("beginner"), rest(), lang="zh")
+    en = build(contract_session(), rules, judge, policy("beginner"), rest(), lang="en")
+    zh = build(contract_session(), rules, judge, policy("beginner"), rest(), lang="zh")
     re_en, re_zh = en.to_report(), zh.to_report()
     for a, b in zip(re_en["claims"], re_zh["claims"], strict=True):
         assert {k: v for k, v in a.items() if k != "text"} == {
@@ -458,7 +489,7 @@ def test_cli_prints_grounded_ratio(tmp_path, capsys):
     )  # fmt: skip
     text = capsys.readouterr().out
     assert rc == 0
-    assert "grounded candidates: 2/2 (100%)" in text
+    assert "grounded candidates: 4/4 (100%)" in text
     assert contracts.validate("report", json.loads(out.read_text())) == []
 
 
@@ -467,22 +498,24 @@ def test_cli_prints_grounded_ratio(tmp_path, capsys):
 
 def test_beginner_quota_is_capped_even_if_policy_says_more(rules, judge):
     pol = policy("beginner") | {"max_to_fix": 3}
-    d = build(d2d_session(), rules, judge, pol, rest())
+    d = build(contract_session(), rules, judge, pol, rest())
     assert d.policy.max_to_fix == 2 and len(d.to_fix) == 2
     assert [o["reason"] for o in d.omitted] == ["over_quota"]
 
 
 def test_basis_uses_the_condition_that_fired(rules):
-    s = d2d_session()
+    s = contract_session()
     for row in s["reps"]:  # 第 4、5 下改成 ok：trunk_swing 只剩第 6 下由「或」條件觸發
         if row["rep"] in (4, 5):
             for rc in row["rule_checks"]:
                 if rc["rule_id"] == "trunk_swing":
-                    rc.update(status="ok", triggered_by=None)
+                    rc.update(status="ok", triggered_by=None, value=8.0)
+            row["trunk_swing_deg"] = 8.0
+            row["flags"] = [f for f in row["flags"] if f != "trunk_swing"]
     d = build(s, rules, [], policy("advanced"), rest())
     trunk = next(c for c in d.to_fix if c.rule_id == "trunk_swing")
-    # 「或」條件的實際值在 evidence；basis 照合約寫主條件與這一下的主條件值，triggered_by 寫 or:<特徵>
-    assert trunk.evidence == [{"rep": 6, "field": "shoulder_shift_norm", "value": 0.12}]
+    # basis 照合約寫主條件與這一下的主條件值，triggered_by 寫 or:<特徵>；evidence 引用 flags
+    assert trunk.evidence == [{"rep": 6, "field": "flags", "value": "trunk_swing"}]
     rb = trunk.basis["rule"]
     assert (rb["feature"], rb["op"], rb["threshold"], rb["value"], rb["triggered_by"]) == (
         "trunk_swing_deg", ">", 10, 9.4, "or:shoulder_shift_norm",
@@ -493,9 +526,9 @@ def test_basis_uses_the_condition_that_fired(rules):
 
 
 def test_did_well_basis_value_is_the_rep_closest_to_the_limit(rules):
-    rows = [legacy_row(i, upper_arm_range_deg=v) for i, v in ((1, 10.0), (2, 31.0), (3, 20.0))]
+    rows = [legacy_row(i, trunk_swing_deg=v) for i, v in ((1, 3.0), (2, 8.5), (3, 6.0))]
     d = build(legacy_session(rows), rules, [], policy("beginner"))
-    assert d.did_well is not None and d.did_well.basis["rule"]["value"] == 31
+    assert d.did_well is not None and d.did_well.basis["rule"]["value"] == 8.5
     assert d.did_well.basis["rule"]["triggered_by"] is None  # 做得好的：沒觸發
 
 
@@ -520,7 +553,7 @@ def test_every_built_in_text_passes_the_sentence_checks(rules, judge, pol, lang)
                 "zh": "軀幹晃動保持在 10 度內",
             }
     for r in (rules, with_number):
-        for session in (contract_session(), d2d_session()):
+        for session in (contract_session(), flags_only_session()):
             d = build(session, r, judge, policy(pol), rest(), lang=lang)
             for s in [*d.sentences(), *d.omitted_sentences]:
                 assert check_text(s, s.default_text, d) is None, (s.id, s.default_text)
