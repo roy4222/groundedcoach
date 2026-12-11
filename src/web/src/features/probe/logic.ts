@@ -63,8 +63,9 @@ export function toneWav(seconds: number, hz: number, rate = 8000): Uint8Array<Ar
  * 相機有沒有撐過去：途中沒有 mute／ended、軌還是 live、之後 1 秒還有畫面。
  * mute 後又 unmute 也算被打斷（中間那段沒畫面，計次會漏）。
  */
-export function cameraVerdict(s: { events: string[]; readyStateAfter: string; framesAfter1s: number }): boolean {
-  return !s.events.some((e) => /^(mute|ended)@/.test(e)) && s.readyStateAfter === 'live' && s.framesAfter1s > 0
+export type TrackEvent = { type: string; atS: number }
+export function cameraVerdict(s: { events: TrackEvent[]; readyStateAfter: string; framesAfter1s: number }): boolean {
+  return !s.events.some((e) => e.type === 'mute' || e.type === 'ended') && s.readyStateAfter === 'live' && s.framesAfter1s > 0
 }
 
 /**

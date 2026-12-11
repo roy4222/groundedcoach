@@ -1,4 +1,4 @@
-import { cameraVerdict, MIME_CANDIDATES, orientationOf, pickMime, supportedMimes, toneWav } from './logic'
+import { cameraVerdict, MIME_CANDIDATES, orientationOf, pickMime, supportedMimes, toneWav, type TrackEvent } from './logic'
 
 /**
  * 檢查頁（X17）的各項檢查。全部只在這支手機上跑，不上傳任何影像；結果由人複製貼回。
@@ -204,8 +204,8 @@ async function cameraDuring(
 ): Promise<Result> {
   const track = stream.getVideoTracks()[0]
   const t0 = performance.now()
-  const events: string[] = []
-  const log = (name: string) => () => events.push(`${name}@${((performance.now() - t0) / 1000).toFixed(1)}s`)
+  const events: TrackEvent[] = []
+  const log = (type: string) => () => events.push({ type, atS: Number(((performance.now() - t0) / 1000).toFixed(1)) })
   const handlers = { mute: log('mute'), unmute: log('unmute'), ended: log('ended') }
   for (const [name, fn] of Object.entries(handlers)) track.addEventListener(name, fn)
   try {

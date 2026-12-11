@@ -69,20 +69,28 @@ describe('toneWav', () => {
 })
 
 describe('cameraVerdict', () => {
-  const live = { events: [], readyStateAfter: 'live', framesAfter1s: 25 }
+  const live = { events: [] as { type: string; atS: number }[], readyStateAfter: 'live', framesAfter1s: 25 }
   it('沒有 mute／ended、軌還是 live、之後還有畫面 → 相機沒被打斷', () => {
     expect(cameraVerdict(live)).toBe(true)
   })
   it('收到 mute 就算被打斷（WebKit bug 218815 的症狀）', () => {
-    expect(cameraVerdict({ ...live, events: ['mute@1.2s'] })).toBe(false)
+    expect(cameraVerdict({ ...live, events: [{ type: 'mute', atS: 1.2 }] })).toBe(false)
   })
   it('軌結束或之後沒有畫面也算被打斷', () => {
-    expect(cameraVerdict({ ...live, events: ['ended@0.4s'] })).toBe(false)
+    expect(cameraVerdict({ ...live, events: [{ type: 'ended', atS: 0.4 }] })).toBe(false)
     expect(cameraVerdict({ ...live, readyStateAfter: 'ended' })).toBe(false)
     expect(cameraVerdict({ ...live, framesAfter1s: 0 })).toBe(false)
   })
   it('mute 後又 unmute 仍算被打斷（中間有一段沒畫面）', () => {
-    expect(cameraVerdict({ ...live, events: ['mute@1.0s', 'unmute@2.0s'] })).toBe(false)
+    expect(
+      cameraVerdict({
+        ...live,
+        events: [
+          { type: 'mute', atS: 1 },
+          { type: 'unmute', atS: 2 },
+        ],
+      }),
+    ).toBe(false)
   })
 })
 
