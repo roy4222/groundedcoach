@@ -6,9 +6,10 @@ import type { Catalog } from '@contracts/catalog'
 import type { UserProfile } from '@contracts/user_profile'
 import { PATHS } from '@/app/paths'
 import { api } from '@/lib/api/client'
-import { useStrings } from '@/lib/i18n'
+import { useLang, useStrings } from '@/lib/i18n'
 import { getSetting } from '@/lib/settings'
 import { useWakeLock } from '@/lib/useWakeLock'
+import { adviceStrings, clearPlan, planSeconds, planStore, rememberJobSessions, sessionForJob } from './advice'
 import strings from './strings'
 import { createRestTimer, FALLBACK_REST_SEC, restSecondsFor, startOnSetEnd, STEP_SEC } from './timer'
 
@@ -33,6 +34,18 @@ async function loadRestSeconds(exercise: string | null): Promise<number> {
   const level = profile.status === 'fulfilled' ? profile.value.level : 'beginner'
   const sec = catalog.status === 'fulfilled' && exercise ? restSecondsFor(catalog.value, exercise, level) : null
   return sec ?? FALLBACK_REST_SEC
+}
+
+/** 倒數開始前先問休息建議（有 session 才問）；問不到用目錄的預設秒數。面板顯示理由或「預設值」。 */
+const secondsFor = (sessionId: string | null, exercise: string | null) =>
+  planSeconds(sessionId, () => loadRestSeconds(exercise))
+
+/** 報告頁用網址上的 session；分析中頁用該工作結束時記下的 session；其他（剛錄完）沒有。 */
+function sessionIdAt(pathname: string): string | null {
+  const report = matchPath(PATHS.report, pathname)?.params.sessionId
+  if (report) return report
+  const jobId = matchPath(PATHS.job, pathname)?.params.jobId
+  return jobId ? sessionForJob(jobId) : null
 }
 
 // 提示音：iOS 要使用者點過畫面才出聲，所以每次點畫面時確認聲音是開的（切到背景回來可能又被暫停）；iOS 不支援震動。
@@ -104,16 +117,20 @@ export default function RestTimer() {
   const location = useLocation()
   const queryExercise = new URLSearchParams(location.search).get('exercise')
   const running = state.phase === 'running'
+  const lang = useLang()
+  const a = useStrings(adviceStrings)
+  const plan = useSyncExternalStore(planStore.subscribe, planStore.get)
   useWakeLock(running)
 
   useEffect(() => {
     if (queryExercise) rememberExercise(queryExercise)
   }, [queryExercise])
+  useEffect(() => rememberJobSessions(), [])
   useEffect(
     () =>
       startOnSetEnd(timer, (exercise) => {
         rememberExercise(exercise)
-        return loadRestSeconds(exercise)
+        return secondsFor(null, exercise)
       }),
     [],
   )
@@ -146,7 +163,10 @@ export default function RestTimer() {
     </button>
   )
   const close = (
-    <button type="button" className={BUTTON} aria-label={t.close} onClick={() => timer.dismiss()}>
+    <button type="button" className={BUTTON} aria-label={t.close} onClick={() => {
+        timer.dismiss()
+        clearPlan()
+      }}>
       <X aria-hidden className="size-5" />
     </button>
   )
@@ -155,7 +175,7 @@ export default function RestTimer() {
     if (!MANUAL_START_PATHS.some((p) => matchPath(p, location.pathname))) return null
     const startManually = () => {
       const go = timer.startLater()
-      void loadRestSeconds(queryExercise ?? recallExercise()).then(go)
+      void secondsFor(sessionIdAt(location.pathname), queryExercise ?? recallExercise()).then(go)
     }
     return (
       <button
@@ -209,6 +229,25 @@ export default function RestTimer() {
         {plus}
         {close}
       </div>
+      {plan && (
+        <p
+          data-testid="rest-reason"
+          data-source={plan.source}
+          data-sec={plan.seconds}
+          className="mt-(--gc-space-2) text-(length:--gc-text-sm) text-(--gc-muted)"
+        >
+          {plan.source === 'advice' ? (
+            plan.reason[lang]
+          ) : (
+            <>
+              <span className="mr-(--gc-space-2) rounded-full bg-(--gc-status-unknown-bg) px-(--gc-space-2) font-semibold text-(--gc-status-unknown)">
+                {a.defaultValue}
+              </span>
+              {a.defaultHint}
+            </>
+          )}
+        </p>
+      )}
     </section>
   )
 }
