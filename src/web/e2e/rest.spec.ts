@@ -1,4 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
+import { makeData, mockApi, openAnalysis, videoReady } from './analysis.fixtures.ts'
+import { ensureAssets } from './assets/make.ts'
 
 /**
  * dev server 熱更新的錯誤不算這頁的錯：別的 spec 會暫時寫入 src/ 底下的檔（例如 3D 預覽位的假元件），
@@ -154,4 +156,76 @@ test('切到背景再回來：剩餘秒數照時間差算，不是暫停；歸�
   await expect(page.getByTestId('rest-timer')).toHaveCount(0)
   await expectNoTyping(page)
   expect(errors).toEqual([])
+})
+
+/**
+ * 「開始休息」不蓋住頁面上可點的東西：
+ * 1. 它在自己的一整條裡（左右兩端也是那一條），不是浮在內容上面，所以內容不會從它旁邊露出來又被它擋住；
+ * 2. 每個可點的元素捲到畫面中間時，中心點不是休息那條；
+ * 3. 捲到底時，沒有任何可點的元素和休息那條重疊（頁面底部有留出它的高度）。
+ * 回傳被蓋住的地方（空陣列＝都沒蓋到）。
+ */
+async function coveredByRest(page: Page): Promise<string[]> {
+  return page.evaluate(async () => {
+    const REST = '[data-testid="rest-dock"], [data-testid="rest-start"]'
+    const frame = () => new Promise<void>((done) => requestAnimationFrame(() => done()))
+    const name = (el: Element) => (el.getAttribute('aria-label') || el.textContent || el.tagName).trim().slice(0, 40)
+    const items = [...document.querySelectorAll('main :is(button, a[href], input, select, textarea, [role="slider"])')].filter(
+      (el) => {
+        const r = el.getBoundingClientRect()
+        return r.width > 1 && r.height > 1
+      },
+    )
+    const out: string[] = []
+    const bar = document.querySelector(REST)!.getBoundingClientRect()
+    for (const x of [2, window.innerWidth - 2])
+      if (!document.elementFromPoint(x, bar.y + bar.height / 2)?.closest(REST)) out.push(`floats over content at x=${x}`)
+    for (const el of items) {
+      el.scrollIntoView({ block: 'center' })
+      await frame()
+      const r = el.getBoundingClientRect()
+      if (document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest(REST)) out.push(`center: ${name(el)}`)
+    }
+    window.scrollTo(0, document.documentElement.scrollHeight)
+    await frame()
+    const rest = document.querySelector(REST)!.getBoundingClientRect()
+    for (const el of items) {
+      const r = el.getBoundingClientRect()
+      if (r.bottom > rest.top && r.top < rest.bottom && r.right > rest.left && r.left < rest.right) out.push(`bottom: ${name(el)}`)
+    }
+    return out
+  })
+}
+
+test.describe('「開始休息」不蓋住可點的內容（390×844）', () => {
+  test.use({ viewport: { width: 390, height: 844 } })
+
+  test('上傳頁：捲到底看得到整個「上傳並分析」鈕，點得到', async ({ page, browser }, testInfo) => {
+    const assets = await ensureAssets(browser)
+    await page.goto('/upload')
+    await page.locator('input[type=file]').setInputFiles(assets.ok)
+    await page.getByRole('checkbox').check()
+    await expect(page.getByTestId('rest-start')).toBeVisible()
+    expect(await coveredByRest(page)).toEqual([])
+    const submit = page.getByRole('button', { name: 'Upload and analyze' })
+    const box = (await submit.boundingBox())!
+    expect(box.y + box.height).toBeLessThanOrEqual((await page.getByTestId('rest-start').boundingBox())!.y)
+    await page.screenshot({ path: testInfo.outputPath('rest-start-upload.png') })
+    // 真的點得到（被蓋住時 Playwright 會說別的元素接走了點擊）
+    await submit.click({ trial: true, timeout: 2000 })
+  })
+
+  test('報告頁：每下的按鈕、圖、建議裡的連結都不被蓋住；捲到底也一樣', async ({ page }, testInfo) => {
+    await mockApi(page, makeData(), { video: true })
+    await openAnalysis(page)
+    await videoReady(page)
+    await expect(page.getByTestId('checklist')).toBeVisible()
+    await expect(page.getByTestId('rest-start')).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('rest-start-report-top.png') })
+    expect(await coveredByRest(page)).toEqual([])
+    await page.screenshot({ path: testInfo.outputPath('rest-start-report-bottom.png') })
+    // 休息鈕本身照樣能按、按了開始倒數
+    await page.getByTestId('rest-start').click()
+    await expect(page.getByTestId('rest-timer')).toHaveAttribute('data-phase', 'running')
+  })
 })

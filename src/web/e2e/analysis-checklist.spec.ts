@@ -54,7 +54,9 @@ async function expectRow(page: Page, c: any) {
   else await expect(r.locator('[data-rule-value]')).toContainText(num(c.rule.value))
   await expect(r.locator('[data-threshold]')).toContainText(`${c.rule.op} `)
   await expect(r.locator('[data-threshold]')).toContainText(num(c.rule.threshold))
-  if (c.rule.value_status === 'proposed') await expect(r.locator('[data-value-status="proposed"]')).toHaveText(/proposed|提案值/)
+  // 門檻還沒校正要明講（不是沒填的佔位字），也不能藏起來
+  if (c.rule.value_status === 'proposed')
+    await expect(r.locator('[data-value-status="proposed"]')).toHaveText(/^(Provisional threshold, not yet calibrated|暫定門檻，尚未校正)$/)
   // 被「或」條件觸發：列上是主條件的值（沒過門檻也是要改），要寫是哪個條件觸發的
   const or = /^or:(.+)$/.exec(c.rule.triggered_by ?? '')
   if (or) await expect(r.locator('[data-or-trigger]')).toContainText(or[1]!)

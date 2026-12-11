@@ -13,6 +13,7 @@ export default defineStrings({
     close: 'Close rest timer',
     done: 'Rest is over — start your next set',
     startRest: 'Start rest',
+    startRestHint: 'Finished a set?',
   },
   zh: {
     region: '休息倒數',
@@ -25,5 +26,6 @@ export default defineStrings({
     close: '關掉休息倒數',
     done: '休息結束，開始下一組',
     startRest: '開始休息',
+    startRestHint: '做完一組了？',
   },
 })

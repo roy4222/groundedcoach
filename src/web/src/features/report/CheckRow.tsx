@@ -85,7 +85,7 @@ export function Expand({ props }: { props: CheckSectionProps }) {
 }
 
 /**
- * 檢查清單的一列：名稱｜規則「量到的值 對 門檻」（提案值加標示）｜模型「選項（機率，門檻）」｜查核結果｜結論。
+ * 檢查清單的一列：名稱｜規則「量到的值 對 門檻」（暫定、校正過的門檻加標示）｜模型「選項（機率，門檻）」｜查核結果｜結論。
  * 沒有模型結果、看不到、算不出來時都寫原因，不留空。資料照 reps[].checks[] 顯示，前端不重算。
  */
 export function CheckRow({ check: c, report, highlighted }: { check: Check; report: Report; highlighted: boolean }) {
@@ -122,7 +122,7 @@ export function CheckRow({ check: c, report, highlighted }: { check: Check; repo
             {r.op} {formatValue(r.threshold, r.unit, lang)}
           </span>
           {tag && (
-            <span data-value-status={r.value_status} className="ml-(--gc-space-1) rounded-sm border border-dashed border-(--gc-muted) px-1 text-(length:--gc-text-xs) text-(--gc-muted)">
+            <span data-value-status={r.value_status} className="ml-(--gc-space-1) inline-block rounded-sm border border-dashed border-(--gc-muted) px-1 text-(length:--gc-text-xs) text-(--gc-muted)">
               {tag}
             </span>
           )}

@@ -157,15 +157,22 @@ export default function RestTimer() {
       const go = timer.startLater()
       void loadRestSeconds(queryExercise ?? recallExercise()).then(go)
     }
+    // 放在導覽列上方自己的一整條，不浮在內容上；頁面底部留出同樣的高度，捲到底時最後的內容（例：上傳鈕）不會被蓋住
     return (
-      <button
-        type="button"
-        data-testid="rest-start"
-        onClick={startManually}
-        className={`${BUTTON} fixed bottom-[calc(var(--gc-nav-height)+var(--gc-space-2))] right-(--gc-space-4) z-20 shadow-lg md:bottom-(--gc-space-4)`}
-      >
-        {t.startRest}
-      </button>
+      <>
+        <div aria-hidden data-testid="rest-dock-spacer" className="h-(--gc-rest-dock)" />
+        <div
+          data-testid="rest-dock"
+          className="fixed inset-x-0 bottom-(--gc-nav-height) z-20 h-(--gc-rest-dock) border-t border-(--gc-border) bg-(--gc-surface) md:bottom-0"
+        >
+          <div className="mx-auto flex h-full max-w-(--gc-content-max) items-center justify-end gap-(--gc-space-3) px-(--gc-space-4)">
+            <span className="text-(length:--gc-text-sm) text-(--gc-muted)">{t.startRestHint}</span>
+            <button type="button" data-testid="rest-start" onClick={startManually} className={BUTTON}>
+              {t.startRest}
+            </button>
+          </div>
+        </div>
+      </>
     )
   }
 
