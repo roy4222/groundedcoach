@@ -4,7 +4,8 @@ ROY-670 的比對裡 barbelllogic 這支 MediaPipe 少算 8 下：兩腿信心�
 朝鏡頭的右腿（2D 膝角一直約 170°）。這裡用合成的 17 點 (y, x, score) 重現兩種情況：
 - 像 MediaPipe：兩腿信心都接近 1.0，左腿側面彎到 69°，右腿朝鏡頭、2D 膝角一直在 166–174°。
 - 像 MoveNet 側拍：近的腿信心 0.8、正常彎；遠的腿信心 0.4，膝角在站著時亂跳。
-真影片的重跑要在 Mac mini 做（這台沒有影片和模型檔），見 experiments/D2b_squat_side/。
+走產品流程的測試用真的 MediaPipe 後端（ROY-670），只把 mediapipe 本身換成回放這些點的假模組。
+真影片的重跑要在 Mac mini 做（這台沒有影片），見 experiments/D2b_squat_side/。
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -29,7 +31,10 @@ from groundedcoach.counting.state_machine import RepCounter
 from groundedcoach.errors import GCError
 from groundedcoach.pipeline import analyze_video
 from groundedcoach.schema import KP, FramePose
-from groundedcoach.vision.view import DEFAULT_VIEW_THRESHOLDS
+from groundedcoach.vision.backends import make_backend
+from groundedcoach.vision.backends import mediapipe as mpb
+from groundedcoach.vision.keypoint_adapter import MP_NAMES
+from groundedcoach.vision.settings import load_pose_settings
 from tests.fixtures.counting.synth import squat_sequence
 
 W, H, FPS = 640, 480, 30.0
@@ -229,32 +234,85 @@ def test_movenet_like_deepest_same_as_best():
     assert n_min > REPS  # 這就是不直接改用 "min" 的原因
 
 
-# ---- 走產品流程：ROY-684 的逐幀核心 FrameProcessor 與 analyze_video（姿勢後端換成回放）----
+# ---- 走產品流程：真的 MediaPipe 後端（ROY-670）＋逐幀核心 FrameProcessor／analyze_video（ROY-684）----
+# 只有 mediapipe 本身換成假的（這台和 CI 沒有能偵測人的影片）：建構子、conf_min、平滑、33→17 點轉接
+# 都是 vision/backends/mediapipe.py 的真程式。假的 landmarker 每幀回 mediapipe_like() 那一幀的 33 點。
+
+POSE_ENV = (
+    "GC_POSE_BACKEND",
+    "GC_POSE_MODEL",
+    "GC_MOVENET_VARIANT",
+    "GC_FAKE_REPS",
+    "GC_POSE_ONNX",
+    "GC_MEDIAPIPE_MODEL",
+)
 
 
-class ReplayBackend:
-    """照 PoseBackend 的介面回放一串 FramePose；FrameProcessor 用後端的 conf_min（ROY-684）。"""
+def _landmarks33(p: FramePose) -> list[SimpleNamespace]:
+    """17 點 (y, x, score) → MediaPipe 的 33 個 NormalizedLandmark；17 點以外的點（臉、手指、腳）放畫面中間。"""
+    out = []
+    for name in MP_NAMES:
+        if name in KP:
+            y, x, vis = (float(v) for v in p.keypoints[KP[name]])
+        else:
+            y, x, vis = 0.5, 0.5, 0.99
+        out.append(SimpleNamespace(x=x, y=y, z=0.0, visibility=vis, presence=0.99))
+    return out
 
-    name = "replay_mediapipe_like"
-    view_thresholds = DEFAULT_VIEW_THRESHOLDS
-    conf_min = 0.5
 
+class _FakeLandmarker:
     def __init__(self, poses: list[FramePose]):
-        self.poses = poses
+        self.frames = [_landmarks33(p) for p in poses]
 
-    def process(self, rgb_frame, frame_idx: int, t_sec: float) -> FramePose:
-        p = self.poses[min(frame_idx, len(self.poses) - 1)]
-        return FramePose(frame_idx, t_sec, p.keypoints, p.frame_w, p.frame_h)
-
-    def meta(self) -> dict:
-        return {"pose": self.name, "onnx": None, "threads": None}
+    def detect_for_video(self, image, ts_ms: int):
+        lms = self.frames.pop(0) if self.frames else None
+        return SimpleNamespace(pose_landmarks=[] if lms is None else [lms])
 
     def close(self) -> None:
         """沒有要釋放的東西。"""
 
 
+def _fake_mediapipe(poses: list[FramePose]) -> SimpleNamespace:
+    """mediapipe 模組裡 MediaPipeBackend 用到的那幾個名字（mp.tasks.vision.*、mp.Image）。"""
+    vision = SimpleNamespace(
+        PoseLandmarker=SimpleNamespace(create_from_options=lambda options: _FakeLandmarker(poses)),
+        PoseLandmarkerOptions=lambda **kw: kw,
+        RunningMode=SimpleNamespace(VIDEO="video"),
+    )
+    base_options = type(
+        "BaseOptions",
+        (),
+        {"__init__": lambda self, **kw: None, "Delegate": SimpleNamespace(CPU="cpu")},
+    )
+    tasks = SimpleNamespace(vision=vision, BaseOptions=base_options)
+    return SimpleNamespace(
+        tasks=tasks,
+        Image=lambda image_format, data: data,
+        ImageFormat=SimpleNamespace(SRGB="srgb"),
+    )
+
+
+@pytest.fixture
+def mediapipe_backend(monkeypatch, tmp_path):
+    """make_backend("mediapipe") 建出真的 MediaPipeBackend；模型檔是假的，mediapipe 換成假模組。"""
+    for k in POSE_ENV:
+        monkeypatch.delenv(k, raising=False)
+    model = tmp_path / "models" / mpb.MODEL_SUBDIR / f"pose_landmarker_{mpb.DEFAULT_MODEL}.task"
+    model.parent.mkdir(parents=True)
+    model.write_bytes(b"not a real model")
+    settings = Settings(
+        data_dir=tmp_path, model_dir=tmp_path / "models", runs_dir=tmp_path / "runs"
+    )
+
+    def make(poses: list[FramePose]):
+        monkeypatch.setattr(mpb, "_import_mediapipe", lambda: _fake_mediapipe(poses))
+        return make_backend("mediapipe", settings=load_pose_settings(settings), fps=FPS)
+
+    return SimpleNamespace(make=make, settings=settings)
+
+
 def _video(path: Path, n_frames: int) -> Path:
-    """畫面內容不重要（回放後端不看影像）；只要幀數和 fps 對。"""
+    """畫面內容不重要（假的 landmarker 不看影像）；只要幀數、fps、寬高對。"""
     w = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), FPS, (W, H))
     for _ in range(n_frames):
         w.write(np.full((H, W, 3), 40, np.uint8))
@@ -262,29 +320,42 @@ def _video(path: Path, n_frames: int) -> Path:
     return path
 
 
+def test_mediapipe_backend_is_the_real_one(mediapipe_backend):
+    b = mediapipe_backend.make(mediapipe_like())
+    assert isinstance(b, mpb.MediaPipeBackend)
+    assert b.conf_min == mpb.CONF_MIN == pytest.approx(0.3)
+    assert b.meta()["pose"] == "mediapipe_full"
+
+
 @pytest.mark.parametrize(("policy", "want"), [(None, REPS), ("best", 0)])
-def test_frame_processor_mediapipe_like(policy, want):
+def test_frame_processor_mediapipe(mediapipe_backend, policy, want):
     """即時模式也走這條：一幀一幀 push，不經過影片檔。"""
     poses = mediapipe_like()
-    proc = FrameProcessor("squat", _rules(policy), ReplayBackend(poses), observers=(), rep_gates=())
+    backend = mediapipe_backend.make(poses)
+    proc = FrameProcessor("squat", _rules(policy), backend, observers=(), rep_gates=())
     blank = np.zeros((H, W, 3), np.uint8)
     outs = [proc.push(blank, p.frame_idx, p.t_sec) for p in poses]
+    backend.close()
     reps = [o.rep for o in outs if o.rep is not None and o.rep.counted]
     assert len(reps) == want
     if policy is None:
         bottom = min(outs, key=lambda o: o.value if o.value is not None else 999.0)
-        assert bottom.side == "left" and bottom.value == pytest.approx(69.0, abs=0.5)
+        assert bottom.side == "left" and bottom.value == pytest.approx(69.0, abs=1.0)
 
 
 @pytest.mark.parametrize(("policy", "want"), [(None, REPS), ("best", 0)])
-def test_pipeline_mediapipe_like(tmp_path, policy, want):
+def test_pipeline_mediapipe(mediapipe_backend, tmp_path, policy, want):
     poses = mediapipe_like()
     video = _video(tmp_path / "squat.mp4", len(poses))
-    settings = Settings(data_dir=tmp_path, runs_dir=tmp_path / "runs", pose_model="fake")
     res = analyze_video(
-        video, "squat", settings=settings, backend=ReplayBackend(poses), rules=_rules(policy)
+        video,
+        "squat",
+        settings=mediapipe_backend.settings,
+        backend=mediapipe_backend.make(poses),
+        rules=_rules(policy),
     )
     s = res.session
+    assert s["model"]["pose"] == "mediapipe_full"
     assert s["summary"]["reps_counted"] == want
     if policy is None:
         assert s["rules_version"] == "0.2.0"

@@ -12,8 +12,8 @@ touched, so curl rows must come out identical (that is a check, not a result).
 
 Writes <out>/counts.csv and prints a markdown table. Sessions go to a temp dir (not the repo).
 Videos and models are not in the repo: point GC_VIDEO_DIR / GC_MODEL_DIR at the data disk.
-The "mediapipe" backend comes from ROY-670 (D2b1): run after it is merged (or stacked), otherwise
-it stops at the first clip with "unknown pose backend: mediapipe".
+The "mediapipe" backend is ROY-670 (D2b1, merged). Download its model first:
+scripts/fetch_pose_models.sh full (a missing model stops the run with one line, exit 2).
 Exit: 0 ok; 1 a curl row changed (must not happen); 2 missing videos, unknown backend or model
 error (one line, no traceback; the rows finished so far are still written to counts.csv).
 """

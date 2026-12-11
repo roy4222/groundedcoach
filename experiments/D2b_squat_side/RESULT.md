@@ -46,8 +46,8 @@ Command:
 uv run python experiments/D2b_squat_side/run.py --videos $GC_VIDEO_DIR --backends mediapipe,movenet
 ```
 
-The `mediapipe` backend comes from ROY-670 (D2b1), so run this after ROY-670 is merged.
-Before that, this branch only has `movenet` and `fake`.
+The `mediapipe` backend is ROY-670 (D2b1), merged into this branch (merge commit e62cca4).
+Its model file is not in the repo: run `scripts/fetch_pose_models.sh full` first.
 
 The script runs pose inference once per (clip, backend) and records the poses.
 It counts them twice through `pipeline.analyze_video`:
@@ -62,7 +62,8 @@ Inputs: the 9 CC BY clips of the ROY-670 comparison (5 curl, 4 squat), listed in
 
 ## Numbers
 
-Not measured yet. This machine (fenris-isaac) has no clips and no model files. The run is on the Mac mini.
+Not measured yet. The run is on the Mac mini.
+This machine (fenris-isaac) has no clips, and MediaPipe cannot load here: the system library libGLESv2 is missing, and system packages may not be installed on this machine.
 
 | video | backend | before counted / rejected ("best") | after counted / rejected ("deepest") | diff | sides after |
 |---|---|---|---|---|---|
@@ -79,7 +80,7 @@ Not measured yet. This machine (fenris-isaac) has no clips and no model files. T
 Raw file: `raw/counts.csv`, written by the script.
 
 ROY-684 is merged into this branch (merge commit c57d3cc), so `conf_min` already comes from the pose backend, not from the rules file.
-The one Mac mini run after ROY-670 merges also counts as the rerun the ticket asks for.
+So the one Mac mini run on this branch also counts as the rerun the ticket asks for.
 
 ## Conclusion
 
