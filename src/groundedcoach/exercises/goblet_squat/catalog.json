@@ -1,0 +1,46 @@
+{
+  "id": "goblet_squat",
+  "name": {"en": "Goblet squat", "zh": "高腳杯深蹲"},
+  "status": "available",
+  "camera": {
+    "views": ["side", "34"],
+    "must_include": ["head", "hips", "feet"],
+    "tips": {
+      "en": "Stand side-on or at about 45° to the phone. Prop it up at about hip height and step back until you stay in frame from head to feet, even at the bottom of the squat.",
+      "zh": "側身或斜 45 度對著手機。手機架在約髖的高度，往後退到頭到腳都入鏡，蹲到最低也不出鏡。"
+    }
+  },
+  "cues": [
+    {
+      "en": "Stand with your feet about shoulder-width apart.",
+      "zh": "雙腳約與肩同寬站好。"
+    },
+    {
+      "en": "Hold one dumbbell upright in front of your chest with both hands cupping the top; keep your elbows close to your ribs.",
+      "zh": "雙手捧住啞鈴上端，直立抱在胸前；手肘靠近肋骨。"
+    },
+    {
+      "en": "Bend your knees and hips to sit down, keeping your chest up and your back straight.",
+      "zh": "屈膝屈髖往下坐，胸口挺起、背打直。"
+    },
+    {
+      "en": "Lower until your thighs are about parallel to the floor, or deeper if you can.",
+      "zh": "蹲到大腿約與地面平行，做得到可以再低一點。"
+    },
+    {
+      "en": "Drive through your heels to stand up, with your hips and chest rising together.",
+      "zh": "腳跟踩地站起來，髖和胸口一起上升。"
+    },
+    {
+      "en": "Keep your knees in line with your toes. This is a reminder only: the app cannot check it from the side.",
+      "zh": "膝蓋對準腳尖方向。這條只提醒：側面拍看不出來，App 不判斷。"
+    }
+  ],
+  "common_errors": [
+    {"rule_id": "depth_shallow", "label": {"en": "Not squatting deep enough", "zh": "蹲得不夠深"}},
+    {"rule_id": "trunk_lean", "label": {"en": "Leaning too far forward", "zh": "上身前傾太多"}},
+    {"rule_id": "hip_rise_first", "label": {"en": "Hips rising before the chest", "zh": "起身時臀部先抬"}}
+  ],
+  "rest_sec_by_level": {"beginner": 90, "intermediate": 75, "advanced": 60},
+  "motion_id": null
+}
