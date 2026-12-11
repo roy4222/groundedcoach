@@ -188,9 +188,10 @@ def _box(box: Box | None) -> Box:
     return box
 
 
-def _occ_scene(hidden: bool, main: Box = OCC_MAIN) -> np.ndarray:
+def _occ_scene(hidden: bool, main: Box = OCC_MAIN, mirror: bool = True) -> np.ndarray:
     img = np.zeros((H, W, 3), dtype=np.uint8)
-    for (y0, x0, y1, x1), r in ((main, WHITE), (OCC_MIRROR, GRAY)):
+    people = [(main, WHITE)] + ([(OCC_MIRROR, GRAY)] if mirror else [])
+    for (y0, x0, y1, x1), r in people:
         r0, r1 = int(y0 * H), int(y1 * H)
         img[r0:r1, int(x0 * W) : int(x1 * W), 0] = r
         f = (np.arange(r0, r1) - r0) / (r1 - r0)
@@ -259,9 +260,10 @@ def test_occluded_legs_stay_in_crop_and_come_back():
     assert np.allclose([p.keypoints[KP["left_ankle"], 0] for p in poses[35:]], ankle_y, atol=0.02)
 
 
-def test_occluded_legs_known_failure_without_hold():
-    """已知會失敗的輸入：hold_sec=0（改前的行為）框縮到上半身，擋的東西拿開後腿也回不來。"""
-    _, poses = _run_occlusion(TrackerConfig(hold_sec=0), range(10, 30))
+@pytest.mark.parametrize("hold", [0, -1])
+def test_occluded_legs_known_failure_without_hold(hold):
+    """已知會失敗的輸入：hold_sec ≤ 0（只看當幀＝改前的行為）框縮到上半身，擋的東西拿開後腿也回不來。"""
+    _, poses = _run_occlusion(TrackerConfig(hold_sec=hold), range(10, 30))
     ankle_y = OCC_MAIN[0] + 0.99 * (OCC_MAIN[2] - OCC_MAIN[0])
     assert _box(poses[29].crop_box)[2] < ankle_y  # 框的下緣在腳踝上面
     assert all(p.keypoints[ANKLES, 2].max() < 0.3 for p in poses[31:])
@@ -304,27 +306,37 @@ def test_box_shrinks_at_the_bottom_without_hold():
     assert all(_box(p.crop_box)[0] > OCC_MAIN[0] for p in bottoms), [p.crop_box for p in bottoms]
 
 
-class _StrayWrist:
-    """包一個模型：指定的那幾次推論把左腕放到輸入的右緣、信心 0.9（模型偶爾一兩幀抓錯點）。"""
+class _Stray:
+    """包一個模型：指定的那幾次推論把 point 放到輸入的右緣、信心 0.9（模型偶爾一兩幀抓錯點）。
+
+    rare=True：其他幀這個點信心 0.05（例如側面時遠側的耳朵，平常不過門檻）。
+    """
 
     input_size = 192
 
-    def __init__(self, inner, frames):
+    def __init__(self, inner, frames, point: str = "left_wrist", rare: bool = False):
         self.inner, self.frames, self.calls = inner, set(frames), -1
+        self.point, self.rare = KP[point], rare
 
     def infer(self, rgb_square: np.ndarray) -> np.ndarray:
         self.calls += 1
-        kp = self.inner.infer(rgb_square)
+        kp = self.inner.infer(rgb_square).copy()
         if self.calls in self.frames:
-            kp = kp.copy()
-            kp[KP["left_wrist"]] = (0.5, 0.99, 0.9)
+            kp[self.point] = (0.5, 0.99, 0.9)
+        elif self.rare:
+            kp[self.point, 2] = 0.05
         return kp
 
 
-def _run_stray(cfg: TrackerConfig, frames, n: int = 150):
-    tr = PrimaryPersonTracker(_StrayWrist(FakeOcclusionModel(), frames), cfg)
+def _run_stray(cfg: TrackerConfig, frames, n: int = 150, **kw):
+    tr = PrimaryPersonTracker(_Stray(FakeOcclusionModel(), frames, **kw), cfg)
     scene = _occ_scene(False)
     return [tr.process(scene, i, i / 30) for i in range(n)]
+
+
+def _right_edges(poses) -> np.ndarray:
+    """每幀用的框的右緣；第一幀全幀推論、沒有框 ⇒ nan。"""
+    return np.array([np.nan if p.crop_box is None else p.crop_box[3] for p in poses])
 
 
 def test_stray_points_do_not_stretch_the_box():
@@ -332,6 +344,23 @@ def test_stray_points_do_not_stretch_the_box():
     poses = _run_stray(TrackerConfig(), {60, 61})
     right = _box(poses[59].crop_box)[3]
     assert all(_box(p.crop_box)[3] <= right + 0.01 for p in poses[60:]), right
+
+
+def test_stray_point_right_after_lock_is_trimmed():
+    """剛鎖定、記住的樣本還少（第 3 幀）時抓錯一幀：照名次去掉，框和沒抓錯時一樣。"""
+    base = _right_edges(_run_stray(TrackerConfig(), set(), n=30)[1:])
+    edges = _right_edges(_run_stray(TrackerConfig(), {2}, n=30)[1:])
+    assert np.abs(edges - base).max() <= 0.01, (edges - base).round(3)
+
+
+def test_rarely_confident_point_does_not_hold_the_box():
+    """平常不過門檻的點只有一幀被抓到框邊：那一幀照用（同改前），之後照 EMA 縮回，不撐住 hold_sec 秒。"""
+    base = _right_edges(_run_stray(TrackerConfig(), set(), point="right_ear", rare=True))
+    poses = _run_stray(TrackerConfig(), {60}, point="right_ear", rare=True)
+    edges = _right_edges(poses)
+    assert edges[61] > base[61] + 0.01  # 真的撐開過
+    assert np.abs(edges[68:] - base[68:]).max() <= 0.01, (edges - base)[68:].round(3)
+    assert all(0.45 <= _torso_x(p.keypoints) <= 0.55 for p in poses)
 
 
 @pytest.mark.parametrize("cfg", [TrackerConfig(), TrackerConfig(hold_sec=0)])
@@ -358,10 +387,23 @@ def test_time_going_back_forgets_old_points():
     assert _box(tr.crop_box)[2] < ankle_y  # 只照第二支片看得到的上半身算
 
 
-@pytest.mark.parametrize("hold", [0, -1])
-def test_hold_sec_zero_or_negative_uses_current_frame_only(hold):
-    _, poses = _run_occlusion(TrackerConfig(hold_sec=hold), range(10, 30))
-    assert all(p.crop_box is not None for p in poses[1:])
+def test_frame_size_change_starts_over():
+    """同一個追蹤器換一支大小不同的片（t 照樣往後）：舊的像素座標不留，框和新開的追蹤器一樣。"""
+
+    def big(img: np.ndarray) -> np.ndarray:
+        return np.repeat(np.repeat(img, 2, axis=0), 2, axis=1)
+
+    tr = PrimaryPersonTracker(FakeOcclusionModel(), TrackerConfig())
+    for i in range(60):
+        tr.process(_occ_scene(False, mirror=False), i, i / 30)
+    fresh = PrimaryPersonTracker(FakeOcclusionModel(), TrackerConfig())
+    for i in range(60, 70):
+        tr.process(big(_occ_scene(True, mirror=False)), i, i / 30)
+        fresh.process(big(_occ_scene(True, mirror=False)), i, i / 30)
+    assert np.allclose(_box(tr.crop_box), _box(fresh.crop_box), atol=0.02), (
+        tr.crop_box,
+        fresh.crop_box,
+    )
 
 
 # ---- AC-07（slow）----
