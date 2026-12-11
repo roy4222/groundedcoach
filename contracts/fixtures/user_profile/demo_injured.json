@@ -1,0 +1,19 @@
+{
+  "user_id": "demo_injured",
+  "nickname": "阿傑",
+  "level": "intermediate",
+  "weekly_frequency": 3,
+  "sex": "male",
+  "height_cm": 175,
+  "weight_kg": 78,
+  "injuries": [
+    {
+      "area": "shoulder",
+      "note": "右肩舊傷，舉過頭會痛"
+    }
+  ],
+  "lang": "zh",
+  "updated_at": "2026-12-02T19:40:00+08:00",
+  "is_demo": true,
+  "is_default": false
+}
