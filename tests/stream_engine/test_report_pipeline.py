@@ -12,6 +12,7 @@ import subprocess
 import sys
 
 import pytest
+from starlette.testclient import TestClient
 
 from groundedcoach.config import REPO_ROOT
 from groundedcoach.stream.engine import LiveCountEngine
@@ -27,9 +28,9 @@ CONTRACT_CHECK = REPO_ROOT / "scripts" / "contract_check.py"
 
 
 def test_report_ready_then_report_is_served_and_passes_contract(tmp_path, monkeypatch):
+    # starlette 在檔頭 import：這裡只留 groundedcoach.api 的，D1e 加 api/__init__ 前後 ruff 的排序都一樣
     from groundedcoach.api.app import create_app
     from groundedcoach.api.settings import load_api_settings
-    from starlette.testclient import TestClient
 
     monkeypatch.setenv("GC_DATA_DIR", str(tmp_path / "data"))
     monkeypatch.setenv("GC_RUNS_DIR", str(tmp_path / "runs"))
