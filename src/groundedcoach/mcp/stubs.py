@@ -214,7 +214,7 @@ def stub_payload(entry: NamingEntry, *, contracts_dir: Path | str | None = None)
             continue
         if (entry.returns or "").endswith("[]") and not isinstance(data, list):
             data = [data]
-        return StubPayload(data, ref)
+        return StubPayload(data, ref, error)  # 命名表的範例壞了、改用同名備援時，原因照樣帶著
     return StubPayload({}, None, error)
 
 

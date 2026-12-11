@@ -14,6 +14,7 @@
     {"id": "judge", "name": {"en": "Form judge", "zh": "決策模型"}, "state": "pending", "started_at": null, "ms": null, "progress": null, "mcp_tool": "judge_ask", "tool_calls": [], "error": null},
     {"id": "coach", "name": {"en": "Coach", "zh": "教練"}, "state": "pending", "started_at": null, "ms": null, "progress": null, "mcp_tool": "coach_write_report", "tool_calls": [], "error": null},
     {"id": "verify", "name": {"en": "Verify", "zh": "查核"}, "state": "pending", "started_at": null, "ms": null, "progress": null, "mcp_tool": "verifier_check_claims", "tool_calls": [], "error": null},
+    {"id": "system1", "name": {"en": "System 1 compare", "zh": "System 1 對照"}, "state": "pending", "started_at": null, "ms": null, "progress": null, "mcp_tool": null, "tool_calls": [], "error": null},
     {"id": "persist", "name": {"en": "Save"}, "state": "pending", "started_at": null, "ms": null, "progress": null, "mcp_tool": null, "tool_calls": [], "error": null}
   ]
 }

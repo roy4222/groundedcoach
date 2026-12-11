@@ -1,0 +1,7 @@
+{
+  "$comment": "X16 改寫任務的輸出：一句改好的句子。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["text"],
+  "properties": {"text": {"type": "string"}}
+}

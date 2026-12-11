@@ -15,11 +15,14 @@ export const SchemaVersion = z.literal(SCHEMA_VERSION);
 export const MAX_STR_LEN = 2000;
 const NO_IMAGE = /^(?!\/9j\/|iVBOR)(?![\s\S]*base64,)[\s\S]*$/;
 
-/** 合約裡所有自由文字都用它：超過 2000 字、含 `base64,`、以 JPEG／PNG 的 base64 開頭就擋。 */
-export const Str = z
-  .string()
-  .max(MAX_STR_LEN, { error: `字串超過 ${MAX_STR_LEN} 字（疑似影像資料）` })
-  .regex(NO_IMAGE, { error: "不能放影像或 base64 資料" });
+/** 自由文字：超過 max 字、含 `base64,`、以 JPEG／PNG 的 base64 開頭就擋。 */
+export const strMax = (max: number) =>
+  z
+    .string()
+    .max(max, { error: `字串超過 ${max} 字（疑似影像資料）` })
+    .regex(NO_IMAGE, { error: "不能放影像或 base64 資料" });
+/** 合約裡的自由文字預設都用它（2000 字）。例外只有報告的 system1.text（8000 字）。 */
+export const Str = strMax(MAX_STR_LEN);
 export const Id = Str.min(1, { error: "不能是空字串" });
 
 /** 相對路徑：不以 / \ ~ 開頭、不帶 scheme（file:、C: 都算）、不含 `..` 段（只存參照，不洩漏主機目錄）。 */
@@ -34,6 +37,13 @@ export const RelPathOrUrl = Id.regex(new RegExp(`^(?:https?://|${REL_PATH})`), {
 
 /** ISO 8601 時間，要帶時區（Z 或 +08:00）。 */
 export const DateTime = z.iso.datetime({ offset: true, error: "要是帶時區的 ISO 8601 時間" });
+/** 日期 YYYY-MM-DD（訓練日、週一、出處讀取日）。 */
+export const IsoDate = z.iso.date({ error: "要是 YYYY-MM-DD 日期" });
+
+/** 小寫英文開頭、小寫英數與底線：動作 id、規則 id、題號（ROY-605 `validate.py` 的 ID_RE）。 */
+export const Slug = Str.regex(/^[a-z][a-z0-9_]*$/, { error: "要是小寫英數與底線、英文開頭" });
+/** http(s) 網址（出處）。 */
+export const HttpUrl = Str.regex(/^https?:\/\/[^\s/]+\.[^\s]+$/, { error: "要是 http(s) 網址" });
 
 export const Lang = z.enum(["en", "zh"]);
 export const LocalizedText = z.strictObject({ en: Str, zh: Str });
@@ -82,7 +92,7 @@ export const ErrorResponse = z.strictObject({ error: ErrorBody });
 export const NumTable = z.record(Id, z.number().nullable());
 
 export type Endpoint = {
-  method: "GET" | "POST";
+  method: "GET" | "POST" | "PUT";
   path: string;
   /** 成功時的 HTTP 狀態碼。 */
   status: number;
@@ -90,6 +100,12 @@ export type Endpoint = {
   response: string | null;
   /** 這個端點的範例檔（相對 `fixtures/<概念>/`）。 */
   fixtures: string[];
+  /** 請求 body：JSON 填 schema 名（同一個概念的 schemas 裡）；上傳檔案填 "multipart"；沒有 body 不填。 */
+  request?: string;
+  /** 回二進位時的 Content-Type（例 "image/*"、"video/*"）；api:check 照它驗。 */
+  content_type?: string;
+  /** 選配端點：後端可以不做（回 404），api:check 記 SKIP 不算失敗。 */
+  optional?: boolean;
   note?: string;
 };
 
