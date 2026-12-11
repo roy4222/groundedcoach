@@ -28,7 +28,9 @@ from groundedcoach.mcp import build_main
 from groundedcoach.pipeline import analyze_video
 from groundedcoach.schema import KP, FramePose
 from groundedcoach.standards.loader import load_standards, validate_all
-from groundedcoach.vision.fake_pose import FakeSinePose
+from groundedcoach.vision.smoothing import KeypointSmoother
+from groundedcoach.vision.tracker import PrimaryPersonTracker, TrackerConfig
+from groundedcoach.vision.view import DEFAULT_VIEW_THRESHOLDS
 
 EX = "goblet_squat"
 FOLDER = EXERCISES_DIR / EX
@@ -330,17 +332,41 @@ def test_front_view_is_not_judged():
 # ---- 整條分析：analyze_video 選 goblet_squat ----
 
 
-class GobletFakePose(FakeSinePose):
-    """第 k 次呼叫回第 k 幀的合成高腳杯深蹲；沿用 FakeSinePose 的全幀設定（不建 crop）。"""
+class GobletFakePose:
+    """第 k 次呼叫回第 k 幀的合成高腳杯深蹲（不看影像），座標是全幀的。"""
+
+    input_size = 192
 
     def __init__(self, seq):
-        super().__init__(fps=30.0)
         self.seq = [kp for _, kp in seq]
+        self.calls = 0
 
     def infer(self, rgb_square: np.ndarray) -> np.ndarray:
         k = min(self.calls, len(self.seq) - 1)
         self.calls += 1
         return self.seq[k]
+
+
+class GobletFakeBackend:
+    """照 vision/backends/fake.py 的組法：假姿勢＋全幀 tracker（lost_frames=0）＋平滑。"""
+
+    name = "fake_goblet"
+    view_thresholds = DEFAULT_VIEW_THRESHOLDS
+    conf_min = 0.3
+
+    def __init__(self, seq):
+        self.tracker = PrimaryPersonTracker(
+            GobletFakePose(seq), TrackerConfig(lost_frames=0), KeypointSmoother()
+        )
+
+    def process(self, rgb_frame: np.ndarray, frame_idx: int, t_sec: float) -> FramePose:
+        return self.tracker.process(rgb_frame, frame_idx, t_sec)
+
+    def meta(self) -> dict[str, Any]:
+        return {"pose": self.name, "onnx": None, "threads": 1}
+
+    def close(self) -> None:
+        """沒有要釋放的東西。"""
 
 
 def _blank_video(path: Path, n_frames: int, fps: int = 30) -> Path:
@@ -361,7 +387,7 @@ def test_analyze_video_with_goblet_squat(tmp_path):
     seq += [(t_end + t, kp) for t, kp in shallow]
     video = _blank_video(tmp_path / "goblet.mp4", len(seq))
     settings = Settings(data_dir=tmp_path, runs_dir=tmp_path / "runs", pose_model="fake")
-    res = analyze_video(video, EX, settings=settings, pose_model=GobletFakePose(seq))
+    res = analyze_video(video, EX, settings=settings, pose_model=GobletFakeBackend(seq))
     s = res.session
     assert s["exercise"] == EX and s["summary"]["reps_counted"] == 3
     assert [r["flags"] for r in s["reps"]] == [[], [], ["depth_shallow"]]
