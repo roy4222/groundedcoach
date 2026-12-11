@@ -26,6 +26,48 @@ test("報告：期中 5 鍵在最前面、順序不變", () => {
   assert.deepEqual(Object.keys(Report.shape).slice(0, 5), MIDTERM_REPORT);
 });
 
+// ROY-727 合約變更：meta 只在最後加 model，既有 4 鍵的名稱、順序、型別不變
+test("報告 meta：既有 4 鍵名稱、順序、型別不變，model 接在最後、是字串或 null、必填", () => {
+  assert.deepEqual(Object.keys(Report.shape.meta.shape), ["source", "verified_by", "prompt_ref", "llm_fallback", "model"]);
+  const schema = JSON.parse(readFileSync(join(FIX, "..", "schema", "report.schema.json"), "utf8"));
+  const meta = schema.$defs.Report.properties.meta;
+  const shape = (p: any) => (p.anyOf ? p.anyOf.map((x: any) => x.type) : [p.type]);
+  assert.deepEqual(shape(meta.properties.source), ["string"]);
+  assert.deepEqual(shape(meta.properties.verified_by), ["string", "null"]);
+  assert.deepEqual(shape(meta.properties.prompt_ref), ["string", "null"]);
+  assert.deepEqual(shape(meta.properties.llm_fallback), ["boolean"]);
+  assert.deepEqual(shape(meta.properties.model), ["string", "null"]);
+  assert.deepEqual(meta.required, ["source", "verified_by", "prompt_ref", "llm_fallback", "model"]);
+  assert.equal(meta.additionalProperties, false);
+});
+
+test("報告 meta.model：五份範例都填了模型 id；llm_fallback 是 true 時 model 一定是 null", () => {
+  for (const name of REPORTS) {
+    const m = load(`report/${name}.json`).meta;
+    assert.equal(m.llm_fallback, false, name);
+    assert.equal(typeof m.model, "string", name);
+  }
+  const r = load("report/all_verified.json");
+  Object.assign(r.meta, { llm_fallback: true, model: null });
+  const ok = parse(Report, r);
+  assert.equal(ok.success, true, ok.error?.issues.map((i) => i.message).join("\n"));
+  r.meta.model = "qwen/qwen4-35b-a3b";
+  const bad = parse(Report, r);
+  assert.equal(bad.success, false);
+  assert.deepEqual(bad.error!.issues.map((i) => i.path.join(".")), ["meta.model"], "只能是這條規則擋的");
+});
+
+test("報告 meta.model：反方向合約不管（llm_fallback false、model null 照過，例：fixture 來源沒呼叫模型）；少了 model 鍵就擋", () => {
+  const r = load("report/all_verified.json");
+  r.meta.model = null;
+  const ok = parse(Report, r);
+  assert.equal(ok.success, true, ok.error?.issues.map((i) => i.message).join("\n"));
+  delete r.meta.model;
+  assert.equal(parse(Report, r).success, false, "不適用填 null，不省略 key");
+  r.meta.model = "";
+  assert.equal(parse(Report, r).success, false, "空字串不算模型 id");
+});
+
 test("五份報告範例都過，而且不是空的", () => {
   for (const name of REPORTS) {
     const r = load(`report/${name}.json`);

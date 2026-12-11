@@ -132,6 +132,14 @@
       "json_schema_blocks": false
     },
     {
+      "fixture": "fixtures/job/invalid/mcp_call_stub_null.json",
+      "schema_file": "schema/job.schema.json",
+      "def": "ProgressEventList",
+      "valid": false,
+      "expect": "$[5].stub: 只有 mcp_call 有 stub，其他 phase 填 null",
+      "json_schema_blocks": false
+    },
+    {
       "fixture": "fixtures/job/invalid/done_with_running_stage.json",
       "schema_file": "schema/job.schema.json",
       "def": "JobStatus",
@@ -683,6 +691,14 @@
       "def": "Report",
       "valid": false,
       "expect": "$.claims[1].rank_reason.n_reps: n_reps 是 5，check_ids 涵蓋 3 下",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/report/invalid/fallback_with_model.json",
+      "schema_file": "schema/report.schema.json",
+      "def": "Report",
+      "valid": false,
+      "expect": "$.meta.model: llm_fallback 是 true（沒用語言模型）時 model 要填 null",
       "json_schema_blocks": false
     },
     {
