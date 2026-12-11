@@ -534,7 +534,7 @@ def test_end_event_with_image_is_dropped_but_done_job_passes_zod(
 
 
 def test_saved_report_user_id_is_the_uploader(
-    api_settings, tiny_mp4, stations, tmp_path, report_store
+    api_settings, tiny_mp4, stations, tmp_path, report_store, save_calls
 ):
     """站回的報告帶別人的 user_id（例：合約範例的 demo-user）：存下來的要換成上傳的人。"""
     report = json.loads(
@@ -551,4 +551,5 @@ def test_saved_report_user_id_is_the_uploader(
     assert final["state"] == "done", final["error"]
     assert rep.status_code == 200 and rep.json()["user_id"] == "demo"
     # 真的存檔層：存在上傳的人底下（users/demo），內容也是上傳的人
+    assert save_calls == [("demo", final["session_id"])]
     assert stored_report(report_store, "demo", final["session_id"])["user_id"] == "demo"

@@ -74,10 +74,32 @@ def _api_open(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def report_store(monkeypatch, tmp_path):
-    """報告存檔層用真的（ROY-675 的 groundedcoach.store.sessions）；GC_DATA_DIR 指到暫存資料夾，回它。"""
+    """報告存檔層用真的（ROY-675 的 groundedcoach.store.sessions）；GC_DATA_DIR 指到暫存資料夾，回它。
+
+    GC_RUNS_DIR 也指到 api_settings 的 runs：存檔層存報告時讀 runs/sessions（這個 job 寫的那份），
+    不能讀到開發機的 runs/ 或 .env 指的地方。
+    """
     data = tmp_path / "data"
     monkeypatch.setenv("GC_DATA_DIR", str(data))
+    monkeypatch.setenv("GC_RUNS_DIR", str(tmp_path / "runs"))
     return data
+
+
+@pytest.fixture
+def save_calls(monkeypatch) -> list[tuple[str, str]]:
+    """包住真的 sessions.save_report（照樣存檔）：記每次呼叫的 (user_id, session_id)。
+    同一組重存時索引仍只有一列，要靠這個抓「存了兩次」。只對同一個程序裡的 server 有效。"""
+    from groundedcoach.store import sessions
+
+    calls: list[tuple[str, str]] = []
+    real = sessions.save_report
+
+    def spy(user_id, session_id, report, **kw):
+        calls.append((user_id, session_id))
+        return real(user_id, session_id, report, **kw)
+
+    monkeypatch.setattr(sessions, "save_report", spy)
+    return calls
 
 
 def stored_report(data_dir: Path, user_id: str, session_id: str) -> dict:

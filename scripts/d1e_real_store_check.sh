@@ -11,14 +11,15 @@
 #     GC_ENV_FILE=/dev/null，不讀本機 .env。
 #   - 後端直接用 .venv 的 python 跑 `-m groundedcoach.api`（等同 `uv run python -m groundedcoach.api`，
 #     但拿到的 PID 就是 server 本身）。背景跑、記 PID、每個 server 有看門狗逾時（GC_CHECK_SERVER_TIMEOUT 秒，
-#     預設 180）；結束時只 kill 自己記下的 PID。
-#   - 只綁 127.0.0.1、用 curl 打真的埠；回應用 scripts/contract_check.py 驗合約。
+#     預設 180，到了送 KILL）；停 server 先送 TERM，10 秒沒停再送 KILL；只 kill 自己記下的 PID。
+#   - 只綁 127.0.0.1、用 curl 打真的埠（每次最多 GC_CHECK_CURL_TIMEOUT 秒，預設 10）；
+#     回應用 scripts/contract_check.py 驗合約。
 #   - 存檔層：報告正本要落在 $GC_DATA_DIR/users/<user_id>/reports/<session_id>.json，
 #     索引 users/<user_id>/index.json 有這一組、session_owners/<session_id>.json 記這組是誰的；
 #     不能出現舊位置 $GC_RUNS_DIR/reports/。
 #
-# 輸出：每一項一行 PASS／FAIL，最後一行是總數與暫存資料夾（回應 JSON、server log 都在裡面）。
-# 暫存資料夾預設留著給人看；GC_CHECK_KEEP=0 時結束就刪（只刪自己建的那個）。
+# 輸出：每一項一行 PASS／FAIL，最後一行是總數。
+# 暫存資料夾結束時刪掉（只刪自己建的那個）；GC_CHECK_KEEP=1 時留著給人看（回應 JSON、server log 都在裡面）。
 # 結束碼：0 全過；1 有一項沒過；2 用法錯誤、環境不對或後端起不來。
 
 set -uo pipefail
@@ -30,7 +31,8 @@ USER_ID="demo"
 EXERCISE="bicep_curl"
 SERVER_TIMEOUT="${GC_CHECK_SERVER_TIMEOUT:-180}"
 POLL_TIMEOUT="${GC_CHECK_POLL_TIMEOUT:-60}"
-KEEP="${GC_CHECK_KEEP:-1}"
+CURL_TIMEOUT="${GC_CHECK_CURL_TIMEOUT:-10}"
+KEEP="${GC_CHECK_KEEP:-0}"
 
 if [[ $# -gt 1 ]]; then
   echo "usage: bash scripts/d1e_real_store_check.sh [video]" >&2
@@ -60,11 +62,20 @@ check() { # check <說明> <指令…>：指令結束碼 0 → PASS
   if "$@"; then ok "$what"; else ng "$what"; fi
 }
 pyrun() { "$PY" - "$@"; }
+hcurl() { curl -s --max-time "$CURL_TIMEOUT" "$@"; }
 
-stop_server() { # stop_server [signal]：只停自己記下的 PID
-  local sig="${1:-TERM}"
+stop_server() { # stop_server [signal]：只停自己記下的 PID；TERM 10 秒沒停就 KILL
+  local sig="${1:-TERM}" i
   if [[ -n "$SERVER_PID" ]] && kill -0 "$SERVER_PID" 2>/dev/null; then
     kill "-$sig" "$SERVER_PID" 2>/dev/null
+    for ((i = 0; i < 100; i++)); do
+      kill -0 "$SERVER_PID" 2>/dev/null || break
+      sleep 0.1
+    done
+    if kill -0 "$SERVER_PID" 2>/dev/null; then
+      kill -KILL "$SERVER_PID" 2>/dev/null
+      sig="$sig, then KILL after 10s"
+    fi
     wait "$SERVER_PID" 2>/dev/null
     echo "      stopped server pid=$SERVER_PID (SIG$sig)"
   fi
@@ -100,8 +111,8 @@ start_server() { # start_server <名> [KEY=VALUE…]：起一個後端，設 URL
       sleep 1
       kill -0 "$SERVER_PID" 2>/dev/null || exit 0
     done
-    echo "watchdog: server pid=$SERVER_PID 超過 ${SERVER_TIMEOUT}s，停掉" >>"$WORK/$name.log"
-    kill "$SERVER_PID"
+    echo "watchdog: server pid=$SERVER_PID 超過 ${SERVER_TIMEOUT}s，送 KILL" >>"$WORK/$name.log"
+    kill -KILL "$SERVER_PID"
   ) >/dev/null 2>&1 &
   WATCHDOG_PID=$!
   local i
@@ -111,7 +122,7 @@ start_server() { # start_server <名> [KEY=VALUE…]：起一個後端，設 URL
       cat "$WORK/$name.log" >&2
       exit 2
     fi
-    if [[ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/api/health")" == "200" ]]; then
+    if [[ "$(hcurl -o /dev/null -w '%{http_code}' "$URL/api/health")" == "200" ]]; then
       echo "      server $name: pid=$SERVER_PID $URL (timeout ${SERVER_TIMEOUT}s)"
       return 0
     fi
@@ -123,11 +134,18 @@ start_server() { # start_server <名> [KEY=VALUE…]：起一個後端，設 URL
 }
 
 json_get() { # json_get <檔> <鍵>
-  "$PY" -c 'import json,sys; v=json.load(open(sys.argv[1], encoding="utf-8")); print(v.get(sys.argv[2]) if isinstance(v, dict) else "")' "$1" "$2"
+  "$PY" - "$1" "$2" <<'EOF'
+import json, sys
+try:
+    v = json.load(open(sys.argv[1], encoding="utf-8"))
+except (OSError, ValueError):  # curl 逾時或回的不是 JSON
+    v = None
+print(v.get(sys.argv[2]) if isinstance(v, dict) else "")
+EOF
 }
 
 post_job() { # post_job <輸出檔>：印 HTTP 狀態碼
-  curl -s -o "$1" -w '%{http_code}' \
+  hcurl -o "$1" -w '%{http_code}' \
     -F "video=@$VIDEO" --form-string "exercise=$EXERCISE" --form-string "user_id=$USER_ID" \
     "$URL/api/jobs"
 }
@@ -136,7 +154,7 @@ poll_until() { # poll_until <job_id> <輸出檔> <狀態…>：輪詢到其中�
   local job_id="$1" out="$2"; shift 2
   local deadline=$((SECONDS + POLL_TIMEOUT)) state seen=""
   while ((SECONDS < deadline)); do
-    curl -s -o "$out" "$URL/api/jobs/$job_id"
+    hcurl -o "$out" "$URL/api/jobs/$job_id"
     state="$(json_get "$out" state)"
     [[ "$seen" == *"$state"* ]] || seen="$seen $state"
     for want in "$@"; do
@@ -182,21 +200,21 @@ echo "      video: $(basename "$VIDEO") ($(wc -c <"$VIDEO" | tr -d ' ') bytes)"
 
 echo "== 2 上傳、輪詢、拿報告（真存檔層）"
 start_server a GC_API_FIXTURE_DELAY_MS=20  # 每則事件慢 20 ms：輪詢看得到 running 的中間快照
-echo "      \$ curl -s -o post.json -w '%{http_code}' -F video=@$(basename "$VIDEO") --form-string exercise=$EXERCISE --form-string user_id=$USER_ID $URL/api/jobs"
+echo "      \$ curl -s --max-time $CURL_TIMEOUT -o post.json -w '%{http_code}' -F video=@$(basename "$VIDEO") --form-string exercise=$EXERCISE --form-string user_id=$USER_ID $URL/api/jobs"
 CODE="$(post_job "$WORK/post.json")"
 echo "      -> $CODE $(cat "$WORK/post.json")"
 check "POST /api/jobs 回 202" test "$CODE" = "202"
 JOB1="$(json_get "$WORK/post.json" job_id)"
 check "回應有 job_id" test -n "$JOB1"
 
-echo "      \$ curl -s $URL/api/jobs/$JOB1   （每 0.1 秒一次）"
+echo "      \$ curl -s --max-time $CURL_TIMEOUT $URL/api/jobs/$JOB1   （每 0.1 秒一次）"
 check "輪詢 GET /api/jobs/<job_id> 到 done" poll_until "$JOB1" "$WORK/job.json" "done" "failed"
 check "job state=done" test "$(json_get "$WORK/job.json" state)" = "done"
 check "job_status 過合約" contract job_status "$WORK/job.json"
 
 SID="$(json_get "$WORK/job.json" session_id)"
-echo "      \$ curl -s -o report.json -w '%{http_code}' $URL/api/sessions/$SID/report"
-CODE="$(curl -s -o "$WORK/report.json" -w '%{http_code}' "$URL/api/sessions/$SID/report")"
+echo "      \$ curl -s --max-time $CURL_TIMEOUT -o report.json -w '%{http_code}' $URL/api/sessions/$SID/report"
+CODE="$(hcurl -o "$WORK/report.json" -w '%{http_code}' "$URL/api/sessions/$SID/report")"
 echo "      -> $CODE ($(wc -c <"$WORK/report.json" | tr -d ' ') bytes)"
 check "GET /api/sessions/<session_id>/report 回 200" test "$CODE" = "200"
 check "report 過合約" contract report "$WORK/report.json"
@@ -287,7 +305,7 @@ STATE_ON_DISK="$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1]))["
 check "kill -9 後 job 檔裡還是 running（模擬當機）" test "$STATE_ON_DISK" = "running"
 
 start_server c
-curl -s -o "$WORK/report_after.json" "$URL/api/sessions/$SID/report"
+hcurl -o "$WORK/report_after.json" "$URL/api/sessions/$SID/report"
 SHA_AFTER="$(sha "$WORK/report_after.json")"
 echo "      report sha256 before=$SHA_BEFORE"
 echo "      report sha256 after =$SHA_AFTER"
@@ -297,7 +315,7 @@ echo "      store file sha256 before=$STORE_SHA_BEFORE after=$STORE_SHA_AFTER"
 same_store_sha() { [[ -n "$STORE_SHA_BEFORE" && "$STORE_SHA_BEFORE" == "$STORE_SHA_AFTER" ]]; }
 check "存檔層的報告檔重啟前後不變" same_store_sha
 
-curl -s -o "$WORK/job2_after.json" "$URL/api/jobs/$JOB2"
+hcurl -o "$WORK/job2_after.json" "$URL/api/jobs/$JOB2"
 echo "      GET /api/jobs/$JOB2 -> state=$(json_get "$WORK/job2_after.json" state) error=$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1]))["error"])' "$WORK/job2_after.json")"
 interrupted_ok() {
   pyrun "$WORK/job2_after.json" <<'EOF'
@@ -313,5 +331,9 @@ check "interrupted 的 job_status 過合約" contract job_status "$WORK/job2_aft
 check "啟動 log 有 marked 1 interrupted job(s) failed" grep -q "marked 1 interrupted job(s) failed" "$WORK/c.log"
 stop_server TERM
 
-echo "d1e_real_store_check: $PASS PASS, $FAIL FAIL  (workdir: $WORK)"
+if [[ "$KEEP" == "1" ]]; then
+  echo "d1e_real_store_check: $PASS PASS, $FAIL FAIL  (workdir kept: $WORK)"
+else
+  echo "d1e_real_store_check: $PASS PASS, $FAIL FAIL"
+fi
 [[ "$FAIL" -eq 0 ]]

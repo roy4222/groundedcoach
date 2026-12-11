@@ -45,7 +45,7 @@ from tests.mcp.conftest import write_server
 
 
 def test_upload_returns_202_then_done_and_report_passes_contract(
-    api_settings, tiny_mp4, report_store
+    api_settings, tiny_mp4, report_store, save_calls
 ):
     with LiveServer(create_app(api_settings)) as srv:
         r = post_job(srv.url, tiny_mp4)
@@ -70,6 +70,7 @@ def test_upload_returns_202_then_done_and_report_passes_contract(
         # 報告正本經 ROY-675 的存檔層存在 GC_DATA_DIR/users/demo/reports，不寫 runs/reports；
         # HTTP 拿回來的就是那份正本
         assert not (api_settings.runs_dir / "reports").exists()
+        assert save_calls == [("demo", final["session_id"])]  # 收尾只存一次，存在上傳的人底下
         assert stored_report(report_store, "demo", final["session_id"]) == rep.json()
         assert contract_errors("report", rep.json()) == []
         assert rep.json()["session_id"] == final["session_id"]
