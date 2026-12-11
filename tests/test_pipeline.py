@@ -94,7 +94,8 @@ def test_fake_pose_pipeline_counts_five(synthetic, fake_settings):
     with res.csv_path.open() as fh:
         rows = list(csv.reader(fh))
     assert res.csv_path.name == f"{s['session_id']}.csv"
-    assert tuple(rows[0]) == REP_ROW_FIELDS and len(rows) == 1 + 5
+    assert tuple(rows[0][:18]) == REP_ROW_FIELDS[:18] and len(rows) == 1 + 5
+    assert all(c.startswith("metrics.") for c in rows[0][18:])  # D13：metrics 展開成 metrics.<名>
     assert res.poses_csv is None
     assert [r.rep for r in res.rows] == [1, 2, 3, 4, 5]
 
