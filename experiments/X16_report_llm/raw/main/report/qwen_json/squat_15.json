@@ -1,0 +1,155 @@
+{
+ "task": "report",
+ "config": "qwen_json",
+ "case": "squat",
+ "i": 15,
+ "messages_sha256": "b10e799ea851c6e35aeeff2a8c2def1f84867fc87959c3719d4a4c6836447937",
+ "request": {
+  "model": "qwen/qwen4-35b-a3b",
+  "response_format": {
+   "type": "json_schema",
+   "json_schema": {
+    "name": "report",
+    "strict": true,
+    "schema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "overview",
+      "fix",
+      "good",
+      "next_set"
+     ],
+     "properties": {
+      "overview": {
+       "type": "string"
+      },
+      "fix": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "rule_id",
+         "reps",
+         "text"
+        ],
+        "properties": {
+         "rule_id": {
+          "type": "string"
+         },
+         "reps": {
+          "type": "array",
+          "items": {
+           "type": "integer"
+          }
+         },
+         "text": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "good": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "rule_id",
+        "text"
+       ],
+       "properties": {
+        "rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      },
+      "next_set": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "focus_rule_id",
+        "text"
+       ],
+       "properties": {
+        "focus_rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "reasoning": {
+   "enabled": false
+  },
+  "provider": {
+   "require_parameters": true,
+   "data_collection": "deny"
+  },
+  "max_tokens": 1500,
+  "temperature": 0.2
+ },
+ "started_at": "2026-12-11T01:11:18+00:00",
+ "latency_s": 2.615,
+ "http_status": 200,
+ "response": {
+  "id": "gen-1796951478-SQadeAmiy2vFD7kFBalF",
+  "object": "chat.completion",
+  "created": 1796951478,
+  "model": "qwen/qwen4-35b-a3b",
+  "provider": "PrimeIntellect",
+  "system_fingerprint": "vllm-0.1.dev26393+gf247de72b-ed2441c0",
+  "service_tier": "priority",
+  "choices": [
+   {
+    "index": 0,
+    "logprobs": null,
+    "finish_reason": "stop",
+    "native_finish_reason": "stop",
+    "message": {
+     "role": "assistant",
+     "content": "{\n  \"overview\": \"This set lasted 12 seconds and produced 3 counted reps with 1 rejected for partial range of motion. The camera was in a 3/4 side view, but the tracker only detected upper-body joints (shoulder, elbow, wrist, hip), so knee-angle and trunk-tilt rules could not be evaluated.\",\n  \"fix\": [\n    {\n      \"rule_id\": \"depth_shallow\",\n      \"reps\": [1, 2, 3],\n      \"text\": \"Knee angle data is missing on every rep — reposition the camera so your full legs are visible from the side or 3/4 angle to enable depth checking.\"\n    },\n    {\n      \"rule_id\": \"trunk_lean\",\n      \"reps\": [1, 2, 3],\n      \"text\": \"Trunk tilt could not be measured because hips-to-knees landmarks were not tracked; ensure both legs stay fully in frame throughout the set.\"\n    },\n    {\n      \"rule_id\": \"hip_rise_first\",\n      \"reps\": [1, 2, 3],\n      \"text\": \"Hip-to-shoulder rise ratio was unavailable due to incomplete joint detection; keep your whole body in view so we can check whether you lead with your hips when standing up.\"\n    }\n  ],\n  \"good\": {\n    \"rule_id\": null,\n    \"text\": \"Reps 1 and 2 showed consistent tempo and controlled movement with low trunk swing (4° and 12°), indicating steady body control.\"\n  },\n  \"next_set\": {\n    \"focus_rule_id\": \"depth_shallow\",\n    \"text\": \"Step back or lower the camera so your knees and ankles are clearly visible, then focus on squatting until your thighs reach parallel before driving back up.\"\n  }\n}",
+     "refusal": null,
+     "reasoning": null
+    }
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 1614,
+   "completion_tokens": 411,
+   "total_tokens": 2025,
+   "cost": 0.0004896,
+   "is_byok": false,
+   "prompt_tokens_details": {
+    "cached_tokens": 0,
+    "cache_write_tokens": 0,
+    "audio_tokens": 0,
+    "video_tokens": 0
+   },
+   "cost_details": {
+    "upstream_inference_cost": 0.0004896,
+    "upstream_inference_prompt_cost": 0.00019368,
+    "upstream_inference_completions_cost": 0.00029592
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 0,
+    "image_tokens": 0,
+    "audio_tokens": 0
+   }
+  }
+ },
+ "error": null
+}

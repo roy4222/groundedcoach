@@ -1,0 +1,50 @@
+== run 1: required mediapipe:heavy threads=2 video=fixed_clip frames=300
+backend=mediapipe variant=heavy threads=2 core_limit=taskset:0-1 video=fixed_clip frames=300 ms_p50=152.73 ms_p95=175.54 fps=6.57 run_ms_p50=n/a detected_pct=93.3 reps=1 cpu_pct=100 rss_peak_mb=364 temp_before=48.3 temp_after=51.6 throttled_before=0x0 throttled_after=0x0 status=ok
+== run 2: required mediapipe:full threads=2 video=fixed_clip frames=300
+backend=mediapipe variant=full threads=2 core_limit=taskset:0-1 video=fixed_clip frames=300 ms_p50=42.71 ms_p95=67.28 fps=21.14 run_ms_p50=n/a detected_pct=69.0 reps=5 cpu_pct=101 rss_peak_mb=305 temp_before=49.4 temp_after=52.1 throttled_before=0x0 throttled_after=0x0 status=ok
+== run 3: required movenet:thunder threads=2 video=fixed_clip frames=300
+backend=movenet variant=thunder threads=2 core_limit=ort_intra:2 video=fixed_clip frames=300 ms_p50=79.71 ms_p95=80.10 fps=12.54 run_ms_p50=70.38 detected_pct=72.0 reps=1 cpu_pct=177 rss_peak_mb=224 temp_before=49.4 temp_after=53.8 throttled_before=0x0 throttled_after=0x0 status=ok
+== run 4: reference mediapipe:lite threads=2 video=fixed_clip frames=300
+backend=mediapipe variant=lite threads=2 core_limit=taskset:0-1 video=fixed_clip frames=300 ms_p50=30.18 ms_p95=54.32 fps=31.35 run_ms_p50=n/a detected_pct=88.3 reps=4 cpu_pct=102 rss_peak_mb=295 temp_before=49.4 temp_after=52.1 throttled_before=0x0 throttled_after=0x0 status=ok
+== run 5: reference movenet:lightning threads=2 video=fixed_clip frames=300
+backend=movenet variant=lightning threads=2 core_limit=ort_intra:2 video=fixed_clip frames=300 ms_p50=22.71 ms_p95=22.93 fps=43.98 run_ms_p50=18.26 detected_pct=51.0 reps=0 cpu_pct=170 rss_peak_mb=178 temp_before=49.4 temp_after=52.1 throttled_before=0x0 throttled_after=0x0 status=ok
+== run 6: required mediapipe:heavy threads=4 video=fixed_clip frames=300
+backend=mediapipe variant=heavy threads=4 core_limit=taskset:0-3 video=fixed_clip frames=300 ms_p50=152.88 ms_p95=176.80 fps=6.55 run_ms_p50=n/a detected_pct=93.3 reps=1 cpu_pct=101 rss_peak_mb=365 temp_before=49.4 temp_after=52.7 throttled_before=0x0 throttled_after=0x0 status=ok
+== run 7: required mediapipe:full threads=4 video=fixed_clip frames=300
+backend=mediapipe variant=full threads=4 core_limit=taskset:0-3 video=fixed_clip frames=300 ms_p50=42.98 ms_p95=67.71 fps=20.93 run_ms_p50=n/a detected_pct=69.0 reps=5 cpu_pct=103 rss_peak_mb=296 temp_before=50.5 temp_after=51.0 throttled_before=0x0 throttled_after=0x0 status=ok
+== run 8: required movenet:thunder threads=4 video=fixed_clip frames=300
+backend=movenet variant=thunder threads=4 core_limit=ort_intra:4 video=fixed_clip frames=300 ms_p50=59.03 ms_p95=60.71 fps=16.85 run_ms_p50=49.69 detected_pct=72.0 reps=1 cpu_pct=297 rss_peak_mb=224 temp_before=49.9 temp_after=57.1 throttled_before=0x0 throttled_after=0x0 status=ok
+== run 9: reference mediapipe:lite threads=4 video=fixed_clip frames=300
+backend=mediapipe variant=lite threads=4 core_limit=taskset:0-3 video=fixed_clip frames=300 ms_p50=29.98 ms_p95=54.04 fps=31.55 run_ms_p50=n/a detected_pct=88.3 reps=4 cpu_pct=105 rss_peak_mb=285 temp_before=51.0 temp_after=52.7 throttled_before=0x0 throttled_after=0x0 status=ok
+== run 10: reference movenet:lightning threads=4 video=fixed_clip frames=300
+backend=movenet variant=lightning threads=4 core_limit=ort_intra:4 video=fixed_clip frames=300 ms_p50=18.89 ms_p95=22.98 fps=52.06 run_ms_p50=14.47 detected_pct=51.0 reps=0 cpu_pct=263 rss_peak_mb=178 temp_before=50.5 temp_after=54.3 throttled_before=0x0 throttled_after=0x0 status=ok
+== run 11: required mediapipe:heavy threads=2 video=ccby_curl_1 frames=300
+backend=mediapipe variant=heavy threads=2 core_limit=taskset:0-1 video=ccby_curl_1 frames=300 ms_p50=151.37 ms_p95=151.94 fps=6.60 run_ms_p50=n/a detected_pct=100.0 reps=4 cpu_pct=100 rss_peak_mb=331 temp_before=49.4 temp_after=53.2 throttled_before=0x0 throttled_after=0x0 status=ok
+== run 12: required mediapipe:full threads=2 video=ccby_curl_1 frames=300
+backend=mediapipe variant=full threads=2 core_limit=taskset:0-1 video=ccby_curl_1 frames=300 ms_p50=41.16 ms_p95=41.62 fps=24.26 run_ms_p50=n/a detected_pct=100.0 reps=4 cpu_pct=101 rss_peak_mb=263 temp_before=50.5 temp_after=51.6 throttled_before=0x0 throttled_after=0x0 status=ok
+== run 13: required movenet:thunder threads=2 video=ccby_curl_1 frames=300
+backend=movenet variant=thunder threads=2 core_limit=ort_intra:2 video=ccby_curl_1 frames=300 ms_p50=73.07 ms_p95=73.50 fps=13.68 run_ms_p50=70.18 detected_pct=100.0 reps=1 cpu_pct=184 rss_peak_mb=195 temp_before=49.9 temp_after=54.3 throttled_before=0x0 throttled_after=0x0 status=ok
+== run 14: reference mediapipe:lite threads=2 video=ccby_curl_1 frames=300
+backend=mediapipe variant=lite threads=2 core_limit=taskset:0-1 video=ccby_curl_1 frames=300 ms_p50=28.60 ms_p95=28.93 fps=34.99 run_ms_p50=n/a detected_pct=100.0 reps=3 cpu_pct=102 rss_peak_mb=250 temp_before=50.5 temp_after=51.0 throttled_before=0x0 throttled_after=0x0 status=ok
+== run 15: reference movenet:lightning threads=2 video=ccby_curl_1 frames=300
+backend=movenet variant=lightning threads=2 core_limit=ort_intra:2 video=ccby_curl_1 frames=300 ms_p50=22.47 ms_p95=22.61 fps=44.48 run_ms_p50=18.14 detected_pct=100.0 reps=2 cpu_pct=170 rss_peak_mb=148 temp_before=49.9 temp_after=53.2 throttled_before=0x0 throttled_after=0x0 status=ok
+== run 16: required mediapipe:heavy threads=4 video=ccby_curl_1 frames=300
+backend=mediapipe variant=heavy threads=4 core_limit=taskset:0-3 video=ccby_curl_1 frames=300 ms_p50=151.70 ms_p95=152.77 fps=6.56 run_ms_p50=n/a detected_pct=100.0 reps=4 cpu_pct=101 rss_peak_mb=332 temp_before=51.0 temp_after=53.2 throttled_before=0x0 throttled_after=0x0 status=ok
+== run 17: required mediapipe:full threads=4 video=ccby_curl_1 frames=300
+backend=mediapipe variant=full threads=4 core_limit=taskset:0-3 video=ccby_curl_1 frames=300 ms_p50=41.34 ms_p95=42.57 fps=23.97 run_ms_p50=n/a detected_pct=100.0 reps=4 cpu_pct=104 rss_peak_mb=266 temp_before=49.4 temp_after=51.6 throttled_before=0x0 throttled_after=0x0 status=ok
+== run 18: required movenet:thunder threads=4 video=ccby_curl_1 frames=300
+backend=movenet variant=thunder threads=4 core_limit=ort_intra:4 video=ccby_curl_1 frames=300 ms_p50=52.38 ms_p95=54.04 fps=19.00 run_ms_p50=49.48 detected_pct=100.0 reps=1 cpu_pct=320 rss_peak_mb=196 temp_before=49.4 temp_after=57.6 throttled_before=0x0 throttled_after=0x0 status=ok
+== run 19: reference mediapipe:lite threads=4 video=ccby_curl_1 frames=300
+backend=mediapipe variant=lite threads=4 core_limit=taskset:0-3 video=ccby_curl_1 frames=300 ms_p50=28.63 ms_p95=29.09 fps=34.79 run_ms_p50=n/a detected_pct=100.0 reps=3 cpu_pct=106 rss_peak_mb=262 temp_before=51.0 temp_after=52.7 throttled_before=0x0 throttled_after=0x0 status=ok
+== run 20: reference movenet:lightning threads=4 video=ccby_curl_1 frames=300
+backend=movenet variant=lightning threads=4 core_limit=ort_intra:4 video=ccby_curl_1 frames=300 ms_p50=18.89 ms_p95=23.33 fps=50.92 run_ms_p50=14.56 detected_pct=100.0 reps=2 cpu_pct=253 rss_peak_mb=148 temp_before=50.5 temp_after=55.4 throttled_before=0x0 throttled_after=0x0 status=ok
+== run 21: sanity mediapipe:heavy threads=4 video=fixed_clip frames=0
+backend=mediapipe variant=heavy threads=4 core_limit=taskset:0-3 video=fixed_clip frames=1276 ms_p50=152.69 ms_p95=171.99 fps=6.66 run_ms_p50=n/a detected_pct=93.4 reps=8 cpu_pct=101 rss_peak_mb=388 temp_before=49.9 temp_after=56.0 throttled_before=0x0 throttled_after=0x0 status=ok
+== run 22: sanity mediapipe:full threads=4 video=fixed_clip frames=0
+backend=mediapipe variant=full threads=4 core_limit=taskset:0-3 video=fixed_clip frames=1276 ms_p50=42.91 ms_p95=67.31 fps=22.29 run_ms_p50=n/a detected_pct=81.3 reps=11 cpu_pct=104 rss_peak_mb=328 temp_before=52.7 temp_after=56.5 throttled_before=0x0 throttled_after=0x0 status=ok
+== run 23: sanity movenet:thunder threads=4 video=fixed_clip frames=0
+backend=movenet variant=thunder threads=4 core_limit=ort_intra:4 video=fixed_clip frames=1276 ms_p50=58.86 ms_p95=60.39 fps=16.91 run_ms_p50=49.50 detected_pct=84.6 reps=6 cpu_pct=298 rss_peak_mb=224 temp_before=52.7 temp_after=59.8 throttled_before=0x0 throttled_after=0x0 status=ok
+== run 24: sanity mediapipe:lite threads=4 video=fixed_clip frames=0
+backend=mediapipe variant=lite threads=4 core_limit=taskset:0-3 video=fixed_clip frames=1276 ms_p50=30.00 ms_p95=53.41 fps=32.07 run_ms_p50=n/a detected_pct=88.9 reps=12 cpu_pct=105 rss_peak_mb=312 temp_before=53.2 temp_after=55.4 throttled_before=0x0 throttled_after=0x0 status=ok
+== run 25: sanity movenet:lightning threads=4 video=fixed_clip frames=0
+backend=movenet variant=lightning threads=4 core_limit=ort_intra:4 video=fixed_clip frames=1276 ms_p50=19.09 ms_p95=21.78 fps=51.81 run_ms_p50=14.60 detected_pct=81.7 reps=6 cpu_pct=263 rss_peak_mb=178 temp_before=51.6 temp_after=58.2 throttled_before=0x0 throttled_after=0x0 status=ok
