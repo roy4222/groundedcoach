@@ -127,21 +127,34 @@ Raw file: `raw/counts.csv`, written by the script (18 rows, one per clip and bac
 ROY-684 is merged into this branch (merge commit c57d3cc), so `conf_min` already comes from the pose backend, not from the rules file.
 So the one Mac mini run on this branch also counts as the rerun the ticket asks for.
 
+### Against the AI-judged reference counts (ROY-712)
+
+The reference is `experiments/D2b2_pose_backend_compare/truth_counts.csv` (ROY-712).
+It was judged by Claude (AI) from thumbnail sheets and is marked "AI判斷". It is not a human count;
+the PM decided on 2026-12-11 that there is no human re-check. Curl rows did not change, so only the 4 squat clips are listed.
+
+| video | reference (AI判斷) | mediapipe_full before → after | movenet_thunder before → after |
+|---|---|---|---|
+| squat_side_bodyweight_barbelllogic | 8 | 3 → 7 | 11 → 7 |
+| squat_side_air_squat_coachmisch | 3 | 3 → 2 | 3 → 2 |
+| squat_34front_bodyweight_kimmerle | 10 | 10 → 10 | 10 → 10 |
+| squat_34front_air_squat_sandburg | 26 | 26 → 26 | 25 → 25 |
+| sum of \|counted − reference\| | | 5 → 2 | 4 → 3 |
+
 ## Conclusion
 
-Partly. On barbelllogic, "deepest" makes the two backends agree: 3 vs 11 before, 7 vs 7 after,
-with the same sides (left:5 right:2) and 1 rejected on each. Curl counts did not change.
-But MoveNet on barbelllogic also went from 11 to 7, so the proposed condition
-"no MoveNet squat count changes by more than 1" is not met.
-On coachmisch both backends went from 3 counted / 0 rejected to 2 counted / 1 rejected.
-There is no reference count for these clips yet, so the numbers cannot say whether 7 or 11 is right for barbelllogic,
-or whether 3 or 2 is right for coachmisch.
+Mostly yes. Against the AI-judged reference, "deepest" lowers the total squat error on both backends:
+MediaPipe from 5 to 2 reps, MoveNet from 4 to 3 reps. Curl counts did not change.
 
-Next: compare with the reference counts from ROY-712 before deciding on "deepest".
-Those counts are an AI judgement (Claude looking at thumbnails, marked "AI判斷"), not a human count; the PM decided on 2026-12-11 that there is no human re-check.
-If the AI-judged count for barbelllogic is close to 7, the old MoveNet count of 11 was too high.
-If it is close to 11, "deepest" under-counts on this side view and needs more work (for example, locking the side for each rep).
-Reference counts (AI判斷): TBD until ROY-712 reports them.
+- barbelllogic (reference 8): MediaPipe 3 → 7 and MoveNet 11 → 7, so both backends now agree and are 1 rep short.
+  The old MoveNet 11 was 3 too many. So the failed proposed condition "no MoveNet squat count changes by more than 1"
+  fails because MoveNet stopped over-counting, not because "deepest" broke a correct count.
+- coachmisch (reference 3): both backends went from 3 counted / 0 rejected (correct) to 2 counted / 1 rejected.
+  This is the one regression. The script does not record reject reasons, so why that rep is now rejected is not known.
+- kimmerle and sandburg: no change.
+
+Next (not done here): find out why one coachmisch rep is now rejected (record reject reasons),
+and decide whether to lock the side for each rep (see Limits).
 
 Synthetic evidence (`tests/counting/test_squat_side.py`; 17 keypoints, not a video):
 
@@ -165,5 +178,6 @@ Limits:
   The form checks of that rep (`min_knee` and others) use that side.
   If the side changes during the rep, the bottom frame can come from the other leg.
   Changing this also changes curl, so it is left for a separate ticket.
-- Until the AI-judged reference counts from ROY-712 are in, "closer to MoveNet" is not the same as "correct".
-  Even then, the reference is an AI judgement ("AI判斷"), not a human count.
+- The reference counts are an AI judgement ("AI判斷"), not a human count. They decide 7 vs 11 on barbelllogic
+  only as far as that judgement is right.
+- 4 squat clips are a small sample. The error totals above are counts on these clips, not a rate.
