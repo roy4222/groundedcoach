@@ -180,7 +180,15 @@ _FRAC = {
 }  # fmt: skip
 
 
-def _occ_scene(hidden: bool, main: tuple = OCC_MAIN) -> np.ndarray:
+Box = tuple[float, float, float, float]
+
+
+def _box(box: Box | None) -> Box:
+    assert box is not None
+    return box
+
+
+def _occ_scene(hidden: bool, main: Box = OCC_MAIN) -> np.ndarray:
     img = np.zeros((H, W, 3), dtype=np.uint8)
     for (y0, x0, y1, x1), r in ((main, WHITE), (OCC_MIRROR, GRAY)):
         r0, r1 = int(y0 * H), int(y1 * H)
@@ -242,7 +250,7 @@ def test_occluded_legs_stay_in_crop_and_come_back():
     _, poses = _run_occlusion(TrackerConfig(), range(10, 30))
     ankle_y = OCC_MAIN[0] + 0.99 * (OCC_MAIN[2] - OCC_MAIN[0])
     for p in poses[1:]:
-        y0, x0, y1, x1 = p.crop_box
+        y0, x0, y1, x1 = _box(p.crop_box)
         assert y0 < OCC_MAIN[0] and y1 > ankle_y, (p.frame_idx, p.crop_box)  # 頭到腳都在框裡
         assert x1 < OCC_MIRROR[1], (p.frame_idx, p.crop_box)  # 框沒碰到倒影
         assert 0.45 <= _torso_x(p.keypoints) <= 0.55, p.frame_idx
@@ -255,7 +263,7 @@ def test_occluded_legs_known_failure_without_hold():
     """已知會失敗的輸入：hold_sec=0（改前的行為）框縮到上半身，擋的東西拿開後腿也回不來。"""
     _, poses = _run_occlusion(TrackerConfig(hold_sec=0), range(10, 30))
     ankle_y = OCC_MAIN[0] + 0.99 * (OCC_MAIN[2] - OCC_MAIN[0])
-    assert poses[29].crop_box[2] < ankle_y  # 框的下緣在腳踝上面
+    assert _box(poses[29].crop_box)[2] < ankle_y  # 框的下緣在腳踝上面
     assert all(p.keypoints[ANKLES, 2].max() < 0.3 for p in poses[31:])
 
 
@@ -263,8 +271,8 @@ def test_occlusion_longer_than_hold_falls_back_to_visible_points():
     """擋得比 hold_sec 久：記住的腿位置過期，框照看得到的點算（不會無限期留著舊位置）。"""
     tr, poses = _run_occlusion(TrackerConfig(hold_sec=0.5), range(10, 60), n=60)
     ankle_y = OCC_MAIN[0] + 0.99 * (OCC_MAIN[2] - OCC_MAIN[0])
-    assert poses[20].crop_box[2] > ankle_y  # 0.33 秒：還留著
-    assert tr.crop_box[2] < ankle_y  # 1.67 秒：過期，縮回看得到的部分
+    assert _box(poses[20].crop_box)[2] > ankle_y  # 0.33 秒：還留著
+    assert _box(tr.crop_box)[2] < ankle_y  # 1.67 秒：過期，縮回看得到的部分
 
 
 def _run_squats(cfg: TrackerConfig, n: int = 120, fps: float = 30.0):
@@ -282,7 +290,7 @@ def test_box_spans_the_whole_rep():
     """框涵蓋最近一下的範圍：蹲到底時不跟著縮，站直時的頭和腳一直在框裡，也不碰倒影。"""
     poses = _run_squats(TrackerConfig())
     for p in poses[1:]:
-        y0, x0, y1, x1 = p.crop_box
+        y0, x0, y1, x1 = _box(p.crop_box)
         assert y0 < OCC_MAIN[0] and y1 > OCC_MAIN[2], (p.frame_idx, p.crop_box)
         assert x1 < OCC_MIRROR[1], (p.frame_idx, p.crop_box)
         assert 0.45 <= _torso_x(p.keypoints) <= 0.55, p.frame_idx
@@ -293,7 +301,7 @@ def test_box_shrinks_at_the_bottom_without_hold():
     """對照：hold_sec=0（改前的行為）框跟著蹲下縮，蹲到底時站直的頭的位置在框外。"""
     poses = _run_squats(TrackerConfig(hold_sec=0))
     bottoms = [p for p in poses if p.frame_idx % 40 == 20]
-    assert all(p.crop_box[0] > OCC_MAIN[0] for p in bottoms), [p.crop_box for p in bottoms]
+    assert all(_box(p.crop_box)[0] > OCC_MAIN[0] for p in bottoms), [p.crop_box for p in bottoms]
 
 
 class _StrayWrist:
@@ -322,8 +330,8 @@ def _run_stray(cfg: TrackerConfig, frames, n: int = 150):
 def test_stray_points_do_not_stretch_the_box():
     """一兩幀抓到框邊的錯點（倒影常在那裡）：框不往那邊撐大，也不會一路撐到倒影。"""
     poses = _run_stray(TrackerConfig(), {60, 61})
-    right = poses[59].crop_box[3]
-    assert all(p.crop_box[3] <= right + 0.01 for p in poses[60:]), right
+    right = _box(poses[59].crop_box)[3]
+    assert all(_box(p.crop_box)[3] <= right + 0.01 for p in poses[60:]), right
 
 
 @pytest.mark.parametrize("cfg", [TrackerConfig(), TrackerConfig(hold_sec=0)])
@@ -347,7 +355,7 @@ def test_time_going_back_forgets_old_points():
     for i in range(10):  # 第二支片從 0 秒起：腿一直被擋
         tr.process(_occ_scene(True), i, i / 30)
     ankle_y = OCC_MAIN[0] + 0.99 * (OCC_MAIN[2] - OCC_MAIN[0])
-    assert tr.crop_box[2] < ankle_y  # 只照第二支片看得到的上半身算
+    assert _box(tr.crop_box)[2] < ankle_y  # 只照第二支片看得到的上半身算
 
 
 @pytest.mark.parametrize("hold", [0, -1])
