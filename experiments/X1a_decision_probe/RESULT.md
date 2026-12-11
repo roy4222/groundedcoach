@@ -9,16 +9,16 @@ Pass: every call returns HTTP 200 with answers to all 4 questions. This feeds th
 
 ## Setup
 
-| Item | 2026-12-10 run | 2026-12-11 run |
+| Item | 2026-12-10 run | 2026-12-11 runs (two) |
 |---|---|---|
 | machine | Mac mini (exact model not recorded) | Mac mini (Apple M4), `hw.model` Mac16,10 |
 | network | TBD (not recorded) | home LAN, wired Ethernet |
 | versions | Python `urllib` (versions not recorded), one new connection per call | macOS 26.2, Python 3.13.12, httpx 0.28.1, one new connection per call (includes the TLS handshake), 60 s timeout |
 | models (as returned) | `typesafe/jev-1.14-20261014`, `cloudflare/clef-flash`, `google/gemini-decision-1-20261111` | same |
-| date | 2026-12-10 22:41 +08:00 | 2026-12-11 08:58 +08:00 |
-| commit | none (ad-hoc script in a temp directory) | `729818f` |
+| date | 2026-12-10 22:41 +08:00 | 2026-12-11 08:58 and 09:08 +08:00 |
+| commit | none (ad-hoc script in a temp directory) | `729818f` (08:58), `3362180` (09:08, after the self-review fixes) |
 
-Command used for the 2026-12-11 run, from the repo root:
+Command used for both 2026-12-11 runs, from the repo root:
 
 ```bash
 uv run python experiments/X1a_decision_probe/run.py \
@@ -51,6 +51,9 @@ Columns:
 | 2026-12-11 08:58 · Mac16,10 macOS 26.2 arm64 · 729818f | typesafe/jev-1.14 | 5/5 | 1.01, 0.80, 0.44, 0.41, 0.39 | 0.44 | 924, 926, 926, 925, 926 | 0.00003881, 0.00003889, 0.00003889, 0.00003885, 0.00003889 | 0.00019433 | TypeSafe×5 | `raw/20261211T085821/` |
 | 2026-12-11 08:58 · Mac16,10 macOS 26.2 arm64 · 729818f | cloudflare/clef-flash | 5/5 | 1.33, 1.28, 0.79, 1.22, 0.97 | 1.22 | 628 | 0.00002148, 0.00002148, 0.00002386, 0.00002148, 0.00002386 | 0.00011216 | DeepInfra×3, Cloudflare×1, PrimeIntellect×1 | `raw/20261211T085821/` |
 | 2026-12-11 08:58 · Mac16,10 macOS 26.2 arm64 · 729818f | google/gemini-decision-1 | 5/5 | 0.69, 1.01, 0.63, 0.89, 0.56 | 0.69 | 1415 | 0.00014150 | 0.00070750 | Google AI Studio×5 | `raw/20261211T085821/` |
+| 2026-12-11 09:08 · Mac16,10 macOS 26.2 arm64 · 3362180 | typesafe/jev-1.14 | 5/5 | 0.46, 0.45, 0.40, 0.76, 0.80 | 0.46 | 925, 924, 923, 926, 926 | 0.00003885, 0.00003881, 0.00003877, 0.00003889, 0.00003889 | 0.00019421 | TypeSafe×5 | `raw/20261211T090829/` |
+| 2026-12-11 09:08 · Mac16,10 macOS 26.2 arm64 · 3362180 | cloudflare/clef-flash | 5/5 | 1.32, 1.14, 0.92, 1.26, 1.18 | 1.18 | 628 | 0.00002386, 0.00002386, 0.00002386, 0.00002148, 0.00002386 | 0.00011693 | PrimeIntellect×3, Cloudflare×1, DeepInfra×1 | `raw/20261211T090829/` |
+| 2026-12-11 09:08 · Mac16,10 macOS 26.2 arm64 · 3362180 | google/gemini-decision-1 | 5/5 | 0.57, 0.56, 0.56, 1.80, 0.65 | 0.57 | 1415 | 0.00014150 | 0.00070750 | Google AI Studio×5 | `raw/20261211T090829/` |
 <!-- X1a: run.py inserts new rows above this line; do not delete it -->
 
 Raw files:
@@ -61,9 +64,9 @@ Raw files:
 
 ## Conclusion
 
-On both dates, all three models returned HTTP 200 with all 4 answers on every call: 15/15 each time.
-A full run (3 models × 5 calls) cost about 0.001 USD (0.00101399 on 2026-12-11). Per call, Gemini costs the most (0.0001415); Jev costs about 0.000039 and Clef-flash about 0.000021–0.000024.
-Jev had the lowest median latency in both runs. Clef-flash was the slowest on 2026-12-11 (median 1.22 s versus 0.59 s on 2026-12-10). Clef-flash also switched between three providers within one run.
+In all three runs (one on 2026-12-10, two on 2026-12-11), all three models returned HTTP 200 with all 4 answers on every call: 15/15 each time.
+A full run (3 models × 5 calls) cost about 0.001 USD (0.00101399 and 0.00101864 on 2026-12-11). Per call, Gemini costs the most (0.0001415); Jev costs about 0.000039 and Clef-flash about 0.000021–0.000024.
+Jev had the lowest median latency in every run (0.39, 0.44, 0.46 s). Clef-flash was the slowest in both 2026-12-11 runs (median 1.22 s and 1.18 s, versus 0.59 s on 2026-12-10). Clef-flash also switched between three providers within each run.
 
 Limits: one frame, one machine, one network, five calls per model per run. Latency moves noticeably between runs, so treat these numbers as a rough order, not a ranking. Accuracy is not measured here (X1b).
 
