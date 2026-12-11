@@ -17,12 +17,15 @@
 # 一律匯出 GC_API_OPEN=1、GC_API_RUNNER=orchestrator；GC_RUNS_DIR、GC_DATA_DIR 用這次的暫存資料夾。
 # 只 kill 自己啟動的 API（記下的 PID）。不需要任何金鑰。
 #
-# 報告存檔層 groundedcoach.store.sessions（ROY-675）還沒裝時，API 改用 tests/api/fake_report_store.py
-# （落檔到 GC_DATA_DIR，和 D1e 的測試同一份）；--require-real 會把它列成假的。
+# 報告與 session 都用真的存檔層 groundedcoach.store（D5a）：報告落在這次的 GC_DATA_DIR。
 #
 # 姿勢（vision_analyze_set）還是 D1c 假站時：假站回合約的 session 範例、不寫檔，但真的 Form Judge
 # 要讀 runs/sessions/<id>.json 與關鍵幀，所以腳本把範例 session 和佔位的關鍵幀放到真的 vision 會寫的
-# 位置（只在 vision 是假站時做；--require-real 照樣把 vision 列成假的）。D2a4 之後這步自動不做。
+# 位置（只在 vision 是假站時做；--require-real 照樣把 vision 和這份放上去的 session 列成假的）。
+# session server（D5a）是真的：休息（45）、Coach（50）用工作自己的 session_id 讀 session 檔，所以
+# 拿到 202 之後馬上把同一份範例放到工作的 session_id（真的 vision 收到 session_id 就寫在那裡）。
+# 假站先等 GC_MCP_STUB_DELAY_MS 才回，後面還有 judge，來得及；沒來得及時 Coach 那條檢查會紅。
+# D2a4 之後這步自動不做。
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -32,7 +35,7 @@ REQUIRE_REAL=0
 for arg in "$@"; do
   case "$arg" in
     --require-real) REQUIRE_REAL=1 ;;
-    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
     *) echo "e2e: unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
@@ -119,6 +122,7 @@ if "vision_analyze_set" in stubs:
         (runs / k["ref"]).write_bytes(jpeg)
     (runs / "sessions").mkdir(parents=True, exist_ok=True)
     (runs / "sessions" / f"{session['session_id']}.json").write_text(json.dumps(session), "utf-8")
+    (work / "vision_stub_session.json").write_text(json.dumps(session), "utf-8")  # 3b 放到工作的 session_id
     print(
         f"e2e: vision is a stub: placed example session {session['session_id']} "
         f"+ {len(session['keyframes'])} placeholder keyframes under GC_RUNS_DIR for the real judge"
@@ -134,23 +138,8 @@ if [[ -f "$WORK/judge_fake.json" ]]; then
   export E2E_JUDGE_FAKE_DELAY=1
 fi
 
-# 2. 啟動 API（只記自己的 PID）；沒有報告存檔層（ROY-675）時掛 tests/api 的落檔假模組
-API_CMD=("$PY" -m groundedcoach.api)
-export E2E_FAKE_REPORT_STORE=0
-if ! "$PY" -c '
-import importlib.util, sys
-from groundedcoach.api.jobs import REPORT_STORE_MODULE  # D1e 找存檔層用的模組名
-try:
-    found = importlib.util.find_spec(REPORT_STORE_MODULE) is not None
-except ModuleNotFoundError:
-    found = False
-sys.exit(0 if found else 1)
-'; then
-  E2E_FAKE_REPORT_STORE=1
-  API_CMD=("$PY" -c 'import runpy, tests.api.fake_report_store as f; f.install(); runpy.run_module("groundedcoach.api", run_name="__main__", alter_sys=True)')
-  echo "e2e: report store (ROY-675 groundedcoach.store.sessions) not installed: API uses tests/api/fake_report_store.py"
-fi
-"${API_CMD[@]}" >"$WORK/api.log" 2>&1 &
+# 2. 啟動 API（只記自己的 PID）
+"$PY" -m groundedcoach.api >"$WORK/api.log" 2>&1 &
 API_PID=$!
 for _ in $(seq 1 120); do
   if ! kill -0 "$API_PID" 2>/dev/null; then echo "e2e: FAIL API exited during startup" >&2; exit 1; fi
@@ -167,6 +156,26 @@ code="$(curl -sS -o "$WORK/created.json" -w '%{http_code}' \
 [[ "$code" == "202" ]] || { echo "e2e: FAIL POST /api/jobs -> $code: $(cat "$WORK/created.json")" >&2; exit 1; }
 JOB_ID="$("$PY" -c 'import json,sys; print(json.load(open(sys.argv[1]))["job_id"])' "$WORK/created.json")"
 echo "e2e: POST /api/jobs -> 202 job_id=$JOB_ID"
+
+# 3b. vision 還是假站：同一份範例放到工作的 session_id（真的 vision 寫的位置），給 45、50 經 D5a 讀
+export E2E_SESSION_PLACED=0
+if [[ -f "$WORK/vision_stub_session.json" ]]; then
+  "$PY" - "$WORK/vision_stub_session.json" "$JOB_ID" "$USER_ID" "$EXERCISE" <<'PY'
+import json
+import os
+import sys
+from pathlib import Path
+
+from groundedcoach.api.jobs import session_id_for  # D1e 給工作的 session_id 的規則
+
+template, job_id, user_id, exercise = sys.argv[1:5]
+sid = session_id_for(job_id)
+session = {**json.loads(Path(template).read_text("utf-8")), "session_id": sid, "user_id": user_id, "exercise": exercise}
+(Path(os.environ["GC_RUNS_DIR"]) / "sessions" / f"{sid}.json").write_text(json.dumps(session), "utf-8")
+print(f"e2e: vision is a stub: placed the example session as {sid} for rest (45) and Coach (50)")
+PY
+  E2E_SESSION_PLACED=1
+fi
 
 # 4. 輪詢到 done／failed
 deadline=$((SECONDS + TIMEOUT_S))
@@ -267,8 +276,9 @@ for step in EXPECTED:
     names = sorted({c["name"] for c in calls})
     state = st["state"] if st else ("done" if step in end_ms else "?")
     print(f"{step:<16}{state:<9}{ms if ms is not None else '-':>7}  {', '.join(names) or '—'} ({len(calls)})")
-    if state == "skipped":
-        continue  # 例：Coach 已經寫了報告，65_report_fallback 跳過
+    if step == "report_fallback" and "coach" in stages:
+        continue  # Coach 寫了報告：65 報告保底一定要是 skipped（下面查）；沒有 Coach 時跟其他步一樣要 done
+    check(state == "done", f"{step}: done (state={state})")
     check(isinstance(ms, (int, float)), f"{step}: has ms")
     if step in MCP_NAMES:
         check(MCP_NAMES[step] <= set(names), f"{step}: called {sorted(MCP_NAMES[step])} via MCP")
@@ -288,8 +298,12 @@ meta = report.get("meta") or {}
 if "coach" in stages:
     check(
         meta.get("source") == "coach" and stages["report_fallback"]["state"] == "skipped",
-        f"report meta.source={meta.get('source')} verified_by={meta.get('verified_by')} "
-        f"(report_fallback {stages['report_fallback']['state']})",
+        f"report meta.source={meta.get('source')} (report_fallback {stages['report_fallback']['state']})",
+    )
+    verify_state = (stages.get("verify") or {}).get("state")
+    check(
+        meta.get("verified_by") == "verifier" and verify_state == "done",
+        f"report verified_by={meta.get('verified_by')} (verify {verify_state})",
     )
 
 # tool、resource（prompt 是 Coach 取的）都真的有呼叫（job 的 tool_calls，及主 server 稽核列）
@@ -344,11 +358,11 @@ if require_real:
     fake_components = sorted({name for _, name in called if name in stubs})
     if fake_components:
         fake.append(f"stub components called this run: {', '.join(fake_components)}")
-    if os.environ.get("E2E_FAKE_REPORT_STORE") == "1":
-        fake.append("report store is tests/api/fake_report_store.py (ROY-675 not installed)")
     if (report.get("meta") or {}).get("source") == "fixture":
         fake.append("report meta.source is fixture (65_report_fallback filled the contract example)")
-    if session_code != "200":
+    if os.environ.get("E2E_SESSION_PLACED") == "1":
+        fake.append("session file was placed by this script from the contract example (vision is a stub)")
+    elif session_code != "200":
         fake.append(f"session file not found (GET /api/sessions/<id> -> {session_code}): pose did not run for real")
     else:
         pose = ((json.loads((work / "session.json").read_text()).get("model")) or {}).get("pose")
