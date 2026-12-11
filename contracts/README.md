@@ -34,14 +34,14 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 | event | `contracts/schema/job.schema.json` | ProgressEvent |
 | report | `contracts/schema/report.schema.json` | Report（步驟 2 加） |
 | judge_result | `contracts/schema/judge_result.schema.json` | JudgeResult（步驟 2 加） |
-| series | `contracts/schema/series.schema.json` | Series（步驟 3 加） |
+| series | `contracts/schema/series.schema.json` | Series（`$defs.track`＝手腕軌跡） |
 
 `validate` 也認 schema 名本身（例：`ProgressEventList`、`JobCreated`、`ErrorResponse`）。
 
 ## 規則
 
-- **不適用填 null，不省略 key**（期中 `src/groundedcoach/schema/__init__.py:1` 的慣例）。例外只有合約明寫「選填」的鍵：stage 的 `name.zh`、session 的 `perf.pose_ms_total`、`perf.count_ms_total`。
-- **物件不收多餘的鍵**（匯出檔帶 `additionalProperties: false`）。「名稱→值」的表除外：`metrics`、`set_metrics`。後端要多輸出一個鍵，先開「合約變更」。
+- **不適用填 null，不省略 key**（期中 `src/groundedcoach/schema/__init__.py:1` 的慣例）。例外只有合約明寫「選填」的鍵：stage 的 `name.zh`、session 的 `perf.pose_ms_total`、`perf.count_ms_total`，以及 series 的幾個選填鍵（見下面 Series）。
+- **物件不收多餘的鍵**（匯出檔帶 `additionalProperties: false`）。「名稱→值」的表除外：`metrics`、`set_metrics`、series 的 `angles`。後端要多輸出一個鍵，先開「合約變更」。
 - **無影像**：所有字串超過 2000 字、含 `base64,`、或以 `/9j/`、`iVBOR` 開頭就擋（照期中 `counting/session.py:82-99`）。影像只存相對路徑參照。
 - **單位**：只用 `common.ts` 的 `Unit`（`deg`、`sec`、`deg_per_sec`、`pct`、`pct_of_first_rep`、`torso_len`、`count`、`ratio`）。沒有公尺、公分、毫米。不給總分。
 - **時間**：ISO 8601，要帶時區（`Z` 或 `+08:00`）。
@@ -59,6 +59,14 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 - `metrics_meta[]`：`label`、`description` 是英文，中文由前端照 `key` 對字串。`reps[].metrics` 和 `set_metrics` 裡的每個鍵都要在這裡有一筆。
 - `reps[].rule_checks[]`：`threshold` 是門檻，`value` 是這一下量到的值（注意：期中規則檔用 `value` 放門檻）。`status` 是 unobservable 才有 `reason`；是 flagged 才有 `triggered_by`。
 
+**Series**（`src/series.ts`，逐幀序列）＝`session_id`、`fps`、`sample_fps`、`duration_sec`、`keypoint_names`、`frames[]`、`angle_meta[]`、`reps[]`、`track`。
+
+- `keypoint_names`：剛好是期中 17 點、順序不變。`frames[].kp`：17 個 `[y, x, score]`，y／x 是畫面相對座標 0–1（期中 `unletterbox` 沒夾，後端寫入前要夾到 0–1）。所有時間都不能超過 `duration_sec`（容許半幀誤差；`duration_sec` 不小於最後一幀的 `t_sec`）。
+- 選填（可以不出現，是「不省略 key」的例外）：`frames[]` 的 `frame_idx`、`in_frame`、`counter_value`、`phase`，`reps[]` 的 `t_peak`。`angles` 裡的每個鍵都要在 `angle_meta` 有一筆。
+- `reps[].phases[]`：名稱只有 ascent、top、descent、bottom（照動作的意思；期中狀態機的 TOP／BOTTOM 是照角度大小取名，後端要依動作方向對應）。每段照時間順序、不重疊、名稱不重複（`frames[].phase` 在兩段交界那一幀歸前一段）；`reps[]` 照 `t_start` 排、彼此不重疊；每段、`key_times`、`t_peak` 都要在這一下的起訖內。
+- `track`：座標是畫面相對座標 0–1，不放公尺。還沒做好時 `available: false`＋`unavailable_reason`，`points`、`rep_times` 是空陣列；`available: true` 時至少要有一個點。
+- 範例 `series/bicep_curl_6reps.json` 和 `session/bicep_curl.json` 是同一場（`demo-bicep-0001`）：每下起訖、關鍵幀時間、影片長度一致，測試會檢查。
+
 **JobStatus、ProgressEvent**（`src/job.ts`）
 
 - stage 的 `state` 沒有 timeout：總管回的 timeout 轉成 failed＋`error.code`＝timeout。
@@ -73,6 +81,7 @@ npm --prefix contracts run typecheck      # tsc --noEmit
 | GET | `/api/jobs/{job_id}` | 200 | JobStatus | `job/queued.json`、`running_judge.json`、`done.json`、`failed.json` |
 | GET | `/api/jobs/{job_id}/events?after=<seq>` | 200 | ProgressEventList | `job/events.json` |
 | GET | `/api/sessions/{session_id}` | 200 | Session | `session/bicep_curl.json` |
+| GET | `/api/sessions/{session_id}/series` | 200 | Series | `series/bicep_curl_6reps.json`、`track_unavailable.json` |
 | GET | `/api/sessions/{session_id}/keyframes/{keyframe_id}` | 200 | （JPEG） | — |
 | GET | `/api/sessions/{session_id}/video`（選配） | 200 | （影片） | — |
 
