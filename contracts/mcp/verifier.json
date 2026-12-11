@@ -1,0 +1,39 @@
+{
+  "namespace": "verifier",
+  "description": "Verifier：逐句查核教練的說法（規則 × 模型交叉查核），不過就用 rewrite 改寫一次。",
+  "tools": [
+    {
+      "local_name": "check_claim",
+      "mounted_name": "verifier_check_claim",
+      "description": "對照 session 查核一句教練說法。參數沿用期中 mcp_server/server.py:70。",
+      "params": [
+        { "name": "session_id", "type": "string", "required": true, "description": "分析結果的代號" },
+        { "name": "claim_text", "type": "string", "required": true, "description": "要查核的那一句" },
+        { "name": "claim_type", "type": "string", "required": false, "default": "form", "description": "句子種類，期中預設 form" },
+        { "name": "evidence", "type": "array", "items": "object", "required": false, "description": "這句引用的證據（rep、rule_id、數值）" }
+      ],
+      "returns": null,
+      "read_only": true,
+      "example": null,
+      "owner_ticket": "D6b4",
+      "verified": false,
+      "deferred": false
+    }
+  ],
+  "resources": [],
+  "prompts": [
+    {
+      "local_name": "rewrite",
+      "mounted_name": "verifier_rewrite",
+      "description": "查核不過時，把句子改寫成有根據的說法的提示詞；再不過就寫「無法判斷」。",
+      "params": [
+        { "name": "session_id", "type": "string", "required": true, "description": "分析結果的代號" },
+        { "name": "claim_text", "type": "string", "required": true, "description": "原句" },
+        { "name": "reason_code", "type": "string", "required": true, "description": "查核不過的原因代碼" }
+      ],
+      "owner_ticket": "ROY-673",
+      "verified": false,
+      "deferred": false
+    }
+  ]
+}
