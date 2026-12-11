@@ -1,0 +1,13 @@
+{
+ "sha256": "08910b505e41ceae8c4cc94477270e5c8222782fcda1408fd585abe47883c242",
+ "messages": [
+  {
+   "role": "system",
+   "content": "You fix one sentence of a fitness report. A checker blocked the sentence for the given reason. Rewrite it as ONE short English sentence that keeps the coaching intent but states only the given facts. Do not add numbers, codes or advice that are not in the facts."
+  },
+  {
+   "role": "user",
+   "content": "{\n \"blocked_sentence\": \"Keep your elbow between 170 and 180 degrees at the bottom of each curl.\",\n \"reason\": \"number_not_in_evidence: 170 and 180 do not appear in the evidence or the rule\",\n \"facts\": {\n  \"exercise\": \"bicep_curl\",\n  \"rule_id\": \"upper_arm_swing\",\n  \"rule_message\": \"Upper arm moves too much; keep elbows at your sides\",\n  \"evidence\": [\n   {\n    \"rep\": 2,\n    \"field\": \"upper_arm_range_deg\",\n    \"value\": 41.0\n   }\n  ],\n  \"limit\": 35\n }\n}"
+  }
+ ]
+}

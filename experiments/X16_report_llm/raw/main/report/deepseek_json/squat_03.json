@@ -1,0 +1,155 @@
+{
+ "task": "report",
+ "config": "deepseek_json",
+ "case": "squat",
+ "i": 3,
+ "messages_sha256": "b10e799ea851c6e35aeeff2a8c2def1f84867fc87959c3719d4a4c6836447937",
+ "request": {
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "response_format": {
+   "type": "json_schema",
+   "json_schema": {
+    "name": "report",
+    "strict": true,
+    "schema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "overview",
+      "fix",
+      "good",
+      "next_set"
+     ],
+     "properties": {
+      "overview": {
+       "type": "string"
+      },
+      "fix": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "rule_id",
+         "reps",
+         "text"
+        ],
+        "properties": {
+         "rule_id": {
+          "type": "string"
+         },
+         "reps": {
+          "type": "array",
+          "items": {
+           "type": "integer"
+          }
+         },
+         "text": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "good": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "rule_id",
+        "text"
+       ],
+       "properties": {
+        "rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      },
+      "next_set": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "focus_rule_id",
+        "text"
+       ],
+       "properties": {
+        "focus_rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "reasoning": {
+   "enabled": false
+  },
+  "provider": {
+   "require_parameters": true,
+   "data_collection": "deny"
+  },
+  "max_tokens": 1500,
+  "temperature": 0.2
+ },
+ "started_at": "2026-12-11T01:07:44+00:00",
+ "latency_s": 1.62,
+ "http_status": 200,
+ "response": {
+  "id": "gen-1796951264-Wpy24EntQOYKNrsJUOX3",
+  "object": "chat.completion",
+  "created": 1796951264,
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "provider": "DigitalOcean",
+  "system_fingerprint": null,
+  "service_tier": null,
+  "choices": [
+   {
+    "index": 0,
+    "logprobs": null,
+    "finish_reason": "stop",
+    "native_finish_reason": "stop",
+    "message": {
+     "role": "assistant",
+     "content": "{\n  \"fix\": [\n    {\n      \"reps\": [2],\n      \"rule_id\": \"trunk_lean\",\n      \"text\": \"Your torso leans too far forward; keep your chest up\"\n    },\n    {\n      \"reps\": [3],\n      \"rule_id\": \"depth_shallow\",\n      \"text\": \"Squat deeper; aim for thighs about parallel to the floor\"\n    }\n  ],\n  \"good\": {\n    \"rule_id\": null,\n    \"text\": \"You completed 3 counted reps with steady keypoint confidence (mean 0.71) and no knee valgus flags.\"\n  },\n  \"next_set\": {\n    \"focus_rule_id\": \"depth_shallow\",\n    \"text\": \"Focus on reaching a deeper bottom position on every rep, aiming for thighs about parallel to the floor.\"\n  },\n  \"overview\": \"You did 3 counted reps in 12.0 seconds, with 1 rep rejected for partial range. The main things to work on are torso lean and squat depth.\"\n}",
+     "refusal": null,
+     "reasoning": null
+    }
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 1431,
+   "completion_tokens": 221,
+   "total_tokens": 1652,
+   "cost": 0.000451425,
+   "is_byok": false,
+   "prompt_tokens_details": {
+    "cached_tokens": 0,
+    "cache_write_tokens": 0,
+    "audio_tokens": 0,
+    "video_tokens": 0
+   },
+   "cost_details": {
+    "upstream_inference_cost": 0.000451425,
+    "upstream_inference_prompt_cost": 0.000279045,
+    "upstream_inference_completions_cost": 0.00017238
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 0,
+    "image_tokens": 0,
+    "audio_tokens": 0
+   }
+  }
+ },
+ "error": null
+}
