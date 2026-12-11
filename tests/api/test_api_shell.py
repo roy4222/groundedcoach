@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import hashlib
 import http.client
@@ -23,6 +24,7 @@ from websockets.sync.client import connect as ws_connect
 from groundedcoach.api import app as app_mod
 from groundedcoach.api.app import DEFAULT_ROUTES_DIR, create_app, discover_routes
 from groundedcoach.api.jobs import JobStore
+from groundedcoach.api.routes.health import namespace_tool_counts
 from groundedcoach.config import REPO_ROOT
 from groundedcoach.errors import GCError
 from tests.api import fake_report_store
@@ -299,7 +301,8 @@ def test_health(api_settings):
     assert h["commit"] == git
     assert h["hostname"]
     assert h["runner"] == "fixture"
-    assert h["namespaces"] == {}  # 主 MCP server（D1a）還沒有：沒有掛載任何 namespace
+    # main 已有主 MCP server（D1a）與 standards 子 server（#24）：回的就是實際掛載的工具數
+    assert h["namespaces"] == asyncio.run(namespace_tool_counts())
 
 
 def test_health_counts_tools_per_namespace(api_settings, tmp_path, monkeypatch):
