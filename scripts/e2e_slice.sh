@@ -13,7 +13,7 @@
 #     judge 是真的 server、用假模型（GC_JUDGE_PROVIDER 沒設或 fake）而且沒設 GC_JUDGE_FAKE_SCRIPT 時，
 #     假模型也等同樣的毫秒（腳本自己寫一份 {"delay_s": …}）
 #   E2E_EXERCISE（預設 bicep_curl）、E2E_USER（預設 e2e_user）、E2E_TIMEOUT_S（預設 180）
-#   E2E_OUT：設了就把 job、事件、報告、session、API log 複製到這個資料夾（證據用）
+#   E2E_OUT：設了就把 job、事件、報告、session、API log、稽核與呼叫紀錄複製到這個資料夾（證據用）
 # 一律匯出 GC_API_OPEN=1、GC_API_RUNNER=orchestrator；GC_RUNS_DIR、GC_DATA_DIR 用這次的暫存資料夾。
 # 只 kill 自己啟動的 API（記下的 PID）。不需要任何金鑰。
 #
@@ -32,7 +32,7 @@ REQUIRE_REAL=0
 for arg in "$@"; do
   case "$arg" in
     --require-real) REQUIRE_REAL=1 ;;
-    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
     *) echo "e2e: unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
