@@ -80,41 +80,78 @@
 X2 校正後只在 `calibration.json` 把 `calibrated` 填成物件（至少有數字 `value`）；`rules.json` 不動，門檻還是 `proposed_value`、`value_status` 還是 `proposed`。
 測試 `test_calibration_record_matches_the_rules`、`test_x2_fills_only_calibration_json` 檢查這件事：校正值寫進 `rules.json` 會紅。格式是這張票提的，PM 代 Boss 12/11 同意（ROY-612 留言）。
 
-## 測試影片
+## 測試影片（驗法 (2)）
 
-授權驗法：2026-12-11 在 fenris-isaac 用 `uvx yt-dlp -j <網址>`（yt-dlp 2026.12.06）看 `license` 欄位，兩支都是
-`Creative Commons Attribution license (reuse allowed)`。影片不進 repo；下載要選 H.264（`vcodec^=avc1`），OpenCV 解不了 AV1。
+PM 代 Boss 12/11 定：不用 YouTube 片（Mac mini、fenris 下載都被 YouTube 要求登入），改用 Mendeley 公開資料集的
+兩支深蹲片（一好一壞），在 fenris 校正，計次和人眼差 ≤ 1 下。下載資料集不登入帳號、不付費。
 
-| 用途 | 網址 | 作者（頻道） | 授權 | 視角 | 用哪一段 | 看縮圖數到幾下 |
-|---|---|---|---|---|---|---|
-| 做得好 | https://www.youtube.com/watch?v=bgrt61Qcw3A（How to Do a Dumbbell Goblet Squat，48.9 秒） | Get Strong with Emily（https://www.youtube.com/channel/UCH9eCeOdGCEzdcLT4_PgRMA） | CC BY | 斜拍（約 45 度） | 整支 | 4 下（約 20.5–26.5、30.5–34.5、38.5–42、43.5–48 秒；0–20 秒是拿啞鈴和轉身，沒有蹲） |
-| 做得不好 | https://www.youtube.com/watch?v=gm4ln6PO4rc（How to PROPERLY Goblet Squat (FIX THIS NOW!)，270.7 秒） | Colossus Fitness（https://www.youtube.com/channel/UCqV2z4XYLcOLT27AmGT0M6w） | CC BY | 側拍 | 102.5–111.0 秒（字幕「You want to avoid just hinging back instead of doing a proper squat」） | 3 下（約 103.0–104.2、104.8–106.5、108.2–109.8 秒），都是往後坐、上身大幅前傾、膝蓋彎得少 |
+- 資料集：Mendeley "Dataset Exercise Quality-wise"（七動作），CC BY 4.0，DOI `10.17632/kgbb3yn47p.3`（ROY-609）。
+  影片不進 repo；測試用 `GC_MENDELEY_DIR` 指到資料集根目錄（底下有 `squat/good/side/…`）。
+- 它是**徒手**深蹲，不是高腳杯：能驗計次和深度。徒手蹲上身前傾本來就比抱啞鈴多，`trunk_lean` 的 45 度門檻不能拿它判對錯（等 X2）。
+- 挑法照 X0 的 `videos.csv`，沒看結果先挑：側面、`mean_kp_conf` ≥ 0.5、沒被排除（X0 RESULT.md 的重複內容 19 組）、編號最小。
+  fenris 那份 `videos.csv` 沒有 `mean_kp_conf` 欄，用 Thunder 從 1 號往上重算，值和 Mac mini 一樣（0.519、0.537）。
 
-縮圖數法：每 0.5 秒（Colossus 那段每 0.25 秒）抽一格排成縮圖表，人工數「站→蹲→站」。
+| 用途 | 資料集內路徑 | 畫面 | 人眼次數 | 蹲到底約在（秒） |
+|---|---|---|---|---|
+| 做得好 | `squat/good/side/subject_002_squat_good_side.mp4` | 810×1440 直式、15 fps、31.1 秒 | 13（片尾 30 秒那下沒做完，不算） | 1.2、3.5、5.6、7.8、9.8、12.0、14.2、16.6、18.6、21.0、23.0、25.4、27.8 |
+| 做得不好 | `squat/bad/side/subject_001_squat_bad_side.mp4` | 810×1440 直式、15 fps、32.3 秒 | 15（片頭從蹲姿站起的半下不算） | 1.8、3.8、5.8、7.8、9.8、11.8、13.8、16.4、18.6、20.6、22.6、24.6、26.8、29.0、31.0 |
 
-備案（做得不好那支數不到時）：Mendeley 七動作資料集（CC BY 4.0，授權看 Mendeley API 的 `data_licence`，見 ROY-609）的
-`squat/bad/side/` 任一支。它是徒手深蹲，只能驗計次和深度。
+人眼數法：每 0.4 秒抽一格排成縮圖表，數「站 → 蹲到底 → 站」。和 Mac mini 12/11 的人眼數（13、15）一樣。
 
-### 驗收步驟（要在 Mac mini 跑：fenris-isaac 沒有姿勢模型）
+## 計次校正（fenris，2026-12-11）
+
+姿勢模型：MoveNet Thunder `115T/model_float32.onnx`（25 095 241 bytes，sha256 前 16 碼 `27b253e0606fc955`，和
+`experiments/X4c_pi_pose/RESULT.md` 的表一致）。fenris 原本沒有，從 PINTO model zoo `115_MoveNet/download_thunder_v4.sh`
+的公開壓縮檔取出，放 repo 外（`GC_MODEL_DIR`）。`GC_ORT_THREADS=2`，一次跑一支。
+
+| 跑法 | 做得好（人眼 13） | 做得不好（人眼 15） |
+|---|---|---|
+| 產品路徑：`gc analyze`（crop 追蹤） | 10 | 13 |
+| 同上，Mac mini 12/11 驗收（計次程式同一版） | 11 | 12 |
+| 關掉 crop（每幀全幀推論），計次設定不變 | 12 | 15 |
+
+**偏少的原因是共用的 crop 追蹤器（`vision/tracker.py`），不是計次門檻。**
+
+- 這批片有隱私馬賽克，蹲到底時頭上的馬賽克擋在膝蓋前，膝、踝信心掉到 0.3 以下。
+- 追蹤器只拿「信心夠的點」算下一幀的框：腿沒了，框就縮到上半身，腿被裁在框外，之後也找不回來。
+  做得不好那支 1.5 秒起，框從畫面高的 0.19–0.91 縮到 0.41–0.64，腳踝在 0.78。
+  中間偶爾肩、髖過 0.3 就算「沒丟」，又把框再縮一次；要連續 15 幀丟失才回全幀，到 3.4 秒才回來。
+- 做得不好那支：1.4–3.3 秒整段沒有腿，1.8 秒那下沒資料；回來時人已在 3.8 秒那下的底部，計次停在 PAUSED（要先站直才恢復），這下也沒算。
+- 做得好那支：12.0、14.2、16.6 秒三下底部只有零星幾幀有腿，16.6 秒那下還拿到背景站著的人的直腿（膝角約 175 度），三下都記成 `partial_range`。
+- 兩台次數不同：ONNX Runtime 在 Mac 和 fenris 的數值有些微差，crop 框跟著走不同路。
+
+計次設定掃過（離線重放同一份關鍵點）：計次特徵膝角／大腿角、`side_policy` best／min、膝角進入 120–140 度、離開 145–160 度
+（大腿角進入 30–55 度、離開 60–75 度）。
+
+- crop 追蹤下沒有一組兩支都 ≤ 1 下（最好是大腿角：11、14）。
+- 關掉 crop 時，現在的設定（膝角、best、130／150 度，和 `squat` 一樣）兩支都 ≤ 1 下。
+- 所以**計次設定不改**。大腿角不採用：正面拍時大腿一直接近垂直，正面會一下都數不到。
+- 關掉 crop 後留著的差：做得好那支 5.6 秒那下底部膝角只到 115 度（記 `partial_range`）；做得不好那支片頭半下被算進去，
+  18.6、20.6 秒兩下黏成一下，總數剛好 15。
+
+要讓產品路徑也 ≤ 1 下，要修 crop 追蹤器。它是共用的視覺層、每個動作都會受影響，不在這張票。
+慢測試 `test_counts_within_one_rep_end_to_end` 先標 `xfail(strict=True)`：追蹤器修好後會變 XPASS 而失敗，提醒拿掉。
+
+規則觸發（產品路徑，fenris）：做得不好那支 13 下計入，`depth_shallow` 4 下、`trunk_lean` 1 下；
+做得好那支 10 下計入，`trunk_lean` 10 下、`depth_shallow` 3 下、`hip_rise_first` 1 下（徒手蹲，見上面說明）。
+好動作被標 `depth_shallow`、`trunk_lean` 就照實記，不在這張票調門檻（等 X2）。
+
+### 跑法
 
 ```bash
-V="$GC_VIDEO_DIR/goblet_squat"; mkdir -p "$V"
-for id in bgrt61Qcw3A gm4ln6PO4rc; do   # 都要印 Creative Commons Attribution license (reuse allowed)
-  yt-dlp -j "https://www.youtube.com/watch?v=$id" | python3 -c 'import json,sys; print(json.load(sys.stdin)["license"])'
-done
-yt-dlp -f "bv*[vcodec^=avc1][height<=720]" -o "$V/goblet_squat_34side_emily_yt-bgrt61Qcw3A.mp4" https://www.youtube.com/watch?v=bgrt61Qcw3A
-yt-dlp -f "bv*[vcodec^=avc1][height<=720]" -o "/tmp/gm4ln6PO4rc.mp4" https://www.youtube.com/watch?v=gm4ln6PO4rc
-ffmpeg -ss 102.5 -i /tmp/gm4ln6PO4rc.mp4 -t 8.5 -an -c:v libx264 "$V/goblet_squat_side_hinge_colossus_yt-gm4ln6PO4rc_102-111.mp4"
-uv run gc analyze "$V/goblet_squat_34side_emily_yt-bgrt61Qcw3A.mp4" --exercise goblet_squat
-uv run gc analyze "$V/goblet_squat_side_hinge_colossus_yt-gm4ln6PO4rc_102-111.mp4" --exercise goblet_squat
+export GC_MENDELEY_DIR="<資料集根目錄>"   # 底下有 squat/good/side/…
+export GC_MODEL_DIR="<放 115T/ 的那一層>"
+uv run pytest -q tests/exercises/test_goblet_squat_mendeley.py   # fenris：3 passed, 2 xfailed，約 70 秒
+uv run gc analyze "$GC_MENDELEY_DIR/squat/bad/side/subject_001_squat_bad_side.mp4" --exercise goblet_squat
 ```
 
-每支記：`reps_counted`、和上表縮圖數的差、每下的數據表（`gc analyze` 印出的 csv：`min_knee`、`trunk_swing_deg`、`flags`…）。
-csv 是期中固定的 18 欄，沒有 `min_thigh_angle`、`max_trunk_tilt`；觸發哪條看 `flags`（每條規則的數值等 D2d 的 `rule_checks`）。
-要看每下超過門檻多少，用下面這段（和 `analyze_video` 同一條路：同一個姿勢後端、同樣的計次與特徵），每支各跑一次：
+`gc analyze` 印 `reps_counted`，旁邊的 csv 是每下的數據表。csv 是期中固定的 18 欄，沒有 `min_thigh_angle`、`max_trunk_tilt`；
+觸發哪條看 `flags`（每條規則的數值等 D2d 的 `rule_checks`）。要看每下超過門檻多少，用下面這段
+（和 `analyze_video` 同一條路：同一個姿勢後端、同樣的計次與特徵）：
 
 ```bash
-uv run python - "$V/goblet_squat_34side_emily_yt-bgrt61Qcw3A.mp4" <<'EOF'
+uv run python - "$GC_MENDELEY_DIR/squat/good/side/subject_002_squat_good_side.mp4" <<'EOF'
+
 import sys
 from pathlib import Path
 
@@ -151,8 +188,3 @@ for ev in events:
           f"  {fmt(r['max_trunk_tilt'])}  {fmt(ratio)}  {';'.join(row.flags) or '-'}")
 EOF
 ```
-
-做得好那支是斜拍：斜拍會放大高於平行的大腿角（真的高 12 度約變 17 度），所以要逐下記 `min_thigh_angle`。
-好動作被標 `depth_shallow` 就照實回報，不在這張票調門檻（等 X2）。
-做得不好那支至少要有一下標 `trunk_lean`。往後坐時膝蓋彎得少，膝角可能沒低於 130 度、一下都數不到；
-那就照實記下，改用備案影片，並把「髖鉸鏈數不到」回報給動作外掛介面那張票（ROY-679）。

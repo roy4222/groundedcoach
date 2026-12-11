@@ -31,12 +31,7 @@ Downloaded 2026-10-29 with yt-dlp 2026.10.26, <=720p; AV1 sources re-encoded to 
 
 ## Goblet squat (goblet_squat/, ROY-612)
 
-License verified 2026-12-11 on fenris-isaac with `uvx yt-dlp -j <url>` (yt-dlp 2026.12.06): `license` field = "Creative Commons Attribution license (reuse allowed)". Download H.264 (`-f "bv*[vcodec^=avc1][height<=720]"`): OpenCV cannot decode the AV1 streams. Rules, visual rep counts and the Mac mini steps: `docs/standards/goblet_squat.md`.
-
-| File | Exercise | View | Duration | Source URL | Author (channel) | License | Notes |
-|---|---|---|---|---|---|---|---|
-| goblet_squat/goblet_squat_34side_emily_yt-bgrt61Qcw3A.mp4 | goblet_squat | 3/4 side | 48.9 s | https://www.youtube.com/watch?v=bgrt61Qcw3A | Get Strong with Emily (https://www.youtube.com/channel/UCH9eCeOdGCEzdcLT4_PgRMA) | CC BY (YouTube Creative Commons Attribution) | How to Do a Dumbbell Goblet Squat; good form, 4 reps (0-20 s is setup) |
-| goblet_squat/goblet_squat_side_hinge_colossus_yt-gm4ln6PO4rc_102-111.mp4 | goblet_squat | side | 8.5 s (clip 102.5-111.0 s of 270.7 s) | https://www.youtube.com/watch?v=gm4ln6PO4rc | Colossus Fitness (https://www.youtube.com/channel/UCqV2z4XYLcOLT27AmGT0M6w) | CC BY (YouTube Creative Commons Attribution) | How to PROPERLY Goblet Squat (FIX THIS NOW!); bad form demo "hinging back instead of a proper squat", 3 reps |
+No YouTube clips (PM for Boss, 2026-12-11: YouTube asked to sign in on both Mac mini and fenris). Real-video checks use the Mendeley "Dataset Exercise Quality-wise" (CC BY 4.0, DOI `10.17632/kgbb3yn47p.3`, see ROY-609), not copied into `GC_VIDEO_DIR`: `squat/good/side/subject_002_squat_good_side.mp4` and `squat/bad/side/subject_001_squat_bad_side.mp4` (810x1440, 15 fps). Bodyweight squats, not goblet. Picks, human counts and calibration: `docs/standards/goblet_squat.md`.
 
 ## InfiniteRep sample (infiniterep/)
 
