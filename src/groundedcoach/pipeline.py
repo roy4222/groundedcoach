@@ -8,6 +8,7 @@ session → write_session／rows_to_csv。每一幀怎麼算（PoseBackend.proce
 from __future__ import annotations
 
 import csv
+import inspect
 import secrets
 from collections.abc import Callable, Sequence
 from dataclasses import replace
@@ -101,6 +102,9 @@ def analyze_video(
     舊參數名（cli、flaw_run 用）。後端只用一次：一支影片一個（tracker 有狀態），用完就 close。
     observers／rep_gates：None ⇒ 預先登記且模組存在的那些；[] ⇒ 不掛。
     on_progress(done, total)：done＝已讀到第幾幀（含跳過的），total＝影片總幀數。
+    有暫時的提示（D2d 取景：分析到第 15 幀起、手機太近），而且回呼收 note（有 note 參數或
+    **kwargs）時，改呼叫 on_progress(done, total, note=<提示代碼>)，和 agents 的
+    progress(current, total, note) 同一個樣子；只收兩個參數的舊回呼照舊、拿不到提示。
     session_id：呼叫端指定的代號（vision_analyze_set 帶上傳工作的 s_<job_id>，ROY-650 合約）；
     沒給 ⇒ new_session_id(video)。session 檔、序列檔都用它當檔名。
     """
@@ -128,6 +132,7 @@ def analyze_video(
             fps=info.fps,
             settings=settings,
             source=source,
+            pose_conf_min=getattr(backend, "conf_min", None),
         )
         if observers is None:
             observers = _fp.load_registered(_fp.OBSERVER_REGISTRY, ctx)
@@ -143,12 +148,18 @@ def analyze_video(
             session_id=session_id,
             exercises_dir=settings.exercises_dir,
         )
+        noters = _progress_noters([*observers, *rep_gates])
+        with_note = on_progress is not None and _accepts_note(on_progress)
         for frame_idx, t_sec, rgb in iter_frames(video, max_fps=max_fps):
             out = proc.push(rgb, frame_idx, t_sec)
             if dump_poses:
                 dump.append(_dump_row(out))
             if on_progress is not None:
-                on_progress(frame_idx + 1, info.n_frames)
+                note = _progress_note(noters) if with_note else None
+                if note is None:
+                    on_progress(frame_idx + 1, info.n_frames)
+                else:
+                    on_progress(frame_idx + 1, info.n_frames, note=note)
     finally:
         backend.close()
     res = proc.finish(source, info.duration_sec, user_id=user_id)
@@ -164,6 +175,30 @@ def analyze_video(
             wr.writerow(POSES_CSV_FIELDS)
             wr.writerows(["" if c is None else c for c in r] for r in dump)
     return replace(res, json_path=json_path, csv_path=csv_path, poses_csv=poses_csv)
+
+
+def _accepts_note(fn: Callable) -> bool:
+    """回呼收不收 note 參數（有 note 或 **kwargs）。舊的 on_progress(done, total) 就不傳 note。"""
+    try:
+        params = inspect.signature(fn).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(p.name == "note" or p.kind is p.VAR_KEYWORD for p in params)
+
+
+def _progress_noters(objs: Sequence) -> list:
+    """有 progress_note() 的觀察者／把關（同一個物件只算一次）。"""
+    out: list = []
+    for o in objs:
+        if callable(getattr(o, "progress_note", None)) and not any(o is x for x in out):
+            out.append(o)
+    return out
+
+
+def _progress_note(noters: Sequence) -> str | None:
+    """各觀察者暫時的提示代碼，用「;」接起來；都沒有 ⇒ None。"""
+    notes = [n for n in (o.progress_note() for o in noters) if n]
+    return ";".join(dict.fromkeys(notes)) if notes else None
 
 
 def _dump_row(out: FrameOutput) -> list:

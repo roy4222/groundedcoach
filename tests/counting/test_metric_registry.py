@@ -234,7 +234,9 @@ def test_rows_to_csv_expands_metrics(tmp_path, curl_rules):
     df = pd.read_csv(p)
     names = list(rows[0].metrics)
     print("AC4 CSV columns:", list(df.columns))
-    assert list(df.columns) == list(MIDTERM_18) + [f"metrics.{k}" for k in names]
+    n = 18 + len(names)
+    assert list(df.columns)[:n] == list(MIDTERM_18) + [f"metrics.{k}" for k in names]
+    assert list(df.columns)[n] == "rule_checks"  # D2d；後面接頂層證據值
     assert len(names) >= 7
     assert df["counted"].tolist() == [True] * 5
     assert df["visible_joints"][0] == "right_shoulder;right_elbow;right_wrist;right_hip"
@@ -247,7 +249,7 @@ def test_rows_to_csv_expands_metrics(tmp_path, curl_rules):
 def test_rows_to_csv_without_metric_files(tmp_path, rep_dir, curl_rules):
     p = tmp_path / "t.csv"
     rows_to_csv(_rows(curl_rules, reps=2), p)
-    assert list(pd.read_csv(p).columns) == list(MIDTERM_18)
+    assert list(pd.read_csv(p).columns)[:19] == list(MIDTERM_18) + ["rule_checks"]  # D2d
 
 
 # ---- 驗收 5：SetMetricsObserver.finish() 回 set_metrics 與 metrics_meta ----
@@ -365,8 +367,8 @@ def test_units_and_null_reasons_match_contract():
 
 
 def test_rep_row_fields_match_contract_order():
-    # 合約 RepRow＝期中 18 欄＋metrics＋rule_checks（rule_checks 是 D2d 的，這張不加）
-    assert tuple(REP_ROW_SCHEMA["required"][:19]) == REP_ROW_FIELDS
+    # 合約 RepRow＝期中 18 欄＋metrics＋rule_checks（rule_checks 是 D2d 的）
+    assert tuple(REP_ROW_SCHEMA["required"][:20]) == REP_ROW_FIELDS
 
 
 def test_metrics_meta_with_null_reasons_passes_contract(curl_rules):

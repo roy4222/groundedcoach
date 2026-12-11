@@ -103,6 +103,9 @@ class RepGate(Protocol):
     回 (counted, reject_reason)。退件（counted=False）一定要給 reject_reason；
     已經被狀態機或前一個把關退掉的下，再回 True 也維持退件、原因不變。
     把關物件如果也實作 FrameObserver，會自動當觀察者（只掛一次）。
+
+    選填 `finalize(rows) -> {rep 編號: reject_reason}`：finish 一開始呼叫（在觀察者 finish 之前），
+    回頭補判當時還沒有基準的下（D2d 計次界線：上傳模式）。只能退件；已退的下不變。
     """
 
     def review(self, event: RepEvent, ctx: RepContext) -> tuple[bool, str | None]: ...
@@ -129,6 +132,7 @@ class AnalysisContext:
     fps: float | None = None  # 上傳＝影片 fps；即時＝收流 fps
     settings: Settings | None = None  # 要寫檔的觀察者用 settings.runs_dir
     source: Mapping | None = None  # session.source
+    pose_conf_min: float | None = None  # 姿勢後端的 conf_min（D2d 取景：後端沒給 in_frame 時用）
 
 
 def _module_exists(name: str) -> bool:
@@ -266,6 +270,7 @@ class FrameProcessor:
             if isinstance(g, FrameObserver) and not any(g is o for o in self._observers):
                 self._observers.append(g)
         self._rows: list[RepRow] = []
+        self._pre_history: list[tuple[dict, dict]] = []  # 每一下回填 history 指標前的 metrics、原因
         self._stats = FrameStats()
         self._t0 = time.perf_counter()
         self._finished = False
@@ -338,9 +343,51 @@ class FrameProcessor:
         row = build_rep_row(
             ev, self.rules, self.exercise, view, view_conf, exercises_dir=self.exercises_dir
         )
+        # 回填前的原值留一份：finalize 回頭補判改了 counted 時要還原、照順序重算（D2d）
+        self._pre_history.append((dict(row.metrics), dict(row.metric_reasons)))
         fill_from_history(row, self._rows)  # D13：和第一下比、交替式左右差要看前面幾下
         self._rows.append(row)
         return ev, row
+
+    def _finalize_gates(self) -> None:
+        """把關的選填 finalize：回頭補判。改的是同一個 RepRow 物件，觀察者手上的也一起變。
+
+        有任何一下被改判時，照順序重算每一下的 history 指標（D13 的「和第一下比」、交替式左右差），
+        分母才會是補判後第一個還算數的下。
+        """
+        by_rep = {r.rep: r for r in self._rows}
+        changed = False
+        for gate in self._gates:
+            fin = getattr(gate, "finalize", None)
+            if not callable(fin):
+                continue
+            for rep, reason in dict(fin(tuple(self._rows))).items():
+                row = by_rep.get(rep)
+                if row is None:
+                    raise GCError(f"rep gate {type(gate).__name__} finalized unknown rep {rep}")
+                if not reason:
+                    raise GCError(
+                        f"rep gate {type(gate).__name__} rejected rep {rep} without a reject_reason"
+                    )
+                if not row.counted:
+                    continue
+                row.counted = False
+                row.reject_reason = str(reason)
+                row.flags = [row.reject_reason, *(f for f in row.flags if f != row.reject_reason)]
+                changed = True
+        if changed:
+            self._refill_history()
+
+    def _refill_history(self) -> None:
+        """每一下的 metrics 還原成回填前的原值，再照順序 fill_from_history（和逐幀時同一個函式）。"""
+        for i, (row, (metrics, reasons)) in enumerate(
+            zip(self._rows, self._pre_history, strict=True)
+        ):
+            row.metrics.clear()
+            row.metrics.update(metrics)
+            row.metric_reasons.clear()
+            row.metric_reasons.update(reasons)
+            fill_from_history(row, self._rows[:i])
 
     def finish(
         self,
@@ -358,6 +405,7 @@ class FrameProcessor:
         if self._finished:
             raise GCError("FrameProcessor already finished")
         self._finished = True
+        self._finalize_gates()
         extra: dict = {}
         if user_id is not None:
             extra["user_id"] = user_id

@@ -11,6 +11,9 @@ from groundedcoach.schema import KP
 JOINTS = ("shoulder", "hip", "knee", "ankle")
 COUNTER_JOINTS = ("hip", "knee", "ankle")
 CONCENTRIC = "increasing"  # 起身時膝角變大
+# 計次界線（D2d）：深蹲每一下肩膀本來就會大幅上下（9 支期中片實測 0.25–0.85 個上臂長），
+# 分不出彎腰拿放，不把關
+SET_BOUNDARY = None
 
 
 def frame_features(kp, px, h) -> dict:

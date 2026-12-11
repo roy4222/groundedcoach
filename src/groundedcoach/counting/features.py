@@ -6,6 +6,8 @@
 除 spec 列出的 key 外，另有輔助 key（下游可用，不是合約）：
 `side_conf_left/right`（該側計次關節平均 score，side_policy="best" 用）、
 `conf_<關鍵點名>`（相關關節的 score，rep row 的 visible_joints 用）、
+`inframe_<側>_<關節>`（D2d：這個點落在畫面內 1.0、畫面外 0.0；後端分不出來 None，
+來自 `FramePose.in_frame`；規則逐條判定用它把關，見 counting/rule_checks.py）、
 squat 的 `body_line_left/right`（angle(肩,髖,踝)）。
 """
 
@@ -23,6 +25,7 @@ from groundedcoach.counting.geometry import (
     trunk_tilt_deg,
     visible,
 )
+from groundedcoach.counting.rule_checks import PAIRED_JOINTS
 from groundedcoach.exercises import load_plugin
 from groundedcoach.schema import KP, FramePose
 
@@ -105,6 +108,10 @@ def frame_features(
         f[f"conf_{n}"] = float(kp[KP[n], 2])
     for s in SIDES:
         f[f"side_conf_{s}"] = float(np.mean([kp[KP[f"{s}_{j}"], 2] for j in plugin.counter_joints]))
+    inf = pose.in_frame
+    for j in PAIRED_JOINTS:
+        for s in SIDES:
+            f[f"inframe_{s}_{j}"] = None if inf is None else float(bool(inf[KP[f"{s}_{j}"]]))
     return f
 
 
