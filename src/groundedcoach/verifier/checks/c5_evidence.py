@@ -10,9 +10,11 @@ count 句的整數已在 C1 對過 summary（ctx.count_grounded），算有根�
 
 from __future__ import annotations
 
+from typing import TypeGuard
+
 from groundedcoach.schema import REP_ROW_FIELDS
-from groundedcoach.verifier.arbitration import find_result
 from groundedcoach.verifier.checks import CheckContext, CheckResult
+from groundedcoach.verifier.judge_results import find_result
 
 ID = "evidence"
 APPLIES_TO = None
@@ -44,7 +46,7 @@ def _is_scalar_extra_field(rows: dict, rep: object, fld: object) -> bool:
     return row is not None and fld in row and isinstance(row[fld], SCALAR_TYPES)
 
 
-def _is_num(x) -> bool:
+def _is_num(x: object) -> TypeGuard[int | float]:
     return isinstance(x, int | float) and not isinstance(x, bool)
 
 
@@ -52,6 +54,11 @@ def _check_special(rows: dict, rep, fld: str, said, ctx: CheckContext) -> CheckR
     """metrics.<鍵> 對數據列的 metrics；judge.<題號>[.<選項>] 對決策模型的結果。"""
     if isinstance(rep, list | dict):
         return "contradicted", f"unknown field {fld!r}"
+    if not isinstance(said, SCALAR_TYPES):  # 清單、物件不拿去比（float() 會丟 TypeError）
+        return (
+            "contradicted",
+            f"rep {rep} {fld}: value must be a number, string or null, got {type(said).__name__}",
+        )
     kind, _, rest = fld.partition(".")
     if kind == "metrics":
         if rep not in rows:

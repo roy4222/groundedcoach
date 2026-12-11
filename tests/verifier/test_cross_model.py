@@ -188,7 +188,7 @@ def test_flagged_and_model_yes_can_say_with_basis(session, rules):
     print("basis =>", json.dumps(b, ensure_ascii=False))
     assert b["kind"] == "both"
     assert b["rule"]["rule_id"] == "trunk_swing" and b["rule"]["flagged"] is True
-    assert b["model"]["probability"] == 0.85 and b["model"]["threshold"] == 0.7
+    assert b["model"]["chosen_probability"] == 0.85 and b["model"]["threshold"] == 0.7
     assert (b["model"]["threshold_yes"], b["model"]["threshold_no"]) == (0.7, 0.3)
 
 
@@ -379,7 +379,9 @@ def _reply(torso: dict | None, arm: float = 0.9) -> ProviderReply:
     return ProviderReply(answers=answers, model="test/scripted")
 
 
-def form_judge(tmp_path, reply, view: str = "side", rep: int = 1) -> list[dict]:
+def form_judge(
+    tmp_path, reply, view: str = "side", rep: int = 1, visible_min: float = 0.5
+) -> list[dict]:
     runs = tmp_path / "judge_runs"
     s = json.loads(JUDGE_SESSION.read_text(encoding="utf-8"))
     for k in s["keyframes"]:
@@ -393,7 +395,7 @@ def form_judge(tmp_path, reply, view: str = "side", rep: int = 1) -> list[dict]:
         provider="scripted",
         yes_min=0.7,
         no_max=0.3,
-        visible_min=0.5,
+        visible_min=visible_min,
         timeout_s=10.0,
         fake_script=None,
         runs_dir=runs,
@@ -795,3 +797,222 @@ def test_c5_new_fields_rep_checks(metric_session, rules):
 def test_c5_metric_mismatch_goes_through_verify_claim(metric_session, rules):
     v = verify_claim(_ev("metrics.rom_deg", 90), metric_session, rules)
     assert (v.verdict, v.check) == ("contradicted", "evidence")
+
+
+# ---- 審查第 1 輪 必修 1：兩邊一致時，句子講的方向要和兩邊的說法一樣 ----
+def _d3a(choice: str, probs: dict, rep: int = 1) -> list[dict]:
+    """Form Judge 形狀：可見性過了、torso_swing 選 choice。"""
+    return [
+        {
+            "rep": rep,
+            "question_id": "arm_visible",
+            "kind": "visibility",
+            "choice": "true",
+            "probabilities": {"true": 0.95, "false": 0.05},
+            "judgeable": True,
+            "reason": None,
+        },
+        {
+            "rep": rep,
+            "question_id": "torso_swing",
+            "kind": "form",
+            "choice": choice,
+            "probabilities": probs,
+            "judgeable": True,
+            "reason": None,
+        },
+    ]
+
+
+JUDGE_CLAIM = {"id": "p", "type": "form", "rule_id": "trunk_swing", "joint": "torso"}
+STILL = "Your torso stayed still on rep 1."
+SWUNG = "Your torso swung on rep 1."
+
+
+@pytest.mark.parametrize("section", ["did_well", "good"])
+def test_good_claim_when_both_sources_say_problem_is_contradicted(
+    section, monkeypatch, session, rules
+):
+    monkeypatch.setenv("GC_EXERCISES_DIR", str(EXERCISES_DIR))
+    ev = [{"rep": 1, "field": "judge.torso_swing", "value": "large"}]
+    claim = {**JUDGE_CLAIM, "text": STILL, "section": section, "evidence": ev}
+    v = verify_claim(claim, session, rules, judge_results=_d3a("large", TORSO["large"]))
+    print(f"{section} + rule flagged + model large =>", v)
+    assert (v.verdict, v.check, v.reason_code) == (
+        "contradicted",
+        "cross_model",
+        "claim_against_sources",
+    )
+    assert f"section {section}" in v.detail
+
+
+@pytest.mark.parametrize("section", ["to_fix", "fix"])
+def test_fix_claim_when_both_sources_say_no_problem_is_contradicted(
+    section, monkeypatch, session, rules
+):
+    monkeypatch.setenv("GC_EXERCISES_DIR", str(EXERCISES_DIR))
+    set_rule_state(session, "not_flagged")
+    probs = {"none": 0.85, "slight": 0.05, "large": 0.05, "cannot_tell": 0.05}
+    ev = [{"rep": 1, "field": "judge.torso_swing", "value": "none"}]
+    claim = {**JUDGE_CLAIM, "text": SWUNG, "section": section, "evidence": ev}
+    v = verify_claim(claim, session, rules, judge_results=_d3a("none", probs))
+    print(f"{section} + rule not flagged + model none =>", v)
+    assert (v.verdict, v.check, v.reason_code) == (
+        "contradicted",
+        "cross_model",
+        "claim_against_sources",
+    )
+
+
+def test_claims_that_match_both_sources_still_pass(monkeypatch, session, rules):
+    monkeypatch.setenv("GC_EXERCISES_DIR", str(EXERCISES_DIR))
+    fix = {**JUDGE_CLAIM, "text": SWUNG, "section": "to_fix"}
+    fix["evidence"] = [{"rep": 1, "field": "judge.torso_swing", "value": "large"}]
+    assert verify_claim(
+        fix, session, rules, judge_results=_d3a("large", TORSO["large"])
+    ).verdict == ("supported")
+    assert verify_claim(CLAIM_1210, session, rules, judge_results=bundle(MODEL["yes"])).verdict == (
+        "supported"
+    )
+    set_rule_state(session, "not_flagged")
+    probs = {"none": 0.85, "slight": 0.05, "large": 0.05, "cannot_tell": 0.05}
+    good = {**JUDGE_CLAIM, "text": STILL, "section": "did_well"}
+    good["evidence"] = [{"rep": 1, "field": "judge.torso_swing", "value": "none"}]
+    assert verify_claim(good, session, rules, judge_results=_d3a("none", probs)).verdict == (
+        "supported"
+    )
+    assert verify_claim(CLAIM_OK, session, rules, judge_results=bundle(MODEL["no"])).verdict == (
+        "supported"
+    )
+
+
+@pytest.mark.parametrize(
+    "section, state",
+    [
+        ("did_well", "flagged"),
+        ("good", "flagged"),
+        ("to_fix", "not_flagged"),
+        ("fix", "not_flagged"),
+    ],
+)
+def test_rule_only_claim_against_the_rule_is_contradicted(section, state, session, rules):
+    """沒有模型結果時只靠規則：句子講反規則的方向也擋（文件「怎麼定案」寫明）。"""
+    set_rule_state(session, state)
+    ev = [{"rep": 1, "field": "view", "value": "side"}]  # 不引用規則的特徵，C7 不管
+    claim = {
+        **JUDGE_CLAIM,
+        "text": "About your torso on rep 1.",
+        "section": section,
+        "evidence": ev,
+    }
+    v = verify_claim(claim, session, rules, judge_results=None)
+    print(f"{section} + rule {state} + no model =>", v)
+    assert (v.verdict, v.check, v.reason_code) == (
+        "contradicted",
+        "cross_model",
+        "claim_against_sources",
+    )
+
+
+@pytest.mark.parametrize("state", ["flagged", "not_flagged"])
+def test_claims_without_section_keep_midterm_behaviour(state, session, rules):
+    set_rule_state(session, state)
+    ev = [{"rep": 1, "field": "view", "value": "side"}]
+    claim = {**JUDGE_CLAIM, "text": "About your torso on rep 1.", "evidence": ev}
+    model = MODEL["yes"] if state == "flagged" else MODEL["no"]
+    for results in (None, bundle(model)):
+        assert verify_claim(claim, session, rules, judge_results=results).verdict == "supported"
+
+
+def test_claim_against_sources_is_the_worst_across_reps(session, rules):
+    """第 1 下講反（兩邊都說有晃，句子說做得好）、第 2 下對不上：先報講反的。"""
+    claim = {
+        **CLAIM_OK,
+        "evidence": [
+            {"rep": 1, "field": "view", "value": "side"},
+            {"rep": 2, "field": "view", "value": "side"},
+        ],
+    }
+    v = verify_claim(claim, session, rules, judge_results=bundle(MODEL["yes"], judge(rep=2)))
+    assert (v.reason_code, v.detail.startswith("rep 1")) == ("claim_against_sources", True)
+
+
+# ---- 審查第 1 輪 建議 3：沒有模型結果時不讀題庫 ----
+def test_no_model_results_do_not_read_the_question_bank(tmp_path, monkeypatch, session, rules):
+    shutil.copytree(EXERCISES_DIR / "bicep_curl", tmp_path / "bicep_curl")
+    (tmp_path / "bicep_curl" / "questions.json").write_text('{"questions": [{"id": 1}]}')
+    monkeypatch.setenv("GC_EXERCISES_DIR", str(tmp_path))
+    for results in (None, [], {"results": []}):
+        assert _cc(session, rules, results).status == "no_model_result"
+    assert verify_claim(CLAIM_1210, session, rules).verdict == "supported"
+
+
+# ---- 審查第 1 輪 建議 4：可見性照 Form Judge 自己的門檻（GC_JUDGE_VISIBLE_MIN）----
+def test_visibility_follows_the_form_judge_threshold(tmp_path, monkeypatch, session, rules):
+    monkeypatch.setenv("GC_EXERCISES_DIR", str(EXERCISES_DIR))
+    results = form_judge(tmp_path, _reply(TORSO["large"], arm=0.45), visible_min=0.3)
+    torso = next(r for r in results if r["question_id"] == "torso_swing")
+    arm = next(r for r in results if r["question_id"] == "arm_visible")
+    print(
+        "arm_visible =>",
+        arm["choice"],
+        arm["probabilities"],
+        "| torso judgeable =>",
+        torso["judgeable"],
+    )
+    assert torso["judgeable"] is True  # Form Judge 照 0.3 判：看得到
+    cc = _cc(session, rules, results)
+    print("c8 =>", cc.model.state, cc.status)
+    assert (cc.model.state, cc.status) == ("yes", "agree")
+
+
+# ---- 審查第 1 輪 建議 5：題庫裡對到規則的題目，每個選項都要在選項對照表 ----
+def test_every_mapped_option_is_in_choice_stance():
+    stance = load_table()["choice_stance"]["map"]
+    for ex in list_exercises(EXERCISES_DIR):
+        for q in load_standards(ex, EXERCISES_DIR).questions:
+            if q.maps_to_rule is None:
+                continue
+            missing = [o for o in judge_models.options(q) if o.lower() not in stance]
+            assert missing == [], f"{ex}/{q.question_id}: options {missing} not in choice_stance"
+
+
+# ---- 審查第 1 輪 建議 6：metrics. 的值是清單或物件 ⇒ 一行 contradicted，不丟 TypeError ----
+@pytest.mark.parametrize("value", [[118.0], {"v": 118.0}])
+def test_c5_metric_value_must_be_scalar(value, metric_session, rules):
+    ctx = CheckContext(session=metric_session, rules=rules, judge_results=None)
+    r = _c5().run(_ev("metrics.rom_deg", value), ctx)
+    print("metrics value", value, "=>", r)
+    assert r[0] == "contradicted" and "must be a number, string or null" in r[1]
+
+
+# ---- 審查第 1 輪 建議 7：C5 不依賴 C8 的模組 ----
+def test_c5_reads_judge_results_from_a_neutral_module():
+    import groundedcoach.verifier.checks.c5_evidence as c5
+
+    assert c5.find_result.__module__ == "groundedcoach.verifier.judge_results"
+
+
+def test_rule_only_claim_citing_rule_features_is_left_to_c7(session, claims_1210, rules):
+    """只靠規則、句子引用了規則的特徵 ⇒ 方向照 C7（D6b1 定的：7.2 沒過 10，做得好成立）。"""
+    c = copy.deepcopy(claims_1210["r1210_trunk_swing"])
+    c["section"], c["text"] = "did_well", STILL
+    assert verify_claim(c, session, rules).verdict == "supported"
+    # 同一句換成不引用規則特徵的 evidence ⇒ C7 沒意見，C8 照規則（第 1 下有旗標）擋
+    c["evidence"] = [{"rep": 1, "field": "view", "value": "side"}]
+    v = verify_claim(c, session, rules)
+    assert (v.verdict, v.check, v.reason_code) == (
+        "contradicted",
+        "cross_model",
+        "claim_against_sources",
+    )
+    # 有模型結果、兩邊都說有晃 ⇒ 引用了規則特徵也擋（必修 1）
+    c["evidence"] = [{"rep": 1, "field": "trunk_swing_deg", "value": 7.2}]
+    v = verify_claim(c, session, rules, judge_results=bundle(MODEL["yes"]))
+    assert (v.check, v.reason_code) == ("cross_model", "claim_against_sources")
+
+
+@pytest.fixture
+def claims_1210():
+    doc = json.loads((REAL / "claims.json").read_text(encoding="utf-8"))
+    return {c["id"]: c for c in doc["claims"]}

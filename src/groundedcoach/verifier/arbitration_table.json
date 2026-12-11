@@ -38,9 +38,17 @@
     "rule_model_disagree": {"zh": "規則和決策模型對不上：一邊說有、一邊說沒有", "en": "The rule and the decision model disagree"},
     "model_uncertain": {"zh": "模型回傳的選項機率落在低門檻和高門檻之間（模型沒把握）", "en": "The model-returned option probability is between the low and high thresholds"},
     "model_cannot_see": {"zh": "可見性題沒過，或模型標這一下不可判、選了看不出來", "en": "The model could not see this rep (visibility failed or not judgeable)"},
-    "rule_cannot_see": {"zh": "規則在這一下量不到（rule_checks 標 unobservable 或視角不合），只有模型一方的說法不講", "en": "The rule could not measure this rep, so only one side has an opinion"}
+    "rule_cannot_see": {"zh": "規則在這一下量不到（rule_checks 標 unobservable 或視角不合），只有模型一方的說法不講", "en": "The rule could not measure this rep, so only one side has an opinion"},
+    "claim_against_sources": {"zh": "句子講的方向和根據相反：根據說有這個問題，句子放在做得好；或根據說沒有，句子放在要改的", "en": "The claim points the other way from what the rule and the model say"}
   },
-  "combine_order": ["rule_model_disagree", "rule_cannot_see", "model_cannot_see", "model_uncertain"],
+  "combine_order": ["claim_against_sources", "rule_model_disagree", "rule_cannot_see", "model_cannot_see", "model_uncertain"],
+  "claim_direction": {
+    "$comment": "表上「能說」的列只說兩邊的說法一致，還要看句子講的是不是那個說法。section 的分法照 C7（checks/c7_threshold.py 的 FIX_SECTIONS、GOOD_SECTIONS）。沒有 section 的期中句子不看方向。",
+    "applies_to_status": ["agree", "no_model_result"],
+    "verdict": "contradicted",
+    "reason_code": "claim_against_sources",
+    "how": "句子在要改的那段（to_fix／fix），引用的某一下規則沒旗標（兩邊都說沒有，或沒有模型結果時規則說沒有）；或句子在做得好的那段（did_well／good），引用的某一下規則有旗標。沒有模型結果、只靠規則時：句子引用了規則的特徵就交給 C7 判方向（C7 只看引用到的值），沒引用（例 view、metrics.*、對不到規則的 judge.*）才照規則的方向擋。"
+  },
   "choice_stance": {
     "$comment": "模型選的選項代號 → 有／沒有／看不到。題目是問「有沒有這個問題」，所以 true＝有。彎舉題庫（docs/standards/bicep_curl.md）寫明規則觸發 ⇔ 模型答 large，slight 在規則門檻以下，所以當成沒有（PM 12/11 代 Boss 同意）。沒列到的選項當成沒有模型結果，只靠規則。",
     "map": {

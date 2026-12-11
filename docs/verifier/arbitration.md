@@ -15,7 +15,7 @@ ROY-683（D6b4）。同一下、同一條規則：規則有沒有旗標，決策
 **決策模型**（`CheckContext.judge_results`：Form Judge `judge_ask_rep` 回的結果；C1 合約範例的形狀也認）：
 
 1. 找不到對到這條規則的題目結果（模型沒問這條，例「下放太快」）⇒ 沒有結果。
-2. 有對到的題目時，同一下的可見性題沒過 ⇒ 看不到。可見性題的認法和 Form Judge 一樣：是非題、不對到規則（或結果寫 `kind` 是 visibility）。
+2. 有對到的題目時，同一下的可見性題沒過 ⇒ 看不到。可見性題的認法和 Form Judge 一樣：是非題、不對到規則（或結果寫 `kind` 是 visibility）。Form Judge 的結果（帶 `kind`）不再自己判可見性：Form Judge 已照 `GC_JUDGE_VISIBLE_MIN` 把判斷題標成 `not_visible`，C8 只看判斷題自己的標記；只有 C1 合約範例的形狀（沒有 `kind`）才看可見性題選了什麼。
 3. 這題 `judgeable` 是 false：看 `reason`（表下「不可判的原因」）。看不到（`not_visible`）⇒ 看不到；逾時、出錯、回傳格式不對、這個角度沒問 ⇒ 沒有結果，只靠規則。合約範例的 `status` 不是 ok 也算沒有結果。
 4. 選了「看不出來」的選項 ⇒ 看不到；選項不在對照表裡、被選項目沒有機率 ⇒ 沒有結果。
 5. 只用**被選項目的機率**（`probabilities[choice]`），不用 `confidence` 欄。這是「模型回傳的選項機率」，不是校準過的機率。
@@ -30,14 +30,20 @@ ROY-683（D6b4）。同一下、同一條規則：規則有沒有旗標，決策
 ## 怎麼定案
 
 - 句子 evidence 引用到的每一下各查一次，取最嚴重的一下（順序見表下）。
-- 能講（一致、或模型沒有結果只靠規則）⇒ C8 沒意見，繼續往下查。
+- 能講（一致、或模型沒有結果只靠規則）⇒ 再看句子的方向，對得上才沒意見、繼續往下查。
+- 句子的方向（表下「句子的方向」）：要改的那段（`to_fix`／`fix`）講「有這個問題」，做得好的那段（`did_well`／`good`）講「沒有」；section 的分法和 C7 同一份。和那一下的說法相反 ⇒ `contradicted`、`claim_against_sources`。例：規則有旗標、模型答 `large`，句子卻放在做得好說「身體很穩」。
+  - 只靠規則時：句子引用了規則的特徵 ⇒ 方向交給 C7（C7 看引用到的值有沒有過門檻；D6b1 的 12/10 測試定了「引用沒過門檻的 7.2 度、放在做得好」算成立）。沒引用規則的特徵（例 `view`、`metrics.*`、對不到規則的 `judge.*`）⇒ C8 照規則的方向擋。
+  - 沒有 section 的期中句子不看方向。
 - 不能講 ⇒ C8 回裁定、說明、原因代碼。說明裡有規則的值與模型的機率、門檻。
 - 模型逾時或沒有結果 ⇒ 只靠規則（狀態 `no_model_result`，根據 `rule`），報告要標明沒有模型根據；不會因為模型掛掉就全部變無法判斷。
-- 每一下的根據（`CrossCheck.basis()`）：`kind`（both／rule／none）、`rule`（rule_id、特徵、比較、門檻、值）、`model`（題號、選項、各選項機率、被選項目的機率、門檻）。給報告每句的 basis 與 D6b5 的檢查清單用。
+- 每一下的根據（`CrossCheck.basis()`）：`kind`（both／rule／none）、`rule`（rule_id、特徵、比較、門檻、值）、`model`（題號、選項、各選項機率、被選項目的機率 `chosen_probability`、門檻）。給報告每句的 basis 與 D6b5 的檢查清單用。
+- `basis()` 是 C8 內部的形狀，不是 C1 合約的 Sentence.basis 或 CheckRow：放進報告前要換算。合約的 `model.probability` 是「有這個問題」的機率（是非題就是 `probabilities.true`），不是 `chosen_probability`；選 `false` 0.8 時合約要 0.2。單選題怎麼換算照 C1 合約（單選題 verdict 的放寬另案定）。合約還要 `provider`、`question_text`、`confidence`、`triggered_by`、`value_status`、`source_url` 這些欄，`basis()` 沒有。
 
 ## 門檻
 
 `GC_XCHECK_HIGH`（預設 0.7）、`GC_XCHECK_LOW`（預設 0.3），見 `env.d/D6b4.env`。兩個都是 12/10 決定 3 的**提案值（proposed），還沒校正**；X1b、X2 有數字後改環境變數。高門檻小於低門檻、不是 0 到 1 的數字 ⇒ 啟動就報錯（c8 載入時讀一次）。
+
+Form Judge 自己另有一組：`GC_JUDGE_YES_MIN`／`GC_JUDGE_NO_MAX`（它寫的 verdict 用）和 `GC_JUDGE_VISIBLE_MIN`（可見性）。兩組各自設定：C8 不讀 Form Judge 寫的 verdict，自己照 `GC_XCHECK_*` 判；可見性則照 Form Judge 標的 `not_visible`。只改其中一組，兩邊的「有／沒有」可能不同。
 
 ## 裁定表
 
@@ -77,6 +83,9 @@ ROY-683（D6b4）。同一下、同一條規則：規則有沒有旗標，決策
 | `model_uncertain` | 模型回傳的選項機率落在低門檻和高門檻之間（模型沒把握） |
 | `model_cannot_see` | 可見性題沒過，或模型標這一下不可判、選了看不出來 |
 | `rule_cannot_see` | 規則在這一下量不到（rule_checks 標 unobservable 或視角不合），只有模型一方的說法不講 |
+| `claim_against_sources` | 句子講的方向和根據相反：根據說有這個問題，句子放在做得好；或根據說沒有，句子放在要改的 |
+
+句子的方向（只看能說的 `agree`、`no_model_result`）：句子在要改的那段（to_fix／fix），引用的某一下規則沒旗標（兩邊都說沒有，或沒有模型結果時規則說沒有）；或句子在做得好的那段（did_well／good），引用的某一下規則有旗標。沒有模型結果、只靠規則時：句子引用了規則的特徵就交給 C7 判方向（C7 只看引用到的值），沒引用（例 view、metrics.*、對不到規則的 judge.*）才照規則的方向擋。裁定 `contradicted`，原因代碼 `claim_against_sources`。
 
 | 選項代號 | 當成 |
 | --- | --- |
@@ -101,11 +110,13 @@ ROY-683（D6b4）。同一下、同一條規則：規則有沒有旗標，決策
 
 可見性題：結果的 kind 是 visibility，或題庫裡這題是是非題（noul）且 maps_to_rule 是 null。沒過＝選了 false 或看不出來，或 judgeable 是 false 且原因是看不到；可見性題自己逾時、出錯不算沒過。
 
-多下時取最嚴重的一下：`rule_model_disagree` ＞ `rule_cannot_see` ＞ `model_cannot_see` ＞ `model_uncertain`
+多下時取最嚴重的一下：`claim_against_sources` ＞ `rule_model_disagree` ＞ `rule_cannot_see` ＞ `model_cannot_see` ＞ `model_uncertain`
 
 門檻（proposed，未校正）：`GC_XCHECK_HIGH` 預設 0.7、`GC_XCHECK_LOW` 預設 0.3。
 <!-- arbitration:end -->
 
 ## 還沒定的
 
+- 「報告標明沒有模型根據」還沒人接：C8 能講時回 None，`basis()` 的 `kind=rule` 與 `note` 目前只有測試在讀。要由 D6b5（檢查清單）、D6a（報告句子）接上，C8 這邊已備好。
+- 一條規則對到多題時取第一題讀得出說法的；兩題一個說有、一個說沒有，結果看排序。現在每條規則只對一題，有第二題時再定。
 - 經 MCP 的 `verifier_check_claim` 目前沒有決策模型結果可讀（工具參數沒有這一欄，session 也不帶），所以經 MCP 查核時 C8 一律只靠規則；PM 12/11 代 Boss 定：之後另開小票接上。

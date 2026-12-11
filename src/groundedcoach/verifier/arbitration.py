@@ -26,7 +26,7 @@ import functools
 import json
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, cast
 
@@ -36,6 +36,7 @@ from groundedcoach.errors import GCError
 from groundedcoach.judge.models import is_visibility
 from groundedcoach.schema import Verdict
 from groundedcoach.standards.loader import QUESTIONS_FILE, RULES_FILE, load_standards
+from groundedcoach.verifier.judge_results import judge_rows
 from groundedcoach.verifier.settings import XCheckSettings, load_xcheck_settings
 
 TABLE_PATH = Path(__file__).with_name("arbitration_table.json")
@@ -62,6 +63,11 @@ def _validate_table(t: dict) -> dict:
             raise GCError(f"{TABLE_PATH.name}: bad reason_code in row {r['rule']}×{r['model']}")
     if sorted(t["combine_order"]) != sorted(codes):
         raise GCError(f"{TABLE_PATH.name}: combine_order must list every reason code once")
+    cd = t["claim_direction"]
+    if cd["reason_code"] not in codes or not set(cd["applies_to_status"]) <= {
+        r["status"] for r in t["rows"] if r["can_say"]
+    }:
+        raise GCError(f"{TABLE_PATH.name}: claim_direction must use a reason code and can-say rows")
     ur = t["unjudgeable_reasons"]
     for name, states in (
         ("choice_stance", t["choice_stance"]["map"].values()),
@@ -89,25 +95,6 @@ def reason_codes() -> dict[str, str]:
 
 
 # ---- 讀 judge_results 與題目 ----------------------------------------------------------
-
-
-def judge_rows(judge_results: Any) -> list[dict]:
-    """judge_results → judge_result 清單（不認得的形狀回空清單＝沒有模型結果）。"""
-    items = judge_results.get("results") if isinstance(judge_results, dict) else judge_results
-    if not isinstance(items, list | tuple):
-        return []
-    return [r for r in items if isinstance(r, dict)]
-
-
-def find_result(judge_results: Any, rep: Any, question_id: str) -> dict | None:
-    return next(
-        (
-            r
-            for r in judge_rows(judge_results)
-            if r.get("rep") == rep and r.get("question_id") == question_id
-        ),
-        None,
-    )
 
 
 @dataclass(frozen=True)
@@ -288,6 +275,8 @@ def _unavailable(r: dict) -> str | None:
 
 
 def _visibility_failed(r: dict) -> bool:
+    if "kind" in r:  # Form Judge 已照 GC_JUDGE_VISIBLE_MIN 把判斷題標成 not_visible，不再自己判
+        return False
     if _unavailable(r) is not None:
         return False  # 可見性題本身沒結果 ⇒ 不知道，不拿來擋
     return r.get("judgeable") is False or _stance(r.get("choice")) in ("no", "cannot_see")
@@ -367,12 +356,15 @@ class CrossCheck:
     can_say: bool
     basis_kind: str  # both／rule／none
     settings: XCheckSettings
+    against: str = ""  # 句子講反方向時的說明（claim_direction）
 
     @property
     def detail(self) -> str:
         head = f"rep {self.rep}: {self.status}"
         if self.reason_code:
             head += f" ({self.reason_code})"
+        if self.against:
+            head += f"; {self.against}"
         return f"{head}; {self.rule.describe()}; {self.model.describe()}"
 
     def basis(self) -> dict:
@@ -394,7 +386,7 @@ class CrossCheck:
                 "question_id": m.question_id,
                 "choice": m.choice,
                 "probabilities": m.probabilities,
-                "probability": m.probability,
+                "chosen_probability": m.probability,  # 被選項目的機率；不是合約的 probability
                 "threshold": m.threshold,
                 "threshold_yes": self.settings.high,
                 "threshold_no": self.settings.low,
@@ -419,7 +411,8 @@ def cross_check(
     settings = settings or load_xcheck_settings()
     rows = {r.get("rep"): r for r in session.get("reps", []) if isinstance(r, dict)}
     rs = rule_side(rows.get(rep), fc)
-    bank = question_bank(judge_results, rules.exercise)
+    # 沒有模型結果就不讀題庫（經 MCP、期中路徑）：題庫壞了也不該擋只靠規則的句子
+    bank = question_bank(judge_results, rules.exercise) if judge_rows(judge_results) else EMPTY_BANK
     ms = model_side(rep, fc["id"], judge_results, bank, settings)
     row = row_for(rs.state, ms.state)
     return CrossCheck(
@@ -459,6 +452,53 @@ def cross_check_claim(
     ]
 
 
+def cites_rule_features(claim: dict, fc: dict) -> bool:
+    """句子的 evidence 有沒有引用這條規則的特徵（主要條件或「或」條件）；有的話 C7 會判方向。"""
+    feats = set(_condition_features(fc))
+    return any(
+        isinstance(ev, dict) and ev.get("field") in feats for ev in claim.get("evidence") or []
+    )
+
+
+def against_claim(
+    checks: Sequence[CrossCheck],
+    direction: str | None,
+    section: str | None = None,
+    c7_decides: bool = False,
+) -> list[CrossCheck]:
+    """句子講的方向（fix＝有這個問題、good＝沒有）和能說的那幾下的說法相反 ⇒ 改成擋下。
+
+    能說的列只有兩種，說法都看規則有沒有旗標：
+    - 兩邊一致（agree）：一律看方向。
+    - 沒有模型結果、只靠規則（no_model_result）：句子引用了規則的特徵時（c7_decides）方向交給 C7，
+      C8 不另外判；沒引用（例 view、metrics.*、對不到規則的 judge.*）才照規則的方向擋。
+    direction 是 None（沒有 section，期中格式）⇒ 不看方向。
+    """
+    cd = load_table()["claim_direction"]
+    out = []
+    for c in checks:
+        says_problem = c.rule.state == "flagged"
+        if (
+            direction in ("fix", "good")
+            and c.can_say
+            and c.status in cd["applies_to_status"]
+            and not (c7_decides and c.status == "no_model_result")
+            and says_problem != (direction == "fix")
+        ):
+            sources = "the problem is there" if says_problem else "there is no problem"
+            note = f"claim in section {section or direction} but the sources say {sources}"
+            c = replace(
+                c,
+                verdict=cast(Verdict, cd["verdict"]),
+                reason_code=cd["reason_code"],
+                can_say=False,
+                basis_kind="none",
+                against=note,
+            )
+        out.append(c)
+    return out
+
+
 def combine(checks: Sequence[CrossCheck]) -> CrossCheck | None:
     """多下時取最嚴重的一下（combine_order）；全部能講就回第一下。沒有下回 None。"""
     order = load_table()["combine_order"]
@@ -491,6 +531,12 @@ def render_markdown(table: dict | None = None) -> str:
     lines += [f"| 模型{s['zh']}（`{s['id']}`） | {s['how']} |" for s in t["model_states"]]
     lines += ["", "| 原因代碼 | 說明 |", "| --- | --- |"]
     lines += [f"| `{k}` | {v['zh']} |" for k, v in t["reason_codes"].items()]
+    cd = t["claim_direction"]
+    lines += [
+        "",
+        f"句子的方向（只看能說的 {'、'.join(f'`{x}`' for x in cd['applies_to_status'])}）："
+        f"{cd['how']}裁定 `{cd['verdict']}`，原因代碼 `{cd['reason_code']}`。",
+    ]
     lines += ["", "| 選項代號 | 當成 |", "| --- | --- |"]
     lines += [f"| `{k}` | {mz[v]}（`{v}`） |" for k, v in t["choice_stance"]["map"].items()]
     ur = t["unjudgeable_reasons"]
