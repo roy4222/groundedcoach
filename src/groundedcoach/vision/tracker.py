@@ -2,6 +2,9 @@
 
 第一幀全幀推論；之後裁「上一次可信的人」附近的正方形再推論，倒影在 crop 外就不會被抓到。
 參數全是 proposed 值，放 TrackerConfig。
+
+信心掉下去的點（被擋住、打馬賽克）不代表人變小：框照「最近 hold_sec 秒內每個點最後一次可信的
+位置」算，腿暫時看不到時框不會縮到上半身、把腿裁掉（ROY-731）。
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ class TrackerConfig:
     jump_max: float = 1.0  # 軀幹中心相鄰位移 > jump_max × 軀幹長 ⇒ 視為丟失（proposed）
     lost_frames: int = 15  # 連續丟失幾幀放棄 crop 回全幀；0 ⇒ 永遠全幀、不建 crop（proposed）
     box_ema: float = 0.5  # 新 box = ema × 舊 + (1 − ema) × 量到的
+    hold_sec: float = 3.0  # 點信心掉下去後，最後可信的位置還算進框幾秒；0 ⇒ 只用當幀（proposed）
 
 
 def _torso(kp: np.ndarray, w: int, h: int) -> tuple[np.ndarray, float, float]:
@@ -62,6 +66,8 @@ class PrimaryPersonTracker:
         self._last_center: np.ndarray | None = None
         self._lost = 0
         self._frame_hw: tuple[int, int] = (0, 0)
+        self._seen_yx = np.zeros((len(KP), 2))  # 每個點最後一次可信的位置（像素 y, x）
+        self._seen_t = np.full(len(KP), -np.inf)  # 那一次的 t_sec；-inf ＝ 沒看過
 
     @property
     def crop_box(self) -> tuple[float, float, float, float] | None:
@@ -103,7 +109,7 @@ class PrimaryPersonTracker:
             kp[:, 0] = (kp_c[:, 0] * (y1 - y0) + y0) / h
             kp[:, 1] = (kp_c[:, 1] * (x1 - x0) + x0) / w
         kp = kp.astype(np.float32)
-        self._update(kp, w, h)
+        self._update(kp, w, h, t_sec)
         out_kp = self.smoother.push(kp) if self.smoother is not None else kp
         return FramePose(
             frame_idx=frame_idx,
@@ -115,7 +121,7 @@ class PrimaryPersonTracker:
             pose_ms=float(pose_ms),
         )
 
-    def _update(self, kp: np.ndarray, w: int, h: int) -> None:
+    def _update(self, kp: np.ndarray, w: int, h: int, t_sec: float) -> None:
         cfg = self.cfg
         if cfg.lost_frames <= 0:
             return
@@ -129,11 +135,15 @@ class PrimaryPersonTracker:
                 self._box = None
                 self._last_center = None
                 self._lost = 0
+                self._seen_t[:] = -np.inf
             return
         self._lost = 0
         self._last_center = center
         good = kp[:, 2] >= cfg.conf_min
-        ys, xs = kp[good, 0] * h, kp[good, 1] * w
+        self._seen_yx[good] = np.stack([kp[good, 0] * h, kp[good, 1] * w], axis=1)
+        self._seen_t[good] = t_sec
+        held = self._seen_t >= t_sec - cfg.hold_sec  # 含這幀可信的點
+        ys, xs = self._seen_yx[held, 0], self._seen_yx[held, 1]
         long_side = max(ys.max() - ys.min(), xs.max() - xs.min())
         side = max(cfg.expand * long_side, 1.5 * torso_len)
         measured = np.array([(ys.max() + ys.min()) / 2, (xs.max() + xs.min()) / 2, side])

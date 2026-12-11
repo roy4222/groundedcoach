@@ -164,6 +164,109 @@ def test_lock_jump_does_not_move_crop():
     assert tr.crop_box == box
 
 
+# ---- 腿被擋住（ROY-731）----
+# 主角（R=255）從頭到腳畫成一條直的方塊，G 通道照身體比例 f 漸層（頭 f=0、腳 f=1），假模型從看得到的
+# 那段反推整個人的位置：被擋住或被裁在 crop 外的點照樣回位置、信心低（真的 MoveNet 也是這樣）。
+# 倒影（R=128）在右緣；假模型只要在輸入裡看得到倒影就改回倒影（最壞情況：一被框到就被帶走）。
+
+OCC_MAIN = (0.15, 0.46, 0.9, 0.54)  # 主角 (y0,x0,y1,x1)
+OCC_MIRROR = (0.25, 0.88, 0.95, 0.96)  # 倒影／旁人
+HIDE_FROM = 0.58  # 擋住的那幀：身體比例 0.58 以下（膝、踝）塗黑
+_FRAC = {
+    "nose": 0.03, "left_eye": 0.02, "right_eye": 0.02, "left_ear": 0.03, "right_ear": 0.03,
+    "left_shoulder": 0.15, "right_shoulder": 0.15, "left_elbow": 0.35, "right_elbow": 0.35,
+    "left_wrist": 0.5, "right_wrist": 0.5, "left_hip": 0.55, "right_hip": 0.55,
+    "left_knee": 0.78, "right_knee": 0.78, "left_ankle": 0.99, "right_ankle": 0.99,
+}  # fmt: skip
+
+
+def _occ_scene(hidden: bool) -> np.ndarray:
+    img = np.zeros((H, W, 3), dtype=np.uint8)
+    for (y0, x0, y1, x1), r in ((OCC_MAIN, WHITE), (OCC_MIRROR, GRAY)):
+        r0, r1 = int(y0 * H), int(y1 * H)
+        img[r0:r1, int(x0 * W) : int(x1 * W), 0] = r
+        f = (np.arange(r0, r1) - r0) / (r1 - r0)
+        img[r0:r1, int(x0 * W) : int(x1 * W), 1] = (50 + 200 * f)[:, None].astype(np.uint8)
+    if hidden:
+        y0, x0, y1, x1 = OCC_MAIN
+        img[int((y0 + HIDE_FROM * (y1 - y0)) * H) :, int(x0 * W) - 4 : int(x1 * W) + 4] = 0
+    return img
+
+
+class FakeOcclusionModel:
+    input_size = 192
+
+    def __init__(self):
+        self.calls = 0
+
+    def infer(self, rgb_square: np.ndarray) -> np.ndarray:
+        self.calls += 1
+        r = rgb_square[..., 0].astype(int)
+        g = rgb_square[..., 1].astype(float)
+        main = r > 200
+        mirror = (r > 90) & (r < 170)
+        cols = np.nonzero(main.any(axis=0))[0]
+        if cols.size:  # 主角縮放後的模糊邊不算倒影
+            mirror[:, max(0, cols.min() - 3) : cols.max() + 4] = False
+        pick = mirror if self.calls > 1 and mirror.sum() >= 20 else main
+        rows = [y for y in range(pick.shape[0]) if pick[y].sum() >= 2]
+        if len(rows) < 8:
+            return np.zeros((17, 3), dtype=np.float32)
+        inner = rows[2:-2]  # 上下緣和黑色混過，G 不準
+        f = np.array([(np.median(g[y][pick[y]]) - 50) / 200 for y in inner])
+        a, b = np.polyfit(f, np.array(inner, dtype=float), 1)  # y = a·f + b（輸入像素）
+        xs = np.nonzero(pick.any(axis=0))[0]
+        x0, x1 = xs.min(), xs.max() + 1
+        kp = np.zeros((17, 3), dtype=np.float32)
+        for name, fr in _FRAC.items():
+            y = a * fr + b
+            side = 0.9 if name.startswith("left") else 0.1 if name.startswith("right") else 0.5
+            seen = rows[0] - 1 <= y <= rows[-1] + 1
+            kp[KP[name]] = (y, x0 + side * (x1 - x0), 0.9 if seen else 0.05)
+        kp[:, :2] /= self.input_size
+        return kp
+
+
+def _run_occlusion(cfg: TrackerConfig, hidden_frames: range, n: int = 60, fps: float = 30.0):
+    tr = PrimaryPersonTracker(FakeOcclusionModel(), cfg)
+    shown, hidden = _occ_scene(False), _occ_scene(True)
+    poses = [tr.process(hidden if i in hidden_frames else shown, i, i / fps) for i in range(n)]
+    return tr, poses
+
+
+ANKLES = [KP["left_ankle"], KP["right_ankle"]]
+
+
+def test_occluded_legs_stay_in_crop_and_come_back():
+    """腿被擋 20 幀（0.67 秒）：框不縮到上半身；擋的東西拿開後腳踝馬上回來，全程沒被倒影帶走。"""
+    _, poses = _run_occlusion(TrackerConfig(), range(10, 30))
+    ankle_y = OCC_MAIN[0] + 0.99 * (OCC_MAIN[2] - OCC_MAIN[0])
+    for p in poses[1:]:
+        y0, x0, y1, x1 = p.crop_box
+        assert y0 < OCC_MAIN[0] and y1 > ankle_y, (p.frame_idx, p.crop_box)  # 頭到腳都在框裡
+        assert x1 < OCC_MIRROR[1], (p.frame_idx, p.crop_box)  # 框沒碰到倒影
+        assert 0.45 <= _torso_x(p.keypoints) <= 0.55, p.frame_idx
+    assert all(p.keypoints[ANKLES, 2].min() < 0.3 for p in poses[10:30])  # 真的擋住了
+    assert all(p.keypoints[ANKLES, 2].min() >= 0.3 for p in poses[31:])  # 拿開後下一幀就回來
+    assert np.allclose([p.keypoints[KP["left_ankle"], 0] for p in poses[35:]], ankle_y, atol=0.02)
+
+
+def test_occluded_legs_known_failure_without_hold():
+    """已知會失敗的輸入：hold_sec=0（改前的行為）框縮到上半身，擋的東西拿開後腿也回不來。"""
+    _, poses = _run_occlusion(TrackerConfig(hold_sec=0), range(10, 30))
+    ankle_y = OCC_MAIN[0] + 0.99 * (OCC_MAIN[2] - OCC_MAIN[0])
+    assert poses[29].crop_box[2] < ankle_y  # 框的下緣在腳踝上面
+    assert all(p.keypoints[ANKLES, 2].max() < 0.3 for p in poses[31:])
+
+
+def test_occlusion_longer_than_hold_falls_back_to_visible_points():
+    """擋得比 hold_sec 久：記住的腿位置過期，框照看得到的點算（不會無限期留著舊位置）。"""
+    tr, poses = _run_occlusion(TrackerConfig(hold_sec=0.5), range(10, 60), n=60)
+    ankle_y = OCC_MAIN[0] + 0.99 * (OCC_MAIN[2] - OCC_MAIN[0])
+    assert poses[20].crop_box[2] > ankle_y  # 0.33 秒：還留著
+    assert tr.crop_box[2] < ankle_y  # 1.67 秒：過期，縮回看得到的部分
+
+
 # ---- AC-07（slow）----
 
 SANDBURG = "squat/squat_34front_air_squat_sandburg_yt-_cejdPlc4qw.mp4"
