@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { FeedEvent } from './protocol'
 import type { LiveTransport, TransportStats } from './transports'
 
@@ -85,9 +85,6 @@ export function step(s: LiveSnapshot, input: SessionInput): { next: LiveSnapshot
   }
 
   const e = input.event
-  if (s.state === 'ended')
-    // 結束後只收「報告好了」（同一組的）
-    return e.type === 'report_ready' && e.session_id === s.sessionId ? { next: s, forward: true } : same
   if (!running) return same
 
   switch (e.type) {
@@ -127,31 +124,46 @@ export type LiveSession = {
   getSnapshot(): LiveSnapshot
   subscribe(listener: () => void): () => void
   feed: LiveFeed
-  start(stream: MediaStream): void
+  /** 開始一組：每組用 createTransport 開一個新的傳輸（建立失敗就以 error 結束這一組） */
+  start(stream: MediaStream, createTransport: () => LiveTransport): void
   stop(): void
   /** 切到背景：停掉傳輸，進 reconnecting */
   suspend(): void
-  /** 回前景：開新的傳輸（後端送 hello 就回到 live） */
+  /** 切到背景停掉了傳輸、還在等回前景 */
+  needsResume(): boolean
+  /** 回前景：開新的傳輸（後端送 hello 就回到 live）；背景超過 10 秒就直接結束 */
   resume(stream: MediaStream): void
+  /** 這一組的連線數字；切背景換了傳輸也接著累加（回前景重連算一次重連） */
   stats(): TransportStats | null
 }
 
-export function createLiveSession(opts: {
-  createTransport: () => LiveTransport
-  now?: () => number
-  tickMs?: number
-}): LiveSession {
+function addStats(a: TransportStats | null, b: TransportStats): TransportStats {
+  if (!a) return b
+  return {
+    framesSent: a.framesSent + b.framesSent,
+    framesDropped: a.framesDropped + b.framesDropped,
+    reconnects: a.reconnects + b.reconnects,
+    eventsReceived: a.eventsReceived + b.eventsReceived,
+    fps: b.fps,
+    frameSize: b.frameSize ?? a.frameSize,
+  }
+}
+
+/** 一頁一個 session，一組一組接著做：setNo 每按一次開始加 1。 */
+export function createLiveSession(opts: { now?: () => number; tickMs?: number } = {}): LiveSession {
   const now = opts.now ?? (() => performance.now())
   let snapshot: LiveSnapshot = INITIAL_SNAPSHOT
   let transport: LiveTransport | null = null
-  let lastStats: TransportStats | null = null
+  let createTransport: (() => LiveTransport) | null = null
+  /** 這一組已經關掉的傳輸的數字 */
+  let carried: TransportStats | null = null
   let ticker: ReturnType<typeof setInterval> | null = null
   const listeners = new Set<() => void>()
   const feedListeners = new Set<(event: FeedEvent) => void>()
 
   function closeTransport() {
     if (!transport) return
-    lastStats = transport.stats()
+    carried = addStats(carried, transport.stats())
     transport.stop()
     transport = null
   }
@@ -170,12 +182,19 @@ export function createLiveSession(opts: {
   }
 
   function openTransport(stream: MediaStream) {
-    const t = opts.createTransport()
-    transport = t
-    t.start(stream, (event) => {
-      if (transport === t) apply({ type: 'event', event, at: now() })
-    })
+    try {
+      const t = createTransport!()
+      transport = t
+      t.start(stream, (event) => {
+        if (transport === t) apply({ type: 'event', event, at: now() })
+      })
+    } catch (error) {
+      transport = null
+      apply({ type: 'event', event: { type: 'error', code: 'transport', message: String(error) }, at: now() })
+    }
   }
+
+  const needsResume = () => snapshot.state === 'reconnecting' && transport === null
 
   return {
     getSnapshot: () => snapshot,
@@ -189,98 +208,79 @@ export function createLiveSession(opts: {
         return () => feedListeners.delete(listener)
       },
     },
-    start(stream) {
+    start(stream, factory) {
       if (snapshot.state !== 'idle' && snapshot.state !== 'ended') return
-      lastStats = null
+      createTransport = factory
+      carried = null
       apply({ type: 'start', at: now() })
-      openTransport(stream)
       ticker = setInterval(() => apply({ type: 'tick', at: now() }), opts.tickMs ?? 500)
+      openTransport(stream)
     },
     stop() {
       apply({ type: 'stop', at: now() })
     },
     suspend() {
-      if (snapshot.state !== 'connecting' && snapshot.state !== 'live') return
+      if (snapshot.state !== 'connecting' && snapshot.state !== 'live' && snapshot.state !== 'reconnecting') return
       closeTransport()
       apply({ type: 'suspend', at: now() })
     },
+    needsResume,
     resume(stream) {
-      if (snapshot.state !== 'reconnecting' || transport) return
+      if (!needsResume()) return
       apply({ type: 'tick', at: now() }) // 背景太久（計時器在背景會停）就直接結束
-      if (snapshot.state === 'reconnecting') openTransport(stream)
+      if (snapshot.state !== 'reconnecting') return
+      if (carried) carried = { ...carried, reconnects: carried.reconnects + 1 }
+      openTransport(stream)
     },
-    stats: () => transport?.stats() ?? lastStats,
+    stats() {
+      const current = transport?.stats() ?? null
+      return current ? addStats(carried, current) : carried
+    },
   }
 }
 
 /**
- * 畫面用：每次按開始建一個新的 session（傳輸也是新的）；snapshot 與 feed 跨組都是同一個訂閱點。
- * 切到背景時停送影像、進 reconnecting；回前景時重連（相機軌道沒了就呼叫 reopen 重開）。
+ * 畫面用：一頁一個 session。切到背景時停送影像、進 reconnecting；回前景時重連
+ * （相機軌道沒了就呼叫 reopen 重開；重開好時已經不需要了就馬上關掉，不讓相機一直開著）。
  */
-export function useLiveSession(createTransport: (() => LiveTransport) | null) {
-  const sessionRef = useRef<LiveSession | null>(null)
+export function useLiveSession() {
+  const [session] = useState(() => createLiveSession())
+  const snapshot = useSyncExternalStore(session.subscribe, session.getSnapshot)
   const streamRef = useRef<MediaStream | null>(null)
   const reopenRef = useRef<(() => Promise<MediaStream>) | null>(null)
-  const [hub] = useState(() => ({ snapshot: new Set<() => void>(), feed: new Set<(event: FeedEvent) => void>() }))
-
-  const subscribe = useCallback(
-    (listener: () => void) => {
-      hub.snapshot.add(listener)
-      return () => void hub.snapshot.delete(listener)
-    },
-    [hub],
-  )
-  const snapshot = useSyncExternalStore(subscribe, () => sessionRef.current?.getSnapshot() ?? INITIAL_SNAPSHOT)
-  const feed = useMemo<LiveFeed>(
-    () => ({
-      subscribe(listener) {
-        hub.feed.add(listener)
-        return () => void hub.feed.delete(listener)
-      },
-    }),
-    [hub],
-  )
 
   const start = useCallback(
-    (stream: MediaStream, reopen: () => Promise<MediaStream>) => {
-      if (!createTransport) return
-      sessionRef.current?.stop()
-      const session = createLiveSession({ createTransport })
-      sessionRef.current = session
+    (stream: MediaStream, createTransport: () => LiveTransport, reopen: () => Promise<MediaStream>) => {
       streamRef.current = stream
       reopenRef.current = reopen
-      session.subscribe(() => {
-        if (sessionRef.current === session) for (const l of [...hub.snapshot]) l()
-      })
-      session.feed.subscribe((event) => {
-        if (sessionRef.current === session) for (const l of [...hub.feed]) l(event)
-      })
-      session.start(stream)
+      session.start(stream, createTransport)
     },
-    [createTransport, hub],
+    [session],
   )
 
-  const stop = useCallback(() => sessionRef.current?.stop(), [])
-  const stats = useCallback(() => sessionRef.current?.stats() ?? null, [])
-
   useEffect(() => {
+    const hidden = () => document.visibilityState === 'hidden'
     const onVisibility = async () => {
-      const session = sessionRef.current
-      if (!session) return
-      if (document.visibilityState === 'hidden') return session.suspend()
+      if (hidden()) return session.suspend()
+      if (!session.needsResume()) return
       let stream = streamRef.current
       if (!stream || stream.getVideoTracks().every((t) => t.readyState === 'ended')) {
         stream = (await reopenRef.current?.().catch(() => null)) ?? null
+        if (!stream) return
+        if (!session.needsResume() || hidden()) {
+          stream.getTracks().forEach((t) => t.stop())
+          return
+        }
         streamRef.current = stream
       }
-      if (stream && sessionRef.current === session) session.resume(stream)
+      session.resume(stream)
     }
     document.addEventListener('visibilitychange', onVisibility)
     return () => {
       document.removeEventListener('visibilitychange', onVisibility)
-      sessionRef.current?.stop()
+      session.stop()
     }
-  }, [])
+  }, [session])
 
-  return { snapshot, feed, start, stop, stats }
+  return { snapshot, feed: session.feed, start, stop: session.stop, stats: session.stats }
 }

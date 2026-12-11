@@ -126,70 +126,108 @@ describe('createLiveSession：接上傳輸', () => {
   })
 
   const params = (q: string) => ({ exercise: 'bicep_curl', fps: 10, longEdge: 480, params: new URLSearchParams(q) })
+  const replay = (q: string) => () => fixtureTransport.create(params(q))
+
+  /** 手動控制的假傳輸：記下有沒有被停掉；stats 固定回 sent 張。 */
+  function manual(sent = 0) {
+    const made: { emit: (e: FeedEvent) => void; stopped: boolean }[] = []
+    const factory = (): LiveTransport => {
+      const handle = { emit: (_e: FeedEvent) => {}, stopped: false }
+      made.push(handle)
+      return {
+        start: (_stream, onEvent) => {
+          handle.emit = onEvent
+        },
+        stop: () => {
+          handle.stopped = true
+        },
+        stats: () => ({ framesSent: sent, framesDropped: 1, fps: 10, reconnects: 0, eventsReceived: 2, frameSize: null }),
+      }
+    }
+    return { made, factory }
+  }
 
   it('假傳輸重播 ten_reps：狀態依序走完、cues 收到 3 則、結束時關掉傳輸', async () => {
-    const created: LiveTransport[] = []
-    const session = createLiveSession({
-      now: () => Date.now(),
-      createTransport: () => {
-        const t = fixtureTransport.create(params('fixture=ten_reps'))
-        const stop = vi.spyOn(t, 'stop')
-        created.push(Object.assign(t, { stop }))
-        return t
-      },
-    })
+    const session = createLiveSession({ now: () => Date.now() })
     const states: string[] = []
     session.subscribe(() => states.push(session.getSnapshot().state))
     const fed: FeedEvent[] = []
     session.feed.subscribe((e) => fed.push(e))
-
-    session.start(stream)
+    const stop = vi.fn()
+    session.start(stream, () => Object.assign(replay('fixture=ten_reps')(), { stop }))
     expect(session.getSnapshot().state).toBe('connecting')
     await vi.advanceTimersByTimeAsync(20_000)
 
     expect([...new Set(states)]).toEqual(['connecting', 'live', 'ended'])
     expect(session.getSnapshot()).toMatchObject({ count: 10, endReason: 'set_end' })
     expect(fed.filter((e) => e.type === 'cue')).toHaveLength(3)
-    expect(created[0]!.stop).toHaveBeenCalledTimes(1)
+    expect(stop).toHaveBeenCalledTimes(1)
     expect(session.stats()?.eventsReceived).toBeGreaterThan(10)
   })
 
-  it('suspend 停掉傳輸；resume 開新的傳輸，收到 hello 回到 live', async () => {
-    let made = 0
-    const session = createLiveSession({
-      now: () => Date.now(),
-      createTransport: () => {
-        made += 1
-        return fixtureTransport.create(params('fixture=ten_reps&speed=1'))
-      },
-    })
-    session.start(stream)
-    await vi.advanceTimersByTimeAsync(2000)
-    expect(session.getSnapshot().state).toBe('live')
-    session.suspend()
-    expect(session.getSnapshot().state).toBe('reconnecting')
-    await vi.advanceTimersByTimeAsync(3000)
-    session.resume(stream)
-    expect(made).toBe(2)
-    await vi.advanceTimersByTimeAsync(1000)
-    expect(session.getSnapshot().state).toBe('live')
+  it('同一頁做第二組：setNo 變 2、次數與提示重新算（休息倒數、文字提示靠 setNo 分組）', async () => {
+    const session = createLiveSession({ now: () => Date.now() })
+    session.start(stream, replay('fixture=five_cues'))
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(session.getSnapshot()).toMatchObject({ state: 'ended', setNo: 1, count: 5, cuesDropped: 2 })
+    session.start(stream, replay('fixture=ten_reps&speed=4'))
+    expect(session.getSnapshot()).toMatchObject({ state: 'connecting', setNo: 2, count: 0, cuesShown: 0, cuesDropped: 0 })
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(session.getSnapshot()).toMatchObject({ state: 'ended', setNo: 2, count: 10, endReason: 'set_end' })
   })
 
-  it('背景超過 10 秒才回來：直接結束，不再開傳輸', async () => {
-    let made = 0
-    const session = createLiveSession({
-      now: () => Date.now(),
-      createTransport: () => {
-        made += 1
-        return fixtureTransport.create(params(''))
-      },
+  it('傳輸建立失敗：這一組以 error 結束，不會卡在連線中', async () => {
+    const session = createLiveSession({ now: () => Date.now() })
+    session.start(stream, () => {
+      throw new TypeError('bad apiBase')
     })
-    session.start(stream)
+    expect(session.getSnapshot()).toMatchObject({ state: 'ended', endReason: 'error' })
+    expect(session.getSnapshot().errorMessage).toContain('bad apiBase')
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(session.getSnapshot().state).toBe('ended')
+  })
+
+  it('suspend 停掉傳輸；resume 開新的傳輸，收到 hello 回到 live；連線數字接著累加', async () => {
+    const { made, factory } = manual(30)
+    const session = createLiveSession({ now: () => Date.now() })
+    session.start(stream, factory)
+    made[0]!.emit({ type: 'hello', live_id: 'L1' })
+    session.suspend()
+    expect(made[0]!.stopped).toBe(true)
+    expect(session.getSnapshot().state).toBe('reconnecting')
+    expect(session.needsResume()).toBe(true)
+    await vi.advanceTimersByTimeAsync(3000)
+    session.resume(stream)
+    expect(made).toHaveLength(2)
+    made[1]!.emit({ type: 'hello', live_id: 'L2' })
+    expect(session.getSnapshot().state).toBe('live')
+    expect(session.stats()).toMatchObject({ framesSent: 60, framesDropped: 2, reconnects: 1 })
+  })
+
+  it('斷線重連中切到背景：也停掉傳輸，回前景開新的（新的相機畫面才送得到）', () => {
+    const { made, factory } = manual()
+    const session = createLiveSession({ now: () => Date.now() })
+    session.start(stream, factory)
+    made[0]!.emit({ type: 'hello', live_id: 'L1' })
+    made[0]!.emit({ type: 'link_lost', reason: 'closed' })
+    expect(session.needsResume()).toBe(false) // 傳輸自己在重連
+    session.suspend()
+    expect(made[0]!.stopped).toBe(true)
+    expect(session.needsResume()).toBe(true)
+    session.resume(stream)
+    expect(made).toHaveLength(2)
+  })
+
+  it('背景超過 10 秒才回來：直接結束，不再開傳輸；結束後不需要重連', async () => {
+    const { made, factory } = manual()
+    const session = createLiveSession({ now: () => Date.now() })
+    session.start(stream, factory)
     await vi.advanceTimersByTimeAsync(1000)
     session.suspend()
     vi.setSystemTime(Date.now() + RECONNECT_LIMIT_MS + 5000) // 背景時計時器不跑：只動時鐘
     session.resume(stream)
     expect(session.getSnapshot()).toMatchObject({ state: 'ended', endReason: 'lost' })
-    expect(made).toBe(1)
+    expect(made).toHaveLength(1)
+    expect(session.needsResume()).toBe(false)
   })
 })

@@ -179,6 +179,18 @@ describe('ws_jpeg：斷線與重連', () => {
     }
   })
 
+  it('後端一連上就關（沒回任何訊息）：重試間隔照樣拉長，不會每 250ms 狂連', async () => {
+    const { ws } = setup()
+    ws.drop()
+    await vi.advanceTimersByTimeAsync(250)
+    FakeWS.all[1]!.open()
+    FakeWS.all[1]!.drop()
+    await vi.advanceTimersByTimeAsync(499)
+    expect(FakeWS.all).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(FakeWS.all).toHaveLength(3)
+  })
+
   it('stop 之後不再重連、不再送', async () => {
     const { t, ws } = setup()
     t.stop()

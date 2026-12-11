@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
+import { useCallback, useEffect, useRef, useState, type ComponentType } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { PATHS, toPath } from '@/app/paths'
 import { useSetting } from '@/app/user'
@@ -37,14 +37,7 @@ export default function LivePage() {
   const mode = useSetting('mode')
   const settings = useLiveSettings()
   const def = pickTransport(transports, settings.transport, mode)
-  const createTransport = useMemo(
-    () =>
-      def
-        ? () => def.create({ exercise, fps: settings.fps, longEdge: settings.longEdge, params: new URLSearchParams(params) })
-        : null,
-    [def, exercise, settings.fps, settings.longEdge, params],
-  )
-  const { snapshot, feed, start, stop, stats } = useLiveSession(createTransport)
+  const { snapshot, feed, start, stop, stats } = useLiveSession()
   const running = RUNNING.includes(snapshot.state)
 
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -66,12 +59,17 @@ export default function LivePage() {
   }, [releaseCamera])
 
   const onStart = async () => {
+    if (!def) return
     setCameraError(null)
+    let stream: MediaStream
     try {
-      start(await openCamera(), openCamera)
+      stream = await openCamera()
     } catch (error) {
       setCameraError(error instanceof DOMException && error.name === 'NotAllowedError' ? 'cameraDenied' : 'cameraFailed')
+      return
     }
+    const opts = { exercise, fps: settings.fps, longEdge: settings.longEdge, params: new URLSearchParams(params) }
+    start(stream, () => def.create(opts), openCamera)
   }
 
   // 一組結束就關相機；離開頁面也關。

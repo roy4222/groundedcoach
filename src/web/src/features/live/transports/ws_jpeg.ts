@@ -10,6 +10,8 @@ import type { LiveTransport, TransportDef, TransportOptions, TransportStats } fr
  *   延遲才不會越積越多。
  * - 連線關了、或 HEARTBEAT_TIMEOUT_MS 沒收到任何訊息：送 `link_lost`，自己重連。
  * 對真後端（Pi）的整合在 D8d4；這裡只對過 Worker 的 mock。
+ * 待 C1f／D8d4 定：瀏覽器的 WebSocket 不能帶標頭，live 模式的通行碼（lib/api 的 Authorization）
+ * 要改用查詢字串、子協定或第一則訊息帶；現在還沒帶。
  */
 /** 送 ArrayBuffer 不送 Blob：send 當下 bufferedAmount 就加上去，壅塞判斷才準。 */
 export type Frame = { data: ArrayBuffer; width: number; height: number }
@@ -91,12 +93,12 @@ export function createWsJpeg(opts: WsJpegOptions): LiveTransport {
     socket = ws
     lastHeard = now()
     ws.onopen = () => {
-      attempt = 0
-      lastHeard = now()
+      if (socket === ws) lastHeard = now()
     }
     ws.onmessage = (message: MessageEvent) => {
       if (socket !== ws) return
       lastHeard = now()
+      attempt = 0 // 後端有回話才算連上：連上就被關的話，重試間隔照樣拉長
       if (typeof message.data !== 'string') return
       let parsed
       try {

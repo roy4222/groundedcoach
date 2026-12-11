@@ -86,3 +86,49 @@ test('按停止：狀態變成已停止', async ({ page }) => {
   await expect(page.getByTestId('live-state')).toHaveText('Stopped')
   await expect(page.getByTestId('live-state')).toHaveAttribute('data-state', 'ended')
 })
+
+/** 模擬手機切到背景／回前景（改 document.visibilityState 並發 visibilitychange）。 */
+async function setVisibility(page: Page, state: 'hidden' | 'visible') {
+  await page.evaluate((state) => {
+    Object.defineProperty(document, 'visibilityState', { value: state, configurable: true })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, state)
+}
+
+test('切到背景：停送影像、進重新連線；回前景：重連回到已連線', async ({ page }) => {
+  await record(page)
+  await page.goto('/live?fixture=ten_reps&speed=1')
+  await page.getByRole('button', { name: 'Start' }).click()
+  const state = page.getByTestId('live-state')
+  await expect(state).toHaveText('Connected')
+  await setVisibility(page, 'hidden')
+  await expect(state).toHaveText('Reconnecting…')
+  await setVisibility(page, 'visible')
+  await expect(state).toHaveText('Connected')
+  expect((await recorded(page)).states).toEqual(['Ready', 'Connecting…', 'Connected', 'Reconnecting…', 'Connected'])
+})
+
+test('同一頁接著做第二組：次數、提示上限重新算；結束後切分頁不會重開相機', async ({ page }) => {
+  await record(page)
+  await page.goto('/live?fixture=five_cues&speed=2')
+  const state = page.getByTestId('live-state')
+  const count = page.getByTestId('live-count')
+  await page.getByRole('button', { name: 'Start' }).click()
+  await expect(state).toHaveText('Set finished', { timeout: 10_000 })
+  await expect(page.getByTestId('stat-cues-dropped')).toHaveText('2')
+
+  await page.getByRole('button', { name: 'Start next set' }).click()
+  await expect(count).toHaveText('0')
+  await expect(page.getByTestId('live-cue')).toHaveCount(0) // 上一組的提示清掉
+  await expect(state).toHaveText('Set finished', { timeout: 10_000 })
+  await expect(count).toHaveText('5')
+  await expect(page.getByTestId('stat-cues-dropped')).toHaveText('2') // 不是 4：每組各自算
+
+  const before = (await recorded(page)).gum.length
+  expect(before).toBe(2)
+  await setVisibility(page, 'hidden')
+  await setVisibility(page, 'visible')
+  await page.waitForTimeout(300)
+  expect((await recorded(page)).gum.length).toBe(before)
+  await expect(state).toHaveText('Set finished')
+})

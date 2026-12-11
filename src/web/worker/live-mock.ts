@@ -41,7 +41,7 @@ export function liveMock(request: Request): Response {
   // 照收到的順序一則一則處理（讀 Blob 是非同步的）
   let queue = Promise.resolve()
   server.addEventListener('message', ({ data }) => {
-    queue = queue.then(() => onMessage(data as string | ArrayBuffer | Blob))
+    queue = queue.then(() => onMessage(data as string | ArrayBuffer | Blob)).catch(() => {}) // 一則出錯不影響後面的
   })
 
   return new Response(null, { status: 101, webSocket: client })
