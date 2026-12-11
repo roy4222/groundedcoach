@@ -24,8 +24,9 @@ from groundedcoach.counting.features import (
     counter_feature,
     frame_features,
 )
-from groundedcoach.counting.rules import ExerciseRules, load_exercise
+from groundedcoach.counting.rules import ExerciseRules, load_exercise, validate_exercise
 from groundedcoach.counting.state_machine import RepCounter
+from groundedcoach.errors import GCError
 from groundedcoach.pipeline import analyze_video
 from groundedcoach.schema import KP, FramePose
 from groundedcoach.vision.view import DEFAULT_VIEW_THRESHOLDS
@@ -151,6 +152,36 @@ def test_deepest_margin_defaults_when_missing():
     assert counter_feature(f, rules) == (100.0, "left")
     f["side_conf_left"] = 0.69  # 差 0.11
     assert counter_feature(f, rules) == (140.0, "right")
+
+
+@pytest.mark.parametrize(("lo", "hi"), [(0.7, 0.8), (0.8, 0.9), (0.89, 0.99)])
+def test_deepest_margin_boundary_is_inclusive(lo, hi):
+    """剛好差 0.1 也算「一樣可信」；不因浮點誤差（0.8 - 0.1 = 0.7000000000000001）而不同。"""
+    f = {"knee_angle_left": 100.0, "knee_angle_right": 140.0}
+    f.update(side_conf_left=lo, side_conf_right=hi)
+    assert counter_feature(f, _rules("deepest")) == (100.0, "left")
+
+
+@pytest.mark.parametrize(
+    ("counter", "msg"),
+    [
+        ({"side_policy": "deepst"}, "counter.side_policy 'deepst' not in"),
+        ({"side_conf_margin": "0.1x"}, "counter.side_conf_margin must be a number >= 0"),
+        ({"side_conf_margin": -0.1}, "counter.side_conf_margin must be a number >= 0"),
+        ({"side_conf_margin": True}, "counter.side_conf_margin must be a number >= 0"),
+    ],
+)
+def test_rules_file_rejects_bad_side_settings(tmp_path, counter, msg):
+    """打錯字不會默默變成 "min"；margin 不是數字在載入時就擋，不是跑到一半才出錯。"""
+    data = json.loads((EXERCISES_DIR / "squat" / "rules.json").read_text(encoding="utf-8"))
+    assert validate_exercise(data, "squat") == []
+    data["counter"].update(counter)
+    assert any(msg in p for p in validate_exercise(data, "squat"))
+    d = tmp_path / "squat"
+    d.mkdir()
+    (d / "rules.json").write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(GCError, match="invalid exercise file"):
+        load_exercise("squat", tmp_path)
 
 
 def test_deepest_one_side_or_none():

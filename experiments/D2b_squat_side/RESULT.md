@@ -46,6 +46,9 @@ Command:
 uv run python experiments/D2b_squat_side/run.py --videos $GC_VIDEO_DIR --backends mediapipe,movenet
 ```
 
+The `mediapipe` backend comes from ROY-670 (D2b1), so run this after ROY-670 is merged.
+Before that, this branch only has `movenet` and `fake`.
+
 The script runs pose inference once per (clip, backend) and records the poses.
 It counts them twice through `pipeline.analyze_video`:
 
@@ -95,5 +98,11 @@ Limits:
 - The margin 0.1 is proposed, not calibrated.
   MediaPipe visibility and MoveNet scores do not mean the same thing (see ROY-670).
 - If both legs are equally confident and the hidden leg jumps, "deepest" can still follow it.
-  The real-clip run is what shows whether that happens.
+  For an extra counted rep, that leg must stay below 130° for at least 3 frames, and the whole dip must last at least 0.5 s.
+  The real-clip run is what shows whether that happens: watch `rejected` and any count above MoveNet.
+  If it happens, the next step is to lock the side for each rep, with state kept in the counter. That is not done here.
+- The side of a rep is the side chosen most often in its frames (`RepCounter._emit`, shared with curl).
+  The form checks of that rep (`min_knee` and others) use that side.
+  If the side changes during the rep, the bottom frame can come from the other leg.
+  Changing this also changes curl, so it is left for a separate ticket.
 - Without hand-counted ground truth (ROY-712), "closer to MoveNet" is not the same as "correct".

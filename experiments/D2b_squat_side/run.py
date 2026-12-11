@@ -12,7 +12,10 @@ must come out identical (that is a check, not a result).
 
 Writes <out>/counts.csv and prints a markdown table. Sessions go to a temp dir (not the repo).
 Videos and models are not in the repo: point GC_VIDEO_DIR / GC_MODEL_DIR at the data disk.
-Exit: 0 ok; 2 missing videos, unknown backend or model error (one line, no traceback).
+The "mediapipe" backend comes from ROY-670 (D2b1): run after it is merged (or stacked), otherwise
+it stops at the first clip with "unknown pose backend: mediapipe".
+Exit: 0 ok; 1 a curl row changed (must not happen); 2 missing videos, unknown backend or model
+error (one line, no traceback; the rows finished so far are still written to counts.csv).
 """
 
 from __future__ import annotations
@@ -198,7 +201,8 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
-    rows = []
+    rows: list[dict] = []
+    error = None
     with tempfile.TemporaryDirectory(prefix="gc-d2b-side-") as tmp:
         base = dataclasses.replace(Settings(), runs_dir=Path(tmp) / "runs")
         ex_before = before_exercises(base.exercises_dir, Path(tmp) / "exercises_before")
@@ -212,15 +216,17 @@ def main(argv: list[str] | None = None) -> int:
                     )
                     rows.append(r)
         except GCError as e:
-            print(f"GCError: {e}", file=sys.stderr)
-            return 2
+            error = e
     a.out.mkdir(parents=True, exist_ok=True)
     with (a.out / "counts.csv").open("w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=FIELDS)
         w.writeheader()
         w.writerows(rows)
     print(table(rows))
-    print(f"wrote {a.out / 'counts.csv'}")
+    print(f"wrote {a.out / 'counts.csv'} ({len(rows)} row(s))")
+    if error is not None:
+        print(f"GCError: {error}", file=sys.stderr)
+        return 2
     curl_changed = [
         r
         for r in rows

@@ -138,7 +138,7 @@ def counter_feature(feats: dict, rules) -> tuple[float | None, str]:
         conf = {s: feats.get(f"side_conf_{s}") or 0.0 for s in seen}
         margin = float(rules.counter.get("side_conf_margin", DEFAULT_SIDE_CONF_MARGIN))
         top = max(conf.values())
-        close = [s for s in seen if conf[s] >= top - margin]
+        close = [s for s in seen if top - conf[s] <= margin + 1e-9]  # 剛好差 margin 也算
         deeper = max if rules.counter.get("direction", "down_then_up") == "up_then_down" else min
         side = deeper(close, key=seen.__getitem__)
     else:
