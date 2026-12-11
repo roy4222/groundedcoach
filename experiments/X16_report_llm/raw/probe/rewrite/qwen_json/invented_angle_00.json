@@ -1,0 +1,87 @@
+{
+ "task": "rewrite",
+ "config": "qwen_json",
+ "case": "invented_angle",
+ "i": 0,
+ "messages_sha256": "08910b505e41ceae8c4cc94477270e5c8222782fcda1408fd585abe47883c242",
+ "request": {
+  "model": "qwen/qwen4-35b-a3b",
+  "response_format": {
+   "type": "json_schema",
+   "json_schema": {
+    "name": "rewrite",
+    "strict": true,
+    "schema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "text"
+     ],
+     "properties": {
+      "text": {
+       "type": "string"
+      }
+     }
+    }
+   }
+  },
+  "reasoning": {
+   "enabled": false
+  },
+  "provider": {
+   "require_parameters": true,
+   "data_collection": "deny"
+  },
+  "max_tokens": 300
+ },
+ "started_at": "2026-12-11T01:06:03+00:00",
+ "latency_s": 1.38,
+ "http_status": 200,
+ "response": {
+  "id": "gen-1796951163-0Oi4UEtTWpLq482QXCVB",
+  "object": "chat.completion",
+  "created": 1796951163,
+  "model": "qwen/qwen4-35b-a3b",
+  "provider": "Makora",
+  "system_fingerprint": null,
+  "service_tier": null,
+  "choices": [
+   {
+    "index": 0,
+    "logprobs": null,
+    "finish_reason": "stop",
+    "native_finish_reason": "stop",
+    "message": {
+     "role": "assistant",
+     "content": "{\n \"text\": \"Keep your elbows at your sides throughout the curl.\"\n}",
+     "refusal": null,
+     "reasoning": null
+    }
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 244,
+   "completion_tokens": 19,
+   "total_tokens": 263,
+   "cost": 2.129e-05,
+   "is_byok": false,
+   "prompt_tokens_details": {
+    "cached_tokens": 0,
+    "cache_write_tokens": 0,
+    "audio_tokens": 0,
+    "video_tokens": 0
+   },
+   "cost_details": {
+    "upstream_inference_cost": 2.129e-05,
+    "upstream_inference_prompt_cost": 1.464e-05,
+    "upstream_inference_completions_cost": 6.65e-06
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 0,
+    "image_tokens": 0,
+    "audio_tokens": 0
+   }
+  }
+ },
+ "error": null
+}

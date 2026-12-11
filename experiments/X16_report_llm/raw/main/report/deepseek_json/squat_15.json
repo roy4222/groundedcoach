@@ -1,0 +1,155 @@
+{
+ "task": "report",
+ "config": "deepseek_json",
+ "case": "squat",
+ "i": 15,
+ "messages_sha256": "b10e799ea851c6e35aeeff2a8c2def1f84867fc87959c3719d4a4c6836447937",
+ "request": {
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "response_format": {
+   "type": "json_schema",
+   "json_schema": {
+    "name": "report",
+    "strict": true,
+    "schema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "overview",
+      "fix",
+      "good",
+      "next_set"
+     ],
+     "properties": {
+      "overview": {
+       "type": "string"
+      },
+      "fix": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "rule_id",
+         "reps",
+         "text"
+        ],
+        "properties": {
+         "rule_id": {
+          "type": "string"
+         },
+         "reps": {
+          "type": "array",
+          "items": {
+           "type": "integer"
+          }
+         },
+         "text": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "good": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "rule_id",
+        "text"
+       ],
+       "properties": {
+        "rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      },
+      "next_set": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "focus_rule_id",
+        "text"
+       ],
+       "properties": {
+        "focus_rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "reasoning": {
+   "enabled": false
+  },
+  "provider": {
+   "require_parameters": true,
+   "data_collection": "deny"
+  },
+  "max_tokens": 1500,
+  "temperature": 0.2
+ },
+ "started_at": "2026-12-11T01:11:24+00:00",
+ "latency_s": 2.378,
+ "http_status": 200,
+ "response": {
+  "id": "gen-1796951484-BbIemkzYKy0DAfKzi3Hy",
+  "object": "chat.completion",
+  "created": 1796951484,
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "provider": "Cohere",
+  "system_fingerprint": "vllm-0.33.0rc1.dev421+g2b009fc6d-dp2-ep-2ec9e964",
+  "service_tier": null,
+  "choices": [
+   {
+    "index": 0,
+    "logprobs": null,
+    "finish_reason": "stop",
+    "native_finish_reason": "stop",
+    "message": {
+     "role": "assistant",
+     "content": "{\n  \"overview\": \"This set was recorded as a squat session, but the rep data shows bicep curl measurements (elbow angles) rather than squat metrics, so the squat form rules could not be evaluated. Of 3 reps, 2 were counted and 1 was rejected for partial range.\",\n  \"fix\": [\n    {\n      \"rule_id\": \"depth_shallow\",\n      \"reps\": [3],\n      \"text\": \"One rep was rejected for partial range; aim for full, consistent range on every rep.\"\n    }\n  ],\n  \"good\": {\n    \"rule_id\": null,\n    \"text\": \"Two of the three reps were counted with no rejections, and mean keypoint confidence was 0.71.\"\n  },\n  \"next_set\": {\n    \"focus_rule_id\": \"depth_shallow\",\n    \"text\": \"Record a true squat set from the side or 3/4 view so squat depth and trunk rules can be checked, and complete full range on each rep.\"\n  }\n}",
+     "refusal": null,
+     "reasoning": null
+    }
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 1431,
+   "completion_tokens": 217,
+   "total_tokens": 1648,
+   "cost": 0.000122985,
+   "is_byok": false,
+   "prompt_tokens_details": {
+    "cached_tokens": 0,
+    "cache_write_tokens": 0,
+    "audio_tokens": 0,
+    "video_tokens": 0
+   },
+   "cost_details": {
+    "upstream_inference_cost": 0.000122985,
+    "upstream_inference_prompt_cost": 6.4395e-05,
+    "upstream_inference_completions_cost": 5.859e-05
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 0,
+    "image_tokens": 0,
+    "audio_tokens": 0
+   }
+  }
+ },
+ "error": null
+}
