@@ -32,7 +32,10 @@ def options(q: Question) -> tuple[str, ...]:
 
 
 def is_visibility(q: Question) -> bool:
-    """可見性題：是非題、不對到任何規則（ROY-599：每個動作 1 題可見性＋3–5 題判斷）。"""
+    """可見性題：是非題、不對到任何規則（ROY-599：每個動作 1 題可見性＋3–5 題判斷）。
+
+    2026-12-11 PM 代 Boss 定（ROY-606 留言）：就用這兩個條件認，questions.json 不另加欄位。
+    """
     return q.type == "noul" and q.maps_to_rule is None
 
 
