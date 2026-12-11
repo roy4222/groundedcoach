@@ -6,7 +6,8 @@
 - 必要站逾時 → 工作 failed＋error.code=timeout（OrchestratorRunner 轉 D1d 的 timeout 紀錄）；
 - 重送＝同一個檔再上傳一次，拿新的工作代號。
 
-用 `pytest -s` 跑會印出重啟前後的工作 JSON 原文（驗收 6 的證據）。
+子程序用 D1e 的啟動方式（tests/api/conftest.py 的 ApiProcess）：真的報告存檔層在就用真的，
+不在才裝 D1e 的替身。用 `pytest -s` 跑會印出重啟前後的工作 JSON 原文（驗收 6 的證據）。
 """
 
 from __future__ import annotations
@@ -135,6 +136,7 @@ def test_stop_backend_mid_analysis_then_restart_marks_interrupted_and_resubmit_i
     assert final["state"] == "done" and final["error"] is None
     assert contract_errors("job_status", final) == []
     assert report.status_code == 200 and report.json()["session_id"] == final["session_id"]
+    assert report.json()["user_id"] == "demo"  # 存下來的報告屬於送出工作的人（post_job 的 user_id）
     # 重送的就是同一個檔；中斷那份的上傳檔也還在（等到期清理）
     (src2,) = (runs / "uploads" / job2).iterdir()
     (src1,) = upload.iterdir()
