@@ -127,8 +127,8 @@ def test_stalled_after_stall_sec_then_closed_after_idle_close_sec():
             h.push(frame())
         t_last = time.monotonic()  # 最後一幀；之後不再送
         evs = await collect(h, stop="closed", timeout=3)
-        for _ in range(100):  # closed 先送進事件流，總機接著才叫傳輸關連線
-            if hub.current is None:
+        for _ in range(100):  # closed 先送進事件流，總機收尾時才叫傳輸關連線
+            if t.closed:
                 break
             await asyncio.sleep(0.01)
         return t_last, evs, s, list(t.closed)
@@ -334,3 +334,95 @@ def test_bad_live_settings_are_refused(monkeypatch, env, value):
     monkeypatch.setenv(env, value)
     with pytest.raises(GCError, match="GC_LIVE_"):
         load_live_settings()
+
+
+def test_transport_close_that_waits_for_its_own_detach_does_not_hang():
+    class DrainingTransport:
+        """照介面做的傳輸：close 時等送事件的迴圈把 closed 送完、detach 後才回。"""
+
+        name = "ws"
+
+        def __init__(self) -> None:
+            self.loops: dict[str, asyncio.Task] = {}
+            self.sent: list[dict] = []
+
+        def serve(self, h) -> None:
+            async def loop():
+                try:
+                    async for ev in h.events():
+                        self.sent.append(ev)
+                finally:
+                    await h.detach()
+
+            self.loops[h.session.live_id] = asyncio.create_task(loop())
+
+        async def close(self, live_id: str) -> None:
+            await self.loops[live_id]
+
+    async def go():
+        t = DrainingTransport()
+        hub = LiveHub(settings(), transports={"ws": t})
+        s1 = await hub.create("bicep_curl", "demo")
+        t.serve(await hub.attach(s1.live_id, "ws"))
+        s2 = await asyncio.wait_for(hub.create("bicep_curl", "demo"), 1)  # 舊的被取代
+        t.serve(await hub.attach(s2.live_id, "ws"))
+        await asyncio.wait_for(hub.close(s2.live_id), 1)  # DELETE
+        return [ev["type"] for ev in t.sent], s1.close_reason, s2.close_reason
+
+    sent, r1, r2 = asyncio.run(go())
+    assert sent == ["hello", "closed", "hello", "closed"]
+    assert (r1, r2) == ("superseded", "deleted")
+
+
+def test_a_create_that_fails_leaves_the_running_session_alone():
+    made: list[CountEngine] = []
+
+    def factory():
+        if made:
+            raise GCError("model file missing")
+        made.append(CountEngine())
+        return made[0]
+
+    async def go():
+        hub = LiveHub(settings(), transports={"fake": FakeTransport()}, engine_factory=factory)
+        s = await hub.create("bicep_curl", "demo")
+        h = await hub.attach(s.live_id, "fake")
+        with pytest.raises(GCError):
+            await hub.create("bicep_curl", "demo")
+        h.push(frame())
+        evs = await collect(h, stop="rep_counted", timeout=1)
+        current, state = hub.current, s.state
+        await hub.aclose()
+        return s, current, state, evs
+
+    s, current, state, evs = asyncio.run(go())
+    assert current is s and state == "live"
+    assert types(evs) == ["hello", "rep_counted"]
+
+
+def test_engine_sees_the_same_counts_as_GET():
+    class StatsEngine:
+        async def run(self, ctx) -> None:
+            while True:
+                await ctx.next_frame()
+                await asyncio.sleep(0.1)  # 慢，讓幀被蓋掉
+                ctx.emit({"type": "stats", **ctx.stats()})
+
+    async def go():
+        hub = LiveHub(settings(), transports={"fake": FakeTransport()}, engine_factory=StatsEngine)
+        s = await hub.create("bicep_curl", "demo")
+        h = await hub.attach(s.live_id, "fake")
+        for _ in range(10):
+            h.push(frame())
+            await asyncio.sleep(0.02)
+        await asyncio.sleep(0.15)
+        evs = await collect(h, timeout=0.1)
+        public = s.public()
+        await hub.aclose()
+        return evs, public
+
+    evs, public = asyncio.run(go())
+    last = [ev for _, ev in evs if ev["type"] == "stats"][-1]
+    assert set(last) == {"type", "frames_received", "fps", "frames_dropped"}
+    assert last["frames_received"] == public["frames_received"] == 10
+    assert last["frames_dropped"] == public["frames_dropped"] > 0

@@ -133,6 +133,7 @@ def test_delete_closes_with_reason_deleted_and_unknown_ids_are_404():
         {"json": {"exercise": "jumping_jacks", "user_id": "demo"}},
         {"json": {"exercise": "bicep_curl"}},
         {"json": {"exercise": "bicep_curl", "user_id": "../etc"}},
+        {"json": {"exercise": "bicep_curl", "user_id": "demo\n"}},
     ],
 )
 def test_bad_create_requests_are_400_and_create_nothing(kwargs):

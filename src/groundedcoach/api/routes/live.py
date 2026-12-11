@@ -12,6 +12,7 @@ DELETE /api/live/sessions/{live_id}  結束這一場（closed，原因 deleted�
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 
 from starlette.applications import Starlette
@@ -21,6 +22,7 @@ from starlette.routing import Route
 
 from groundedcoach.config import load_settings
 from groundedcoach.counting.rules import list_exercises
+from groundedcoach.errors import GCError
 from groundedcoach.stream.hub import LiveHub
 
 USER_ID_RE = re.compile(r"^[a-z0-9_-]{3,64}$")  # C1c 的 UserProfile.user_id
@@ -54,21 +56,35 @@ async def create_session(request: Request) -> JSONResponse:
     allowed = list_exercises(_exercises_dir(request.app))
     if exercise not in allowed:
         return _error(400, "bad_request", f"exercise must be one of: {', '.join(allowed)}")
-    if not isinstance(user_id, str) or not USER_ID_RE.match(user_id):
+    if not isinstance(user_id, str) or not USER_ID_RE.fullmatch(user_id):
         return _error(400, "bad_request", "user_id must match ^[a-z0-9_-]{3,64}$")
-    session = await get_hub(request.app).create(exercise, user_id)
+    try:
+        session = await get_hub(request.app).create(exercise, user_id)
+    except GCError as e:  # 引擎或傳輸設定壞了：不動現在那一場
+        return _misconfigured(e)
     return JSONResponse(session.public(), status_code=201)
 
 
+def _misconfigured(e: GCError) -> JSONResponse:
+    print(f"[live] {e}", file=sys.stderr)
+    return _error(500, "internal", "live mode is misconfigured; see server log")
+
+
 async def get_session(request: Request) -> JSONResponse:
-    session = get_hub(request.app).get(request.path_params["live_id"])
+    try:
+        session = get_hub(request.app).get(request.path_params["live_id"])
+    except GCError as e:
+        return _misconfigured(e)
     if session is None:
         return _error(404, "not_found", "live session not found")
     return JSONResponse(session.public())
 
 
 async def delete_session(request: Request) -> JSONResponse:
-    session = await get_hub(request.app).close(request.path_params["live_id"], "deleted")
+    try:
+        session = await get_hub(request.app).close(request.path_params["live_id"], "deleted")
+    except GCError as e:
+        return _misconfigured(e)
     if session is None:
         return _error(404, "not_found", "live session not found")
     return JSONResponse(session.public())

@@ -91,10 +91,15 @@ class FrameRing:
 
     只存 JPEG 位元組、不存解開的畫面（10 秒 × 每秒 15 幀約幾 MB）。只有 bgr 的幀不收，
     記在 `skipped`：要進緩衝的傳輸（D7b2）在收流迴圈之外編好 JPEG 再一起帶進來。
+    手機送多快、多大不由我們決定，所以另有上限：最多 window_sec × 每秒 30 張、總共 max_bytes，
+    超過就丟最舊的。
     """
 
-    def __init__(self, window_sec: float) -> None:
+    def __init__(self, window_sec: float, *, max_fps: int = 30, max_bytes: int = 64 << 20) -> None:
         self.window_sec = window_sec
+        self.max_frames = max(1, int(window_sec * max_fps))
+        self.max_bytes = max_bytes
+        self.nbytes = 0
         self._frames: deque[Frame] = deque()
         self.skipped = 0
 
@@ -106,9 +111,14 @@ class FrameRing:
             self.skipped += 1
             return False
         self._frames.append(Frame(frame.t_recv, frame.t_capture, jpeg=frame.jpeg))
+        self.nbytes += len(frame.jpeg)
         cutoff = frame.t_recv - self.window_sec
-        while self._frames[0].t_recv < cutoff:
-            self._frames.popleft()
+        while len(self._frames) > 1 and (
+            self._frames[0].t_recv < cutoff
+            or len(self._frames) > self.max_frames
+            or self.nbytes > self.max_bytes
+        ):
+            self.nbytes -= len(self._frames.popleft().jpeg or b"")
         return True
 
     def frames(self) -> list[Frame]:
@@ -117,3 +127,4 @@ class FrameRing:
 
     def clear(self) -> None:
         self._frames.clear()
+        self.nbytes = 0

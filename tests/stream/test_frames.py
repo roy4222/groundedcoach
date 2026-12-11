@@ -136,3 +136,17 @@ def test_frame_decodes_only_when_asked():
         Frame(1.0)
     with pytest.raises(GCError):
         Frame(1.0, jpeg=b"not a jpeg").as_bgr()
+
+
+def test_ring_has_a_frame_and_byte_cap_whatever_the_phone_sends():
+    by_count = FrameRing(window_sec=1.0, max_fps=10)
+    for i in range(50):  # 一秒內塞 50 張，超過每秒 10 張的上限
+        by_count.append(Frame(i / 50, jpeg=JPEG))
+    assert len(by_count) == 10 and by_count.frames()[-1].t_recv == 49 / 50
+
+    by_bytes = FrameRing(window_sec=10.0, max_bytes=5 * len(JPEG))
+    for i in range(20):
+        by_bytes.append(Frame(float(i), jpeg=JPEG))
+    assert len(by_bytes) == 5 and by_bytes.nbytes == 5 * len(JPEG)
+    by_bytes.clear()
+    assert by_bytes.nbytes == 0

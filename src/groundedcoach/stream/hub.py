@@ -37,6 +37,7 @@ FPS_WINDOW_SEC = 1.0
 EVENT_BACKLOG = 256  # 每個 handle、斷線期間最多留幾則事件；滿了丟最舊的
 CONTROL_QUEUE = 64
 KEEP_CLOSED = 16  # 留幾場已結束的給 GET 查原因
+CLEANUP_SEC = 2.0  # 結束一場時，等引擎停下、等傳輸關連線各最多幾秒
 
 
 class LiveError(GCError):
@@ -124,6 +125,14 @@ class LiveSession:
         while self._recent and self._recent[0] < now - FPS_WINDOW_SEC:
             self._recent.popleft()
 
+    def counts(self) -> dict:
+        """收到幀數、每秒幀數、丟幀數（GET 與引擎的 ctx.stats() 用同一份）。"""
+        return {
+            "frames_received": self.frames_received,
+            "fps": round(self.fps, 1),
+            "frames_dropped": self.slot.dropped,
+        }
+
     def public(self) -> dict:
         return {
             "live_id": self.live_id,
@@ -132,9 +141,7 @@ class LiveSession:
             "state": self.state,
             "close_reason": self.close_reason,
             "transport": self.transport,
-            "frames_received": self.frames_received,
-            "fps": round(self.fps, 1),
-            "frames_dropped": self.slot.dropped,
+            **self.counts(),
         }
 
     def emit(self, ev: dict) -> None:
@@ -175,7 +182,6 @@ class LiveHub:
         self.engine_factory = engine_factory or resolve_engine(self.settings.engine)
         self.current: LiveSession | None = None
         self._closed: OrderedDict[str, LiveSession] = OrderedDict()
-        self._lock = asyncio.Lock()
         self._task_set = task_set
 
     def get(self, live_id: str) -> LiveSession | None:
@@ -184,93 +190,106 @@ class LiveHub:
             return s
         return self._closed.get(live_id)
 
+    # 改狀態的部分全部同步、中間不 await，所以在同一個 event loop 裡不用鎖也不會被插隊；
+    # 只有收尾（等背景工作結束、叫傳輸關連線）會 await，而且有時限。
+
     async def create(self, exercise: str, user_id: str) -> LiveSession:
-        async with self._lock:
-            if self.current is not None:
-                await self._close(self.current, "superseded")
-            engine = self.engine_factory()
-            if not isinstance(engine, LiveEngine):
-                raise GCError(f"live engine {engine!r} has no async run(ctx)")
-            s = LiveSession(self, secrets.token_urlsafe(16), exercise, user_id)  # 128 位元
-            ctx = LiveContext(
-                exercise=exercise,
-                user_id=user_id,
-                slot=s.slot,
-                ring=s.ring,
-                controls=s.controls,
-                emit=s.emit,
-            )
-            s._tasks = [self._spawn(self._run_engine(s, engine, ctx)), self._spawn(self._watch(s))]
-            self.current = s
-            return s
+        engine = self.engine_factory()  # 先建好新引擎；建不起來就不動現在那一場
+        if not isinstance(engine, LiveEngine):
+            raise GCError(f"live engine {engine!r} has no async run(ctx)")
+        old = self.current
+        if old is not None:
+            self._shut(old, "superseded")
+        s = LiveSession(self, secrets.token_urlsafe(16), exercise, user_id)  # 128 位元
+        ctx = LiveContext(
+            exercise=exercise,
+            user_id=user_id,
+            slot=s.slot,
+            ring=s.ring,
+            controls=s.controls,
+            emit=s.emit,
+            stats=s.counts,
+        )
+        s._tasks = [self._spawn(self._run_engine(s, engine, ctx)), self._spawn(self._watch(s))]
+        self.current = s
+        if old is not None:
+            await self._cleanup(old)
+        return s
 
     async def attach(self, live_id: str, transport_name: str) -> LiveHandle:
-        async with self._lock:
-            if transport_name not in self.transports:
-                raise LiveError("unknown_transport", f"unknown transport {transport_name!r}")
-            s = self.get(live_id)
-            if s is None:
-                raise LiveError("live_not_found", "unknown live_id")
-            if s.state == "closed":
-                raise LiveError("live_closed", f"live session is closed ({s.close_reason})")
-            if s.handle is not None:
-                s.handle._end()  # 新連線先關舊的
-            h = LiveHandle(s)
-            h._deliver(
-                event("hello", live_id=s.live_id, exercise=s.exercise, resumed=s._attached_once)
-            )
-            while s._backlog:
-                h._deliver(s._backlog.popleft())
-            s.handle, s.transport, s.state = h, transport_name, "live"
-            s.quiet_since = time.monotonic()
-            s._attached_once = True
-            return h
+        if transport_name not in self.transports:
+            raise LiveError("unknown_transport", f"unknown transport {transport_name!r}")
+        s = self.get(live_id)
+        if s is None:
+            raise LiveError("live_not_found", "unknown live_id")
+        if s.state == "closed":
+            raise LiveError("live_closed", f"live session is closed ({s.close_reason})")
+        if s.handle is not None:
+            s.handle._end()  # 新連線先關舊的
+        h = LiveHandle(s)
+        h._deliver(event("hello", live_id=s.live_id, exercise=s.exercise, resumed=s._attached_once))
+        while s._backlog:
+            h._deliver(s._backlog.popleft())
+        s.handle, s.transport, s.state = h, transport_name, "live"
+        s.quiet_since = time.monotonic()
+        s._attached_once = True
+        return h
 
     async def close(self, live_id: str, reason: str = "deleted") -> LiveSession | None:
         """結束一場（已結束的不變）；找不到回 None。"""
-        async with self._lock:
-            s = self.get(live_id)
-            if s is not None:
-                await self._close(s, reason)
-            return s
+        s = self.get(live_id)
+        if s is not None:
+            await self._close(s, reason)
+        return s
 
     async def aclose(self) -> None:
-        async with self._lock:
-            if self.current is not None:
-                await self._close(self.current, "shutdown")
+        if self.current is not None:
+            await self._close(self.current, "shutdown")
 
     async def _detach(self, h: LiveHandle) -> None:
-        async with self._lock:
-            h._end()
-            s = h.session
-            if s.handle is h and s.state != "closed":
-                s.handle, s.state, s.quiet_since = None, "detached", time.monotonic()
+        h._end()
+        s = h.session
+        if s.handle is h and s.state != "closed":
+            s.handle, s.state, s.quiet_since = None, "detached", time.monotonic()
 
     async def _close(self, s: LiveSession, reason: str) -> None:
+        if self._shut(s, reason):
+            await self._cleanup(s)
+
+    def _shut(self, s: LiveSession, reason: str) -> bool:
+        """同步：發 closed、狀態改 closed、取消背景工作、丟掉影格。已經關了回 False。"""
         if s.state == "closed":
-            return
+            return False
         s.emit(event("closed", reason=reason))
         s.state, s.close_reason = "closed", reason
         if s.handle is not None:
             s.handle._end()
-        others = [t for t in s._tasks if t is not asyncio.current_task()]
-        for t in others:
-            t.cancel()
-        await asyncio.gather(*others, return_exceptions=True)
+        for t in s._tasks:
+            if t is not asyncio.current_task():
+                t.cancel()
         s.slot.clear()
         s.ring.clear()
         s._backlog.clear()
-        transport = self.transports.get(s.transport or "")
-        if transport is not None:
-            try:
-                await transport.close(s.live_id)
-            except Exception as e:  # 傳輸關不掉不影響總機
-                print(f"[live] {s.transport}.close failed: {type(e).__name__}", file=sys.stderr)
         if self.current is s:
             self.current = None
         self._closed[s.live_id] = s
         while len(self._closed) > KEEP_CLOSED:
             self._closed.popitem(last=False)
+        return True
+
+    async def _cleanup(self, s: LiveSession) -> None:
+        """等引擎與看門停下、叫傳輸關連線；各最多 CLEANUP_SEC 秒，卡住只記一行。"""
+        others = [t for t in s._tasks if t is not asyncio.current_task()]
+        if others:
+            _, pending = await asyncio.wait(others, timeout=CLEANUP_SEC)
+            if pending:
+                print(f"[live] {len(pending)} task(s) ignored cancel", file=sys.stderr)
+        transport = self.transports.get(s.transport or "")
+        if transport is not None:
+            try:
+                await asyncio.wait_for(transport.close(s.live_id), CLEANUP_SEC)
+            except Exception as e:  # 傳輸關不掉不影響總機
+                print(f"[live] {s.transport}.close failed: {type(e).__name__}", file=sys.stderr)
 
     def _spawn(self, coro: Coroutine) -> asyncio.Task:
         t = asyncio.get_running_loop().create_task(coro)
@@ -289,20 +308,20 @@ class LiveHub:
             msg = " ".join(f"{type(e).__name__}: {e}".split())[:200]
             s.emit(event("error", code="engine_error", message=msg))
             reason = "engine_error"
-        await self.close(s.live_id, reason)
+        await self._close(s, reason)
 
     async def _watch(self, s: LiveSession) -> None:
         st = self.settings
         tick = max(0.02, min(st.stall_sec, st.idle_close_sec, st.resume_sec) / 5)
         while True:
             await asyncio.sleep(tick)
-            quiet = time.monotonic() - s.quiet_since
+            quiet = time.monotonic() - s.quiet_since  # 判斷到關掉之間不 await，不會被接回插隊
             if s.state == "detached":
                 if quiet >= st.resume_sec:
-                    await self.close(s.live_id, "resume_timeout")
+                    await self._close(s, "resume_timeout")
                     return
             elif quiet >= st.idle_close_sec:
-                await self.close(s.live_id, "idle")
+                await self._close(s, "idle")
                 return
             elif s.state == "live" and quiet >= st.stall_sec:
                 s.state = "stalled"
