@@ -24,6 +24,7 @@ from groundedcoach import contracts
 from groundedcoach.agents import JobContext, StationError
 from groundedcoach.agents.claims import build_candidates
 from groundedcoach.agents.orchestrator import load_stations
+from groundedcoach.agents.verifier_agent import verify_report
 from groundedcoach.config import EXERCISES_DIR
 from groundedcoach.counting.rules import load_exercise
 from groundedcoach.verifier import arbitration
@@ -797,3 +798,56 @@ def test_station_fills_the_d6a_report_and_the_whole_report_passes_the_contract(w
     for s in ctx.report["claims"]:
         if s["id"] in to_fix:
             assert any(rows[cid]["rule"]["flagged"] for cid in s["check_ids"]), s["id"]
+
+
+@pytest.mark.parametrize("who", ["beginner", "injured", "advanced"])
+def test_rule_only_flag_is_spoken_in_to_fix_when_the_row_says_fix(who):
+    """PM 12/11 17:36：疊合實測 8 下的清單都是 eccentric_fast＝Fix，To fix 卻是「Nothing to fix」。
+
+    662 的 session：rule_checks 是 []、eccentric_sec 不在每下的頂層（計次核心只拿來立旗標）。
+    eccentric_fast 沒有模型題（只有規則在查）：規則判有，就要進 To fix，依據是「只有規則」
+    （basis.kind＝rule、列的 cross_check＝no_model_result），而且整份走過 60 站查核、62 站填列後過合約。
+    """
+    session, judges = coach_data.contract_session(), coach_data.judge_results()
+    for row in session["reps"]:
+        row["rule_checks"] = []
+    rules_doc = coach_data.load(coach_data.RULES)
+    draft = build_candidates(session, rules_doc, judges, coach_data.policy(who), coach_data.rest())
+    checked = asyncio.run(
+        verify_report(
+            draft.to_report(),
+            session,
+            load_exercise("bicep_curl", EXERCISES_DIR),
+            rewriter=None,
+            judge_results=judges,
+        )
+    )
+    ctx = JobContext(job_id="job-690", exercise="bicep_curl")
+    ctx.data.update(session=session, rules=rules_doc, judge_results=judges)
+    ctx.report = checked.report
+    asyncio.run(_station().station.run(ctx))
+    report = ctx.report
+
+    assert contracts.validate("report", report) == []
+    rows = {c["check_id"]: c for r in report["reps"] for c in r["checks"]}
+    row = rows["r5:eccentric_fast"]
+    assert (row["outcome"], row["cross_check"]["status"]) == ("fix", "no_model_result")
+    assert not [e for e in report["errors"] if e["rule_id"] == "eccentric_fast"]
+    to_fix = [c for c in report["claims"] if c["id"] in report["sections"]["to_fix"]]
+    ecc = [c for c in to_fix if c["rule_id"] == "eccentric_fast"]
+    if who == "beginner":
+        # 名額 2：身體晃動、上臂晃動排在前面；離心太快照 D6a 放 omitted（被名額擠掉，不是消失）
+        assert len(to_fix) == report["policy"]["max_to_fix"] == 2
+        assert {
+            "rule_id": "eccentric_fast",
+            "check_ids": ["r5:eccentric_fast"],
+            "reason": "over_quota",
+        } in report["omitted"]
+        return
+    assert ecc and ecc[0]["check_ids"] == ["r5:eccentric_fast"]
+    assert ecc[0]["basis"]["kind"] == "rule" and ecc[0]["basis"]["model"] is None
+    assert ecc[0]["evidence"] == [{"rep": 5, "field": "flags", "value": "eccentric_fast"}]
+    assert ecc[0]["verifier"]["status"] == "verified"
+    # 說出口的句子不拿 can_say: false 的列當根據（Zod 的跨欄位規則，這裡直接查）
+    for c in report["claims"]:
+        assert all(rows[cid]["cross_check"]["can_say"] for cid in c["check_ids"]), c["id"]
