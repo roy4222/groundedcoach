@@ -3,6 +3,8 @@
 import { readFileSync } from 'node:fs';
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
+import { MAX_FRAME_DT, RADIANS_PER_PX } from './controls';
+import { PreviewEngine, type RendererLike } from './engine';
 import { JOINT_NAMES, type JointName } from './joints';
 import { checkErrorRules, type Motion, MotionFormatError, parseMotion } from './motion-format';
 import { applyPose } from './pose';
@@ -118,5 +120,226 @@ describe('常見錯誤版的姿勢', () => {
     const bottom = positionsOf(sampleError(motion, error, 0));
     expect(top.left_elbow.z - top.left_shoulder.z).toBeGreaterThan(0.2);
     expect(bottom.left_elbow.z).toBeLessThan(bottom.left_shoulder.z);
+  });
+});
+
+// ── 播放引擎（不用真的 WebGL：畫面更新由測試照時間戳一張一張推） ──
+
+class FakeRenderer implements RendererLike {
+  loop: ((timestamp: number) => void) | null = null;
+  renders = 0;
+  setAnimationLoop(callback: ((timestamp: number) => void) | null) {
+    this.loop = callback;
+  }
+  render() {
+    this.renders += 1;
+  }
+  setPixelRatio() {}
+  setSize() {}
+  dispose() {}
+}
+
+/** 假的畫布：可以控制「在不在視窗裡」（IntersectionObserver）與「分頁有沒有被藏起來」。 */
+function fakePage() {
+  let report: ((entries: { isIntersecting: boolean }[]) => void) | null = null;
+  class FakeIntersectionObserver {
+    constructor(callback: typeof report) {
+      report = callback;
+    }
+    observe() {}
+    disconnect() {
+      report = null;
+    }
+  }
+  const doc = Object.assign(new EventTarget(), {
+    visibilityState: 'visible' as DocumentVisibilityState,
+    documentElement: { dataset: {} as Record<string, string> },
+    defaultView: { IntersectionObserver: FakeIntersectionObserver, devicePixelRatio: 2 },
+  });
+  const canvas = Object.assign(new EventTarget(), {
+    ownerDocument: doc,
+    clientWidth: 240,
+    clientHeight: 240,
+    style: {} as Record<string, string>,
+  });
+  return {
+    canvas: canvas as unknown as HTMLCanvasElement,
+    doc,
+    setInView(inView: boolean) {
+      report?.([{ isIntersecting: inView }]);
+    },
+    setHidden(hidden: boolean) {
+      doc.visibilityState = hidden ? 'hidden' : 'visible';
+      doc.dispatchEvent(new Event('visibilitychange'));
+    },
+  };
+}
+
+function mountedEngine(motion: Motion | null = curl()) {
+  const page = fakePage();
+  const renderer = new FakeRenderer();
+  const engine = new PreviewEngine({ spinSpeed: 0, createRenderer: () => renderer });
+  engine.setMotion(motion);
+  engine.mount(page.canvas);
+  return { engine, renderer, page };
+}
+
+/** 照每秒 hz 次的節奏推 seconds 秒，回傳統計。 */
+function runAt(hz: number, seconds: number) {
+  const { engine, renderer } = mountedEngine();
+  const step = 1000 / hz;
+  for (let i = 0; i <= seconds * hz; i++) renderer.loop?.(5000 + i * step);
+  return engine.getStats();
+}
+
+describe('照時間播放，不照畫格數', () => {
+  it('模擬每秒 30 次與 60 次更新：一個循環的秒數差小於 5%，也都接近動作檔的 loop_sec', () => {
+    const loopSec = curl().loop_sec;
+    const at30 = runAt(30, 13);
+    const at60 = runAt(60, 13);
+    console.log(
+      `loop_sec=${loopSec}  30Hz: ${at30.loopSec?.toFixed(4)} 秒/循環（${at30.loops} 次、${at30.avgFps.toFixed(1)} fps）` +
+        `  60Hz: ${at60.loopSec?.toFixed(4)} 秒/循環（${at60.loops} 次、${at60.avgFps.toFixed(1)} fps）`,
+    );
+    expect(at30.loops).toBeGreaterThanOrEqual(4);
+    expect(at60.loops).toBeGreaterThanOrEqual(4);
+    expect(at30.avgFps).toBeCloseTo(30, 0);
+    expect(at60.avgFps).toBeCloseTo(60, 0);
+    const [s30, s60] = [at30.loopSec ?? Number.NaN, at60.loopSec ?? Number.NaN];
+    expect(Math.abs(s30 - s60) / s60).toBeLessThan(0.05);
+    expect(Math.abs(s30 - loopSec) / loopSec).toBeLessThan(0.05);
+    expect(Math.abs(s60 - loopSec) / loopSec).toBeLessThan(0.05);
+  });
+
+  it('同樣過 1.5 秒，30 次與 60 次更新都走到進度 0.5（每下 3 秒）', () => {
+    for (const hz of [30, 60]) {
+      const { engine, renderer } = mountedEngine();
+      for (let i = 0; i <= 1.5 * hz; i++) renderer.loop?.(i * (1000 / hz));
+      expect(engine.phase, `${hz} Hz`).toBeCloseTo(0.5, 6);
+    }
+  });
+
+  it('setTempo 改每下秒數（給之後跟著本人節奏用），null 回到動作檔的 loop_sec', () => {
+    const { engine, renderer } = mountedEngine();
+    engine.setTempo(2);
+    for (let i = 0; i <= 60; i++) renderer.loop?.(i * (1000 / 60));
+    expect(engine.phase).toBeCloseTo(0.5, 6);
+    engine.setTempo(null);
+    engine.seek(0);
+    for (let i = 61; i <= 120; i++) renderer.loop?.(i * (1000 / 60));
+    expect(engine.phase).toBeCloseTo(1 / 3, 6);
+  });
+
+  it(`卡頓一大下（例如 5 秒沒更新）只算 ${MAX_FRAME_DT} 秒，不會一次跳好幾下`, () => {
+    const { engine, renderer } = mountedEngine();
+    renderer.loop?.(0);
+    renderer.loop?.(5000);
+    expect(engine.phase).toBeCloseTo(MAX_FRAME_DT / curl().loop_sec, 6);
+  });
+});
+
+describe('看不到就停', () => {
+  it('畫布離開視窗：停止更新（不再畫）；回到視窗接著跑，進度不跳', () => {
+    const { engine, renderer, page } = mountedEngine();
+    renderer.loop?.(0);
+    renderer.loop?.(16);
+    expect(engine.isLooping).toBe(true);
+
+    page.setInView(false);
+    expect(engine.isLooping).toBe(false);
+    expect(renderer.loop).toBeNull();
+    const phase = engine.phase;
+    const renders = renderer.renders;
+
+    page.setInView(true);
+    expect(renderer.loop).not.toBeNull();
+    renderer.loop?.(60_000); // 離開了一分鐘：第一張不算經過時間
+    renderer.loop?.(60_016);
+    expect(engine.phase - phase).toBeCloseTo(0.016 / curl().loop_sec, 6);
+    expect(renderer.renders).toBe(renders + 2);
+  });
+
+  it('分頁被藏起來：停止更新；切回來再跑', () => {
+    const { engine, renderer, page } = mountedEngine();
+    page.setHidden(true);
+    expect(engine.isLooping).toBe(false);
+    expect(renderer.loop).toBeNull();
+    page.setHidden(false);
+    expect(engine.isLooping).toBe(true);
+  });
+
+  it('看不到時就算切模式、拖曳也不畫；暫停時不跑迴圈，只補畫一張', () => {
+    const { engine, renderer, page } = mountedEngine();
+    page.setInView(false);
+    const renders = renderer.renders;
+    engine.setMode('error');
+    engine.rotateBy(0.5);
+    expect(renderer.renders).toBe(renders);
+
+    page.setInView(true);
+    engine.pause();
+    expect(engine.isLooping).toBe(false);
+    const paused = renderer.renders;
+    engine.rotateBy(0.5);
+    expect(renderer.renders).toBe(paused + 1);
+    engine.play();
+    expect(engine.isLooping).toBe(true);
+  });
+});
+
+describe('模式與標紅', () => {
+  it('error 模式：上臂換成紅色材質、描邊不變；切回 demo 換回原本的顏色', () => {
+    const { engine } = mountedEngine();
+    const upperArm = engine.rig.parts.left_shoulder[0];
+    const original = upperArm.material;
+    engine.setMode('error', 'upper_arm_swing');
+    expect(engine.activeError?.rule_id).toBe('upper_arm_swing');
+    for (const side of ['left', 'right'] as const) {
+      for (const mesh of engine.rig.parts[`${side}_shoulder`]) expect(mesh.material).toBe(engine.rig.materials.error);
+    }
+    expect(engine.rig.parts.left_elbow[0].material).toBe(original);
+    engine.setMode('demo');
+    expect(upperArm.material).toBe(original);
+  });
+
+  it('沒有的錯誤版丟錯；沒有動作時不能切錯誤版', () => {
+    expect(() => mountedEngine().engine.setMode('error', 'fake_rule_for_test')).toThrow(/fake_rule_for_test/);
+    expect(() => mountedEngine(null).engine.setMode('error')).toThrow();
+  });
+});
+
+describe('水平拖曳轉視角', () => {
+  const pointer = (type: string, clientX: number) =>
+    Object.assign(new Event(type), { pointerId: 1, pointerType: 'touch', button: 0, clientX });
+
+  it('畫布設 touch-action: pan-y（直向滑動留給頁面捲動）', () => {
+    expect(mountedEngine().page.canvas.style.touchAction).toBe('pan-y');
+  });
+
+  it('橫向拖 100 px 轉 1 弧度、算拖曳；只點一下不轉、不算拖曳', () => {
+    const { engine, page } = mountedEngine();
+    const yaw = engine.yaw;
+    page.canvas.dispatchEvent(pointer('pointerdown', 0));
+    page.canvas.dispatchEvent(pointer('pointermove', 100));
+    page.canvas.dispatchEvent(pointer('pointerup', 100));
+    expect(engine.yaw - yaw).toBeCloseTo(100 * RADIANS_PER_PX, 6);
+    expect(engine.wasDrag()).toBe(true);
+
+    page.canvas.dispatchEvent(pointer('pointerdown', 50));
+    page.canvas.dispatchEvent(pointer('pointermove', 52));
+    page.canvas.dispatchEvent(pointer('pointerup', 52));
+    expect(engine.yaw - yaw).toBeCloseTo(100 * RADIANS_PER_PX, 6);
+    expect(engine.wasDrag()).toBe(false);
+  });
+});
+
+describe('dispose', () => {
+  it('只開一個畫面：<html data-preview-engines> 掛上時 +1、dispose 後回 0，迴圈停掉', () => {
+    const { engine, renderer, page } = mountedEngine();
+    expect(page.doc.documentElement.dataset.previewEngines).toBe('1');
+    engine.dispose();
+    expect(page.doc.documentElement.dataset.previewEngines).toBe('0');
+    expect(renderer.loop).toBeNull();
+    expect(engine.isDisposed).toBe(true);
   });
 });
