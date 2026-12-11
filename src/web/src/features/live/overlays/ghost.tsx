@@ -161,23 +161,26 @@ export default function GhostOverlay({ feed, snapshot, exercise, camera }: Overl
   return (
     <div className="pointer-events-none absolute inset-0" data-gc-overlay="ghost">
       <canvas ref={canvasRef} className="size-full" aria-hidden="true" />
-      {/* 右上角固定大小的圖示鈕：不壓到左上的大字次數（兩位數也不會）；語音鈕排在它左邊 */}
+      {/*
+        右邊中間一欄（由上往下）：疊圖開關、語音開關（cues/voice.tsx）、「示意」、語音的停用說明。
+        避開左上的大字次數、右上的 3D 預覽位、下面的文字提示。位置都用固定的高度算，兩個外掛才不會疊在一起。
+      */}
       <button
         type="button"
         aria-pressed={on}
         aria-label={t.label}
         title={on ? t.toggleOn : t.toggleOff}
         onClick={() => setOn(!on)}
-        className={`pointer-events-auto absolute right-(--gc-space-2) top-(--gc-space-2) grid size-(--gc-tap) place-items-center rounded-full border border-(--gc-border) ${on ? 'bg-(--gc-accent) text-(--gc-accent-fg)' : 'bg-(--gc-surface) text-(--gc-fg)'}`}
+        className={`pointer-events-auto absolute right-(--gc-space-2) top-[calc(50%_-_var(--gc-tap)_-_var(--gc-space-1)/2)] grid size-(--gc-tap) place-items-center rounded-full border border-(--gc-border) ${on ? 'bg-(--gc-accent) text-(--gc-accent-fg)' : 'bg-(--gc-surface) text-(--gc-fg)'}`}
       >
         <PersonStanding aria-hidden className="size-5" />
       </button>
-      {/* 「示意」固定一行、高 1.5rem（h-6）：語音的停用說明排在它下面（cues/voice.tsx） */}
+      {/* 「示意」固定一行、高 1.5rem（h-6），排在語音開關底下；語音的停用說明再排在它下面 */}
       {on && (
         <p
           data-testid="ghost-note"
           title={t.illustrativeLong}
-          className="absolute right-(--gc-space-2) top-[calc(var(--gc-space-2)_+_var(--gc-tap)_+_var(--gc-space-1))] flex h-6 items-center gap-1 whitespace-nowrap rounded-(--gc-radius) bg-(--gc-surface) px-(--gc-space-2) text-(length:--gc-text-xs) text-(--gc-muted)"
+          className="absolute right-(--gc-space-2) top-[calc(50%_+_var(--gc-tap)_+_var(--gc-space-1)*1.5)] flex h-6 items-center gap-1 whitespace-nowrap rounded-(--gc-radius) bg-(--gc-surface) px-(--gc-space-2) text-(length:--gc-text-xs) text-(--gc-muted)"
         >
           <span aria-hidden className="inline-block size-2 rounded-full bg-[#fb923c]" />
           <span aria-hidden>{t.illustrative}</span>

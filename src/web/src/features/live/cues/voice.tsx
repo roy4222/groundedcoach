@@ -230,7 +230,7 @@ export class VoiceCoach {
 export const NOTE_MS = 6000
 const RUNNING: LiveSnapshot['state'][] = ['connecting', 'live', 'reconnecting']
 
-/** 語音開關（右上角，疊圖開關的左邊）與停用原因。 */
+/** 語音開關（右邊中間，疊圖開關底下）與停用原因。位置見 overlays/ghost.tsx 的說明。 */
 export default function VoiceCue({ feed, snapshot, camera }: CueProps) {
   const t = useStrings(strings)
   const [coach] = useState(() => new VoiceCoach(camera))
@@ -275,7 +275,7 @@ export default function VoiceCue({ feed, snapshot, camera }: CueProps) {
   const showNote = coach.blocked && (recentTrip || !RUNNING.includes(snapshot.state))
   return (
     <>
-      {/* 固定大小的圖示鈕，排在疊圖開關（右上角）的左邊 */}
+      {/* 固定大小的圖示鈕，排在疊圖開關底下 */}
       <button
         type="button"
         data-voice-toggle
@@ -284,7 +284,7 @@ export default function VoiceCue({ feed, snapshot, camera }: CueProps) {
         title={stateText}
         disabled={!coach.supported}
         onClick={() => coach.setEnabled(!coach.enabled)}
-        className={`absolute right-[calc(var(--gc-space-2)*2_+_var(--gc-tap))] top-(--gc-space-2) grid size-(--gc-tap) place-items-center rounded-full border border-(--gc-border) disabled:opacity-50 ${coach.enabled ? 'bg-(--gc-accent) text-(--gc-accent-fg)' : 'bg-(--gc-surface) text-(--gc-fg)'}`}
+        className={`absolute right-(--gc-space-2) top-[calc(50%_+_var(--gc-space-1)/2)] grid size-(--gc-tap) place-items-center rounded-full border border-(--gc-border) disabled:opacity-50 ${coach.enabled ? 'bg-(--gc-accent) text-(--gc-accent-fg)' : 'bg-(--gc-surface) text-(--gc-fg)'}`}
       >
         <Icon aria-hidden className="size-5" />
       </button>
@@ -292,7 +292,7 @@ export default function VoiceCue({ feed, snapshot, camera }: CueProps) {
         // 排在疊圖的「示意」那一行（1.5rem）底下
         <p
           role="status"
-          className="pointer-events-none absolute right-(--gc-space-2) top-[calc(var(--gc-space-2)_+_var(--gc-tap)_+_var(--gc-space-1)*2_+_1.5rem)] max-w-[14rem] rounded-(--gc-radius) bg-(--gc-status-fix-bg) p-(--gc-space-2) text-(length:--gc-text-xs) text-(--gc-status-fix)"
+          className="pointer-events-none absolute right-(--gc-space-2) top-[calc(50%_+_var(--gc-tap)_+_var(--gc-space-1)*2.5_+_1.5rem)] max-w-[14rem] rounded-(--gc-radius) bg-(--gc-status-fix-bg) p-(--gc-space-2) text-(length:--gc-text-xs) text-(--gc-status-fix)"
         >
           {t.blocked}
         </p>
