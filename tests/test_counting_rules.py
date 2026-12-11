@@ -16,7 +16,7 @@ JOSPT = "https://pubmed.ncbi.nlm.nih.gov/29895235/"
 
 
 def test_list_exercises():
-    assert list_exercises(EX) == ["bent_over_row", "bicep_curl", "squat"]
+    assert list_exercises(EX) == ["bent_over_row", "bicep_curl", "shoulder_press", "squat"]
 
 
 def test_curl_thresholds_match_table():
