@@ -79,11 +79,29 @@ if [ "$MODE" = probe ]; then
 fi
 
 # Unpack into a fresh staging dir, then swap it in: no stale files from older commits survive.
-# The marker is touched first so that `find <dir> -newer .install_marker` covers this step too.
-UNPACK="set -e; mkdir -p $R; touch $R/.install_marker; rm -rf $R/.incoming.*; \
-T=\$(mktemp -d $R/.incoming.XXXXXX); tar -x -f - -C \"\$T\"; \
-printf '%s\n' $(gc_shq "$SHA") > \"\$T/.gc_commit\"; rm -rf $R/app.prev; \
-if [ -d $R/app ]; then mv $R/app $R/app.prev; fi; mv \"\$T\" $R/app"
+# app/ and app.prev/ are only moved or deleted when push.sh made them (they hold .gc_commit);
+# anything else in their place (someone's manual copy) stops the push untouched.
+# The marker is touched before writing, so `find <dir> -newer .install_marker` covers this step.
+UNPACK="$(
+  cat <<EOF
+set -e
+for d in $R/app $R/app.prev; do
+  if [ -e "\$d" ] && [ ! -f "\$d/.gc_commit" ]; then
+    echo "push: refuse: ~/\${d#"\$HOME"/} was not made by push.sh (no .gc_commit); move it away first" >&2
+    exit 2
+  fi
+done
+mkdir -p $R
+touch $R/.install_marker
+rm -rf $R/.incoming.*
+T=\$(mktemp -d $R/.incoming.XXXXXX)
+tar -x -f - -C "\$T"
+printf '%s\n' $(gc_shq "$SHA") >"\$T/.gc_commit"
+rm -rf $R/app.prev
+if [ -d $R/app ]; then mv $R/app $R/app.prev; fi
+mv "\$T" $R/app
+EOF
+)"
 echo "push: unpack HEAD $SHA into $show_root/app"
 git -C "$REPO" archive --format=tar HEAD | remote "bash -c $(gc_shq "$UNPACK")" || {
   rc=$?

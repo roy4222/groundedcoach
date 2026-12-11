@@ -211,6 +211,22 @@ def test_second_push_replaces_app_and_keeps_one_previous(
     assert not list(root.glob(".incoming.*"))
 
 
+@pytest.mark.parametrize("name", ["app", "app.prev"])
+def test_push_leaves_an_app_dir_it_did_not_make_alone(
+    mini_repo: Path, home: Path, fake_ssh: Path, name: str
+):
+    """別人手放的 app/（沒有 .gc_commit）不搬、不刪，整個 push 停下來。"""
+    other = home / "fitness_coach" / "gc-final" / name
+    other.mkdir(parents=True)
+    (other / "results.csv").write_text("someone's data\n")
+    r = _push(mini_repo, home, fake_ssh)
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert f"refuse: ~/fitness_coach/gc-final/{name} was not made by push.sh" in r.stderr
+    assert (other / "results.csv").read_text() == "someone's data\n"
+    assert not (home / "fitness_coach" / "gc-final" / ".install_marker").exists()
+    assert "push: install" not in r.stdout
+
+
 def test_push_warns_that_uncommitted_changes_are_not_sent(
     mini_repo: Path, home: Path, fake_ssh: Path
 ):

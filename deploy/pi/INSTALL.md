@@ -47,6 +47,19 @@ refuse: deploy root must be under ~/fitness_coach        (exit 2)
 
 Later tickets add `env/`, `models/`, `private/`, `runs/`, `data/`, `run/` (see ROY-658).
 
+`push.sh` only moves or deletes an `app/` or `app.prev/` that it made itself (it holds
+`.gc_commit`). If something else sits there, for example a copy someone unpacked by hand, the push
+stops with exit 2 and leaves it alone:
+
+```
+push: refuse: ~/fitness_coach/gc-final/app was not made by push.sh (no .gc_commit); move it away first
+```
+
+onnxruntime writes a device id to `$XDG_CACHE_HOME/Microsoft/` on import and matplotlib a font
+cache. The scripts point `XDG_CACHE_HOME`, `XDG_CONFIG_HOME` and friends into the root, so they stay
+inside it. Running `.venv/bin/gc` by hand without those variables creates `~/.cache/Microsoft/`
+(once); export `XDG_CACHE_HOME=~/fitness_coach/gc-final/.cache` first to avoid it.
+
 ## Environment variables
 
 Set them in the shell that runs the script (the scripts do not read `.env`; list in
