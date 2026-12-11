@@ -28,6 +28,9 @@ import {
 
 const Deg = z.number().nullable();
 
+/** 誰觸發了規則：primary（主條件）或 or:<feature>（「或」條件）。報告的檢查清單也用。 */
+export const TriggeredBy = Str.regex(/^(primary|or:[a-z0-9_]+)$/, { error: "triggered_by 要是 primary 或 or:<feature>" });
+
 /** 每條規則在這一下的結果（D2d 步驟 2 產生）。 */
 export const RuleCheck = z
   .strictObject({
@@ -38,9 +41,7 @@ export const RuleCheck = z
     op: Op,
     threshold: z.number(),
     value: z.number().nullable(),
-    triggered_by: Str.regex(/^(primary|or:[a-z0-9_]+)$/, {
-      error: "triggered_by 要是 primary 或 or:<feature>",
-    }).nullable(),
+    triggered_by: TriggeredBy.nullable(),
   })
   .superRefine((c, ctx) => {
     if ((c.status === "unobservable") !== (c.reason !== null))

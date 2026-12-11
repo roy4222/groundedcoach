@@ -4,11 +4,14 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { relative } from "node:path";
-import { buildSchemaFile, loadConcepts, ROOT, SCHEMA_DIR, schemaFilePath } from "./lib.ts";
+import { buildManifest, buildSchemaFile, loadConcepts, MANIFEST_PATH, ROOT, SCHEMA_DIR, schemaFilePath } from "./lib.ts";
 
 mkdirSync(SCHEMA_DIR, { recursive: true });
-for (const c of await loadConcepts()) {
+const concepts = await loadConcepts();
+for (const c of concepts) {
   const out = schemaFilePath(c);
   writeFileSync(out, buildSchemaFile(c));
   console.log(`wrote ${relative(ROOT, out)}（${Object.keys(c.schemas).join("、")}）`);
 }
+writeFileSync(MANIFEST_PATH, buildManifest(concepts));
+console.log(`wrote ${relative(ROOT, MANIFEST_PATH)}（範例清單）`);
