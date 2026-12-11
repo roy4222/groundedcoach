@@ -15,16 +15,16 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from groundedcoach.config import REPO_ROOT, Settings, load_settings
+from groundedcoach.config import Settings, load_settings
 from groundedcoach.errors import GCError
 from groundedcoach.schema import FramePose
 from groundedcoach.vision import backends
 from groundedcoach.vision.backends import available_backends, make_backend
 from groundedcoach.vision.settings import PoseSettings, load_pose_settings
 from groundedcoach.vision.view import DEFAULT_VIEW_THRESHOLDS, ViewThresholds, classify_view
+from tests.test_golden_fake_curl import GOLDEN
 from tests.test_pipeline import make_synthetic_video
 
-GOLDEN = REPO_ROOT / "tests" / "fixtures" / "golden" / "fake_curl_session.json"
 POSE_ENV = (
     "GC_POSE_BACKEND",
     "GC_POSE_MODEL",
@@ -208,7 +208,10 @@ def test_cli_fake_backend_counts(tmp_path, synth13, reps, expected):
 
 
 def test_cli_fake_backend_matches_golden(tmp_path, synth13):
-    """驗收 6 的新寫法：GC_POSE_BACKEND=fake 和 D0 基準檔逐鍵相同（舊寫法見 test_golden_fake_curl.py）。"""
+    """新變數 GC_POSE_BACKEND=fake 的輸出和基準檔（ROY-635）逐鍵相同。
+
+    舊變數 GC_POSE_MODEL=fake 的那一條在 test_golden_fake_curl.py。
+    """
     r = _gc(tmp_path, synth13, GC_POSE_BACKEND="fake")
     assert r.returncode == 0, r.stderr
     got = json.loads(r.stdout)
