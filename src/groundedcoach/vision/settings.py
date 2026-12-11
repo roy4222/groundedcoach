@@ -80,3 +80,16 @@ def load_pose_settings(base: Settings | None = None) -> PoseSettings:
             f"unknown GC_MOVENET_VARIANT: {variant} (known: {', '.join(MOVENET_VARIANTS)})"
         )
     return PoseSettings(base=base, backend=backend, movenet_variant=variant, fake_reps=_fake_reps())
+
+
+def rerun_env(ps: PoseSettings) -> dict[str, str]:
+    """重跑指令要寫的環境變數，重現同一個後端（eval/flaw_run.py 用）。
+
+    能用舊變數 GC_POSE_MODEL 表達就寫它：它蓋過其他姿勢設定，命令列的值 .env 也蓋不掉。
+    其他後端寫 GC_POSE_BACKEND，並把 GC_POSE_MODEL 設成空字串，擋掉 .env 裡的舊值。
+    """
+    if ps.backend == "fake":
+        return {"GC_POSE_MODEL": "fake", "GC_FAKE_REPS": str(ps.fake_reps)}
+    if ps.backend == "movenet":
+        return {"GC_POSE_MODEL": ps.movenet_variant}
+    return {"GC_POSE_MODEL": "", "GC_POSE_BACKEND": ps.backend}

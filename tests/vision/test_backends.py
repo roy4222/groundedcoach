@@ -244,3 +244,50 @@ def test_movenet_backend_variants(clean_pose_env, env, pose, onnx):
     p = b.process(np.zeros((480, 640, 3), np.uint8), 0, 0.0)
     b.close()
     assert p.keypoints.shape == (17, 3) and p.in_frame is None and p.extra_keypoints is None
+
+
+# ---- 缺陷案例的重跑指令要重現同一個後端（eval/flaw_run.py） ----
+
+
+def _rerun_pose_env(cmd: str) -> dict[str, str]:
+    import shlex
+
+    return {
+        k: v
+        for k, _, v in (t.partition("=") for t in shlex.split(cmd))
+        if k.startswith("GC_") and k != "GC_DATA_DIR" and k != "GC_RUNS_DIR"
+    }
+
+
+@pytest.mark.parametrize(
+    ("env", "want"),
+    [
+        ({}, {"GC_POSE_MODEL": "thunder"}),  # 新預設；期中這裡寫死 lightning
+        ({"GC_POSE_BACKEND": "fake"}, {"GC_POSE_MODEL": "fake", "GC_FAKE_REPS": "5"}),
+        (
+            {"GC_POSE_BACKEND": "fake", "GC_FAKE_REPS": "3"},
+            {"GC_POSE_MODEL": "fake", "GC_FAKE_REPS": "3"},
+        ),
+        ({"GC_MOVENET_VARIANT": "lightning"}, {"GC_POSE_MODEL": "lightning"}),
+        ({"GC_POSE_MODEL": "fake"}, {"GC_POSE_MODEL": "fake", "GC_FAKE_REPS": "5"}),
+    ],
+)
+def test_flaw_rerun_command_reproduces_backend(clean_pose_env, tmp_path, env, want):
+    from groundedcoach.eval.flaw_run import rerun_command
+
+    for k, v in env.items():
+        clean_pose_env.setenv(k, v)
+    s = Settings(data_dir=tmp_path, runs_dir=tmp_path / "r")
+    first = load_pose_settings(s)
+    cmd = rerun_command("F5", s, fake=True, lang="en", video=None)
+    got = _rerun_pose_env(cmd)
+    assert got == want
+    # 照重跑指令的環境變數再讀一次設定 ⇒ 同一個後端
+    for k in POSE_ENV:
+        clean_pose_env.delenv(k, raising=False)
+    for k, v in got.items():
+        clean_pose_env.setenv(k, v)
+    again = load_pose_settings(Settings(data_dir=tmp_path))
+    assert (again.backend, again.movenet_variant, again.fake_reps) == (
+        first.backend, first.movenet_variant, first.fake_reps
+    )  # fmt: skip
