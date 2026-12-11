@@ -17,9 +17,10 @@ trickle（aiortc 不支援，瀏覽器等候選位址收集完再送）。手機
 什麼時候關連線：
   - 新的提案進來（同一個 live_id 換手機，或總機換了一場）：總機給舊的 closed（superseded），
     送完再關。
-  - 斷供：有過畫面之後，總機發 stalled，或 `recv()` 超過 GC_LIVE_STALL_SEC＋1 秒沒畫面 → 關連線，
-    但不 detach：總機留在 stalled，手機用同一個 live_id 再送一次提案就接回（hello 的 resumed 是
-    true）。第一張畫面之前還在建連線，stalled 只轉給手機，等到 CONNECT_TIMEOUT_SEC 才算斷。
+  - 斷供：有過畫面之後，總機發 stalled（先送給手機），或 `recv()` 超過 GC_LIVE_STALL_SEC＋1 秒沒畫面
+    → 關連線並 detach。C1f 的 stalled 是「接著但沒影格」，連線斷了就是 disconnected：
+    GC_LIVE_RESUME_SEC 內手機用同一個 live_id 再送一次提案就接回（hello 的 resumed 是 true）。
+    第一張畫面之前還在建連線，stalled 只轉給手機，等到 CONNECT_TIMEOUT_SEC 才算斷。
   - 手機關掉、連線失敗、畫面軌結束 → 關連線並 detach，GC_LIVE_RESUME_SEC 內可以續接。
   - 總機結束這一場（`close(live_id)`）：先把 closed 事件送完再關。
 
@@ -329,7 +330,7 @@ class WebRTCTransport:
                 )
                 conn._on_frame(await asyncio.wait_for(track.recv(), timeout))
         except asyncio.TimeoutError:
-            await self._end(conn, "recv_timeout")  # 不 detach：總機留在 stalled
+            await self._end(conn, "recv_timeout", detach=True)
         except MediaStreamError:
             await self._end(conn, "track_ended", detach=True)
         except Exception as e:  # 解碼器之類的意外：照斷線處理，不讓連線默默掛著
@@ -365,7 +366,7 @@ class WebRTCTransport:
             conn._send(ev)
             # 只認「有過畫面、而且現在仍然停著」：建連線時排著的舊 stalled 不算
             if ev.get("type") == "stalled" and conn.received and self._still_stalled(conn):
-                await self._end(conn, "stalled")  # 不 detach：總機留在 stalled
+                await self._end(conn, "stalled", detach=True)  # 總機轉成 disconnected，等續接
                 return
         await self._end(conn, "handle_ended")
 

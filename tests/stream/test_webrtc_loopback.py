@@ -264,6 +264,7 @@ async def _frames_in_events_out(capsys) -> None:
 
 
 def test_stall_closes_connection_and_phone_can_resume(capsys):
+    """第 2 步：斷供時總機先變 stalled、送給手機，然後關連線並 detach（C1f 的 disconnected）。"""
     run(_stall, capsys)
 
 
@@ -277,15 +278,28 @@ async def _stall(capsys) -> None:
         assert await wait_until(lambda: conn.received >= 15, 15), conn.public()
         phone.cam.pause()
         t_pause = phone.cam.t_last_sent
+        states: list[str] = []  # 總機狀態依序變過哪些
+
+        async def watch() -> None:
+            while True:
+                if not states or states[-1] != session.state:
+                    states.append(session.state)
+                await asyncio.sleep(0.01)
+
+        watcher = asyncio.create_task(watch())
         assert await wait_until(conn.closed.is_set, stall + 4), conn.public()
         took = time.monotonic() - t_pause
+        # C1f：連線斷了就是 disconnected，GC_LIVE_RESUME_SEC 內可以續接
+        assert await wait_until(lambda: session.state == "disconnected", 2), session.state
+        watcher.cancel()
         with capsys.disabled():
             print(
                 f"\n[loopback] stall: GC_LIVE_STALL_SEC={stall} closed after {took:.2f}s "
-                f"reason={conn.reason} hub_state={session.state} phone_events={phone.types()}"
+                f"reason={conn.reason} hub_states={states + [session.state]} "
+                f"phone_events={phone.types()}"
             )
         assert took <= stall + 2
-        assert session.state == "stalled"
+        assert "stalled" in states  # 總機先判定斷供，再因為連線關了變 disconnected
         assert conn.reason in ("stalled", "recv_timeout")
         assert "stalled" in phone.types()
         assert rig.transport.connections == []
