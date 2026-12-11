@@ -1,5 +1,5 @@
 {
-  "summary": "Six clean-range curls; the torso started to swing from rep 4.",
+  "summary": "You completed 6 counted reps; 1 movement after the set was not counted.",
   "claims": [
     {
       "id": "s1",
@@ -21,7 +21,7 @@
       "id": "s2",
       "text": "Keep your torso still: it swung on reps 4 to 6.",
       "type": "form",
-      "evidence": [{"rep": 4, "field": "trunk_swing_deg", "value": 12.6}, {"rep": 5, "field": "trunk_swing_deg", "value": 14.2}, {"rep": 6, "field": "trunk_swing_deg", "value": 9.4}],
+      "evidence": [{"rep": 4, "field": "trunk_swing_deg", "value": 12.6}, {"rep": 5, "field": "trunk_swing_deg", "value": 14.2}],
       "rule_id": "trunk_swing",
       "joint": "trunk",
       "required_view": ["side", "34"],
@@ -29,7 +29,7 @@
       "check_ids": ["r4:trunk_swing", "r5:trunk_swing", "r6:trunk_swing"],
       "basis": {
         "kind": "both",
-        "rule": {"rule_id": "trunk_swing", "feature": "trunk_swing_deg", "op": ">", "threshold": 10, "value": 14.2, "value_status": "proposed", "source_url": "https://arxiv.org/abs/2006.11718"},
+        "rule": {"rule_id": "trunk_swing", "feature": "trunk_swing_deg", "op": ">", "threshold": 10, "value": 14.2, "triggered_by": "primary", "value_status": "proposed", "source_url": "https://arxiv.org/abs/2006.11718"},
         "model": {
           "provider": "openrouter",
           "model": "typesafe/jev-1",
@@ -50,13 +50,17 @@
       "id": "s3",
       "text": "Lower the weight more slowly: rep 5 came down in 0.74 seconds.",
       "type": "tempo",
-      "evidence": [{"rep": 5, "field": "metrics.tempo_eccentric_sec", "value": 0.74}],
+      "evidence": [{"rep": 5, "field": "eccentric_sec", "value": 0.74}],
       "rule_id": "eccentric_fast",
       "joint": "elbow",
       "required_view": null,
       "section": "to_fix",
       "check_ids": ["r5:eccentric_fast"],
-      "basis": {"kind": "rule", "rule": {"rule_id": "eccentric_fast", "feature": "eccentric_sec", "op": "<", "threshold": 0.8, "value": 0.74, "value_status": "proposed", "source_url": "https://arxiv.org/abs/2006.11718"}, "model": null},
+      "basis": {
+        "kind": "rule",
+        "rule": {"rule_id": "eccentric_fast", "feature": "eccentric_sec", "op": "<", "threshold": 0.8, "value": 0.74, "triggered_by": "primary", "value_status": "proposed", "source_url": "https://arxiv.org/abs/2006.11718"},
+        "model": null
+      },
       "keyframes": ["rep5_top", "rep5_bottom"],
       "certainty": "suggestion",
       "rank_reason": {"severity": "low", "n_reps": 1, "priority_joint": false},
@@ -64,14 +68,9 @@
     },
     {
       "id": "s4",
-      "text": "Your range of motion stayed full on the first four reps.",
+      "text": "You bent your elbow all the way up on the first four reps.",
       "type": "encouragement",
-      "evidence": [
-        {"rep": 1, "field": "metrics.rom_pct_of_first", "value": 100.0},
-        {"rep": 2, "field": "metrics.rom_pct_of_first", "value": 97.2},
-        {"rep": 3, "field": "metrics.rom_pct_of_first", "value": 95.6},
-        {"rep": 4, "field": "metrics.rom_pct_of_first", "value": 91.9}
-      ],
+      "evidence": [{"rep": 1, "field": "min_elbow", "value": 48.0}, {"rep": 2, "field": "min_elbow", "value": 50.5}, {"rep": 3, "field": "min_elbow", "value": 52.0}, {"rep": 4, "field": "min_elbow", "value": 55.4}],
       "rule_id": null,
       "joint": "elbow",
       "required_view": null,
@@ -93,7 +92,11 @@
       "required_view": ["side", "34"],
       "section": "next_set",
       "check_ids": [],
-      "basis": {"kind": "rule", "rule": {"rule_id": "trunk_swing", "feature": "trunk_swing_deg", "op": ">", "threshold": 10, "value": 12.6, "value_status": "proposed", "source_url": "https://arxiv.org/abs/2006.11718"}, "model": null},
+      "basis": {
+        "kind": "rule",
+        "rule": {"rule_id": "trunk_swing", "feature": "trunk_swing_deg", "op": ">", "threshold": 10, "value": 12.6, "triggered_by": "primary", "value_status": "proposed", "source_url": "https://arxiv.org/abs/2006.11718"},
+        "model": null
+      },
       "keyframes": [],
       "certainty": "suggestion",
       "rank_reason": null,
@@ -101,7 +104,7 @@
     }
   ],
   "cannot_judge": [{"topic": "elbow_flare", "reason": "Elbow flare needs a front view; this video is a three-quarter view."}, {"topic": "grip_type", "reason": "The pose model has no finger points."}],
-  "next_set_tip": "Keep your torso still and lower the weight slowly.",
+  "next_set_tip": "Next set: keep your elbows pinned and your torso still. Rest 90 seconds first.",
   "lang": "en",
   "schema_version": "1.0",
   "session_id": "demo-bicep-0001",

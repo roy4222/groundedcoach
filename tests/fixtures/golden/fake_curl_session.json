@@ -1,6 +1,6 @@
 {
   "source": {
-    "type": "file",
+    "type": "upload",
     "path_or_url": "synth13.mp4",
     "license": null
   },
