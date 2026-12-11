@@ -64,7 +64,7 @@ echo "exit=$?"
    | 2 | 參數、圖片、金鑰或 RESULT.md 有問題；還沒打 API |
    | 3 | 回應裡出現金鑰（已遮蔽）；不更新 RESULT.md |
 
-3. **RESULT.md**：表的最後多出每家一列。失敗也照實記（「成功」欄會少於總次數）。
+3. **RESULT.md**：表的最後多出每家一列。失敗也照實記（`OK` 欄會少於總次數）。RESULT.md 照 `experiments/_template` 的四段寫英文（Question、Setup、Numbers、Conclusion）。
 4. **`raw/<開始時間>/`**：每次呼叫的回應原文 `<模型>_<第幾次>.json`，加上 `meta.json`（機器、commit、圖片 sha256、題目、每次的數字、總費用）。
 5. 不要只看結束碼。打開 `raw/` 裡的回應，確認 `answers` 有 4 題、`usage` 有數字、`provider` 有值。
 
