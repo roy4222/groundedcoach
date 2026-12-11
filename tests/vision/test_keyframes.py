@@ -21,6 +21,7 @@ import cv2
 import numpy as np
 import pytest
 
+from groundedcoach import contracts
 from groundedcoach.config import EXERCISES_DIR, REPO_ROOT
 from groundedcoach.counting.rules import load_exercise
 from groundedcoach.counting.session import assert_no_image, write_session
@@ -356,23 +357,16 @@ def test_purge_leaves_files_it_did_not_write(runs):
     assert other.is_file()
 
 
-# ---- 端到端：gc analyze 合成影片（要 ROY-684 的逐幀核心才會掛上觀察者）----
-
-needs_frame_core = pytest.mark.skipif(
-    importlib.util.find_spec("groundedcoach.analysis") is None,
-    reason="等 ROY-684（D2a2 逐幀核心）合併：analyze_video 才會載入預先登記的 KeyframeObserver",
-)
-SESSION_SCHEMA = REPO_ROOT / "contracts" / "schema" / "session.schema.json"
+# ---- 端到端：gc analyze 合成影片（ROY-684 的逐幀核心預設掛上 KeyframeObserver）----
 
 
 def run_analyze(video: Path, runs: Path, **env_extra: str) -> dict:
-    """`GC_POSE_BACKEND=fake gc analyze <影片> --exercise bicep_curl --json`（期中叫 GC_POSE_MODEL）。"""
+    """`GC_POSE_BACKEND=fake gc analyze <影片> --exercise bicep_curl --json`。"""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GC_")}
     env.pop("OPENROUTER_API_KEY", None)
     env.update(
-        GC_POSE_BACKEND="fake", GC_POSE_MODEL="fake", GC_RUNS_DIR=str(runs),
-        GC_ENV_FILE="/nonexistent", **env_extra,
-    )  # fmt: skip
+        GC_POSE_BACKEND="fake", GC_RUNS_DIR=str(runs), GC_ENV_FILE="/nonexistent", **env_extra
+    )
     cmd = [sys.executable, "-m", "groundedcoach.cli", "analyze", str(video),
            "--exercise", "bicep_curl", "--json"]  # fmt: skip
     r = subprocess.run(cmd, env=env, cwd=REPO_ROOT, capture_output=True, text=True, timeout=120)
@@ -380,15 +374,11 @@ def run_analyze(video: Path, runs: Path, **env_extra: str) -> dict:
     return json.loads(r.stdout)
 
 
-def contract_errors(session: dict) -> list[str]:
-    """用合約匯出的 JSON Schema 驗整份 session。
-
-    分析核心目前只出期中 10 鍵＋觀察者的鍵（ROY-684 PM 回覆）；其他票負責的必填鍵
+def completed_for_contract(session: dict) -> dict:
+    """分析核心只出期中 10 鍵＋觀察者的鍵（ROY-684）；其他票負責的必填鍵
     （存檔站補的 schema_version、created_at、media，D13 的指標，D2d 的 rule_checks 等）
-    還沒有時填中性值。已經有的鍵（含這張的 keyframes）原樣驗，不覆蓋。
+    還沒有時填中性值，才能驗整份 Session。已經有的鍵（含這張的 keyframes）原樣，不覆蓋。
     """
-    from jsonschema import Draft202012Validator
-
     s = json.loads(json.dumps(session))
     for k, v in {
         "schema_version": "1.0", "user_id": "demo", "created_at": "2026-12-11T00:00:00Z",
@@ -399,9 +389,15 @@ def contract_errors(session: dict) -> list[str]:
     for r in s["reps"]:
         r.setdefault("metrics", {})
         r.setdefault("rule_checks", [])
-    schema = json.loads(SESSION_SCHEMA.read_text(encoding="utf-8"))
-    errs = Draft202012Validator(schema).iter_errors(s)
-    return [f"{e.json_path}: {e.message[:200]}" for e in errs]
+    return s
+
+
+def contract_check(path: Path) -> subprocess.CompletedProcess:
+    """票上的驗收指令：`uv run python scripts/contract_check.py --schema session <session 檔>`。"""
+    cmd = [sys.executable, str(REPO_ROOT / "scripts" / "contract_check.py"),
+           "--schema", "session", str(path)]  # fmt: skip
+    env = {k: v for k, v in os.environ.items() if k != "GC_CONTRACTS_DIR"}
+    return subprocess.run(cmd, env=env, cwd=REPO_ROOT, capture_output=True, text=True, timeout=60)
 
 
 @pytest.fixture(scope="module")
@@ -411,7 +407,6 @@ def video(tmp_path_factory) -> Path:
     return make_synthetic_video(tmp_path_factory.mktemp("kf") / "synth13.mp4", seconds=13.0)
 
 
-@needs_frame_core
 def test_gc_analyze_writes_15_keyframes_and_is_reproducible(video, tmp_path):
     runs = [tmp_path / "run1", tmp_path / "run2"]
     sessions = [run_analyze(video, r) for r in runs]
@@ -422,13 +417,14 @@ def test_gc_analyze_writes_15_keyframes_and_is_reproducible(video, tmp_path):
         assert len(kfs) == 15
         for k in counted:
             assert [kf["role"] for kf in kfs if kf["rep"] == k] == ["bottom", "mid", "top"]
+        assert "keyframe" not in json.dumps(s["reps"])  # RepRow 裡不放
         for kf in kfs:
-            assert "keyframes" not in json.dumps(s["reps"])  # RepRow 裡不放
             assert kf["ref"] == f"keyframes/{s['session_id']}/{kf['id']}.jpg"
             data = (r / kf["ref"]).read_bytes()
             assert hashlib.sha256(data).hexdigest() == kf["sha256"]
         assert_image_limits(r, kfs, 768)
         assert_no_image(s)
+        assert contracts.validate("keyframe[]", kfs) == []  # 只驗這張產生的清單，不用補別的鍵
         saved = json.loads((r / "sessions" / f"{s['session_id']}.json").read_text("utf-8"))
         assert saved["keyframes"] == kfs
     a, b = ([(kf["id"], kf["sha256"]) for kf in s["keyframes"]] for s in sessions)
@@ -437,18 +433,24 @@ def test_gc_analyze_writes_15_keyframes_and_is_reproducible(video, tmp_path):
     assert a == b  # 同一支影片跑兩次，每張圖的 sha256 相同
 
 
-@needs_frame_core
 @pytest.mark.parametrize(("strategy", "per_rep"), [("bottom", 1), ("bottom_mid", 2),
                                                    ("bottom_mid_top", 3)])  # fmt: skip
 def test_gc_analyze_strategies_pass_the_session_contract(video, tmp_path, strategy, per_rep):
     s = run_analyze(video, tmp_path / "runs", GC_KEYFRAME_STRATEGY=strategy)
     assert len(s["keyframes"]) == 5 * per_rep
-    assert contract_errors(s) == []
-    bad = json.loads(json.dumps(s))
+    good = tmp_path / "session.json"
+    good.write_text(json.dumps(completed_for_contract(s)), encoding="utf-8")
+    r = contract_check(good)
+    print(r.stdout)
+    assert r.returncode == 0, r.stdout + r.stderr
+    bad = completed_for_contract(s)
     bad["keyframes"][0]["ref"] = "/srv/gc/runs/" + bad["keyframes"][0]["ref"]
-    errs = contract_errors(bad)
-    print("\n".join(errs))
-    assert errs and errs[0].startswith("$.keyframes[0].ref")
+    bad_path = tmp_path / "session_absref.json"
+    bad_path.write_text(json.dumps(bad), encoding="utf-8")
+    r = contract_check(bad_path)
+    print(r.stdout)
+    assert r.returncode == 1
+    assert "$.keyframes[0].ref" in r.stdout
 
 
 # ---- 慢的一下、記憶體上限、重跑、呼叫順序（code review 補）----
