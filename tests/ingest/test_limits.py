@@ -26,7 +26,7 @@ def _clean_env(monkeypatch):
 
 
 def test_defaults():
-    s = load_ingest_settings({})
+    s = load_ingest_settings()
     assert (s.max_duration_sec, s.max_side, s.timeout_sec, s.keep_original) == (
         60.0,
         720,
@@ -36,27 +36,17 @@ def test_defaults():
 
 
 @pytest.mark.parametrize(
-    ("env", "name"),
-    [
-        ({"GC_INGEST_MAX_SIDE": "0"}, "GC_INGEST_MAX_SIDE"),
-        ({"GC_INGEST_TIMEOUT_SEC": "-1"}, "GC_INGEST_TIMEOUT_SEC"),
-        ({"GC_INGEST_KEEP_ORIGINAL": "maybe"}, "GC_INGEST_KEEP_ORIGINAL"),
-    ],
-)
-def test_bad_values_are_rejected_not_defaulted(env, name):
-    with pytest.raises(IngestSettingsError, match=name):
-        load_ingest_settings(env)
-
-
-@pytest.mark.parametrize(
     ("name", "value"),
     [
+        ("GC_INGEST_MAX_SIDE", "0"),
+        ("GC_INGEST_TIMEOUT_SEC", "-1"),
+        ("GC_INGEST_KEEP_ORIGINAL", "maybe"),
         (L.ENV_MAX_DURATION_SEC, "sixty"),
         (L.ENV_MAX_DURATION_SEC, "601"),
         (L.ENV_MAX_BYTES, "100000000"),  # 超過 C1c 的上限：/api/limits 回 500，這一站也不收
     ],
 )
-def test_bad_upload_limit_is_rejected(monkeypatch, name, value):
+def test_bad_values_are_rejected_not_defaulted(monkeypatch, name, value):
     monkeypatch.setenv(name, value)
     with pytest.raises(IngestSettingsError, match=name):
         load_ingest_settings()

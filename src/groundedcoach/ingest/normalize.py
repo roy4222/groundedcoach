@@ -324,10 +324,8 @@ async def normalize_async(
     if mode == "transcode":  # 第一次要跑 ffmpeg -codecs，丟到執行緒，不卡住 API 的 event loop
         await asyncio.to_thread(check_decodable, facts, ffmpeg=ffmpeg)
 
-    # 檔頭沒寫秒數：只轉到上限再多 1 秒，轉完再量
-    cap = None
-    if facts.duration_sec is None and max_duration_sec is not None:
-        cap = max_duration_sec + 1
+    # 只轉到上限再多 1 秒，轉完再量：檔頭沒寫秒數、或寫的比實際短（騙過上面的檢查）都擋得到
+    cap = None if max_duration_sec is None else max_duration_sec + 1
 
     total = facts.duration_sec or cap
     last_pct = -PROGRESS_STEP_PCT
@@ -364,8 +362,12 @@ async def normalize_async(
 def _check_output(
     source: VideoFacts, output: VideoFacts, *, max_side: int, max_duration_sec: float | None
 ) -> None:
-    """轉完再驗一次：秒數沒有少太多、沒有超過上限、格式真的是骨架分析要的。"""
-    if source.duration_sec is not None:
+    """轉完再驗一次：秒數沒有少太多、沒有超過上限、格式真的是骨架分析要的。
+
+    原片的秒數是拿容器的、而且有聲音軌時，不比「少太多」：那個秒數可能是聲音的長度。
+    """
+    container_with_audio = source.duration_from_container and source.has_audio
+    if source.duration_sec is not None and not container_with_audio:
         got = output.duration_sec or 0.0
         short = source.duration_sec - got
         if short > max(SHORT_OUTPUT_TOLERANCE_SEC, 0.05 * source.duration_sec):
@@ -373,8 +375,7 @@ def _check_output(
                 "decode_failed",
                 f"only {got:.1f}s of {source.duration_sec:.1f}s could be decoded",
             )
-    else:
-        check_duration(output, max_duration_sec)
+    check_duration(output, max_duration_sec)
     problems = []
     if output.codec != "h264" or output.pix_fmt not in PASSTHROUGH_PIX_FMTS:
         problems.append(f"{output.codec}/{output.pix_fmt}")
@@ -396,6 +397,8 @@ def normalize(
     timeout_sec: float = 300.0,
     max_duration_sec: float | None = None,
     on_progress: ProgressFn | None = None,
+    ffmpeg: str = FFMPEG,
+    ffprobe: str = FFPROBE,
 ) -> NormalizeResult:
     """normalize_async 的同步版（測試與指令列用；event loop 裡請用 normalize_async）。"""
     return asyncio.run(
@@ -406,6 +409,8 @@ def normalize(
             timeout_sec=timeout_sec,
             max_duration_sec=max_duration_sec,
             on_progress=on_progress,
+            ffmpeg=ffmpeg,
+            ffprobe=ffprobe,
         )
     )
 

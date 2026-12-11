@@ -58,6 +58,7 @@ class VideoFacts:
 
     rotation：播放時要順時針轉幾度才是正的（0、90、180、270；iPhone 直拍通常是 90）。
     duration_sec：None＝檔頭沒寫（例：瀏覽器 MediaRecorder 錄的 WebM）。
+    duration_from_container：影片軌沒寫秒數、duration_sec 是拿容器的（可能含聲音軌，不一定是影片的長度）。
     """
 
     codec: str
@@ -71,6 +72,7 @@ class VideoFacts:
     has_audio: bool
     format_name: str
     stream_index: int  # 影片軌在檔裡的 index（ffmpeg -map 0:<index>）
+    duration_from_container: bool = False
 
     @property
     def display_size(self) -> tuple[int, int]:
@@ -161,18 +163,21 @@ def facts_from_ffprobe(info: dict[str, Any]) -> VideoFacts:
     width, height = int(video.get("width") or 0), int(video.get("height") or 0)
     if width <= 0 or height <= 0:
         raise IngestError("not_a_video", "the video stream has no frame size")
+    stream_sec = _stream_duration(video)
+    container_sec = None if stream_sec else _float(fmt.get("duration"))
     return VideoFacts(
         codec=str(video.get("codec_name") or "unknown"),
         width=width,
         height=height,
         fps=_rate(video.get("avg_frame_rate")) or _rate(video.get("r_frame_rate")),
-        duration_sec=_stream_duration(video) or _float(fmt.get("duration")),
+        duration_sec=stream_sec or container_sec,
         rotation=_rotation(video),
         bit_depth=_bit_depth(video),
         pix_fmt=video.get("pix_fmt"),
         has_audio=any(s.get("codec_type") == "audio" for s in streams),
         format_name=str(fmt.get("format_name") or ""),
         stream_index=int(video.get("index") or 0),
+        duration_from_container=container_sec is not None,
     )
 
 

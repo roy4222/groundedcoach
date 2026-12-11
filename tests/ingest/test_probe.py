@@ -76,6 +76,8 @@ def test_duration_prefers_video_stream_then_format_then_none():
         facts_from_ffprobe(_info({"duration": "12.5"}, {"duration": "13.0"})).duration_sec == 12.5
     )
     assert facts_from_ffprobe(_info({}, {"duration": "13.0"})).duration_sec == 13.0
+    assert facts_from_ffprobe(_info({}, {"duration": "13.0"})).duration_from_container
+    assert not facts_from_ffprobe(_info({"duration": "12.5"}, {})).duration_from_container
     assert facts_from_ffprobe(_info({"duration": "N/A"}, {"duration": "N/A"})).duration_sec is None
 
 

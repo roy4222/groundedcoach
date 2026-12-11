@@ -7,6 +7,7 @@ import importlib
 import os
 import subprocess
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -242,6 +243,42 @@ def test_too_long_message_has_numbers(clips, tmp_path):
     with pytest.raises(IngestError) as e:
         _norm(clips.too_long_61s, tmp_path)
     assert "61.0s" in e.value.message and "60s" in e.value.message
+
+
+def test_output_longer_than_limit_is_too_long():
+    """檔頭寫的秒數比實際短：轉出來的片超過上限也要擋（不是只看檔頭）。"""
+    with pytest.raises(IngestError) as e:
+        _check_output(_facts(duration_sec=5.0), _facts(duration_sec=61.0), max_side=720,
+                      max_duration_sec=60)  # fmt: skip
+    assert e.value.code == "video_too_long"
+
+
+@pytest.mark.parametrize(("has_audio", "code"), [(True, None), (False, "decode_failed")])
+def test_container_duration_with_audio_is_not_used_for_short_output(has_audio, code):
+    """影片軌沒寫秒數、拿容器的秒數時，那個數可能是聲音的長度：有聲音軌就不比「少太多」。"""
+    src = _facts(duration_sec=33.0, duration_from_container=True, has_audio=has_audio)
+    if code is None:
+        _check_output(src, _facts(duration_sec=30.0), max_side=720, max_duration_sec=60)
+        return
+    with pytest.raises(IngestError) as e:
+        _check_output(src, _facts(duration_sec=30.0), max_side=720, max_duration_sec=60)
+    assert e.value.code == code
+
+
+@needs_ffmpeg
+def test_header_shorter_than_video_is_capped(clips, tmp_path, monkeypatch):
+    """檔頭說 1 秒、其實 2 秒：只轉到上限再多 1 秒，轉完量到超過上限 → video_too_long。"""
+    real_probe = normalize_mod.probe
+
+    def lying_probe(path, **kw):
+        f = real_probe(path, **kw)
+        return f if Path(path).name.startswith(".") else replace(f, duration_sec=1.0)
+
+    monkeypatch.setattr(normalize_mod, "probe", lying_probe)
+    with pytest.raises(IngestError) as e:
+        _norm(clips.h264_1080p_rotated, tmp_path, max_duration_sec=1)
+    assert e.value.code == "video_too_long"
+    assert not list(tmp_path.glob("*normalized*"))
 
 
 @needs_ffmpeg

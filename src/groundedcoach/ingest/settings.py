@@ -80,10 +80,10 @@ def _max_sec() -> float:
         raise IngestSettingsError(str(e)) from None
 
 
-def load_ingest_settings(env: Mapping[str, str] | None = None) -> IngestSettings:
-    """05_ingest 站用：GC_INGEST_MAX_SIDE、GC_INGEST_TIMEOUT_SEC、GC_INGEST_KEEP_ORIGINAL（從 env，
-    預設 os.environ），加上上傳限制的秒數（一律從 os.environ，見 groundedcoach.api.limits）。"""
-    env = os.environ if env is None else env
+def load_ingest_settings() -> IngestSettings:
+    """05_ingest 站用：GC_INGEST_MAX_SIDE、GC_INGEST_TIMEOUT_SEC、GC_INGEST_KEEP_ORIGINAL，
+    加上上傳限制的秒數（groundedcoach.api.limits）。都從 os.environ 讀。"""
+    env = os.environ
     return IngestSettings(
         max_duration_sec=_max_sec(),
         max_side=_int(env, "GC_INGEST_MAX_SIDE", DEFAULT_MAX_SIDE, 64, 4096),
