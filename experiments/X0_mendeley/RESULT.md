@@ -166,6 +166,81 @@
 加上計次與抽查頁之後（`41fe48b` 之後的版本，桌機單程序）：第一次 20.84 s、第二次 19.50 s，兩次都是
 `x0: videos=594 cache_hits=594 cache_misses=0 failed=0`、rc=0；時間大多花在重播 275 支影片的計次（不跑姿勢模型）。桌機冒煙測試（2 支期中影片、MoveNet Thunder）：第一次 27.32 s、第二次 0.41 s。
 
+## 分段起點是不是偏晚（程式觀察，不是人工標註）
+
+PM 12/11 看抽查縮圖：深蹲 21 下（id 30–50）幾乎每下的起點、中點兩張都已經蹲著，只有終點站著。
+用 `experiments/X0_mendeley/rep_phase_check.py` 從骨架快取驗證（只讀 review.csv 的 id 與時間，不讀不寫 verdict）：
+
+| 動作 | 下數 | 起點／中點／終點的計次角度中位數 | 起點時髖部已下降的比例中位數（依視角） |
+|---|---:|---|---|
+| bicep_curl（肘角） | 29 | 156.4°／41.2°／166.0° | — |
+| squat（膝角） | 21 | 158.8°／98.9°／167.5° | front 0.34（11 下）、diagonal 0.24（4 下）、side 0.13（6 下）；≥0.5 共 4 下 |
+
+- 縮圖確實是那一幀：逐幀解碼和直接跳到第 N 幀的畫面逐像素相同（subject_003 squat，4 個位置差值 0.0）。
+- 快取沒有錯：subject_013 squat diagonal（id 40）重新逐幀算一次，膝角和快取逐幀相同。
+- **分段起點系統性偏晚，正面最明顯**：計次看的 2D 膝角在起點仍讀到 ≥150°（計次以為還站著），但髖部已經往下掉了
+  這一下下降幅度的 13%（側面）到 34%（正面）。正面拍攝時大腿朝鏡頭彎，畫面上的膝角要蹲很深才會變小，起點就被推遲；
+  中點因此落在最低點附近，這和 PM 看到「中點已蹲著」一致。
+- **程式量到的偏晚可能低估**：id 40 縮圖起點已經蹲得很深，髖部卻只算出 0.21；深蹲時模型對髖、膝的位置本身就不穩
+  （id 40 起點後 0.27 s 內膝角在 89°、122°、81° 之間跳）。髖高和膝角來自同一組關鍵點，所以實際偏多少要以人眼抽查為準。
+- 彎舉的起點肘角中位數 156.4°（門檻 150°），比深蹲接近伸直；沒有不受視角影響的第二個量（髖高對彎舉無意義），只能等人眼抽查。
+- 這段只說明 X0 的分段時間點；要不要改計次門檻或改用髖高計次，不在這張票（X2／動作外掛的票再決定）。
+
+逐筆（角度單位：度；「動作開始→起點」＝從起點往前，最後一次角度在 exit 門檻以上的時間差）：
+
+| id | 影片 | 第幾下 | 起點角度 | 中點角度 | 終點角度 | 動作開始→起點 (s) | 起點髖部已下降 |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 1 | `subject_006_bicep_curl_bad_diagonal.mp4` | 1 | 139 | 52 | 158 | — | — |
+| 2 | `subject_007_bicep_curl_bad_diagonal.mp4` | 18 | 152 | 66 | 150 | 0.0 | — |
+| 3 | `subject_013_bicep_curl_bad_diagonal.mp4` | 6 | 156 | 67 | 158 | 0.07 | — |
+| 4 | `subject_016_bicep_curl_bad_diagonal.mp4` | 16 | 153 | 85 | 170 | 0.0 | — |
+| 5 | `subject_020_bicep_curl_bad_diagonal.mp4` | 20 | 158 | 103 | 158 | 0.0 | — |
+| 6 | `subject_001_bicep_curl_bad_front.mp4` | 2 | 162 | 2 | 173 | 0.0 | — |
+| 7 | `subject_008_bicep_curl_bad_front.mp4` | 10 | 156 | 124 | 165 | 0.0 | — |
+| 8 | `subject_009_bicep_curl_bad_front.mp4` | 16 | 171 | 3 | 178 | 0.07 | — |
+| 9 | `subject_011_bicep_curl_bad_front.mp4` | 7 | 155 | 11 | 174 | 0.0 | — |
+| 10 | `subject_020_bicep_curl_bad_front.mp4` | 14 | 165 | 67 | 174 | 0.0 | — |
+| 11 | `subject_005_bicep_curl_bad_side.mp4` | 9 | 161 | 48 | 166 | 0.0 | — |
+| 12 | `subject_007_bicep_curl_bad_side.mp4` | 13 | 152 | 67 | 162 | 0.07 | — |
+| 13 | `subject_014_bicep_curl_bad_side.mp4` | 7 | 159 | 74 | 166 | 0.0 | — |
+| 14 | `subject_006_bicep_curl_good_diagonal.mp4` | 9 | 153 | 38 | 171 | 0.0 | — |
+| 15 | `subject_012_bicep_curl_good_diagonal.mp4` | 4 | 153 | — | 157 | 0.07 | — |
+| 16 | `subject_013_bicep_curl_good_diagonal.mp4` | 6 | 158 | 35 | 166 | 0.07 | — |
+| 17 | `subject_023_bicep_curl_good_diagonal.mp4` | 12 | 154 | 51 | 169 | 0.0 | — |
+| 18 | `subject_001_bicep_curl_good_front.mp4` | 15 | 154 | 18 | 161 | 0.0 | — |
+| 19 | `subject_006_bicep_curl_good_front.mp4` | 3 | 172 | 8 | 178 | 0.0 | — |
+| 20 | `subject_011_bicep_curl_good_front.mp4` | 4 | 167 | 19 | 169 | 0.0 | — |
+| 21 | `subject_013_bicep_curl_good_front.mp4` | 10 | 156 | 41 | 174 | 0.0 | — |
+| 22 | `subject_013_bicep_curl_good_front.mp4` | 11 | 175 | 5 | 163 | 0.07 | — |
+| 23 | `subject_014_bicep_curl_good_front.mp4` | 9 | 152 | 6 | 174 | 0.0 | — |
+| 24 | `subject_017_bicep_curl_good_front.mp4` | 3 | 165 | 13 | 165 | 0.07 | — |
+| 25 | `subject_021_bicep_curl_good_front.mp4` | 12 | 162 | 13 | 171 | 0.0 | — |
+| 26 | `subject_024_bicep_curl_good_front.mp4` | 17 | 160 | 5 | 171 | 0.07 | — |
+| 27 | `subject_005_bicep_curl_good_side.mp4` | 2 | 155 | — | 161 | 0.0 | — |
+| 28 | `subject_006_bicep_curl_good_side.mp4` | 1 | 153 | 134 | 157 | 0.0 | — |
+| 29 | `subject_008_bicep_curl_good_side.mp4` | 1 | 160 | 60 | 163 | 0.0 | — |
+| 30 | `subject_026_squat_bad_diagonal.mp4` | 2 | 179 | 62 | 170 | 0.0 | 0.19 |
+| 31 | `subject_003_squat_bad_front.mp4` | 9 | 155 | 126 | 170 | 0.07 | 0.53 |
+| 32 | `subject_010_squat_bad_front.mp4` | 13 | 168 | 131 | 167 | 0.0 | 0.47 |
+| 33 | `subject_011_squat_bad_front.mp4` | 10 | 150 | 137 | 156 | 0.0 | 0.49 |
+| 34 | `subject_016_squat_bad_front.mp4` | 5 | 151 | 127 | 170 | 0.0 | 0.28 |
+| 35 | `subject_019_squat_bad_front.mp4` | 3 | 173 | 136 | 176 | 0.0 | 0.86 |
+| 36 | `subject_013_squat_bad_side.mp4` | 8 | 153 | 76 | 171 | 0.0 | 0.16 |
+| 37 | `subject_024_squat_bad_side.mp4` | 9 | 163 | 37 | 177 | 0.0 | 0.06 |
+| 38 | `subject_002_squat_good_diagonal.mp4` | 9 | 174 | 100 | 177 | 0.0 | 0.27 |
+| 39 | `subject_009_squat_good_diagonal.mp4` | 10 | 159 | 96 | 163 | 0.0 | 0.65 |
+| 40 | `subject_013_squat_good_diagonal.mp4` | 4 | 161 | 64 | 174 | 0.0 | 0.21 |
+| 41 | `subject_001_squat_good_front.mp4` | 2 | 156 | 98 | 168 | 0.0 | 0.11 |
+| 42 | `subject_003_squat_good_front.mp4` | 6 | 150 | 127 | 157 | 0.0 | 0.32 |
+| 43 | `subject_006_squat_good_front.mp4` | 4 | 161 | 143 | 159 | 0.07 | 0.23 |
+| 44 | `subject_007_squat_good_front.mp4` | 5 | 155 | 156 | 165 | 0.0 | 0.34 |
+| 45 | `subject_014_squat_good_front.mp4` | 9 | 153 | 134 | 165 | 0.0 | 0.46 |
+| 46 | `subject_019_squat_good_front.mp4` | 5 | 168 | — | 151 | 0.07 | 0.1 |
+| 47 | `subject_004_squat_good_side.mp4` | 3 | 163 | 83 | 164 | 0.0 | 0.0 |
+| 48 | `subject_007_squat_good_side.mp4` | 11 | 159 | 78 | 171 | 0.0 | 0.55 |
+| 49 | `subject_018_squat_good_side.mp4` | 15 | 157 | 57 | 167 | 0.07 | 0.19 |
+| 50 | `subject_019_squat_good_side.mp4` | 8 | 152 | 75 | 164 | 0.07 | 0.1 |
+
 ## 50 下抽查
 
 **已產生，等人判讀**：`~/gc-mendeley/runs/x0/spotcheck/`（桌機；`index.html`、150 張縮圖、`review.csv`，不進 repo）。
