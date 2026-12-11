@@ -57,7 +57,7 @@ Before the first real run, from the ticket draft to 1.0.0 (details and reasons: 
 
 | Question | Before (ticket draft) | 1.0.0 | Why |
 |---|---|---|---|
-| `whole_body_in_frame` | yes/no: are the head and feet in the frame | choice `in_frame` / `cut_off` / `cannot_tell` | as a yes/no question with no rule it would count as a visibility question and block every rep of a close-up video (asked PM on ROY-608) |
+| `whole_body_in_frame` | yes/no: are the head and feet in the frame | choice `in_frame` / `cut_off` / `cannot_tell` | as a yes/no question with no rule it would count as a visibility question and block every rep of a close-up video (PM agreed for Boss on ROY-608, 2026-12-11) |
 | `arm_visible` | are the shoulder, elbow and wrist of the working arm visible | the lifting arm nearest the camera; adds the same-side hip; in every frame | 2026-12-10 close-up video: the three models answered 0.35, 0.34, 0.71; the three rules need the hip |
 | `upper_arm_swing` | how far does the upper arm swing forward | does the elbow leave the side of the torso (forward, up or back); `large` = about 35° or more | match the rule: it measures the range of the upper-arm angle in any direction, threshold 35° (Pose Trainer) |
 | `torso_swing` | does the body lean back or rock to help | same; `large` = about 10° or more | match the rule's proposed threshold |
