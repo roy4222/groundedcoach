@@ -1,0 +1,264 @@
+{
+  "started_at": "2026-12-11T04:39:35+00:00",
+  "pose_backend": "movenet_thunder",
+  "exercises": [
+    "bicep_curl",
+    "squat",
+    "shoulder",
+    "back"
+  ],
+  "max_fps": null,
+  "split": {
+    "seed": 609,
+    "test_frac": 0.3,
+    "train": [
+      "1",
+      "2",
+      "6",
+      "7",
+      "8",
+      "9",
+      "10",
+      "11",
+      "12",
+      "15",
+      "16",
+      "18",
+      "19",
+      "21",
+      "23",
+      "24",
+      "26"
+    ],
+    "test": [
+      "3",
+      "4",
+      "5",
+      "13",
+      "14",
+      "17",
+      "20",
+      "22"
+    ]
+  },
+  "manifest": {
+    "n_videos": 594,
+    "subjects": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7",
+      "8",
+      "9",
+      "10",
+      "11",
+      "12",
+      "13",
+      "14",
+      "15",
+      "16",
+      "17",
+      "18",
+      "19",
+      "20",
+      "21",
+      "22",
+      "23",
+      "24",
+      "26"
+    ],
+    "counts": {
+      "back": {
+        "good": {
+          "front": 24,
+          "side": 24,
+          "diagonal": 24
+        },
+        "bad": {
+          "front": 24,
+          "side": 24,
+          "diagonal": 24
+        }
+      },
+      "bicep_curl": {
+        "good": {
+          "front": 25,
+          "side": 25,
+          "diagonal": 25
+        },
+        "bad": {
+          "front": 25,
+          "side": 25,
+          "diagonal": 25
+        }
+      },
+      "shoulder": {
+        "good": {
+          "front": 25,
+          "side": 25,
+          "diagonal": 25
+        },
+        "bad": {
+          "front": 25,
+          "side": 25,
+          "diagonal": 25
+        }
+      },
+      "squat": {
+        "good": {
+          "front": 25,
+          "side": 25,
+          "diagonal": 25
+        },
+        "bad": {
+          "front": 25,
+          "side": 25,
+          "diagonal": 25
+        }
+      }
+    }
+  },
+  "n_rejects": 0,
+  "notes": [
+    {
+      "rel": "bicep_curl/good/side/subject_003_bicep_good_side.mp4",
+      "note": "檔名寫 bicep，依資料夾判定為 bicep_curl"
+    }
+  ],
+  "n_videos": 594,
+  "cache_hits": 594,
+  "cache_misses": 0,
+  "failed": [],
+  "duplicate_content": [
+    [
+      "back/bad/diagonal/subject_007_back_bad_diagonal.mp4",
+      "squat/good/diagonal/subject_007_squat_good_diagonal.mp4"
+    ],
+    [
+      "back/bad/diagonal/subject_019_back_bad_diagonal.mp4",
+      "back/bad/diagonal/subject_020_back_bad_diagonal.mp4"
+    ],
+    [
+      "back/bad/diagonal/subject_023_back_bad_diagonal.mp4",
+      "back/bad/side/subject_023_back_bad_side.mp4",
+      "back/good/diagonal/subject_023_back_good_diagonal.mp4"
+    ],
+    [
+      "back/bad/front/subject_023_back_bad_front.mp4",
+      "back/good/front/subject_023_back_good_front.mp4"
+    ],
+    [
+      "bicep_curl/bad/diagonal/subject_017_bicep_curl_bad_diagonal.mp4",
+      "bicep_curl/good/diagonal/subject_017_bicep_curl_good_diagonal.mp4"
+    ],
+    [
+      "bicep_curl/bad/front/subject_023_bicep_curl_bad_front.mp4",
+      "bicep_curl/good/front/subject_023_bicep_curl_good_front.mp4"
+    ],
+    [
+      "bicep_curl/bad/side/subject_015_bicep_curl_bad_side.mp4",
+      "bicep_curl/bad/side/subject_026_bicep_curl_bad_side.mp4"
+    ],
+    [
+      "bicep_curl/bad/side/subject_021_bicep_curl_bad_side.mp4",
+      "bicep_curl/good/side/subject_021_bicep_curl_good_side.mp4"
+    ],
+    [
+      "bicep_curl/bad/side/subject_023_bicep_curl_bad_side.mp4",
+      "bicep_curl/good/side/subject_023_bicep_curl_good_side.mp4"
+    ],
+    [
+      "bicep_curl/bad/side/subject_024_bicep_curl_bad_side.mp4",
+      "bicep_curl/good/side/subject_024_bicep_curl_good_side.mp4"
+    ],
+    [
+      "bicep_curl/good/side/subject_015_bicep_curl_good_side.mp4",
+      "bicep_curl/good/side/subject_026_bicep_curl_good_side.mp4"
+    ],
+    [
+      "shoulder/bad/diagonal/subject_023_shoulder_bad_diagonal.mp4",
+      "shoulder/good/front/subject_023_shoulder_good_front.mp4"
+    ],
+    [
+      "shoulder/bad/side/subject_016_shoulder_bad_side.mp4",
+      "shoulder/good/side/subject_016_shoulder_good_side.mp4"
+    ],
+    [
+      "shoulder/bad/side/subject_023_shoulder_bad_side.mp4",
+      "shoulder/good/side/subject_023_shoulder_good_side.mp4"
+    ],
+    [
+      "squat/bad/diagonal/subject_003_squat_bad_diagonal.mp4",
+      "squat/good/diagonal/subject_003_squat_good_diagonal.mp4"
+    ],
+    [
+      "squat/bad/side/subject_005_squat_bad_side.mp4",
+      "squat/bad/side/subject_006_squat_bad_side.mp4"
+    ],
+    [
+      "squat/bad/side/subject_023_squat_bad_side.mp4",
+      "squat/good/side/subject_023_squat_good_side.mp4"
+    ],
+    [
+      "squat/bad/side/subject_026_squat_bad_side.mp4",
+      "squat/good/side/subject_015_squat_good_side.mp4"
+    ],
+    [
+      "squat/good/side/subject_005_squat_good_side.mp4",
+      "squat/good/side/subject_006_squat_good_side.mp4"
+    ]
+  ],
+  "rep_counts": {
+    "bicep_curl": {
+      "0": 13,
+      "1": 3,
+      "2": 6,
+      "3": 9,
+      "4": 7,
+      "5": 7,
+      "6": 7,
+      "7": 7,
+      "8": 9,
+      "9": 7,
+      "10": 12,
+      "11": 7,
+      "12": 11,
+      "13": 8,
+      "14": 7,
+      "15": 3,
+      "16": 3,
+      "17": 4,
+      "18": 2,
+      "19": 1,
+      "20": 2,
+      "27": 1
+    },
+    "squat": {
+      "0": 20,
+      "1": 6,
+      "2": 6,
+      "3": 4,
+      "4": 6,
+      "5": 3,
+      "6": 7,
+      "7": 4,
+      "8": 8,
+      "9": 6,
+      "10": 9,
+      "11": 9,
+      "12": 14,
+      "13": 16,
+      "14": 5,
+      "15": 9,
+      "16": 3,
+      "17": 3,
+      "18": 1
+    }
+  },
+  "n_reps": 3121,
+  "n_usable": 555,
+  "elapsed_sec": 21.203
+}

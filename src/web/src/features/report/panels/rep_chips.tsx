@@ -1,9 +1,9 @@
-import { CircleCheck, CircleDashed, CircleQuestionMark, CircleSlash, TriangleAlert } from 'lucide-react'
+import { CircleCheck, CircleDashed, CircleMinus, CircleQuestionMark, CircleSlash, TriangleAlert } from 'lucide-react'
 import { useStrings } from '@/lib/i18n'
 import type { PanelDef, PanelProps } from './index'
 import strings, { fill } from './top.strings'
 
-type ChipStatus = 'ok' | 'fix' | 'undecidable' | 'rejected' | 'pending'
+type ChipStatus = 'ok' | 'fix' | 'undecidable' | 'rejected' | 'pending' | 'unavailable'
 
 const STYLE: Record<ChipStatus, { Icon: typeof CircleCheck; cls: string }> = {
   ok: { Icon: CircleCheck, cls: 'text-(--gc-status-ok) bg-(--gc-status-ok-bg)' },
@@ -11,6 +11,7 @@ const STYLE: Record<ChipStatus, { Icon: typeof CircleCheck; cls: string }> = {
   undecidable: { Icon: CircleQuestionMark, cls: 'text-(--gc-status-unknown) bg-(--gc-status-unknown-bg)' },
   rejected: { Icon: CircleSlash, cls: 'text-(--gc-muted) bg-(--gc-bg) border-dashed' },
   pending: { Icon: CircleDashed, cls: 'text-(--gc-muted) bg-(--gc-bg)' },
+  unavailable: { Icon: CircleMinus, cls: 'text-(--gc-muted) bg-(--gc-bg)' },
 }
 const CELL = { ok: 'bg-(--gc-status-ok)', fix: 'bg-(--gc-status-fix)', undecidable: 'bg-(--gc-status-unknown-bg) border border-(--gc-status-unknown)' }
 
@@ -25,7 +26,13 @@ function RepChips({ ctx }: PanelProps) {
       <ul className="flex flex-wrap gap-(--gc-space-2)">
         {session.reps.map((r) => {
           const checks = byRep.get(r.rep)
-          const status: ChipStatus = !r.counted ? 'rejected' : checks ? checks.status : 'pending'
+          const status: ChipStatus = !r.counted
+            ? 'rejected'
+            : checks
+              ? checks.status
+              : reportState === 'error'
+                ? 'unavailable'
+                : 'pending'
           const { Icon, cls } = STYLE[status]
           const reasonKey = `reject_${r.reject_reason}`
           const label =

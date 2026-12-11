@@ -9,11 +9,15 @@ import strings from './chart.strings'
 const H = 180
 const PAD = { left: 40, right: 10, top: 20, bottom: 20 }
 
-/** 預設畫計次用的角度：每一幀的 counter_value 跟哪個角度一樣就是它；找不到就用第一個。 */
+/** 預設畫計次用的角度：每一幀的 counter_value 跟哪個角度一樣就是它（整組都是 null 的角度不算）；找不到就用第一個。 */
 export function countingAngle(series: Series): string | null {
   const keys = series.angle_meta.map((a) => a.key)
   const frames = series.frames.filter((f) => f.counter_value != null)
-  const match = keys.find((k) => frames.length > 0 && frames.every((f) => f.angles[k] == null || f.angles[k] === f.counter_value))
+  const match = keys.find(
+    (k) =>
+      frames.some((f) => f.angles[k] != null) &&
+      frames.every((f) => f.angles[k] == null || f.angles[k] === f.counter_value),
+  )
   return match ?? keys[0] ?? null
 }
 

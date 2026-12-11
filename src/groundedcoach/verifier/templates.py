@@ -9,8 +9,10 @@ from __future__ import annotations
 
 from typing import Any
 
-# D6b4（交叉查核）的三個原因代碼：合約 C1 步驟 2 的 VerifierResult.reason_code 已知值
-CROSS_CHECK_CODES = ("rule_model_disagree", "model_uncertain", "model_cannot_see")
+from groundedcoach.verifier.arbitration import reason_codes
+
+# D6b4（交叉查核，C8）的原因代碼：直接讀裁定表，C8 加代碼時 tests/verifier/test_rewrite.py 會提醒補句
+CROSS_CHECK_CODES = tuple(reason_codes())
 
 TEMPLATES: dict[str, str] = {
     "count_contradicted": "I couldn't confirm the rep count for this set from the video.",
@@ -32,6 +34,8 @@ TEMPLATES: dict[str, str] = {
     "rule_model_disagree": "I can't judge {topic}: the rule and the decision model disagree.",
     "model_uncertain": "I can't judge {topic}: the decision model was not sure.",
     "model_cannot_see": "I can't judge {topic}: the decision model could not see it in the frames.",
+    "rule_cannot_see": "I can't judge {topic}: the rule could not measure it on this rep.",
+    "claim_against_sources": "I can't say that about {topic}: the measurements point the other way.",
 }
 DEFAULT_TEMPLATE = "I can't judge {topic} from this video."
 
