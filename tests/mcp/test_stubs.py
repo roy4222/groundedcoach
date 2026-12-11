@@ -238,9 +238,10 @@ def test_delay_applies_to_every_stub_call_only(cdir, servers, monkeypatch):
     assert real < 200
 
 
-def _snapshot(*roots: Path) -> dict[str, tuple[int, int]]:
+def _snapshot(*roots: Path) -> dict[str, tuple[int, int] | None]:
+    """檔案記大小與修改時間；資料夾只記在不在（裡面多了檔，資料夾的修改時間本來就會變）。"""
     return {
-        str(p): (p.stat().st_size, p.stat().st_mtime_ns)
+        str(p): (p.stat().st_size, p.stat().st_mtime_ns) if p.is_file() else None
         for root in roots
         if root.exists()
         for p in sorted(root.rglob("*"))
@@ -255,7 +256,9 @@ def test_write_stubs_return_examples_and_write_nothing(cdir, servers, tmp_path, 
     monkeypatch.setenv("GC_RUNS_DIR", str(runs))
     monkeypatch.chdir(work)
     main = build_main(servers_dir=servers)
+    audit = runs / "mcp_audit.jsonl"  # D1a 步驟 2 的稽核：每次呼叫寫一列，不是假站落檔
     before = _snapshot(tmp_path)
+    assert str(audit) not in before
 
     async def go():
         async with Client(main) as c:
@@ -270,7 +273,18 @@ def test_write_stubs_return_examples_and_write_nothing(cdir, servers, tmp_path, 
     saved, report = anyio.run(go)
     assert saved == _fixture(cdir, "user_profile/default.json")  # 回範例，不是回傳進來的值
     assert report == {}
-    assert _snapshot(tmp_path) == before  # 暫存資料夾（含 runs、工作目錄、合約）一個檔都沒變
+    after = _snapshot(tmp_path)
+    after.pop(str(audit))
+    assert after == before  # 稽核檔以外（含 runs、工作目錄、合約）一個檔都沒變
+
+    text = audit.read_text(encoding="utf-8")
+    rows = [json.loads(line) for line in text.splitlines()]
+    assert [(r["name"], r["ok"]) for r in rows] == [
+        ("profile_save", True),
+        ("session_save_report", True),
+    ]  # 稽核檔正好多 2 列
+    assert rows[0]["args"] == ["profile", "user_id"]  # 命名表 audit: redact_args → 只記鍵名
+    assert "advanced" not in text  # profile 的值不進稽核檔
 
 
 def test_bad_arguments_fail_like_a_real_tool(cdir, servers):
