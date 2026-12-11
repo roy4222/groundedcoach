@@ -25,7 +25,9 @@
       "message": {"zh": "上臂晃動過大，手肘貼緊身體", "en": "Upper arm moves too much; keep elbows at your sides"},
       "required_joints": ["shoulder", "elbow", "hip"],
       "required_view": ["side", "34"],
+      "applicable_views": ["side", "34"],
       "source": "https://arxiv.org/abs/2006.11718",
+      "source_read_at": "2026-10-29",
       "value_status": "source"
     },
     {
@@ -37,7 +39,9 @@
       "message": {"zh": "身體不要擺，只動手肘", "en": "Keep your body still; move only at the elbow"},
       "required_joints": ["shoulder", "hip"],
       "required_view": ["side", "34"],
+      "applicable_views": ["side", "34"],
       "source": "https://arxiv.org/abs/2006.11718",
+      "source_read_at": "2026-10-29",
       "value_status": "proposed"
     },
     {
@@ -48,7 +52,9 @@
       "message": {"zh": "手肘夾緊，不要往外飄", "en": "Keep your elbows tucked in"},
       "required_joints": ["shoulder", "elbow", "hip"],
       "required_view": ["front"],
+      "applicable_views": ["front"],
       "source": "https://arxiv.org/abs/2006.11718",
+      "source_read_at": "2026-10-29",
       "value_status": "proposed"
     },
     {
@@ -59,7 +65,9 @@
       "message": {"zh": "慢慢放下，控制下放速度", "en": "Lower the weight slowly and under control"},
       "required_joints": ["shoulder", "elbow", "wrist"],
       "required_view": ["side", "34", "front"],
+      "applicable_views": ["side", "34", "front"],
       "source": "https://arxiv.org/abs/2006.11718",
+      "source_read_at": "2026-10-29",
       "value_status": "proposed"
     }
   ],
