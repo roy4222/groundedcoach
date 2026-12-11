@@ -1,0 +1,13 @@
+{
+ "sha256": "872b4dac3cbc26800a256219aac4b5f841bff5f3690aefb326d4ee646cbafcd6",
+ "messages": [
+  {
+   "role": "system",
+   "content": "You fix one sentence of a fitness report. A checker blocked the sentence for the given reason. Rewrite it as ONE short English sentence that keeps the coaching intent but states only the given facts. Do not add numbers, codes or advice that are not in the facts."
+  },
+  {
+   "role": "user",
+   "content": "{\n \"blocked_sentence\": \"Drop the dumbbell weight by 2 kg so you can control the curl.\",\n \"reason\": \"unobservable: load_kg cannot be judged from the video\",\n \"facts\": {\n  \"exercise\": \"bicep_curl\",\n  \"rule_id\": \"eccentric_fast\",\n  \"rule_message\": \"Lower the weight slowly and under control\",\n  \"evidence\": [\n   {\n    \"rep\": 4,\n    \"field\": \"eccentric_sec\",\n    \"value\": 0.6\n   }\n  ],\n  \"limit\": 0.8,\n  \"unobservable\": [\n   \"load_kg\",\n   \"grip_type\"\n  ]\n }\n}"
+  }
+ ]
+}

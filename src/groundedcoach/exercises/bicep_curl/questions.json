@@ -1,0 +1,92 @@
+{
+  "exercise": "bicep_curl",
+  "questions_version": "1.0.0",
+  "questions": [
+    {
+      "id": "whole_body_in_frame",
+      "type": "choice",
+      "instructions": "Are the person's head and both feet inside the image in every frame?",
+      "criteria": {
+        "in_frame": "The head and both feet are inside the image in every frame",
+        "cut_off": "The head or a foot is cut off by the image edge in at least one frame",
+        "cannot_tell": "The frames are too dark, blurry or blocked to decide"
+      },
+      "maps_to_rule": null,
+      "source": "https://arxiv.org/abs/2006.11718",
+      "source_read_at": "2026-12-11",
+      "applicable_views": ["front", "side", "34"]
+    },
+    {
+      "id": "arm_visible",
+      "type": "noul",
+      "instructions": "Pick the lifting arm nearest the camera. In every frame, are its shoulder, elbow and wrist, and the hip on the same side, all inside the image and not hidden behind the body or an object?",
+      "criteria": {
+        "true": "All four points of that arm are visible in every frame",
+        "false": "At least one of the four points is cut off by the image edge or hidden in at least one frame"
+      },
+      "maps_to_rule": null,
+      "source": "https://arxiv.org/abs/2006.11718",
+      "source_read_at": "2026-12-11",
+      "applicable_views": ["front", "side", "34"]
+    },
+    {
+      "id": "upper_arm_swing",
+      "type": "choice",
+      "instructions": "Watch the upper arm (shoulder to elbow) of the lifting arm across the frames. Does the elbow move away from the side of the torso (forward, up or back) during the rep?",
+      "criteria": {
+        "none": "The elbow stays beside the torso; the upper arm stays about vertical",
+        "slight": "The elbow drifts a little; the upper arm turns less than about 35 degrees",
+        "large": "The elbow clearly swings forward, up or back; the upper arm turns about 35 degrees or more",
+        "cannot_tell": "The upper arm is not clear enough in these frames to judge"
+      },
+      "maps_to_rule": "upper_arm_swing",
+      "source": "https://arxiv.org/abs/2006.11718",
+      "source_read_at": "2026-12-11",
+      "applicable_views": ["side", "34"]
+    },
+    {
+      "id": "torso_swing",
+      "type": "choice",
+      "instructions": "Watch the torso (shoulders to hips) across the frames. Does the person lean back or rock the body to help lift the weight?",
+      "criteria": {
+        "none": "The torso stays still and upright in every frame",
+        "slight": "The torso moves a little, less than about 10 degrees",
+        "large": "The torso clearly leans back or rocks, about 10 degrees or more, to help lift",
+        "cannot_tell": "The torso is not clear enough in these frames to judge"
+      },
+      "maps_to_rule": "trunk_swing",
+      "source": "https://www.nasm.org/resource-center/exercise-library/barbell-bicep-curl",
+      "source_read_at": "2026-12-11",
+      "applicable_views": ["side", "34"]
+    },
+    {
+      "id": "top_range",
+      "type": "choice",
+      "instructions": "Look at the frame where the dumbbell is highest. How far is the weight curled up?",
+      "criteria": {
+        "full": "The dumbbell is close to the shoulder; the elbow is bent well past a right angle, under about 70 degrees between upper arm and forearm",
+        "partial": "The curl stops short of that; the angle between upper arm and forearm stays above about 70 degrees",
+        "cannot_tell": "No frame clearly shows the highest point of the curl"
+      },
+      "maps_to_rule": null,
+      "source": "https://arxiv.org/abs/2006.11718",
+      "source_read_at": "2026-12-11",
+      "applicable_views": ["front", "side", "34"]
+    },
+    {
+      "id": "elbow_flare",
+      "type": "choice",
+      "instructions": "Seen from the front: does the elbow of the lifting arm move out to the side, away from the torso, during the lift?",
+      "criteria": {
+        "none": "The elbow stays close to the side of the torso",
+        "slight": "The elbow moves out a little",
+        "large": "The elbow clearly flares out, well away from the side of the torso",
+        "cannot_tell": "The elbow or the torso is not clear enough in these frames to judge"
+      },
+      "maps_to_rule": "elbow_flare",
+      "source": "https://www.acefitness.org/resources/everyone/blog/5241/4-upper-body-movements-for-beginners/",
+      "source_read_at": "2026-12-11",
+      "applicable_views": ["front"]
+    }
+  ]
+}
