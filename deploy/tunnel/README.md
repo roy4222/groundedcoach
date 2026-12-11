@@ -27,6 +27,7 @@ these files; they never install cloudflared, create tunnels or DNS records, or s
 Works on any machine with cloudflared; no Cloudflare account, credentials file or network needed.
 
 ```bash
+( # subshell: the placeholders must not stay in your shell (the wizard refuses them anyway)
 T=$(mktemp -d)
 export GC_PUBLIC_HOST=gc.example.com GC_TUNNEL_ID=00000000-0000-0000-0000-000000000000
 bash deploy/tunnel/render.sh > "$T/config.yml"
@@ -36,6 +37,7 @@ cloudflared tunnel --config "$T/config.yml" ingress rule "https://$GC_PUBLIC_HOS
 # red: without the path rule, /mcp would reach the backend
 sed '/path:/d' "$T/config.yml" > "$T/nopath.yml"
 cloudflared tunnel --config "$T/nopath.yml" ingress rule "https://$GC_PUBLIC_HOST/mcp"         # Matched rule #0
+)
 ```
 
 `ingress rule` exits 0 whichever rule it matches: read its text, not its exit code.
@@ -54,7 +56,10 @@ cloudflared tunnel --config "$T/nopath.yml" ingress rule "https://$GC_PUBLIC_HOS
 
 `render.sh --env-file <file>` fills unset variables from `KEY=VALUE` lines of that file. It reads
 only the names above and never sources the file, so pointing it at a shared env file does not run
-or print anything else in it. Bad or missing input exits 2 with an empty stdout, so
+or print anything else in it. The wizard ignores `GC_TUNNEL_ID` and `GC_TUNNEL_CREDENTIALS` from the
+environment: the ID always comes from the `tunnel.env` it wrote, and it refuses placeholder
+hostnames (`example.com`/`.net`/`.org`, `.example`, `.invalid`, `.test`, `.localhost`) unless
+`--dry-run`. Bad or missing input exits 2 with an empty stdout, so
 `render.sh > config.yml.new && mv config.yml.new config.yml` never leaves a broken config behind.
 
 ## Set up the real tunnel (Boss, on the Pi)

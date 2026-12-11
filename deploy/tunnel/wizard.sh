@@ -5,18 +5,19 @@
 #                                           then runs the check; re-run any time, done steps are skipped
 #   bash deploy/tunnel/wizard.sh --dry-run  print every step (what to run, how to confirm, where to look
 #                                           when it fails) and execute nothing at all
-# Inputs: GC_PUBLIC_HOST (asked when unset), GC_TUNNEL_NAME (default gc-pi), GC_DEPLOY_ROOT (default
-# ~/fitness_coach/gc-final), GC_PORT or GC_API_PORT (default 8080), GC_TUNNEL_PROTOCOL (optional).
+# Inputs: GC_PUBLIC_HOST (asked when unset; placeholders like gc.example.com are refused), GC_TUNNEL_NAME
+# (default gc-pi), GC_DEPLOY_ROOT (default ~/fitness_coach/gc-final), GC_PORT or GC_API_PORT (default
+# 8080), GC_TUNNEL_PROTOCOL (optional). The tunnel ID always comes from tunnel.env (step 6).
 # Run it as your normal user: steps that need root say so and call sudo themselves.
-# Exit: 0 finished (or dry run printed); 1 you quit at a step; 2 usage error.
+# Exit: 0 finished (or dry run printed); 1 you quit at a step; 2 usage error or placeholder host.
 set -u
 
 DRY=0
 case "${1:-}" in
   --dry-run) DRY=1 ;;
   "") ;;
-  -h | --help) sed -n '3,11p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-  *) sed -n '3,11p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  -h | --help) sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  *) sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
 [ $# -le 1 ] || { echo "wizard: one option at most" >&2; exit 2; }
 
@@ -26,6 +27,9 @@ GC_TUNNEL_NAME=${GC_TUNNEL_NAME:-gc-pi}
 GC_PORT=${GC_PORT:-${GC_API_PORT:-8080}}
 GC_PUBLIC_HOST=${GC_PUBLIC_HOST:-}
 export GC_APP GC_DEPLOY_ROOT GC_TUNNEL_NAME GC_PORT GC_PUBLIC_HOST
+# The README's rule check exports a placeholder ID; the real one is the tunnel step 5 creates, saved
+# by step 6 in tunnel.env, and its credentials file sits at render.sh's default path.
+unset GC_TUNNEL_ID GC_TUNNEL_CREDENTIALS
 
 # ---- steps: title | who | run | check | expect | if it fails | flags ------------------------------
 # Commands are kept as text with $GC_* left in, so what is printed is exactly what runs (bash -e).
@@ -79,7 +83,7 @@ mkdir -p "$GC_DEPLOY_ROOT/tunnel"
   'No tunnel listed: redo step 5. Credentials file missing: the tunnel was created on another machine; delete it in the dashboard and redo step 5 here.'
 
 add "Render the config; only /api/ may reach the backend" "you" \
-  'bash "$GC_APP/deploy/tunnel/render.sh" --env-file "$GC_DEPLOY_ROOT/tunnel/tunnel.env" > "$GC_DEPLOY_ROOT/tunnel/config.yml.new"
+  'env -u GC_TUNNEL_ID -u GC_TUNNEL_CREDENTIALS bash "$GC_APP/deploy/tunnel/render.sh" --env-file "$GC_DEPLOY_ROOT/tunnel/tunnel.env" > "$GC_DEPLOY_ROOT/tunnel/config.yml.new"
 mv "$GC_DEPLOY_ROOT/tunnel/config.yml.new" "$GC_DEPLOY_ROOT/tunnel/config.yml"' \
   'cfg="$GC_DEPLOY_ROOT/tunnel/config.yml"
 cloudflared tunnel --config "$cfg" ingress validate
@@ -186,6 +190,13 @@ else
   GC_PUBLIC_HOST=$(printf '%s' "$GC_PUBLIC_HOST" | tr '[:upper:]' '[:lower:]')
   host_re='^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$'  # as in render.sh
   [[ $GC_PUBLIC_HOST =~ $host_re ]] || { echo "wizard: not a plain hostname: '$GC_PUBLIC_HOST'" >&2; exit 2; }
+  case ".$GC_PUBLIC_HOST" in # documentation and reserved names (RFC 2606, 6761)
+    *.example.com | *.example.net | *.example.org | *.example | *.invalid | *.test | *.localhost)
+      echo "wizard: '$GC_PUBLIC_HOST' is a placeholder (left over from the README or a test?)." >&2
+      echo "        Set GC_PUBLIC_HOST to the real API hostname, or unset it to be asked." >&2
+      exit 2
+      ;;
+  esac
   host_shown=$GC_PUBLIC_HOST
   export GC_PUBLIC_HOST
 fi
