@@ -102,6 +102,9 @@ class RepGate(Protocol):
     回 (counted, reject_reason)。退件（counted=False）一定要給 reject_reason；
     已經被狀態機或前一個把關退掉的下，再回 True 也維持退件、原因不變。
     把關物件如果也實作 FrameObserver，會自動當觀察者（只掛一次）。
+
+    選填 `finalize(rows) -> {rep 編號: reject_reason}`：finish 一開始呼叫（在觀察者 finish 之前），
+    回頭補判當時還沒有基準的下（D2d 計次界線：上傳模式）。只能退件；已退的下不變。
     """
 
     def review(self, event: RepEvent, ctx: RepContext) -> tuple[bool, str | None]: ...
@@ -341,6 +344,27 @@ class FrameProcessor:
         self._rows.append(row)
         return ev, row
 
+    def _finalize_gates(self) -> None:
+        """把關的選填 finalize：回頭補判。改的是同一個 RepRow 物件，觀察者手上的也一起變。"""
+        by_rep = {r.rep: r for r in self._rows}
+        for gate in self._gates:
+            fin = getattr(gate, "finalize", None)
+            if not callable(fin):
+                continue
+            for rep, reason in dict(fin(tuple(self._rows))).items():
+                row = by_rep.get(rep)
+                if row is None:
+                    raise GCError(f"rep gate {type(gate).__name__} finalized unknown rep {rep}")
+                if not reason:
+                    raise GCError(
+                        f"rep gate {type(gate).__name__} rejected rep {rep} without a reject_reason"
+                    )
+                if not row.counted:
+                    continue
+                row.counted = False
+                row.reject_reason = str(reason)
+                row.flags = [row.reject_reason, *(f for f in row.flags if f != row.reject_reason)]
+
     def finish(
         self,
         source: Mapping,
@@ -357,6 +381,7 @@ class FrameProcessor:
         if self._finished:
             raise GCError("FrameProcessor already finished")
         self._finished = True
+        self._finalize_gates()
         extra: dict = {}
         if user_id is not None:
             extra["user_id"] = user_id

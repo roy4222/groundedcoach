@@ -1,17 +1,24 @@
 """計次界線（D2d 步驟 3）：彎腰拿起、放下啞鈴這類「組外」的動作不算一下（outside_set）。
 
 逐幀核心的每下把關（analysis.frame_processor.GATE_REGISTRY 預先登記），同時是觀察者
-（每幀記肩、髖的高度與上臂長）。做法（proposed，未校正）：
+（每幀記肩高與上臂長）。不用髖點（近拍時常在畫面外，12/10 實測）。做法（proposed，未校正）：
+一下要「兩個條件都成立」才不算，門檻都是 GC_SET_SHOULDER_SHIFT 個上臂長（proposed 0.5）：
 
-- 一下裡肩膀上下移動了多少：這一下每幀的肩高取 p90 − p10（像素，擋掉偶發的跳點）。
-  髖在這一下有 HIP_REF_MIN_RATIO 以上的幀看得到 ⇒ 改量「肩高 − 髖高」，鏡頭移動或拉近時
-  肩、髖一起動，不會被當成彎腰；髖看不到（近拍）⇒ 量肩高本身（手機固定不動）。
-- 移動量 > GC_SET_SHOULDER_SHIFT × 上臂長（這一下的中位數；proposed 0.5）⇒ 不算，原因 outside_set。
-  彎舉做對時肩膀幾乎不動；彎腰拿起、放下時肩膀相對髖往下一大段。
+1. 肩膀在這一下裡上下移動得多：每幀肩高取 p90 − p10（像素）> 門檻 × 這一下的上臂長（中位數）。
+2. 這一下的肩高（每幀中位數）離整組的基準遠：基準 ＝ 已經算進去的下的肩高中位數；
+   |肩高 − 基準| > 門檻 × 那些下的上臂長中位數。
 
-票面原本的提案是「和已經算進去的下的肩高中位數比」，改成這個做法的原因（實測，PR 有表）：
-期中 9 支 CC BY 片有剪接、鏡頭移動與拉近，整組的基準會跟著跳，3 支片誤殺 4 下；
-每下自己量移動量就沒有這個問題，也不用等基準，上傳與即時行為相同（不必回頭補判）。
+只看 1 會誤殺：近拍時姿勢模型在彎舉最高點那幾幀會把整個骨架放錯位置（肩點跳一千多像素、
+可信度照樣 0.99，固定測試片 full 實測），移動量很大，但只占一下的一小段，中位數不受影響。
+只看 2 也會誤殺：剪接、運鏡、拉近的片子，整個人在畫面上的位置跟著鏡頭換（期中 CC BY 片
+3 支誤殺 4 下），但那一下裡肩膀幾乎不動。彎腰拿起、放下時兩個都大。
+
+什麼時候判：
+- 上傳模式：每下先算，finish 前用整組（所有還算數的下）的基準一次判完（RepGate 的 finalize）。
+  逐下判的話，開頭拿啞鈴那兩下會把前幾下的基準拉到彎腰的高度，後面的彎舉全被誤殺
+  （固定測試片 full 實測）；整組的中位數只要拿放的下不過半就不受影響。
+- 即時模式（source.type＝live）：一下做完當下判，基準用已經算進去的下；滿 MIN_BASELINE_REPS 下
+  （中位數至少 3 個）才有基準，之前的下先算、之後不改。開頭兩下以上是拿放時基準會偏（已知限制）。
 
 肩膀本來就會大幅上下的動作（深蹲）在動作外掛寫 `SET_BOUNDARY = None` 關掉；沒寫 ⇒ 用這個做法。
 點可不可用：score ≥ 後端的 conf_min，且後端有給 in_frame 時要在畫面內。
@@ -21,6 +28,8 @@ from __future__ import annotations
 
 import math
 import os
+from dataclasses import dataclass
+from statistics import median
 from typing import Any
 
 import numpy as np
@@ -30,14 +39,14 @@ from groundedcoach.schema import KP
 
 ENV_SHOULDER_SHIFT = "GC_SET_SHOULDER_SHIFT"
 DEFAULT_SHOULDER_SHIFT = 0.5  # 上臂長的倍數；proposed，未校正（票面提案值）
-HIP_REF_MIN_RATIO = 0.8  # 髖看得到的幀達到這個比例，才拿髖當參考點
+MIN_BASELINE_REPS = 3
 MIN_FRAMES = 3  # 一下裡至少要有幾幀量得到肩高才判
 REASON = "outside_set"
-METHOD = "shoulder_travel_in_rep"
+METHOD = "shoulder_travel_and_height"
 BASIS = "proposed"
 SIDES = ("left", "right")
 
-Point = tuple[float, float, float] | None  # 一側的 (肩 y, 髖 y 或 nan, 上臂長或 nan)，像素
+Point = tuple[float, float] | None  # 一側的 (肩 y, 上臂長或 nan)，像素；肩不可用 ⇒ None
 
 
 def shoulder_shift() -> float:
@@ -55,7 +64,7 @@ def shoulder_shift() -> float:
 
 
 def side_points(pose, conf_min: float) -> dict[str, Point]:
-    """這一幀左右各一組 (肩 y, 髖 y, 上臂長)；肩不可用 ⇒ None，髖或肘不可用 ⇒ 該欄 nan。"""
+    """這一幀左右各一組 (肩 y, 上臂長)；肩不可用 ⇒ None，肘不可用 ⇒ 上臂長是 nan。"""
     kp = pose.keypoints
     w = pose.frame_w or 1
     h = pose.frame_h or 1
@@ -75,38 +84,36 @@ def side_points(pose, conf_min: float) -> dict[str, Point]:
             out[s] = None
             continue
         sh = px(f"{s}_shoulder")
-        hip = px(f"{s}_hip")[1] if usable(f"{s}_hip") else math.nan
         arm = math.dist(sh, px(f"{s}_elbow")) if usable(f"{s}_elbow") else math.nan
-        out[s] = (sh[1], hip, arm)
+        out[s] = (sh[1], arm)
     return out
 
 
-def rep_travel(frames: list[dict[str, Point]], side: str) -> tuple[float, float, bool] | None:
-    """一下的 (移動量, 上臂長, 有沒有拿髖當參考)，像素；量不到 ⇒ None。
+@dataclass(frozen=True)
+class RepShoulder:
+    """一下的肩膀量測（像素）：移動量 p90 − p10、肩高中位數、上臂長中位數。"""
 
-    side 是 left／right ⇒ 只看那一側；both ⇒ 兩側平均（髖要兩側都在才算有）。
-    """
+    travel: float
+    height: float
+    arm: float
+
+
+def rep_shoulder(frames: list[dict[str, Point]], side: str) -> RepShoulder | None:
+    """side 是 left／right ⇒ 只看那一側；both ⇒ 兩側平均。量不到 ⇒ None。"""
     sides = (side,) if side in SIDES else SIDES
-    sh, hip, arm = [], [], []
+    ys, arms = [], []
     for f in frames:
         pts = [p for p in (f.get(s) for s in sides) if p is not None]
         if len(pts) < len(sides):
             continue
-        sh.append(float(np.mean([p[0] for p in pts])))
-        hip.append(float(np.mean([p[1] for p in pts])))
-        arms = [p[2] for p in pts if not math.isnan(p[2])]
-        if arms:
-            arm.append(max(arms))
-    if len(sh) < MIN_FRAMES or not arm:
+        ys.append(float(np.mean([p[0] for p in pts])))
+        a = [p[1] for p in pts if not math.isnan(p[1])]
+        if a:
+            arms.append(max(a))
+    if len(ys) < MIN_FRAMES or not arms:
         return None
-    ys = np.array(sh)
-    hips = np.array(hip)
-    use_hip = bool(np.mean(~np.isnan(hips)) >= HIP_REF_MIN_RATIO)
-    if use_hip:
-        keep = ~np.isnan(hips)
-        ys = ys[keep] - hips[keep]
     travel = float(np.percentile(ys, 90) - np.percentile(ys, 10))
-    return travel, float(np.median(arm)), use_hip
+    return RepShoulder(travel=travel, height=float(median(ys)), arm=float(median(arms)))
 
 
 class SetBoundary:
@@ -123,6 +130,7 @@ class SetBoundary:
         shift: float | None = None,
         conf_min: float | None = None,
         enabled: bool | None = None,
+        live: bool | None = None,
     ):
         self.shift = shoulder_shift() if shift is None else float(shift)
         if conf_min is None and ctx is not None:
@@ -134,7 +142,16 @@ class SetBoundary:
         if enabled is None:
             enabled = _plugin_method(ctx) is not None
         self.enabled = bool(enabled)
-        self._frames: dict[float, dict[str, Point]] = {}  # t → 左右的 (肩, 髖, 上臂)
+        if live is None:
+            source = getattr(ctx, "source", None) or {}
+            live = source.get("type") == "live"
+        self.live = bool(live)
+        self._frames: dict[float, dict[str, Point]] = {}  # t → 左右的 (肩高, 上臂長)
+        self._reps: dict[int, RepShoulder | None] = {}  # 進來時還算數的下
+        self._rejected: set[int] = set()  # 這個把關退掉的下（不進基準）
+        self._pending: list[
+            int
+        ] = []  # 先算、等 finalize 判的下（上傳全部；即時是還沒有基準時的下）
         self._rows: list = []  # on_rep 收到的 RepRow（finish 算 set_bounds）
 
     # ---- FrameObserver ----
@@ -161,23 +178,61 @@ class SetBoundary:
             }
         }
 
-    # ---- RepGate ----
-    def travel(self, event) -> tuple[float, float, bool] | None:
-        """這一下的 (移動量, 上臂長, 有沒有拿髖當參考)；給測試與實驗看數字用。"""
+    # ---- 量測 ----
+    def measure(self, event) -> RepShoulder | None:
+        """這一下的肩膀量測（給把關與實驗看數字用）。"""
         frames = [self._frames[t] for t, _ in event.window if t in self._frames]
-        return rep_travel(frames, event.side)
+        return rep_shoulder(frames, event.side)
 
+    def baseline(self, reps) -> tuple[float, float] | None:
+        """(基準肩高, 上臂長)：reps 裡量得到的下取中位數；不滿 MIN_BASELINE_REPS 下 ⇒ None。"""
+        got = [m for r in reps if (m := self._reps.get(r)) is not None]
+        if len(got) < MIN_BASELINE_REPS:
+            return None
+        return median(m.height for m in got), median(m.arm for m in got)
+
+    def _outside(self, m: RepShoulder | None, base: tuple[float, float]) -> bool:
+        if m is None or m.arm <= 0:
+            return False  # 量不到就不擋（不確定就不退）
+        b_height, b_arm = base
+        moved = m.travel > self.shift * m.arm
+        away = b_arm > 0 and abs(m.height - b_height) > self.shift * b_arm
+        return moved and away
+
+    # ---- RepGate ----
     def review(self, event, ctx) -> tuple[bool, str | None]:
         if not self.enabled:
             return True, None
         self._record(ctx.frame)  # 完成這一下的那一幀，on_frame 還沒收到
-        got = self.travel(event)
-        if got is None:
-            return True, None  # 量不到就不擋（不確定就不退）
-        travel, arm, _ = got
-        if arm > 0 and travel > self.shift * arm:
+        if not event.counted:
+            return True, None  # 已經被退的下不進基準
+        rep = event.rep_index
+        counted = [r for r in self._reps if r not in self._rejected]
+        self._reps[rep] = self.measure(event)
+        base = self.baseline(counted) if self.live else None
+        if base is None:  # 上傳：一律等 finalize；即時：還沒有基準
+            self._pending.append(rep)
+            return True, None
+        if self._outside(self._reps[rep], base):
+            self._rejected.add(rep)
             return False, REASON
         return True, None
+
+    def finalize(self, rows) -> dict[int, str]:
+        """上傳模式：用整組的基準（所有還算數的下）判每一下。即時模式不改（已經判過、先算的不回頭）。"""
+        if not self.enabled or self.live or not self._pending:
+            return {}
+        still = {r.rep for r in rows if r.counted}
+        base = self.baseline([r for r in self._reps if r in still])
+        if base is None:
+            return {}
+        out = {
+            r: REASON
+            for r in self._pending
+            if r in still and self._outside(self._reps.get(r), base)
+        }
+        self._rejected |= set(out)
+        return out
 
 
 def _plugin_method(ctx: Any) -> str | None:

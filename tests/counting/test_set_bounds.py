@@ -1,7 +1,8 @@
 """ROY-687 D2d 步驟 3：計次界線（SetBoundary）。
 
 驗收對照：8 先紅後綠（彎腰拿起＋5 下＋彎腰放下：把關關掉 7 下、打開 5 下，頭尾 outside_set）。
-「紅」的那一次：test_pickup_and_putdown_are_outside_set 用 rep_gates=[] 跑（見 test_gate_off_counts_seven）。
+「紅」的那一次：`GC_SET_SHOULDER_SHIFT=100`（等於關掉）跑 test_pickup_and_putdown_are_outside_set；
+test_gate_off_counts_seven 是同一支序列不掛把關的結果（7 下）。
 9（9 支 CC BY 片不誤殺）、10（固定測試片）要真影片，結果在 PR；固定測試片見 tests/vision/test_fixed_clip.py。
 """
 
@@ -46,51 +47,67 @@ def test_pickup_and_putdown_are_outside_set():
     assert sb == {
         "t_start": reps[1]["t_start"],
         "t_end": reps[5]["t_end"],
-        "method": "shoulder_travel_in_rep",
+        "method": "shoulder_travel_and_height",
         "basis": "proposed",
     }
 
 
-def test_live_mode_same_decision():
-    """即時模式（source.type=live）一樣：每一下自己量，不用等基準、不用回頭補判。"""
+def test_live_mode_judges_when_baseline_exists():
+    """即時模式：一下做完當下判；前 3 下還沒有基準，先算、之後不改（開頭拿啞鈴那下照算）。"""
     res = run_frames(PICKUP_SET, source_type="live")
-    assert _counted(res) == [False, True, True, True, True, True, False]
+    assert _counted(res) == [True, True, True, True, True, True, False]
+    assert res.session["reps"][-1]["reject_reason"] == "outside_set"
 
 
-def test_moving_camera_is_not_bending():
-    """剪接片的運鏡：整個人在畫面上一起往下移 0.15（＞0.5 個上臂長），肩相對髖不動 ⇒ 照算。"""
-    frames = curls(3)
-    moving = [replace(f, cam_dy=0.15 * i / len(frames)) for i, f in enumerate(frames)]
-    res = run_frames(sequence(moving))
-    assert _counted(res) == [True, True, True]
+def test_camera_move_is_not_bending():
+    """剪接片的運鏡：第 3 下時整個人在畫面上往下移 0.15（1.25 個上臂長），之後停在新位置。
 
-
-def test_close_camera_uses_shoulder_alone():
-    """近拍、髖在畫面外 ⇒ 只量肩高（手機固定）；彎舉時肩膀不動 ⇒ 照算。"""
-    res = run_frames(sequence(curls(5, close=True)))
+    那一下肩膀移動很多，但肩高中位數在整組中間（不遠離基準）⇒ 照算。只看移動量會誤殺它。
+    """
+    frames, n = [], len(curls(1))
+    for k, f in enumerate(curls(5)):
+        rep, i = divmod(k, n)
+        dy = 0.0 if rep < 2 else (0.15 * i / n if rep == 2 else 0.15)
+        frames.append(replace(f, cam_dy=dy))
+    res = run_frames(sequence(frames))
     assert _counted(res) == [True] * 5
 
 
-def test_travel_numbers():
-    """移動量的數字：彎腰那兩下超過門檻（0.5 個上臂長）、彎舉 0、有髖就拿髖當參考。
+def test_skeleton_glitch_is_not_bending():
+    """近拍時模型在彎舉最高點把整個骨架放錯位置（固定測試片 full 實測）：每下有 0.4 秒肩點往下跳 0.3。
+
+    移動量很大，但只占一下的一小段，肩高中位數不變 ⇒ 照算。
+    """
+    frames, n = [], len(curls(1))
+    for k, f in enumerate(curls(5, close=True)):
+        i = k % n
+        frames.append(replace(f, cam_dy=0.3 if n // 2 - 6 <= i < n // 2 + 6 else 0.0))
+    res = run_frames(sequence(frames, close=True))
+    assert _counted(res) == [True] * 5
+
+
+def test_close_camera_uses_shoulder_alone():
+    """近拍、髖在畫面外：只量肩膀（不用髖點）；彎舉時肩膀不動 ⇒ 照算。"""
+    res = run_frames(sequence(curls(5, close=True), close=True))
+    assert _counted(res) == [True] * 5
+
+
+def test_measure_numbers():
+    """量到的數字：彎腰那兩下移動量、偏離都超過門檻 0.5 個上臂長；彎舉兩個都是 0。
 
     一下的視窗從手肘離開頂端才開始，只涵蓋彎腰的中段，所以不到整個彎腰的 1.25 個上臂長。
     """
-    gate = SetBoundary(shift=0.5, conf_min=0.3, enabled=True)
-    seen: list = []
-    orig = gate.review
-
-    def spy(event, ctx):
-        out = orig(event, ctx)
-        seen.append(gate.travel(event))
-        return out
-
-    gate.review = spy  # type: ignore[method-assign]
+    gate = SetBoundary(shift=0.5, conf_min=0.3, enabled=True, live=False)
     run_frames(PICKUP_SET, rep_gates=[gate], observers=[])
-    travel = [t / arm for t, arm, _ in seen]
-    assert all(hip for _, _, hip in seen)
-    assert travel[0] > 0.6 and travel[-1] > 0.6
-    assert max(travel[1:-1]) < 0.01
+    m = {rep: gate._reps[rep] for rep in sorted(gate._reps)}
+    base = gate.baseline(list(m))
+    assert base is not None
+    b_height, b_arm = base
+    travel = {r: x.travel / x.arm for r, x in m.items()}
+    away = {r: abs(x.height - b_height) / b_arm for r, x in m.items()}
+    assert travel[1] > 0.6 and travel[7] > 0.6 and away[1] > 0.5 and away[7] > 0.5
+    assert max(travel[r] for r in range(2, 7)) < 0.01
+    assert max(away[r] for r in range(2, 7)) < 0.01
 
 
 # ---------------------------------------------------------------- 動作外掛、設定

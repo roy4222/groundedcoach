@@ -15,7 +15,7 @@
   `(t_sec, 每幀特徵)`；規則檔 form_check 的 feature 名對到這裡的鍵。
   回了 rep row 期中欄位的同名鍵（例 `min_elbow`）就填進 rep row，沒回就是 None。
 - 選填 `SET_BOUNDARY`：計次界線（D2d，`counting/set_bounds.py`）。沒寫 ⇒ 用預設做法
-  （一下裡肩膀上下移動太多就不算）；寫 `None` ⇒ 不把關（深蹲這類肩膀本來就會大幅上下的動作）。
+  （一下裡肩膀上下移動多、而且離整組的肩高遠就不算）；寫 `None` ⇒ 不把關（深蹲這類肩膀本來就會大幅上下的動作）。
 
 引擎負責、外掛不用算的鍵（外掛回了同名鍵會被引擎的值蓋掉）：
 每幀 `trunk_tilt`、`torso_len`、`conf_mean`、`conf_<側>_<關節>`、`side_conf_<側>`；
@@ -48,7 +48,7 @@ from groundedcoach.schema import KP
 PLUGIN_FILE = "features.py"
 REQUIRED_ATTRS = ("JOINTS", "COUNTER_JOINTS", "CONCENTRIC", "frame_features", "rep_features")
 CONCENTRIC_VALUES = ("decreasing", "increasing")
-SET_BOUNDARY_DEFAULT = "shoulder_travel_in_rep"  # 和 counting/set_bounds.METHOD 相同
+SET_BOUNDARY_DEFAULT = "shoulder_travel_and_height"  # 和 counting/set_bounds.METHOD 相同
 _ID_RE = re.compile(r"[A-Za-z0-9_-]+")  # 單一資料夾名；features.py 會被執行，不能帶路徑
 
 
