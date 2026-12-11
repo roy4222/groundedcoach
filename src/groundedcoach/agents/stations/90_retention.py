@@ -5,6 +5,7 @@
 - 必要站失敗時總管會跳過這一站；那份工作留下的檔等下一份工作或手動指令
   `python -m groundedcoach.ingest.retention` 清。
 - 保存期限讀 GC_RETENTION_HOURS（預設 24）；時間上限沿用 GC_ORCH_STATION_TIMEOUT，不另外定。
+  別份同時在跑的工作不受保護：期限不要設得比一份工作跑完的時間還短（測試才用 1 秒）。
 - 清理規則（只動 runs 目錄底下 uploads/、keyframes/ 的過期一般檔）寫在 ingest/retention.py。
 """
 

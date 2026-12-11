@@ -22,11 +22,13 @@ def test_dry_run_lists_then_real_run_deletes_only_videos_and_keyframes(runs, cli
     b = add_job(runs, "job-b", "sess-b", age_s=60)
     other = [write(runs / "notes.txt", "keep\n"), write(runs / "users/u1.json", "{}\n")]
     before = snapshot(runs)
+    print("== 清理前 find runs -type f | sort", *before, sep="\n")  # pytest -s 看得到
     cleanable = sorted(a["cleanable"] + b["cleanable"])
     kept = sorted(a["kept"] + b["kept"] + [p.relative_to(runs).as_posix() for p in other])
     assert sorted(before) == sorted(cleanable + kept)
 
     dry = cli("--older-than", "0s", "--dry-run")
+    print("== --older-than 0s --dry-run", dry.stdout + dry.stderr, sep="\n")
     assert dry.rc == 0, dry.stderr
     assert snapshot(runs) == before  # dry-run 一個檔都沒動
     listed_files = [ln for ln in dry.lines if not ln.endswith("/")]
@@ -43,6 +45,7 @@ def test_dry_run_lists_then_real_run_deletes_only_videos_and_keyframes(runs, cli
     assert real.rc == 0, real.stderr
     assert real.lines == dry.lines  # 實跑和 dry-run 列的是同一份清單
     after = snapshot(runs)
+    print("== 清理後 find runs -type f | sort", *after, sep="\n")  # pytest -s 看得到
     assert sorted(after) == kept
     assert after == {k: before[k] for k in kept}  # 報告、session、工作狀態內容沒變
     # 上傳與關鍵幀的資料夾本身留著，裡面清空
@@ -232,3 +235,19 @@ def test_file_touched_between_plan_and_delete_is_kept(runs):
     assert touched.exists()
     assert any("被改過" in k for k in result.kept)
     assert len(result.deleted) == len(job["cleanable"]) - 1
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root 不受權限限制")
+def test_unreadable_folder_is_skipped_not_crashed(runs, cli):
+    job = add_job(runs, "job-a", "sess-a", age_s=48 * HOUR)
+    locked = runs / "uploads/job-locked"
+    write(locked / "source.mov", "locked\n", age_s=48 * HOUR)
+    locked.chmod(0)
+    try:
+        res = cli("--older-than", "1h")
+    finally:
+        locked.chmod(0o755)
+    assert res.rc == 0, res.stderr
+    assert "讀不到" in res.stderr
+    assert (locked / "source.mov").exists()
+    assert not set(job["cleanable"]) & set(snapshot(runs))

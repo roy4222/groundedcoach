@@ -135,13 +135,23 @@ def _plan_tree(
 
     protected 是 top 這一層要整個略過的子項目名稱。
     """
+    try:
+        entries = _entries(top)
+    except OSError as exc:  # 讀不到（權限）或剛被別的清理刪掉：不動它
+        plan.skipped.append(
+            f"{top.relative_to(plan.root).as_posix()}/：讀不到（{exc.strerror}），不動"
+        )
+        return False
     will_be_empty = True
-    for entry in _entries(top):
+    for entry in entries:
         path = Path(entry.path)
         if entry.name in protected:
             will_be_empty = False
             continue
-        st = entry.stat(follow_symlinks=False)
+        try:
+            st = entry.stat(follow_symlinks=False)
+        except OSError:  # 列目錄後被刪了
+            continue
         if stat.S_ISLNK(st.st_mode):
             plan.skipped.append(f"{path.relative_to(plan.root).as_posix()}：符號連結，不動")
             will_be_empty = False
