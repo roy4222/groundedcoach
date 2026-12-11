@@ -553,7 +553,7 @@ What the lead should see:
 6. **720p passes rule 7 with no room to spare on either test.**
    - **Count.** 4 against 5 is exactly the one-rep difference PM allows. Both counts are below the 6 reps the ticket notes for `fixed_clip` (an eyeball count, still to be confirmed by a person), so on this clip 720p moves the count one rep further from that number. One clip only; accuracy is out of scope here.
    - **Time.** 89.2 s is 0.8 s under the budget. These two runs started on a Pi that was still warm from the soak (load average 4.06 and 2.41 before them). The 1080p row here is 6.8 % slower than the quieter step-2 table (17.47 vs 18.74 e2e fps), so 89.2 s is more likely pessimistic than optimistic. It was not re-run on a cold Pi.
-   - **Transcode.** The copy was made by ffmpeg with the settings in Setup; the product's own transcode (D7a2) may differ. Time spent transcoding on upload is not in the 89.2 s.
+   - **Transcode.** The copy was made by ffmpeg with the settings in Setup. D7a2 (`ingest/normalize.py`, merged into main after these runs) scales the same way: short side 720, ffmpeg `scale` (default bicubic), libx264 `veryfast`, yuv420p, no audio. It uses crf 23 where this copy used 18. Its transcode time on upload is not in the 89.2 s. The soak ran on `56f0dcb`, before D7a2 was merged, so its uploads went through at 1080×1920 without a transcode.
 7. Not measured here: transport, sampling caps, the Mac mini as host, several MediaPipe workers in parallel, a 720p clip filmed at 720p (this one was scaled down from 1080p).
 
 Next: the product defaults (scale uploads to 720p, MediaPipe full for upload and live, 2 cores for live) belong to the tickets that own ingest and settings; reported to the lead.
