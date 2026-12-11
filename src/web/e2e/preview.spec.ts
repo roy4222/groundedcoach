@@ -197,11 +197,57 @@ test.describe('示範頁 /preview', () => {
 })
 
 // D8a3（ROY-631）的 PreviewSlot 用 import.meta.glob 找 @/preview/ExercisePreview.tsx，有就自動換掉占位框。
+// 它傳的是 size="lg"（尺寸代號，不是 px）和 ruleId（不是 errorId）：這條連介面一起驗。
 // D8a3 還沒合併時沒有說明頁可測，這條會標 skip（不是過）；合併後自動跑。
 const exercisePage = new URL('../src/features/exercise/route.tsx', import.meta.url)
 const previewSlot = new URL('../src/components/PreviewSlot.tsx', import.meta.url)
-test('動作說明頁的占位框自動換成 3D（D8a3 的 PreviewSlot）', async ({ page }) => {
+test('動作說明頁的占位框自動換成 3D（D8a3 的 PreviewSlot）：吃它的尺寸代號，點常見錯誤就切錯誤版', async ({ page }, info) => {
   test.skip(!existsSync(exercisePage) || !existsSync(previewSlot), 'D8a3（ROY-631）還沒合併：沒有動作說明頁與 PreviewSlot')
+  const pageErrors: string[] = []
+  page.on('pageerror', (e) => pageErrors.push(e.message))
   await page.goto('/exercise/bicep_curl')
-  await expect(page.locator(`${READY} canvas`)).toBeVisible()
+  // 第一次進站會跳背景表單，先按「稍後再填」（同 exercise.spec.ts 的 skipProfile）
+  await page.getByRole('dialog').getByRole('button', { name: 'Later' }).click()
+
+  const slot = page.getByTestId('preview-slot')
+  const preview = slot.locator(READY)
+  await expect(preview.locator('canvas')).toBeVisible()
+  await expect(slot.getByTestId('preview-placeholder')).toHaveCount(0)
+  await expect(preview).toHaveAttribute('data-mode', 'demo')
+  // size="lg"：跟著外框高度（h-80，預設字級是 320px）走的正方形，在整列寬的外框裡置中
+  // （代號沒接上時寬高是無效的 CSS：寬度撐滿外框，不是正方形）
+  const sizes = async () => {
+    const [box, frame] = [await preview.boundingBox(), await slot.boundingBox()]
+    if (!box || !frame) throw new Error('量不到預覽位的大小')
+    return { box, frame }
+  }
+  const { box, frame } = await sizes()
+  expect(box.height).toBeCloseTo(frame.height, 0)
+  expect(box.height).toBeCloseTo(320, 0)
+  expect(box.width).toBeCloseTo(box.height, 0)
+  expect(box.x - frame.x).toBeCloseTo(frame.x + frame.width - (box.x + box.width), 0)
+  await nextFrames(page)
+  await info.attach('exercise-page-demo.png', { body: await slot.screenshot(), contentType: 'image/png' })
+
+  // 點「上臂晃動」：PreviewSlot 用 ruleId 傳 upper_arm_swing，3D 換成錯誤版
+  await page.getByRole('button', { name: /Upper arm moves too much/ }).click()
+  await expect(preview).toHaveAttribute('data-mode', 'error')
+  await expect(preview).toHaveAttribute('data-rule-id', 'upper_arm_swing')
+  await nextFrames(page)
+  await info.attach('exercise-page-error.png', { body: await slot.screenshot(), contentType: 'image/png' })
+
+  // 動作檔沒有 3D 錯誤版的規則（手肘外張）：播示範，畫面不壞
+  await page.getByRole('button', { name: /Keep your elbows tucked in/ }).click()
+  await expect(slot).toHaveAttribute('data-mode', 'error')
+  await expect(preview).toHaveAttribute('data-mode', 'demo')
+  await expect(preview.locator('canvas')).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-preview-engines', '1')
+
+  // 320 寬的手機：外框比 320 窄，寬度收進外框，不會撐出去
+  await page.setViewportSize({ width: 320, height: 640 })
+  const narrow = await sizes()
+  expect(narrow.frame.width).toBeLessThan(narrow.frame.height)
+  expect(narrow.box.x).toBeGreaterThanOrEqual(narrow.frame.x - 0.5)
+  expect(narrow.box.x + narrow.box.width).toBeLessThanOrEqual(narrow.frame.x + narrow.frame.width + 0.5)
+  expect(pageErrors).toEqual([])
 })

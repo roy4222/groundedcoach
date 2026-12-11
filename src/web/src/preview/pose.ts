@@ -32,15 +32,20 @@ export function poseToJointPositions(motion: Pick<Motion, 'keyframes'>, phase: n
 
 /**
  * dev 頁 `?pose=` 的值：`left_elbow:-140,0,0;right_elbow:-140,0,0`，手調姿勢用。
- * 格式跟動作檔的 `joints` 一樣（關節要在清單裡、整數度）；不合就丟錯。
+ * 格式跟動作檔的 `joints` 一樣（關節要在清單裡、整數度）；不合、同一個關節寫兩次都丟錯。
  */
 export function parsePoseParam(raw: string): JointAngles {
-  const joints: Record<string, number[]> = {};
+  const joints = new Map<string, number[]>();
   for (const item of raw.split(';').filter((s) => s.trim() !== '')) {
-    const [name, angles = ''] = item.split(':');
-    joints[name.trim()] = angles.split(',').map((s) => (s.trim() === '' ? Number.NaN : Number(s)));
+    const parts = item.split(':');
+    const name = parts[0].trim();
+    if (parts.length !== 2) throw new Error(`?pose= 寫錯了（${item}）：要寫成「關節:x,y,z」`);
+    // 先對清單：`__proto__` 這種名字 zod 的 strict 物件不會擋。
+    if (!(JOINT_NAMES as readonly string[]).includes(name)) throw new Error(`?pose= 寫錯了：${name} 不在關節清單裡`);
+    if (joints.has(name)) throw new Error(`?pose= 寫錯了：${name} 寫了兩次`);
+    joints.set(name, parts[1].split(',').map((s) => (s.trim() === '' ? Number.NaN : Number(s))));
   }
-  const parsed = jointAnglesSchema.safeParse(joints);
+  const parsed = jointAnglesSchema.safeParse(Object.fromEntries(joints));
   if (!parsed.success) throw new Error(`?pose= 寫錯了（${raw}）：\n${z.prettifyError(parsed.error)}`);
   return parsed.data;
 }

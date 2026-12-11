@@ -26,7 +26,7 @@ test fails if a `motion_id` has no file here.
 | `id` | `^[a-z][a-z0-9_]*$` | Exercise id, same as the backend (`bicep_curl`). The file name is `<id>.json` |
 | `name` | `{ "en", "zh" }` | Display name |
 | `source` | `{ "url", "read_at" }` | Where the form comes from. Same shape as the standards sources (`docs/standards/README.md`); `read_at` is `YYYY-MM-DD` |
-| `loop_sec` | number > 0 | Seconds for one rep (phase 0 to 1) |
+| `loop_sec` | number, > 0 and ≤ 60 | Seconds for one rep (phase 0 to 1) |
 | `prop` | object or `null` | What the figure holds: `kind` (`dumbbell`), `hands` (`both` = one in each hand, `left`, `right`), `grip` (`supinated` = palms forward, `neutral`, `pronated`, `goblet` = one upright dumbbell held at the chest with both hands; needs `hands: both`). The figure shows only the dumbbells listed here |
 | `keyframes` | array, at least 2 | Key poses, see below |
 | `errors` | array | Common-mistake versions, see [Common mistakes](#common-mistakes). Ids must be unique |
