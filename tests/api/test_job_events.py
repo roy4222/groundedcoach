@@ -22,7 +22,14 @@ from groundedcoach.api.jobs import (
 )
 from groundedcoach.api.run_log import EventRejected, RunLog
 from tests.agents.conftest import ServerProbe, make_server, station_source
-from tests.api.conftest import LiveServer, contract_errors, poll_job, post_job
+from tests.api.conftest import (
+    LiveServer,
+    contract_errors,
+    needs_zod,
+    poll_job,
+    post_job,
+    zod_errors,
+)
 
 FIXTURE_STEPS = ["standards", "pose", "count", "judge", "coach", "verify", "persist"]
 
@@ -343,3 +350,67 @@ def test_finish_twice_writes_one_done(tmp_path):
     second = store.finish("job_y", "failed", error={"code": "other", "message": "y"})
     assert second == first
     assert [e["step_id"] for e in store.events("job_y")] == ["done"]
+
+
+# ---- 用合約正本的 Zod 驗（含跨欄位規則；JSON Schema 驗不到的那些）----
+
+
+@needs_zod
+def test_fixture_flow_passes_zod_contract(api_settings, tiny_mp4, tmp_path):
+    slow = dataclasses.replace(api_settings, fixture_delay_ms=10)
+    with LiveServer(create_app(slow)) as srv:
+        created = post_job(srv.url, tiny_mp4).json()
+        snaps = poll_job(srv.url, created["job_id"])
+        events = httpx.get(f"{srv.url}/api/jobs/{created['job_id']}/events").json()
+        after5 = httpx.get(f"{srv.url}/api/jobs/{created['job_id']}/events?after=5").json()
+        err400 = post_job(srv.url, tiny_mp4, exercise=None).json()
+        err404 = httpx.get(f"{srv.url}/api/jobs/job_nope").json()
+    out = tmp_path / "zod"
+    assert len(snaps) > 2
+    checks = [("JobCreated", created), ("ProgressEventList", events),
+              ("ProgressEventList", after5), ("ErrorResponse", err400),
+              ("ErrorResponse", err404), ("job_status", snaps[0]),
+              ("job_status", snaps[len(snaps) // 2]), ("job_status", snaps[-1])]  # fmt: skip
+    for name, obj in checks:
+        assert zod_errors(name, obj, out) == [], name
+
+
+@needs_zod
+def test_required_failure_passes_zod_contract(api_settings, tiny_mp4, stations, tmp_path):
+    stations("10_pose.py", 'raise StationError("pose_failed", "no person found")')
+    stations("10_profile.py", 'await ctx.mcp.call_tool("slow_read", {"tag": "p"})')
+    stations("30_judge.py", "pass")  # 上游失敗 → skipped
+    runner = OrchestratorRunner(stations_dir=stations.dir, open_mcp=_open_mcp(ServerProbe()))
+    with LiveServer(create_app(api_settings, runner=runner)) as srv:
+        job_id = post_job(srv.url, tiny_mp4).json()["job_id"]
+        final = poll_job(srv.url, job_id)[-1]
+        events = httpx.get(f"{srv.url}/api/jobs/{job_id}/events").json()
+    assert final["state"] == "failed"
+    assert zod_errors("job_status", final, tmp_path / "zod") == []
+    assert zod_errors("ProgressEventList", events, tmp_path / "zod") == []
+
+
+@needs_zod
+@pytest.mark.xfail(
+    strict=True,
+    reason="C1c（ROY-650）的合約變更合併前，合約還規定 done 時每站都要是 done 或 skipped；"
+    "PM 12/11 已決定放寬成 done 時不能有 running／pending。合併後這條會 XPASS，拿掉 xfail",
+)
+def test_optional_failure_done_job_passes_zod_contract(api_settings, tiny_mp4, stations, tmp_path):
+    report = json.loads(
+        (api_settings.contracts_dir / "fixtures/report/all_verified.json").read_text("utf-8")
+    )
+    stations("10_profile.py", 'await ctx.mcp.call_tool("slow_read", {"tag": "p"})')
+    stations("65_report.py", f"import json\nctx.report.update(json.loads({json.dumps(report)!r}))")
+    stations("70_persist.py", 'raise StationError("persist_down", "store unavailable")',
+             required=False)  # fmt: skip
+    runner = OrchestratorRunner(stations_dir=stations.dir, open_mcp=_open_mcp(ServerProbe()))
+    with LiveServer(create_app(api_settings, runner=runner)) as srv:
+        job_id = post_job(srv.url, tiny_mp4).json()["job_id"]
+        final = poll_job(srv.url, job_id)[-1]
+    # 語意照 PM 決定：job done、非必要站 failed、沒有 running／pending（這幾條現在就要過）
+    assert final["state"] == "done"
+    assert {s["id"]: s["state"] for s in final["stages"]}["persist"] == "failed"
+    assert not {s["state"] for s in final["stages"]} & {"running", "pending"}
+    # 合約正本（Zod）還沒跟上 → 這裡現在會紅，所以整條標 xfail
+    assert zod_errors("job_status", final, tmp_path / "zod") == []

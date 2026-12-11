@@ -83,6 +83,31 @@ def contract_errors(name: str, obj) -> list[str]:
     ]
 
 
+# Zod 驗證（含 JSON Schema 驗不到的跨欄位規則）：需要 node 和 npm --prefix contracts ci
+needs_zod = pytest.mark.skipif(
+    shutil.which("node") is None or not (REAL_CONTRACTS / "node_modules" / "zod").is_dir(),
+    reason="需要 node 與 `npm --prefix contracts ci`（Zod 的跨欄位規則）",
+)
+
+
+def zod_errors(name: str, obj, tmp_dir: Path) -> list[str]:
+    """用 contracts/scripts/validate.ts 驗（跟 npm run validate 同一支）；回 FAIL 的原因行。"""
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    f = tmp_dir / f"zod_{name}_{len(list(tmp_dir.iterdir()))}.json"
+    f.write_text(json.dumps(obj, ensure_ascii=False), encoding="utf-8")
+    p = subprocess.run(
+        ["node", "scripts/validate.ts", name, str(f)],
+        cwd=REAL_CONTRACTS,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    if p.returncode == 0:
+        return []
+    lines = [ln.strip() for ln in (p.stdout + p.stderr).splitlines() if ln.strip()]
+    return lines or [f"validate rc={p.returncode}"]
+
+
 @pytest.fixture(scope="session")
 def contracts_dir(tmp_path_factory) -> Path:
     """fixture runner 讀的範例檔：真的 session 範例＋臨時的 report 範例（C1 步驟 2 前）。"""
