@@ -120,46 +120,38 @@ X2 校正後只在 `calibration.json` 把 `calibrated` 填成物件（至少有�
 
 TBD：側平舉沒有任何現成的標籤資料，這張票不出準確度數字。
 
-## 測試影片（要在 Mac mini 跑）
+## 測試影片（驗法 (2)：目前沒有符合條件的影片）
 
-fenris-isaac 做不了這段：沒有姿勢模型；2026-12-11 用 `uvx yt-dlp -j`（yt-dlp 2026.12.06）看授權時，
-YouTube 回 429 和「Sign in to confirm you're not a bot」，`license` 欄位拿不到。
+### 經過
 
-**下表的授權還沒驗，不能直接用。** 它們是 2026-12-11 用 YouTube 搜尋加「Creative Commons」篩選
-（`sp=EgIwAQ%3D%3D`）找到的候選；篩選結果只是線索，要照下面的步驟看 `license` 欄位才算驗過。
+1. 2026-12-11 先照期中做法找 YouTube 的 CC BY 影片。fenris-isaac 用 `uvx yt-dlp -j`（yt-dlp 2026.12.06）看授權時，
+   YouTube 回 429 和「Sign in to confirm you're not a bot」，`license` 欄位拿不到（教訓票 ROY-720）。
+2. PM 12/11（代 Boss，ROY-615 留言）：**不用 YouTube，也不請 Boss 下載**；和 ROY-612 一樣改用 Mendeley 公開資料集裡對應動作的片（一好一壞），不登入、不付費。
+3. 照這個決定去找，Mendeley 沒有側平舉：
+   - 資料集：Mendeley Data（壓縮檔 `Dataset Exercise Quality-wise.zip`），CC BY 4.0，DOI `10.17632/kgbb3yn47p.3`（https://data.mendeley.com/datasets/kgbb3yn47p/3）。
+   - 七個動作資料夾是 `abs`、`back`、`bicep_curl`、`push_up`、`shoulder`、`squat`、`tricep`（ROY-609 解壓後逐一核對，寫在它分支上的 `experiments/X0_mendeley/RESULT.md`，2026-12-11 還沒合併）。
+   - `shoulder` 是站姿啞鈴肩推（資料集說明原文 "standing dumbbell shoulder press"，ROY-609 抽幀目視確認），不是側平舉。
+4. 另查 Wikimedia Commons（公開 API，不登入）：搜 "lateral raise"、"dumbbell lateral raise" 只有起點、終點的靜態圖
+   （例 `File:Dumbbell-lateral-raises-1.png`、`-2.png`、`File:DumbbellLateralRaise.JPG`），沒有影片，數不了次數。
 
-| 用途 | 網址 | 頻道 | 長度 |
-|---|---|---|---|
-| 做得好（短示範） | https://www.youtube.com/watch?v=qizRsS1nZAE（Shoulder Exercises with Dumbbell \| Dumbell Lateral Raise） | Workitout TV | 40 秒 |
-| 做得好（短示範） | https://www.youtube.com/watch?v=n3V4nh5G9AE（Shoulder Exercises - Dumbbell Lateral Raise） | Fitnessyard | 18 秒 |
-| 做得好（短示範） | https://www.youtube.com/watch?v=cYehRLycerg（Dumbbell Lateral Raise） | Health By Motion | 31 秒 |
-| 做得好（短示範） | https://www.youtube.com/watch?v=bGcrurcvkpk（Dumbbell Lateral Raise for Strong Shoulders） | Fitness Volt | 49 秒 |
-| 有錯誤示範 | https://www.youtube.com/watch?v=pgrWjBfaFe8（How to PROPERLY Dumbbell Lateral Raise For Bigger Shoulders (FIX THIS!)） | Colossus Fitness | 103 秒 |
-| 有錯誤示範 | https://www.youtube.com/watch?v=IXeRFh9nUwk（How To PROPERLY Lateral Raise \| 3 Common Lateral Raise Mistakes） | Colossus Fitness | 341 秒 |
+結論：在「不用 YouTube、不登入、不付費」的條件下，目前找不到側平舉的公開影片。已在票上問 PM 怎麼處理（建議：驗法 (2) 標「無公開影片、TBD」）。
+在那之前，這個動作只有合成資料的驗證，照票面「只跑合成資料不算證據」，驗法 (2) 不算通過。準確度 TBD 不變。
 
-挑 2 支 `license` 是 CC BY 的：最好一支正面、一支側面。影片不進 repo；下載選 H.264（`vcodec^=avc1`），OpenCV 解不了 AV1。
+### 有影片之後怎麼跑
+
+影片不進 repo；授權要先驗（CC BY 或更寬），並照 `docs/standards/SOURCES.md` 的格式加一節「Lateral raise (lateral_raise/, ROY-615)」：網址、作者、授權、授權怎麼驗的。
 
 ```bash
-V="$GC_VIDEO_DIR/lateral_raise"; mkdir -p "$V"
-for id in qizRsS1nZAE n3V4nh5G9AE cYehRLycerg bGcrurcvkpk pgrWjBfaFe8 IXeRFh9nUwk; do
-  # 要印 Creative Commons Attribution license (reuse allowed) 才能用
-  yt-dlp -j "https://www.youtube.com/watch?v=$id" \
-    | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["id"], d.get("license"), d["channel"], d["channel_url"], d["duration"])'
-done
-id=<挑中的 id>; out="$V/lateral_raise_<view>_<頻道>_yt-$id.mp4"
-yt-dlp -f "bv*[vcodec^=avc1][height<=720]" -o "$out" "https://www.youtube.com/watch?v=$id"
+out=<影片路徑>
 # 縮圖表：每 0.5 秒一格，人工數「垂→舉到肩高→垂」幾次
-ffmpeg -i "$out" -vf "fps=2,scale=240:-1,drawtext=text='%{pts\:hms}':x=4:y=4:fontcolor=yellow,tile=8x6" -frames:v 1 "/tmp/$id-sheet.jpg"
+ffmpeg -i "$out" -vf "fps=2,scale=240:-1,drawtext=text='%{pts\:hms}':x=4:y=4:fontcolor=yellow,tile=8x6" -frames:v 1 /tmp/sheet.jpg
 uv run gc analyze "$out" --exercise lateral_raise
 ```
 
-每支記：網址、作者（頻道與網址）、`license` 原文、`reps_counted`、看縮圖數到幾下、兩者的差、每下的 `flags`。
-驗過的影片照 `docs/standards/SOURCES.md` 的格式加一節「Lateral raise (lateral_raise/, ROY-615)」。
+每支記：`reps_counted`、看縮圖數到幾下、兩者的差、每下的 `flags`。
 csv 是期中固定的 18 欄：`min_elbow`、`max_elbow` 是計次那隻手的 2D 肘角，`shoulder_rise` 是聳肩量；
 `max_elbow_height`、`elbow_range_deg` 不在 csv，觸發哪條看 `flags`。
 
-側面拍那支要多看一件事：`raise_too_high` 也看另一隻手（70% 以上的幀信心 ≥ `conf_min` 就算），
+側面拍的影片要多看一件事：`raise_too_high` 也看另一隻手（70% 以上的幀信心 ≥ `conf_min` 就算），
 側面拍時遠側那隻手常被身體擋住、位置是模型猜的。被標 `raise_too_high` 的那幾下，對縮圖看靠近鏡頭那隻手有沒有真的高過肩膀；
 沒有就記下來回報到票上：那是遠側那隻手造成的誤報，要改成另一隻手的 `side_conf` 和計次那隻差不多才看。
-
-Mac mini 的 `yt-dlp` 若也要求登入，停下來在票上問 PM，不要用帳號 cookies 繞過。
