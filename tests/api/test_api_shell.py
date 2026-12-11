@@ -8,6 +8,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import http.client
+import json
 import shutil
 import signal
 import subprocess
@@ -24,6 +25,7 @@ from groundedcoach.api.app import DEFAULT_ROUTES_DIR, create_app, discover_route
 from groundedcoach.api.jobs import JobStore
 from groundedcoach.config import REPO_ROOT
 from groundedcoach.errors import GCError
+from tests.api import fake_report_store
 from tests.api.conftest import (
     ApiProcess,
     LiveServer,
@@ -35,7 +37,9 @@ from tests.api.conftest import (
 # ---- 1、2：上傳回 202，輪詢到 done，回應過合約 ----
 
 
-def test_upload_returns_202_then_done_and_report_passes_contract(api_settings, tiny_mp4):
+def test_upload_returns_202_then_done_and_report_passes_contract(
+    api_settings, tiny_mp4, report_store
+):
     with LiveServer(create_app(api_settings)) as srv:
         r = post_job(srv.url, tiny_mp4)
         assert r.status_code == 202, r.text
@@ -56,6 +60,11 @@ def test_upload_returns_202_then_done_and_report_passes_contract(api_settings, t
 
         rep = httpx.get(f"{srv.url}/api/sessions/{final['session_id']}/report")
         assert rep.status_code == 200
+        # 報告正本經 ROY-675 的存檔函式存在 data/users/<user_id>/reports，不寫 runs/reports
+        assert fake_report_store.calls == [("demo", final["session_id"])]
+        saved = report_store / "users" / "demo" / "reports" / f"{final['session_id']}.json"
+        assert json.loads(saved.read_text(encoding="utf-8")) == rep.json()
+        assert not (api_settings.runs_dir / "reports").exists()
         assert contract_errors("report", rep.json()) == []
         assert rep.json()["session_id"] == final["session_id"]
         assert rep.json()["user_id"] == "demo"
@@ -336,3 +345,31 @@ def test_orchestrator_bad_mode_refuses_start(tmp_path):
     lines = [ln for ln in p.log().splitlines() if ln.strip() and "WARNING" not in ln]
     assert rc != 0
     assert lines == ["groundedcoach.api: GC_ORCH_MODE 只能是 sequential｜parallel，收到 'bogus'"]
+
+
+# ---- 報告存檔層（ROY-675）壞掉或還沒裝：job 標 failed，原因寫清楚 ----
+
+
+def test_report_store_missing_fails_job_and_report_503(api_settings, tiny_mp4, monkeypatch):
+    monkeypatch.setitem(sys.modules, "groundedcoach.store.sessions", None)  # import 會失敗
+    with LiveServer(create_app(api_settings)) as srv:
+        job_id = post_job(srv.url, tiny_mp4).json()["job_id"]
+        final = poll_job(srv.url, job_id)[-1]
+        rep = httpx.get(f"{srv.url}/api/sessions/s_whatever/report")
+    assert final["state"] == "failed" and final["session_id"] is None
+    assert final["error"]["code"] == "report_store_unavailable"
+    assert contract_errors("job_status", final) == []
+    assert rep.status_code == 503 and rep.json()["error"]["code"] == "report_store_unavailable"
+
+
+def test_report_save_failure_fails_job(api_settings, tiny_mp4, monkeypatch):
+    def boom(user_id, session_id, report):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(sys.modules["groundedcoach.store.sessions"], "save_report", boom)
+    with LiveServer(create_app(api_settings)) as srv:
+        job_id = post_job(srv.url, tiny_mp4).json()["job_id"]
+        final = poll_job(srv.url, job_id)[-1]
+    assert final["state"] == "failed"
+    assert final["error"] == {"code": "report_save_failed", "message": "disk full"}
+    assert all(s["state"] in ("done", "skipped") for s in final["stages"])

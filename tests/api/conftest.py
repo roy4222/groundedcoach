@@ -26,7 +26,14 @@ from referencing.jsonschema import DRAFT202012
 
 from groundedcoach.api.settings import ApiSettings
 from groundedcoach.config import EXERCISES_DIR, REPO_ROOT
+from tests.api import fake_report_store
 from tests.fixtures.llm.synth_video import write_synth_mp4
+
+# 子程序的入口：先裝假的報告存檔層（ROY-675 合併前），再跑 python -m groundedcoach.api 同一個 main
+LAUNCH = (
+    "import sys; from tests.api.fake_report_store import install; install(); "
+    "from groundedcoach.api.__main__ import main; sys.exit(main())"
+)
 
 # 合約正本在 contracts/；還沒合併的（C1 步驟 2 的 Report）用 _provisional_contract，合併後刪掉。
 REAL_CONTRACTS = REPO_ROOT / "contracts"
@@ -94,6 +101,17 @@ def _api_open(monkeypatch):
     monkeypatch.setenv("GC_API_OPEN", "1")
 
 
+@pytest.fixture(autouse=True)
+def report_store(monkeypatch, tmp_path):
+    """報告存檔層（ROY-675）合併前用落檔的假模組；回 GC_DATA_DIR。"""
+    data = tmp_path / "data"
+    monkeypatch.setenv("GC_DATA_DIR", str(data))
+    for name, mod in fake_report_store.modules().items():
+        monkeypatch.setitem(sys.modules, name, mod)
+    fake_report_store.calls.clear()
+    return data
+
+
 @pytest.fixture
 def api_settings(tmp_path, contracts_dir) -> ApiSettings:
     return ApiSettings(
@@ -142,7 +160,7 @@ def free_port() -> int:
 
 
 class ApiProcess:
-    """`python -m groundedcoach.api` 子程序；只停自己開的這個 PID。"""
+    """跑 groundedcoach.api 的 main() 的子程序（先裝假的報告存檔層）；只停自己開的這個 PID。"""
 
     def __init__(self, runs_dir: Path, log_path: Path, **env: str):
         self.port = free_port()
@@ -151,6 +169,7 @@ class ApiProcess:
         self.env = {
             **os.environ,
             "GC_RUNS_DIR": str(runs_dir),
+            "GC_DATA_DIR": str(runs_dir.parent / "data"),
             "GC_API_PORT": str(self.port),
             "GC_API_LOG_LEVEL": "warning",
             "GC_ENV_FILE": os.devnull,
@@ -161,7 +180,7 @@ class ApiProcess:
     def start(self, wait: bool = True) -> ApiProcess:
         log = open(self.log_path, "a", encoding="utf-8")  # noqa: SIM115
         self.proc = subprocess.Popen(
-            [sys.executable, "-m", "groundedcoach.api"],
+            [sys.executable, "-c", LAUNCH],
             env=self.env,
             stdout=log,
             stderr=subprocess.STDOUT,

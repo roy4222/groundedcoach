@@ -3,8 +3,9 @@
 檔案配置（都在 $GC_RUNS_DIR 底下）：
   jobs/<job_id>.json            job 快照：{"status": 合約 JobStatus, "request": 上傳時的欄位}
   jobs/<job_id>.events.jsonl    run log，一行一則進度事件（run_log.py）
-  reports/<session_id>.json     報告（工作結束時寫入，含 trace）
   uploads/<job_id>/source<副檔名> 上傳的影片（routes/jobs.py 串流寫入）
+報告（工作結束時加上 trace）不放這裡：正本交給 ROY-675（D5a）的存檔函式，
+存在 $GC_DATA_DIR/users/<user_id>/reports（PM 12/11 決定，見 ReportStore）。
 
 事件的欄位和總管（D1d）發的同一組，原樣落檔；只有 `seq` 由這裡重編：
 API 自己發的 upload 佔第 1 則，總管的事件接著編，最後一則是 done。
@@ -16,6 +17,7 @@ import asyncio
 import contextlib
 import copy
 import importlib
+import importlib.util
 import json
 import os
 import re
@@ -197,16 +199,61 @@ def apply_event(stages: list[dict], event: dict, *, stub: bool = False) -> None:
         stage["error"] = event.get("error")
 
 
+# ---- 報告存檔（ROY-675）----
+
+REPORT_STORE_MODULE = "groundedcoach.store.sessions"  # ROY-675（D5a）
+
+
+class ReportStore:
+    """報告正本由 ROY-675 存在 $GC_DATA_DIR/users/<user_id>/reports；D1e 不再寫 runs/reports。
+
+    照 ROY-675 票面的介面（同名 MCP 工具 session_save_report、session_get_report 的函式版）：
+      save_report(user_id, session_id, report)、get_report(session_id) → dict（找不到回 None
+      或丟 LookupError／FileNotFoundError）。
+    模組在用到時才 import：ROY-675 還沒裝時 API 照樣啟動（進度端點可用），存報告那一步才失敗。
+    """
+
+    def __init__(self, module_name: str = REPORT_STORE_MODULE):
+        self.module_name = module_name
+
+    def available(self) -> bool:
+        try:
+            return importlib.util.find_spec(self.module_name) is not None
+        except (ModuleNotFoundError, ValueError):
+            return False
+
+    def _module(self):
+        return importlib.import_module(self.module_name)
+
+    def save(self, user_id: str, session_id: str, report: dict) -> None:
+        self._module().save_report(user_id, session_id, report)
+
+    def get(self, session_id: str) -> dict | None:
+        try:
+            return self._module().get_report(session_id)
+        except (LookupError, FileNotFoundError):
+            return None
+
+
+def report_save_error(exc: BaseException) -> dict:
+    if isinstance(exc, ImportError):
+        return {
+            "code": "report_store_unavailable",
+            "message": f"{REPORT_STORE_MODULE} (ROY-675) is not installed",
+        }
+    return {"code": "report_save_failed", "message": error_from_exc(exc)["message"]}
+
+
 # ---- JobStore ----
 
 
 class JobStore:
     """一個 job 一個 JSON 檔；事件落 run log 並更新快照。所有寫入在同一把鎖底下。"""
 
-    def __init__(self, runs_dir: Path):
+    def __init__(self, runs_dir: Path, reports: ReportStore | None = None):
         self.runs_dir = Path(runs_dir)
         self.jobs_dir = self.runs_dir / "jobs"
-        self.reports_dir = self.runs_dir / "reports"
+        self.reports = reports or ReportStore()
         self.sessions_dir = self.runs_dir / "sessions"
         self.run_log = RunLog(self.runs_dir)
         self._lock = threading.RLock()
@@ -297,7 +344,10 @@ class JobStore:
         report: dict | None = None,
         error: dict | None = None,
     ) -> dict:
-        """收尾：寫報告（含 trace）→ 寫快照 → 發 done 事件。回最後的 JobStatus。"""
+        """收尾：存報告（含 trace，經 ReportStore）→ 寫快照 → 發 done 事件。回最後的 JobStatus。
+
+        報告存不進去 → job 改成 failed（report_store_unavailable／report_save_failed）。
+        """
         if state not in ("done", "failed"):
             raise GCError(f"finish state must be done or failed, got {state!r}")
         with self._lock:
@@ -309,6 +359,21 @@ class JobStore:
                 return copy.deepcopy(status)
             end_ts = now_iso()
             total_ms = ms_between(status["created_at"], end_ts)
+            if state == "done" and report is not None:
+                sid = req["session_id"]
+                trace = {
+                    "job_id": job_id,
+                    "total_ms": total_ms,
+                    "stages": copy.deepcopy(status["stages"]),
+                }
+                try:
+                    self.reports.save(req["user_id"], sid, {**report, "session_id": sid,
+                                                            "trace": trace})  # fmt: skip
+                except Exception as e:
+                    traceback.print_exc(file=sys.stderr)
+                    state, error = "failed", report_save_error(e)
+                else:
+                    status["session_id"] = sid
             if state == "failed":  # Q3(d)：job failed 時不能還有 running／pending 的站
                 for st in status["stages"]:
                     if st["state"] in ("pending", "running"):
@@ -317,17 +382,6 @@ class JobStore:
                         st["ms"] = ms_between(st["started_at"], end_ts)
                         st["error"] = error
             status.update(state=state, total_ms=total_ms, error=error)
-            if state == "done" and report is not None:
-                sid = req["session_id"]
-                out = dict(report)
-                out["session_id"] = sid
-                out["trace"] = {
-                    "job_id": job_id,
-                    "total_ms": total_ms,
-                    "stages": copy.deepcopy(status["stages"]),
-                }
-                _write_json(self.reports_dir / f"{sid}.json", out)
-                status["session_id"] = sid
             self._save(job_id, data)
             done = make_event(job_id, "done", "Done", "end", state, ms=total_ms, error=error)
             done["ts"] = end_ts
@@ -349,7 +403,10 @@ class JobStore:
         return self.run_log.read(job_id, after)
 
     def report(self, session_id: str) -> dict | None:
-        return _read_json(self.reports_dir, session_id)
+        """不合法的 id 不碰存檔層；ROY-675 沒裝時丟 ImportError（端點回 503）。"""
+        if not valid_id(session_id):
+            return None
+        return self.reports.get(session_id)
 
     def session(self, session_id: str) -> dict | None:
         return _read_json(self.sessions_dir, session_id)
