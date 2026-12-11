@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.node.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.worker.tsbuildinfo",
+    "types": ["./worker-configuration.d.ts", "vite/client"],
+    // Worker 由 vite 打包：跟 app 一樣用 bundler 解析，才能用別名、不寫副檔名
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "paths": {
+      "@contracts/*": ["../../contracts/src/*"],
+      "@motions/*": ["../../motions/*"],
+      "zod": ["./node_modules/zod"]
+    }
+  },
+  "include": ["worker"]
+}
