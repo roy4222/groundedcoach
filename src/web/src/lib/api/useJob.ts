@@ -10,9 +10,14 @@ export type JobUpdate = { job: Job | null; error: Error | null }
 
 export const POLL_MS = 1000
 
+function isTransient(error: unknown): boolean {
+  return error instanceof ApiError && (error.code === 'unreachable' || (error.status ?? 0) >= 500)
+}
+
 /**
  * 每 intervalMs 問一次工作狀態，done 或 failed 就停並發 `job_done`。
- * 連不上時回報錯誤但繼續輪詢（後端可能只是暫時斷線）；其他錯誤（格式不合、404）停下。
+ * 暫時性的錯誤（連不上、5xx：例如後端重啟時入口回 502）回報錯誤但繼續輪詢；
+ * 其他錯誤（格式不合、4xx）停下，重試也不會好。
  * 回傳停止函式。
  */
 export function pollJob(jobId: string, onUpdate: (u: JobUpdate) => void, intervalMs = POLL_MS): () => void {
@@ -33,7 +38,7 @@ export function pollJob(jobId: string, onUpdate: (u: JobUpdate) => void, interva
     } catch (error) {
       if (ctl.signal.aborted) return
       onUpdate({ job: last, error: error as Error })
-      if (!(error instanceof ApiError && error.code === 'unreachable')) return
+      if (!isTransient(error)) return
     }
     timer = setTimeout(tick, intervalMs)
   }

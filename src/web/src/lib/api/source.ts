@@ -38,9 +38,13 @@ export function availableModes(): Mode[] {
   return ORDER.filter((m) => sources.has(m))
 }
 
-export function currentSource(): Source {
-  const mode = getSetting('mode')
-  const source = sources.get(mode)
+/** 在來源表裡找某個模式；沒有就丟 no_source。表由呼叫端給（測試不用依賴 sources/ 底下實際有哪些檔）。 */
+export function sourceFor(table: Map<Mode, Source>, mode: Mode): Source {
+  const source = table.get(mode)
   if (!source) throw new ApiError('no_source', `沒有 ${mode} 模式的資料來源（lib/api/sources/${mode}.ts）`)
   return source
+}
+
+export function currentSource(): Source {
+  return sourceFor(sources, getSetting('mode'))
 }
