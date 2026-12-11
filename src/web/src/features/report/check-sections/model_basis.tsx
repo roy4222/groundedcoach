@@ -7,13 +7,18 @@ const num = (v: number) => String(Number(v.toFixed(2)))
 
 /**
  * 模型那一半的根據：題目原文、模型回傳的每個選項機率（CSS 長條）、裁定門檻（0.7／0.3 是提案值，未校正）。
+ * 門檻比的是「有這個錯」的機率（是非題＝true；單選題＝題庫標成「有」的選項加總，C8 起有 large 時只算 large），由後端算好。
  * 機率是模型自己回的，沒有校準；畫面照報告這一列的 model 顯示，不重算。沒問模型的列不顯示這塊。
  */
 function ModelBasis(props: CheckSectionProps) {
   const t = useStrings(strings)
   if (props.target !== 'check' || !props.check.model) return null
   const m = props.check.model
-  const optionLabel = (k: string) => (k === 'true' ? t.opt_true : k === 'false' ? t.opt_false : k)
+  // 是非題的 true／false、單選題常見的 none／slight／large／cannot_tell 有字串；其他選項照原樣（題庫自訂的名字）
+  const optionLabel = (k: string) => {
+    const key = `opt_${k}`
+    return key in t ? t[key as keyof typeof t] : k
+  }
   const options = Object.entries(m.probabilities ?? {})
   return (
     <div data-section="model_basis" className="flex flex-col gap-(--gc-space-1) text-(length:--gc-text-sm)">

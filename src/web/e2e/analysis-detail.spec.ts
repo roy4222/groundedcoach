@@ -115,6 +115,26 @@ test.describe('展開區：出處、模型機率、證據幀、原句', () => {
     expect(errors).toEqual([])
   })
 
+  test('單選題（none／slight／large／cannot_tell）：每個選項有中文名和機率條；門檻寫「有這個錯」的機率', async ({ page }) => {
+    const data = makeData()
+    // C8：有 large 時只有 large 算「有」，probability＝probabilities.large；0.1 ≤ 0.3 是 no，跟原本這列（沒問題）一致
+    const probs = { none: 0.6, slight: 0.25, large: 0.1, cannot_tell: 0.05 }
+    Object.assign(checkOf(data, MODEL).model, { choice: 'none', probabilities: probs, probability: 0.1, verdict: 'no' })
+    await openZh(page, data)
+    const m = (await expand(page, MODEL)).locator('[data-section="model_basis"]')
+    const names: Record<string, string> = { none: '沒有', slight: '輕微', large: '明顯', cannot_tell: '看不出來' }
+    await expect(m.locator('[data-option]')).toHaveCount(4)
+    for (const [key, p] of Object.entries(probs)) {
+      const opt = m.locator(`[data-option="${key}"]`)
+      await expect(opt).toContainText(names[key]!)
+      await expect(opt.locator('[data-prob]')).toHaveText(num(p))
+      const bar = await opt.locator('[data-prob-bar]').boundingBox()
+      const track = await opt.locator('[data-prob-bar]').locator('..').boundingBox()
+      expect(Math.abs(bar!.width / track!.width - p)).toBeLessThan(0.01)
+    }
+    await expect(m.locator('[data-model-thresholds]')).toContainText('「有這個錯」的機率')
+  })
+
   test('先紅後綠：門檻值是 proposed 標「提案值」；範例改成 source，標示跟著變成「來源值」', async ({ page }) => {
     const data = makeData()
     expect(checkOf(data, PROPOSED).rule.value_status).toBe('proposed')
