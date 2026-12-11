@@ -726,3 +726,92 @@ def test_resource_events_use_the_mounted_template_name():
     ]
     assert [c.name for c in rec.tool_calls] == [e["name"] for e in events]
     assert LEAK not in json.dumps(events)
+
+
+# ── 合約 C1 審查 Q3（主腦轉述）：(c) mcp_call 逾時、(d) 工作結束時不能還有 running 的站 ──────
+
+
+def _unfinished(events: list[dict]) -> list[str]:
+    """有 start、沒有 end 的步驟（站或 substep）。"""
+    started = {e["step_id"] for e in events if e["phase"] == "start"}
+    ended = {e["step_id"] for e in events if e["phase"] == "end"}
+    return sorted(started - ended)
+
+
+def test_mcp_call_timeout_is_failed_with_timeout_code(write_station, run_job):
+    """(c) MCP 呼叫自己逾時：mcp_call 記 failed＋error.code=timeout（fastmcp 丟 MCPError -32001）。"""
+    write_station("40_judge.py", 'await ctx.mcp.call_tool("slow_read", {"tag": "j"}, timeout=0.05)')
+    run = run_job(mode="parallel")
+    call = [e for e in run.events if e["phase"] == "mcp_call"][0]
+    assert (call["state"], call["ok"], call["error"]["code"]) == ("failed", False, "timeout")
+    end = _by_step(run.events, "judge", "end")[0]
+    assert end["state"] == "failed" and end["error"]["code"] == "timeout"
+    assert run.records[0].error_code == "timeout"
+
+
+def test_call_cut_by_station_timeout_is_recorded_as_timeout(monkeypatch, write_station, run_job):
+    """(c) 站逾時時正在跑的 MCP 呼叫被取消：那則 mcp_call 也記 failed＋timeout。"""
+    monkeypatch.setenv("GC_ORCH_STATION_TIMEOUT", "0.08")
+    write_station(
+        "30_skeleton.py",
+        """
+        with ctx.substep("pose", "Pose"):
+            await ctx.mcp.call_tool("slow_read", {"tag": "cut"})
+        """,
+    )
+    run = run_job(mode="parallel")
+    call = [e for e in run.events if e["phase"] == "mcp_call"][0]
+    assert (call["state"], call["ok"], call["error"]["code"]) == ("failed", False, "timeout")
+    sub_end = _by_step(run.events, "pose", "end")[0]
+    assert sub_end["state"] == "failed" and sub_end["error"]["code"] == "timeout"
+    assert _by_step(run.events, "skeleton", "end")[0]["state"] == "timeout"
+    assert _unfinished(run.events) == []
+
+
+def test_cancelled_job_leaves_no_running_station(write_station, run_job):
+    """(d) 整個工作被取消：跑到一半的站（和 substep）都要補 end（failed＋cancelled）。"""
+    write_station(
+        "10_alpha.py",
+        """
+        with ctx.substep("fetch", "Fetch"):
+            await ctx.mcp.call_tool("slow_read", {"tag": "alpha"})
+        """,
+    )
+    write_station("10_beta.py", CALL_SLOW.format(tag="beta"))
+    write_station("30_gamma.py", CALL_SLOW.format(tag="gamma"))
+    run = run_job(mode="parallel", cancel_after_s=0.1)
+
+    assert _unfinished(run.events) == []
+    for step in ("alpha", "fetch", "beta"):
+        end = _by_step(run.events, step, "end")[0]
+        assert end["state"] == "failed" and end["error"]["code"] == "cancelled"
+    assert _by_step(run.events, "gamma") == []  # 還沒開始的站不發事件
+    assert [e["seq"] for e in run.events] == list(range(1, len(run.events) + 1))
+
+
+def test_station_ignoring_cancel_cannot_emit_after_its_end(monkeypatch, write_station, run_job):
+    """(d) 站吞掉 CancelledError、拖過寬限時間：end 之後它再發的事件一律丟掉，不會像還在跑。"""
+    from groundedcoach.agents import orchestrator
+
+    monkeypatch.setattr(orchestrator, "CANCEL_GRACE_S", 0.05)
+    monkeypatch.setenv("GC_ORCH_STATION_TIMEOUT", "0.1")
+    write_station(
+        "30_zombie.py",
+        """
+        import asyncio
+        try:
+            await asyncio.sleep(5)
+        except asyncio.CancelledError:
+            await asyncio.sleep(0.3)  # 吞掉取消，拖過寬限
+            ctx.progress(1, 2)
+            await ctx.mcp.call_tool("slow_read", {"tag": "late"})
+        """,
+        required=False,
+    )
+    run = run_job(mode="parallel", linger_s=0.8)
+
+    all_events = run.ctx.events.events
+    end_seq = _by_step(all_events, "zombie", "end")[0]["seq"]
+    assert [e for e in all_events if e["seq"] > end_seq] == []
+    assert run.records[0].status == "timeout"
+    assert run.records[0].tool_calls == []

@@ -175,8 +175,16 @@ def run_job(server: FastMCP, stations_dir: Path):
     """開一個 fastmcp.Client 連假 server，暖機後計時跑 run_stations。"""
 
     def _run(
-        *, mode: str | None, options: dict | None = None, job_id: str = "job-test-1"
+        *,
+        mode: str | None,
+        options: dict | None = None,
+        job_id: str = "job-test-1",
+        cancel_after_s: float | None = None,
+        linger_s: float = 0.0,
     ) -> JobRun:
+        """cancel_after_s：過這麼久就取消整個 run_stations（模擬工作被中斷）。
+        linger_s：run_stations 回來後再多等一下才關連線（看逾時後還在跑的站會不會再發事件）。"""
+
         async def main() -> JobRun:
             async with Client(server) as client:
                 # 第一個呼叫要載模組、建 session，不算進總管的計時
@@ -191,10 +199,18 @@ def run_job(server: FastMCP, stations_dir: Path):
                 )
                 seen: list[dict] = []
                 t0 = time.perf_counter()
-                records = await run_stations(
-                    ctx, stations_dir=stations_dir, mode=mode, on_event=seen.append
+                task = asyncio.create_task(
+                    run_stations(ctx, stations_dir=stations_dir, mode=mode, on_event=seen.append)
                 )
+                if cancel_after_s is not None:
+                    await asyncio.sleep(cancel_after_s)
+                    task.cancel()
+                try:
+                    records = await task
+                except asyncio.CancelledError:
+                    records = []
                 elapsed = (time.perf_counter() - t0) * 1000
+                await asyncio.sleep(linger_s)
                 return JobRun(records=records, events=seen, elapsed_ms=elapsed, ctx=ctx)
 
         return asyncio.run(main())

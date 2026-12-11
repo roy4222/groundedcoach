@@ -198,25 +198,45 @@ async def _run_one(ctx: JobContext, ls: LoadedStation, timeout_s: float) -> Stag
     t0 = time.perf_counter()
     task = asyncio.create_task(_scoped_run(ls, ctx, scope), name=f"station:{record.name}")
     try:
-        done, _ = await asyncio.wait({task}, timeout=timeout_s)
-    except asyncio.CancelledError:
-        task.cancel()
-        raise
+        try:
+            done, _ = await asyncio.wait({task}, timeout=timeout_s)
+        except asyncio.CancelledError:
+            # 整個工作被取消：先停這一站、補一則 end，工作結束時才不會留著 running 的站
+            ms = await _stop(task, scope, "cancelled", t0)
+            _finish(ctx, record, "failed", ms, make_error("cancelled", "job cancelled"))
+            raise
 
-    if not done:
-        task.cancel()
-        await asyncio.wait({task}, timeout=CANCEL_GRACE_S)
-        if not task.done():
-            logger.warning("站 %s 逾時後 %.0f 秒仍未停止", record.name, CANCEL_GRACE_S)
-        error = make_error("timeout", f"station exceeded {timeout_s:g}s timeout")
-        return _finish(ctx, record, "timeout", ms_since(t0), error)
+        if not done:
+            ms = await _stop(task, scope, "timeout", t0)
+            error = make_error("timeout", f"station exceeded {timeout_s:g}s timeout")
+            return _finish(ctx, record, "timeout", ms, error)
 
-    exc = task.exception() if not task.cancelled() else asyncio.CancelledError()
-    if exc is None:
-        return _finish(ctx, record, "done", ms_since(t0))
-    if not isinstance(exc, Exception) and not isinstance(exc, asyncio.CancelledError):
-        raise exc  # KeyboardInterrupt、SystemExit 之類不吞
-    return _finish(ctx, record, "failed", ms_since(t0), station_error(exc))
+        exc = task.exception() if not task.cancelled() else asyncio.CancelledError()
+        if exc is None:
+            return _finish(ctx, record, "done", ms_since(t0))
+        if not isinstance(exc, Exception) and not isinstance(exc, asyncio.CancelledError):
+            raise exc  # KeyboardInterrupt、SystemExit 之類不吞
+        return _finish(ctx, record, "failed", ms_since(t0), station_error(exc))
+    finally:
+        scope.gate.closed = True  # end 發過了：這站之後再發的事件一律丟掉
+
+
+async def _stop(task: asyncio.Task, scope: StepScope, reason: str, t0: float) -> int:
+    """取消站的 task，最多等 CANCEL_GRACE_S 秒讓它收尾（substep 的 end、被砍的 mcp_call 照 reason 記）。
+
+    回傳到決定取消為止的毫秒數（不含寬限時間）。
+    """
+    ms = ms_since(t0)
+    scope.gate.cancel_code = reason
+    task.cancel()
+    await asyncio.wait({task}, timeout=CANCEL_GRACE_S)
+    if not task.done():
+        logger.warning(
+            "站 %s 取消後 %.2f 秒仍未停止（吞掉了 CancelledError？）",
+            scope.record.name,
+            CANCEL_GRACE_S,
+        )
+    return ms
 
 
 def _skip_upstream(ctx: JobContext, ls: LoadedStation, cause: StageRecord) -> StageRecord:
