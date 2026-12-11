@@ -309,6 +309,7 @@ def test_default_stations_dir_loads():
     assert [(s.stage, s.path.name) for s in loaded] == sorted(
         (s.stage, s.path.name) for s in loaded
     )
+    assert (60, "verify") in [(s.stage, s.name) for s in loaded]  # D6b3 的 Verifier 站
 
 
 @pytest.mark.parametrize(

@@ -1,0 +1,536 @@
+"""D6a 步驟 2：Coach。事實由 claims.build_candidates 決定，語言模型只寫句子。
+
+流程（一律經 MCP 的唯讀呼叫器，一次報告裡 tool、resource、prompt 三種都有呼叫紀錄）：
+
+    session_get_session（tool）          這一組的數據
+    profile_get_policy（tool）           個人化策略（名額、口吻、要優先報的關節、提醒句）
+    gc://standards/rules/{exercise}      規則（resource）
+    coach_report（prompt）               給語言模型的 system 訊息；meta.prompt_ref 寫進報告
+
+休息建議與決策模型結果由前面的站放在 ctx.data（45 站、40 站），這裡只讀。
+
+給語言模型的是候選清單（id、rule_id、下、事實、內建訊息、口吻），回來的只有句子。
+每句都要過檢查，沒過就退回內建訊息並在 errors 記 text_rejected：
+- id 不在候選裡（或重複）→ 整句丟掉，放進報告的 removed[]
+- rule_id 或下（reps）和程式給的不同
+- 句子裡的數字不在那一句的事實裡（容許四捨五入到整數；寫成文字的 sixty、六十也算數字）；
+  下一組建議裡緊接秒、分鐘的數字一定要等於程式給的休息秒數（分＋秒合起來算），沒綁數字的時間字
+  （a minute、幾秒、半分鐘）也擋
+- 出現規則代號、特徵名、旗標、退件原因（清單由規則檔與退件原因組成），或其他底線代號
+- 有旗標或被退的下時，用了「完美」這類泛稱讚
+有傷病的提醒句（policy 的 cautions）由程式保證：模型寫的句子裡沒有，就補在句尾。
+語言模型壞掉（逾時、格式錯、沒金鑰）也有報告：全部用內建訊息，meta.llm_fallback 是 true。
+
+不放進給語言模型的訊息：使用者背景（身高、體重…）、user_id、session_id。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import math
+import os
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from groundedcoach.agents.base import ReadOnlyMcpCaller, StationError
+from groundedcoach.agents.claims import (
+    ClaimsError,
+    CoachDraft,
+    CoachSentence,
+    NumberHit,
+    build_candidates,
+    numbers_in,
+)
+from groundedcoach.errors import GCError, MissingAPIKey
+from groundedcoach.verifier.checks.c6_praise import PRAISE_WORDS
+
+if TYPE_CHECKING:
+    from groundedcoach.llm.client import LLMClient
+
+SESSION_TOOL = "session_get_session"
+POLICY_TOOL = "profile_get_policy"
+RULES_URI = "gc://standards/rules/{exercise}"
+REPORT_PROMPT = "coach_report"
+# ctx.data 的兩個鍵：前面的站放、Coach 只讀。格式（審查第 1 輪必修 2）：
+#
+# DATA_JUDGE（40 站，決策模型）：{第幾下: judge_result[]}（D1f 定；那一下呼叫失敗是 None），
+#   或 judge_result 的 list。每筆＝合約 judge_result（contracts/src/judge.ts；
+#   judge/models.py 的 JudgeResult.to_dict() 也可以；沒帶 rep 時用鍵補）再加：
+#   - maps_to_rule：從 exercises/<動作>/questions.json 那一題照抄（null＝只有模型的題，例 whole_body_in_frame）。
+#     一定要帶：真的題號是題庫原名（torso_swing 對到 trunk_swing），沒帶就對不到規則。
+#     沒帶時只認「題號＝規則代號」或「q_<規則代號>」；其他對不到的題記 errors 的 judge_unmapped。
+#   - provider、model、question_text：選填，沒帶時報告的 basis.model 寫 unknown（question_text 寫題號）。
+#   鍵沒有（或是空的）：候選只有規則那一欄，報告照樣產生。
+# DATA_REST（45 站，休息建議）：dict，照 C1c 的 RestAdvice：seconds、basis、reason{en,zh}
+#   （範例 tests/fixtures/coach/rest_advice.json）。
+#   鍵沒有、或 seconds 不是 ≥0 的數字：報告的 rest_sec 是 null，rest_basis 寫原因。
+DATA_JUDGE = "judge_results"
+DATA_REST = "rest_advice"
+LLM_ROLE = "coach"
+MAX_TEXT = 400  # 一句話的字數上限（合約 Str 是 2000；超過 400 一定不是一句）
+DEFAULT_BUDGET_SEC = 90.0  # 語言模型這一步最多等多久（含備援）；GC_COACH_LLM_BUDGET_SEC
+
+# 語言模型的輸出格式（strict json_schema：每個物件都 additionalProperties false、鍵全必填）
+LLM_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["overview", "sentences", "next_set"],
+    "properties": {
+        "overview": {"type": "string"},
+        "sentences": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["id", "rule_id", "reps", "text"],
+                "properties": {
+                    "id": {"type": "string"},
+                    "rule_id": {"type": ["string", "null"]},
+                    "reps": {"type": "array", "items": {"type": "integer"}},
+                    "text": {"type": "string"},
+                },
+            },
+        },
+        "next_set": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["rule_id", "text"],
+            "properties": {
+                "rule_id": {"type": ["string", "null"]},
+                "text": {"type": "string"},
+            },
+        },
+    },
+}
+
+# 代號只認帶底線的字（low_confidence、trunk_swing）：清單裡沒底線的代號（例 paused）是一般英文字，
+# 擋了會誤殺正常句子（"you paused at the top"）。清單外的底線字也擋（code_like：模型自編的代號）。
+_CODE_TOKEN = re.compile(r"[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+")
+_IMAGE = re.compile(r"base64,|^\s*(?:/9j/|iVBOR)")
+
+
+@dataclass
+class Rejection:
+    """一句被退回內建訊息（或被丟掉）的紀錄：證據用的前後對照。"""
+
+    sentence_id: str
+    reason: str
+    llm_text: str
+    final_text: str | None  # 被丟掉的是 None
+
+
+@dataclass
+class CoachResult:
+    report: dict[str, Any]
+    draft: CoachDraft
+    messages: list[dict[str, Any]] | None = None  # 送給語言模型的訊息
+    prompt_ref: str | None = None
+    llm_fallback: bool = True
+    rejections: list[Rejection] = field(default_factory=list)
+
+
+# ---- 讀 MCP ---------------------------------------------------------------------------
+
+
+def _data(result: Any, what: str) -> Any:
+    data = getattr(result, "data", None)
+    if data is None:
+        data = getattr(result, "structured_content", None)
+    if data is None:
+        raise StationError("coach_input_missing", f"{what} returned no data")
+    return data
+
+
+async def _read_json_resource(mcp: ReadOnlyMcpCaller, uri: str, what: str) -> Any:
+    contents = await mcp.read_resource(uri)
+    text = next((getattr(c, "text", None) for c in contents if getattr(c, "text", None)), None)
+    if text is None:
+        raise StationError("coach_input_missing", f"{what} has no text content")
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        raise StationError("coach_input_invalid", f"{what} is not JSON") from None
+
+
+async def _system_prompt(
+    mcp: ReadOnlyMcpCaller, session_id: str, user_id: str, lang: str
+) -> tuple[str, str]:
+    result = await mcp.get_prompt(
+        REPORT_PROMPT, {"session_id": session_id, "user_id": user_id, "lang": lang}
+    )
+    parts = [getattr(m.content, "text", "") for m in result.messages]
+    text = "\n".join(p for p in parts if p)
+    if not text.strip():
+        raise StationError("coach_prompt_empty", f"{REPORT_PROMPT} returned no text")
+    meta = getattr(result, "meta", None) or {}
+    return text, str(meta.get("prompt_ref") or REPORT_PROMPT)
+
+
+# ---- 給語言模型的內容 -------------------------------------------------------------------
+
+
+def _item(s: CoachSentence) -> dict[str, Any]:
+    return {
+        "id": s.id,
+        "section": s.section,
+        "rule_id": s.rule_id,
+        "reps": list(s.reps),
+        "certainty": s.certainty,
+        "facts": s.facts,
+        "default_text": s.default_text,
+    }
+
+
+def llm_payload(draft: CoachDraft) -> dict[str, Any]:
+    """候選清單：只有句子要用的事實。不放 user_id、session_id、使用者背景。"""
+    middle = [*draft.to_fix, *([draft.did_well] if draft.did_well else [])]
+    ns = draft.next_set_sentence
+    return {
+        "lang": draft.lang,
+        "tone": draft.policy.tone,
+        "overview": {
+            "facts": draft.overview_sentence.facts,
+            "default_text": draft.overview_sentence.default_text,
+        },
+        "sentences": [_item(s) for s in middle],
+        "next_set": {"rule_id": ns.rule_id, "facts": ns.facts, "default_text": ns.default_text},
+    }
+
+
+def llm_messages(system_text: str, draft: CoachDraft) -> list[dict[str, Any]]:
+    user = json.dumps(llm_payload(draft), ensure_ascii=False, indent=1)
+    return [{"role": "system", "content": system_text}, {"role": "user", "content": user}]
+
+
+# ---- 檢查一句話 ---------------------------------------------------------------------------
+
+
+def _round_half_up(a: float) -> int:
+    return int(math.copysign(math.floor(abs(a) + 0.5), a))
+
+
+def _allowed(x: float, allowed: Sequence[float]) -> bool:
+    """等於事實裡的數字；或是它四捨五入到整數（事實 ≥ 1 才算，免得機率 0.3 放行「0」）。"""
+    for a in allowed:
+        if abs(x - a) < 1e-9:
+            return True
+        if x.is_integer() and abs(a) >= 1 and x == _round_half_up(a):
+            return True
+    return False
+
+
+# 下一組建議裡的時間字：一定要綁著數字（「Rest a minute」「休息幾秒」「半分鐘」沒有數字，不能繞過休息秒數）。
+# 單數的 second 不算（a second set 是「第二組」）。
+_TIME_WORD = re.compile(r"\b(?:minutes?|mins?|seconds|secs?)\b|分鐘|秒", re.IGNORECASE)
+# 分＋秒合起來算（1 minute 30 seconds、1 minute and 30 seconds、1分30秒）
+_MIN_SEC_JOIN = re.compile(r"\s*(?:,\s*)?(?:and\s+)?", re.IGNORECASE)
+
+
+def _rest_ok(seconds: float, rest: float | None) -> bool:
+    """等於程式給的休息秒數；或是它四捨五入到整數。"""
+    if rest is None:
+        return False
+    if abs(seconds - rest) < 1e-9:
+        return True
+    return seconds.is_integer() and rest >= 1 and seconds == _round_half_up(rest)
+
+
+def _rest_problem(text: str, hits: Sequence[NumberHit], rest: float | None) -> str | None:
+    times = [h for h in hits if h.seconds is not None]
+    for m in _TIME_WORD.finditer(text):
+        if not any(h.start <= m.start() < h.end for h in times):
+            return f"rest_sec_mismatch:{m.group(0)}"
+    i = 0
+    while i < len(times):
+        h, seconds = times[i], times[i].seconds or 0.0
+        nxt = times[i + 1] if i + 1 < len(times) else None
+        if (
+            h.unit == "min"
+            and nxt is not None
+            and nxt.unit == "sec"
+            and _MIN_SEC_JOIN.fullmatch(text, h.end, nxt.start)
+        ):
+            seconds += nxt.seconds or 0.0
+            i += 1
+        if not _rest_ok(seconds, rest):
+            return f"rest_sec_mismatch:{h.text}"
+        i += 1
+    return None
+
+
+def check_text(s: CoachSentence, text: Any, draft: CoachDraft) -> str | None:
+    """沒問題回 None，有問題回原因（給 errors 與證據看）。"""
+    if not isinstance(text, str) or not text.strip():
+        return "empty_text"
+    if len(text) > MAX_TEXT:
+        return "too_long"
+    if _IMAGE.search(text):
+        return "image_data"
+    for tok in _CODE_TOKEN.findall(text):
+        kind = "code_word" if tok.lower() in draft.forbidden_codes else "code_like"
+        return f"{kind}:{tok}"
+    hits = numbers_in(text)  # 數字寫成文字（sixty、六十）也算
+    if s.section == "next_set":
+        # 下一組建議裡的時間（分鐘換算成秒）只能是程式給的休息秒數；規則訊息裡的數字不能拿來當秒數
+        problem = _rest_problem(text, hits, draft.next_set["rest_sec"])
+        if problem:
+            return problem
+    for h in hits:
+        if s.section == "next_set" and h.seconds is not None:
+            continue
+        if not _allowed(h.value, s.allowed_numbers):
+            return f"number_not_in_facts:{h.text}"
+    if draft.has_flags:
+        low = text.lower()
+        word = next((w for w in PRAISE_WORDS if w.lower() in low), None)
+        if word:
+            return f"generic_praise:{word}"
+    return None
+
+
+def _bare(text: str) -> str:
+    """比對提醒句用：去掉標點、空白，不分大小寫。"""
+    return re.sub(r"[\W_]+", "", text).casefold()
+
+
+def _echo_problem(s: CoachSentence, item: Mapping[str, Any]) -> str | None:
+    if item.get("rule_id") != s.rule_id:
+        return "changed_rule_id"
+    reps = item.get("reps")
+    if reps is None:
+        return None
+    ints = isinstance(reps, list) and all(
+        isinstance(r, int) and not isinstance(r, bool) for r in reps
+    )
+    if not ints or sorted(reps) != sorted(s.reps):
+        return "changed_reps"
+    return None
+
+
+# ---- 套用語言模型的輸出 -----------------------------------------------------------------
+
+
+def _removed_sentence(n: int, item: Any) -> dict[str, Any]:
+    raw = item.get("text") if isinstance(item, Mapping) else item
+    text = str(raw or "")[:MAX_TEXT]
+    if _IMAGE.search(text):
+        text = "[removed: image data]"
+    return {
+        "id": f"x{n}",
+        "text": text,
+        "type": "encouragement",
+        "evidence": [],
+        "rule_id": None,
+        "joint": None,
+        "required_view": None,
+        "section": "to_fix",
+        "check_ids": [],
+        "basis": {"kind": "none", "rule": None, "model": None},
+        "keyframes": [],
+        "certainty": "firm",
+        "rank_reason": None,
+        "verifier": {
+            "status": "undecidable",
+            "inner_verdict": "unsupported",
+            "check": "coach_ids",
+            "reason": "The sentence id is not one of the program's candidates; dropped.",
+            "reason_code": "not_in_candidates",
+            "original_text": None,
+        },
+    }
+
+
+@dataclass
+class _Applied:
+    errors: list[dict[str, Any]] = field(default_factory=list)
+    removed: list[dict[str, Any]] = field(default_factory=list)
+    rejections: list[Rejection] = field(default_factory=list)
+
+
+def apply_llm_output(draft: CoachDraft, data: Any) -> _Applied:
+    """把語言模型的句子放進草稿（就地改 text）；沒過檢查的退回內建訊息。
+
+    整份輸出形狀不對（不是物件、sentences 不是陣列…）丟 ValueError，呼叫端整份退回內建訊息。
+    """
+    if not isinstance(data, Mapping) or not isinstance(data.get("sentences") or [], list):
+        raise ValueError("model output is not an object with a sentences list")
+    out = _Applied()
+
+    def reject(s: CoachSentence, reason: str, llm_text: Any) -> None:
+        s.text = s.default_text
+        out.errors.append(
+            {"code": "text_rejected", "message": f"{s.id}: {reason}", "rule_id": s.rule_id}
+        )
+        out.rejections.append(Rejection(s.id, reason, str(llm_text), s.text))
+
+    def accept(s: CoachSentence, text: Any, echo: str | None = None) -> None:
+        reason = echo or check_text(s, text, draft)
+        if reason:
+            reject(s, reason, text)
+            return
+        s.text = text.strip()
+        caution = s.facts.get("caution")
+        if caution and _bare(caution) not in _bare(s.text):  # 提醒句由程式保證：模型漏掉就補在句尾
+            s.text = f"{s.text} {caution}"
+
+    accept(draft.overview_sentence, data.get("overview"))
+
+    middle = {s.id: s for s in [*draft.to_fix, *([draft.did_well] if draft.did_well else [])]}
+    seen: set[str] = set()
+    for item in data.get("sentences") or []:
+        sid = item.get("id") if isinstance(item, Mapping) else None
+        s = middle.get(sid) if isinstance(sid, str) else None
+        if s is None or not isinstance(sid, str) or sid in seen:
+            n = len(out.removed) + 1
+            out.removed.append(_removed_sentence(n, item))
+            text = item.get("text") if isinstance(item, Mapping) else item
+            out.rejections.append(Rejection(str(sid), "not_in_candidates", str(text), None))
+            continue
+        seen.add(sid)
+        accept(s, item.get("text"), _echo_problem(s, item))
+    for sid, s in middle.items():
+        if sid not in seen:
+            out.errors.append(
+                {
+                    "code": "text_missing",
+                    "message": f"{sid}: no sentence from the model",
+                    "rule_id": s.rule_id,
+                }
+            )
+
+    ns = draft.next_set_sentence
+    nxt = data.get("next_set")
+    if isinstance(nxt, Mapping):
+        echo = "changed_rule_id" if nxt.get("rule_id") != ns.rule_id else None
+        accept(ns, nxt.get("text"), echo)
+    else:
+        out.errors.append(
+            {
+                "code": "text_missing",
+                "message": f"{ns.id}: no next_set from the model",
+                "rule_id": ns.rule_id,
+            }
+        )
+    return out
+
+
+# ---- 對外 -----------------------------------------------------------------------------
+
+
+def _llm_budget() -> float:
+    raw = os.environ.get("GC_COACH_LLM_BUDGET_SEC")
+    if not raw:
+        return DEFAULT_BUDGET_SEC
+    try:
+        value = float(raw)
+    except ValueError:
+        raise GCError(f"GC_COACH_LLM_BUDGET_SEC 要是秒數，收到 {raw!r}") from None
+    if value <= 0:
+        raise GCError(f"GC_COACH_LLM_BUDGET_SEC 要大於 0，收到 {raw!r}")
+    return value
+
+
+def _one_line(e: BaseException) -> str:
+    return f"{type(e).__name__}: {' '.join(str(e).split())}"[:300]
+
+
+async def write_report(
+    mcp: ReadOnlyMcpCaller,
+    client: LLMClient | None,
+    *,
+    session_id: str,
+    user_id: str,
+    exercise: str | None = None,
+    lang: str = "en",
+    judge_results: Sequence[Mapping[str, Any]] | Mapping[Any, Any] | None = None,
+    rest_advice: Mapping[str, Any] | None = None,
+    job_id: str = "local",
+) -> CoachResult:
+    """經 MCP 取數據、policy、規則、提示詞，寫一份合約格式的報告。client 是 None＝不叫語言模型。"""
+    if not isinstance(mcp, ReadOnlyMcpCaller):
+        raise StationError("coach_needs_readonly", "Coach must use the read-only MCP caller")
+    session = _data(await mcp.call_tool(SESSION_TOOL, {"session_id": session_id}), SESSION_TOOL)
+    exercise = exercise or (session.get("exercise") if isinstance(session, Mapping) else None)
+    if not exercise:
+        raise StationError("coach_input_invalid", "no exercise in the job or the session")
+    policy = _data(
+        await mcp.call_tool(POLICY_TOOL, {"user_id": user_id, "exercise": exercise}), POLICY_TOOL
+    )
+    rules = await _read_json_resource(mcp, RULES_URI.format(exercise=exercise), "rules")
+    system_text, prompt_ref = await _system_prompt(mcp, session_id, user_id, lang)
+    try:
+        draft = build_candidates(session, rules, judge_results, policy, rest_advice, lang)
+    except ClaimsError as e:
+        raise StationError("coach_input_invalid", str(e)) from None
+
+    result = CoachResult(report={}, draft=draft, prompt_ref=prompt_ref)
+    errors: list[dict[str, Any]] = []
+    removed: list[dict[str, Any]] = []
+    if client is None:
+        errors.append(
+            {
+                "code": "llm_failed",
+                "message": "no LLM client (GC_COACH_LLM=off or no key)",
+                "rule_id": None,
+            }
+        )
+    else:
+        budget = _llm_budget()  # 設定錯直接報錯（不算語言模型壞掉，不退回內建訊息）
+        result.messages = llm_messages(system_text, draft)
+        try:
+            reply = await asyncio.wait_for(
+                client.achat_json(
+                    result.messages,
+                    role=LLM_ROLE,
+                    schema=LLM_SCHEMA,
+                    session_id=session_id,
+                    prompt_ref=prompt_ref,
+                    lang=lang,
+                ),
+                timeout=budget,
+            )
+            applied = apply_llm_output(draft, reply.data)
+        except Exception as e:  # 語言模型壞掉（逾時、格式、輸出形狀不對）也要有報告；取消照樣往上丟
+            for s in draft.sentences():
+                s.text = s.default_text
+            errors.append({"code": "llm_failed", "message": _one_line(e), "rule_id": None})
+        else:
+            errors += applied.errors
+            removed = applied.removed
+            result.rejections = applied.rejections
+            result.llm_fallback = False
+
+    result.report = draft.to_report(
+        removed=removed,
+        extra_errors=errors,
+        meta={
+            "source": "coach",
+            "verified_by": None,
+            "prompt_ref": prompt_ref,
+            "llm_fallback": result.llm_fallback,
+        },
+        job_id=job_id,
+    )
+    return result
+
+
+def load_client() -> LLMClient | None:
+    """GC_COACH_LLM=off 回 None（全部用內建訊息）；其他情況用 X16 的 client（金鑰由 .env 載入）。
+
+    沒金鑰回 None；其他設定錯（GCError）照樣往上丟，不默默用預設（agents/settings.py）。
+    """
+    mode = (os.environ.get("GC_COACH_LLM") or "on").strip().lower()
+    if mode not in ("on", "off"):
+        raise GCError(f"GC_COACH_LLM 只能是 on 或 off，收到 {mode!r}")
+    if mode == "off":
+        return None
+    from groundedcoach.config import load_settings
+    from groundedcoach.llm.client import make_client
+
+    try:
+        return make_client(load_settings(), fake=False)
+    except MissingAPIKey:  # 只有沒金鑰才退回內建訊息；其他設定錯照樣往上丟
+        return None

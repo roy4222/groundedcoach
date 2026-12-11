@@ -1,0 +1,77 @@
+{
+  "exercises": [
+    {
+      "id": "bicep_curl",
+      "name": {
+        "en": "Dumbbell biceps curl",
+        "zh": "啞鈴彎舉"
+      },
+      "status": "available",
+      "camera": {
+        "views": [
+          "side",
+          "34"
+        ],
+        "must_include": [
+          "head",
+          "hips",
+          "feet"
+        ],
+        "tips": {
+          "en": "Put the phone at waist height and turn your side to it. Head to feet must be in frame.",
+          "zh": "手機放腰的高度，身體側面對鏡頭；頭到腳都要入鏡。"
+        }
+      },
+      "cues": [
+        {
+          "en": "Keep your elbows at your sides",
+          "zh": "手肘貼在身體兩側"
+        },
+        {
+          "en": "Keep your body still; move only at the elbow",
+          "zh": "身體不動，只動手肘"
+        },
+        {
+          "en": "Lower the weight slowly",
+          "zh": "慢慢放下"
+        }
+      ],
+      "common_errors": [
+        {
+          "rule_id": "upper_arm_swing",
+          "label": {
+            "en": "Upper arm moves too much; keep elbows at your sides",
+            "zh": "上臂晃動過大，手肘貼緊身體"
+          }
+        },
+        {
+          "rule_id": "trunk_swing",
+          "label": {
+            "en": "Keep your body still; move only at the elbow",
+            "zh": "身體不要擺，只動手肘"
+          }
+        },
+        {
+          "rule_id": "elbow_flare",
+          "label": {
+            "en": "Keep your elbows tucked in",
+            "zh": "手肘夾緊，不要往外飄"
+          }
+        },
+        {
+          "rule_id": "eccentric_fast",
+          "label": {
+            "en": "Lower the weight slowly and under control",
+            "zh": "慢慢放下，控制下放速度"
+          }
+        }
+      ],
+      "rest_sec_by_level": {
+        "beginner": 90,
+        "intermediate": 75,
+        "advanced": 60
+      },
+      "motion_id": "bicep_curl"
+    }
+  ]
+}
