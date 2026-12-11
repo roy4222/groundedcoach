@@ -110,3 +110,26 @@ def test_end_to_end_with_fake_backend(tmp_path: Path, monkeypatch):
     assert "secret_clip_name" not in out.read_text()
     if not os.path.exists("/proc/self/stat"):
         assert row["proc_cpu_pct"] == row["sys_idle_pct"] == row["cores"] == "TBD"
+
+
+_SPATH = Path(__file__).with_name("summarize.py")
+_sspec = importlib.util.spec_from_file_location("x4c_summarize", _SPATH)
+sm = importlib.util.module_from_spec(_sspec)
+_sspec.loader.exec_module(sm)
+
+
+def _live(**kw) -> dict:
+    row = {"drop_pct": "0.0", "processed_fps": "14.98", "feed_fps": "15.0", "status": "ok",
+           "min_frames_per_rep": "40"}  # fmt: skip
+    row.update(kw)
+    return row
+
+
+def test_live_rule_matches_result_page():
+    assert sm.holds(_live()) == (True, "ok")
+    assert sm.holds(_live(drop_pct="1.0"))[0] is True  # ≤ 1 % still holds
+    assert sm.holds(_live(drop_pct="1.2"))[0] is False
+    assert sm.holds(_live(processed_fps="14.6"))[0] is False  # < 0.98 × 15 = 14.7
+    assert sm.holds(_live(min_frames_per_rep="14"))[0] is False  # ROY-627 floor
+    assert sm.holds(_live(min_frames_per_rep="TBD"))[0] is True  # no counted rep: floor n/a
+    assert sm.holds(_live(status="error: x"))[0] is None
