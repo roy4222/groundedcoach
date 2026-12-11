@@ -59,20 +59,25 @@ def _not_storable(text: str, limit: int) -> str | None:
     return None
 
 
-def _error_line(exc: BaseException) -> str:
+def _error_message(exc: BaseException) -> str:
+    """完整的原因（還沒壓成一行、還沒截斷）。"""
     if isinstance(exc, (asyncio.TimeoutError, TimeoutError)):  # 3.10 的 wait_for 丟前者
         return f"system1 call timed out after {LLM_TIMEOUT_S:g}s"
     if isinstance(exc, GCError):
-        return one_line(exc)
-    return one_line(f"{type(exc).__name__}: {exc}")
+        return str(exc)
+    return f"{type(exc).__name__}: {exc}"
 
 
 def _safe_error(exc: BaseException) -> str:
-    """一行原因：遮金鑰；萬一訊息本身不合合約字串規則（像影像資料），只留例外類別。"""
-    line = _error_line(exc)
+    """一行原因：先在完整訊息上遮金鑰，再壓一行、截斷（反過來的話，金鑰跨過截斷點時前半段會留下）。
+
+    萬一訊息本身不合合約字串規則（像影像資料），只留例外類別。
+    """
+    message = _error_message(exc)
     key = load_settings().api_key
     if key:
-        line = line.replace(key, "***")
+        message = message.replace(key, "***")
+    line = one_line(message)
     ok = _not_storable(line, MAX_STR_LEN) is None
     return line if ok else f"{type(exc).__name__}: message withheld"
 

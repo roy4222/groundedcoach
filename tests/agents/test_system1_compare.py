@@ -523,3 +523,19 @@ def test_error_line_that_looks_like_image_data_is_withheld(flow, run_job, monkey
     s1 = run.ctx.report["system1"]
     assert s1["text"] is None
     assert s1["error"] == "GCError: message withheld"
+
+
+def test_key_crossing_the_one_line_cut_is_still_masked(flow, run_job, monkeypatch):
+    """先遮金鑰再壓一行：金鑰剛好跨過第 300 字時，截斷後的前半段也不能留下。"""
+    monkeypatch.setenv("OPENROUTER_API_KEY", FAKE_KEY)
+    pad = 300 - len("RuntimeError: ") - len(" key=") - len(FAKE_KEY) // 2  # 金鑰跨過截斷點
+
+    def leak(messages):
+        raise RuntimeError("x" * pad + " key=" + FAKE_KEY)
+
+    flow()
+    fake_llm(monkeypatch, leak)
+    run = run_job(mode="sequential", options={"compare": True})
+    error = run.ctx.report["system1"]["error"]
+    assert FAKE_KEY[:8] not in error
+    assert "***" in error and "\n" not in error and len(error) <= 300
