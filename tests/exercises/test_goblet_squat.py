@@ -393,3 +393,54 @@ def test_analyze_video_with_goblet_squat(tmp_path):
     assert [r["flags"] for r in s["reps"]] == [[], [], ["depth_shallow"]]
     assert {r["view"] for r in s["reps"]} == {"side"}
     assert res.json_path.is_file() and res.csv_path.is_file()
+
+
+# ---- Form Judge（ROY-606）：題庫問得起來 ----
+
+SESSION_FIXTURE = REPO_ROOT / "contracts" / "fixtures" / "session" / "bicep_curl.json"
+JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 60 + b"\xff\xd9"  # 假的小 JPEG；假模型不解碼
+
+
+def test_form_judge_asks_the_goblet_questions(tmp_path, monkeypatch):
+    """經主 MCP 呼叫 judge_ask_rep（假模型）：可見性題自動帶上，三題判斷題照題庫的選項回答。
+
+    假模型沒給腳本時單選題選第一個選項（＝沒毛病），所以每題的第一個選項要是好的那個。
+    """
+    session = json.loads(SESSION_FIXTURE.read_text("utf-8"))  # C1 範例，每下都是斜拍（34）
+    session["exercise"] = EX
+    runs = tmp_path / "runs"
+    for k in session["keyframes"]:
+        (runs / k["ref"]).parent.mkdir(parents=True, exist_ok=True)
+        (runs / k["ref"]).write_bytes(JPEG)
+    (runs / "sessions").mkdir(parents=True)
+    (runs / "sessions" / f"{session['session_id']}.json").write_text(json.dumps(session), "utf-8")
+    shallow = {"below_knee": 0.05, "level_with_knee": 0.05, "above_knee": 0.85, "cannot_tell": 0.05}
+    script = tmp_path / "fake_script.json"
+    script.write_text(json.dumps({"answers": {"depth_shallow": shallow}}), "utf-8")
+    for var in ("GC_MCP_SERVERS_DIR", "GC_EXERCISES_DIR", "GC_JUDGE_YES_MIN", "GC_JUDGE_NO_MAX"):
+        monkeypatch.delenv(var, raising=False)
+    for var in ("GC_JUDGE_VISIBLE_MIN", "GC_JUDGE_TIMEOUT_S"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("GC_JUDGE_PROVIDER", "fake")
+    monkeypatch.setenv("GC_JUDGE_FAKE_SCRIPT", str(script))
+    monkeypatch.setenv("GC_RUNS_DIR", str(runs))
+    args = {
+        "session_id": session["session_id"],
+        "exercise": EX,
+        "rep": 2,
+        "keyframe_ids": ["rep2_bottom", "rep2_mid", "rep2_top"],
+    }
+
+    async def go():
+        async with Client(build_main()) as c:
+            return await c.call_tool("judge_ask_rep", args, raise_on_error=False)
+
+    res = anyio.run(go)
+    assert not res.is_error, res.content[0]
+    assert res.structured_content is not None
+    got = {r["question_id"]: r for r in res.structured_content["result"]}
+    assert set(got) == {"lower_body_visible", *RULE_IDS}
+    vis = got["lower_body_visible"]
+    assert (vis["kind"], vis["choice"], vis["judgeable"]) == ("visibility", "true", True)
+    assert all(got[q]["kind"] == "form" and got[q]["judgeable"] for q in RULE_IDS)
+    assert [got[q]["verdict"] for q in RULE_IDS] == ["above_knee", "upright", "together"]
