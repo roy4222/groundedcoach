@@ -19,8 +19,9 @@ from groundedcoach.eval.pi_probe. No /proc or vcgencmd (Mac) ⇒ TBD.
       --exercise bicep_curl --fps 15 --seconds 120 --out live.csv
 The feed rate cannot exceed the clip's own fps (frames are only skipped, never repeated): a
 --fps above it is refused (exit 2).
-Exit: 0 ran to the end; 1 the feeder failed mid-run (the row is still written, status=error...);
-2 usage or setup error (bad video, --fps above the clip's fps, backend cannot load).
+Exit: 0 ran to the end; 1 the feeder, a frame or the final count failed mid-run (the row is
+still written, status=error: <where>: <why>); 2 usage or setup error (bad video, --fps above
+the clip's fps, backend cannot load).
 """
 
 from __future__ import annotations
@@ -292,6 +293,7 @@ def run(a) -> dict:
         daemon=True,
     )
     producer.start()
+    errors: list[str] = []
     try:
         while True:
             item = slot.take()
@@ -300,6 +302,8 @@ def run(a) -> dict:
             proc.push(item.rgb, item.k, item.t_sec)
             lat.append((time.perf_counter() - item.t_arrive) * 1000.0)
             times.append(item.t_sec)
+    except Exception as e:  # noqa: BLE001 — surfaced in the row (status=error), not as a traceback
+        errors.append(f"consumer: {type(e).__name__}: {e}")
     finally:
         stop.set()
         producer.join(timeout=30)
@@ -307,14 +311,21 @@ def run(a) -> dict:
     wall = time.perf_counter() - t0
     cpu1 = pi_probe.read_proc_cpu_sec(pid)
     sys1 = pi_probe.read_system_cpu()
-    res = proc.finish(ctx.source, a.seconds)
-    perf = res.session["perf"]
+    res = None
+    if not errors:  # after a failed push the processor state is not trusted: no finish, reps TBD
+        try:
+            res = proc.finish(ctx.source, a.seconds)
+        except Exception as e:  # noqa: BLE001 — as above
+            errors.append(f"finish: {type(e).__name__}: {e}")
+    perf = res.session["perf"] if res else {}
+    if "error" in pstats:
+        errors.insert(0, pstats["error"])
 
     processed = len(lat)
     offered = slot.offered
     idle = pi_probe.idle_pct(sys0, sys1)
     ncpu = os.cpu_count() or 0
-    fpr = frames_per_rep(times, res.rows)
+    fpr = frames_per_rep(times, res.rows) if res else []
     row.update(
         offered=offered,
         processed=processed,
@@ -333,11 +344,11 @@ def run(a) -> dict:
         rss_peak_mb=opt(pi_probe.read_proc_rss_peak_mb(pid)),
         temp_after=opt(pi_probe.read_temp()),
         throttled_after=opt(pi_probe.read_throttled()),
-        reps_counted=res.session["summary"]["reps_counted"],
+        reps_counted=res.session["summary"]["reps_counted"] if res else TBD,
         min_frames_per_rep=min(fpr) if fpr else TBD,
         median_frames_per_rep=statistics.median(fpr) if fpr else TBD,
         producer_max_lag_ms=pstats.get("producer_max_lag_ms", TBD),
-        status="ok" if "error" not in pstats else "error: " + pstats["error"].replace(",", ";"),
+        status="ok" if not errors else "error: " + "; ".join(errors).replace(",", ";"),
     )
     return row
 

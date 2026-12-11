@@ -405,6 +405,7 @@ def soak_job(client: ApiClient, ctype: str, body: bytes, *, poll_every: float,
 
     回 {"state": "rate_limited"} 表示被限流（429），呼叫端等一下再送，不算一次；
     state="rejected"＝上傳本身被拒（不是 202，例如要示範碼）：再送也一樣，呼叫端該停。
+    state="lost"＝查 job 回 4xx（429 以外，例如 404：後端重開或丟了這支），不用等到逾時。
     """
     code, resp = client.request("POST", "/api/jobs", body, ctype)
     if code == 429:
@@ -423,6 +424,8 @@ def soak_job(client: ApiClient, ctype: str, body: bytes, *, poll_every: float,
             code, st = 0, None
         if code == 200 and st and st.get("state") in ("done", "failed"):
             break
+        if 400 <= code < 500 and code != 429:
+            return {"state": "lost", "error_code": _error_code(code, st)}
         if clock() > deadline:
             return {"state": "timeout", "error_code": "timeout"}
         sleep(poll_every)
@@ -496,7 +499,8 @@ def run_soak(
 
     另一條執行緒每 interval 秒記一筆：溫度、get_throttled（原文另寫 raw_path）、後端程序樹
     （pid 和子孫）的 CPU %／RSS、整機 idle %、loadavg、已完成幾支。每筆、每支都立刻寫檔。
-    連不上 API、上傳被拒、某支逾時、或連續 max_failures_in_row 支失敗 ⇒ 立刻停（ok=False）。回摘要 dict。
+    連不上 API、上傳被拒、某支逾時或查不到、或連續 max_failures_in_row 支失敗 ⇒ 立刻停（ok=False）。
+    被限流（429）不算一支、等一下再送，次數寫在 stop 後面（rate_limited xN）。回摘要 dict。
     """
     import threading
     from datetime import datetime, timezone
@@ -552,7 +556,7 @@ def run_soak(
 
     sampler = _Sampler(interval, take)
     sampler.start()
-    n, ok, stop_reason, failed_in_row = 0, True, "minutes reached", 0
+    n, ok, stop_reason, failed_in_row, limited = 0, True, "minutes reached", 0, 0
     try:
         while clock() - t0 < minutes * 60:
             start = clock() - t0
@@ -565,6 +569,7 @@ def run_soak(
                 ok, stop_reason = False, f"api unreachable: {type(e).__name__}"
                 break
             if rec["state"] == "rate_limited":
+                limited += 1
                 time.sleep(min(15.0, interval))
                 continue
             n += 1
@@ -582,7 +587,9 @@ def run_soak(
             jf.flush()
             # 上傳被拒、或連續失敗：再送只會一直堆失敗的 job（每支都存一份影片），停下來回報。
             # 逾時：那支還在後端跑，再送一支就變兩支同時跑（違反一次一支），也停。
-            if rec["state"] in ("rejected", "timeout") or failed_in_row >= max_failures_in_row:
+            # 查不到（lost）：後端重開或丟了 job，連跑已經不連續，也停。
+            halt = rec["state"] in ("rejected", "timeout", "lost")
+            if halt or failed_in_row >= max_failures_in_row:
                 ok, stop_reason = False, f"stopped: {rec['state']} {rec.get('error_code') or ''}"
                 stop_reason = stop_reason.strip()
                 break
@@ -596,6 +603,8 @@ def run_soak(
     elapsed = clock() - t0
     if n == 0 or elapsed < minutes * 60:
         ok = False
+    if limited:  # 被限流的次數不寫進 jobs 檔（不算一支），寫在這裡才看得到
+        stop_reason += f"; rate_limited x{limited}"
     return {
         "ok": ok,
         "minutes": round(elapsed / 60.0, 2),

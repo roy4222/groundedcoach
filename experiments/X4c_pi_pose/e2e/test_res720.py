@@ -77,10 +77,45 @@ def test_res720_makes_copy_compares_reps_and_reuses_it(tmp_path: Path):
     vids = (next(raw.glob("*.videos.txt"))).read_text()
     assert "label=fixed_clip " in vids and "label=fixed_clip_720p " in vids
 
+    rec = copy.with_name(copy.name + ".src.txt").read_text()
+    assert rec.startswith("src_sha256=") and "crf 18" in rec and str(tmp_path) not in rec
+
     mtime = copy.stat().st_mtime_ns
     r2 = _run(env)
     assert r2.returncode == 0, r2.stderr
     assert "reusing the existing 720p copy" in r2.stdout and copy.stat().st_mtime_ns == mtime
+
+    # 換了一支來源影片（同名）：舊副本不能拿來比，改名保留、重做一份
+    _video(video, 960, 1280, frames=12)
+    r3 = _run(env)
+    assert r3.returncode == 0, r3.stdout + r3.stderr
+    assert "does not match this clip" in r3.stdout and "reusing" not in r3.stdout
+    assert len(list(copy.parent.glob("fixed_clip_720p.mp4.old-*"))) == 1
+    assert copy.with_name(copy.name + ".src.txt").read_text() != rec
+
+
+def _verdict_script() -> str:
+    text = SCRIPT.read_text()
+    return text.split("<<'PYEOF' | tee -a \"$LOG\"\n", 1)[1].split("\nPYEOF\n", 1)[0]
+
+
+@pytest.mark.parametrize(
+    ("fps_720p", "reps_720p", "verdict"),
+    [("20.18", "4", "adopt_720p"), ("19.50", "4", "report_to_pm"), ("25.00", "3", "report_to_pm")],
+)
+def test_res720_verdict_needs_count_and_budget(tmp_path: Path, fps_720p, reps_720p, verdict):
+    """規則 7：計次差 ≤ 1 而且 60 秒片 ≤ 90 秒，兩個都成立才 adopt_720p。"""
+    head = "video,e2e_fps\n"
+    (tmp_path / "r.csv").write_text(f"{head}fixed_clip,17.47\nfixed_clip_720p,{fps_720p}\n")
+    rows = [("fixed_clip", "5"), ("fixed_clip_720p", reps_720p)]
+    lines = [f'{{"video": "{v}", "backend": "mediapipe:full", "reps": "{r}"}}' for v, r in rows]
+    (tmp_path / "p.jsonl").write_text("\n".join(lines) + "\n")
+    r = subprocess.run(
+        [sys.executable, "-", str(tmp_path / "r.csv"), str(tmp_path / "p.jsonl"), "fixed_clip"],
+        input=_verdict_script(), capture_output=True, text=True, timeout=30,
+    )  # fmt: skip
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.strip().endswith(f"verdict={verdict}"), r.stdout
 
 
 def test_res720_refuses_small_or_missing_video(tmp_path: Path):

@@ -5,14 +5,17 @@
 #   bash experiments/X4c_pi_pose/e2e/res720.sh --dry-run
 #
 # 1. ffmpeg makes a copy whose short side is 720 (same fps, no audio, libx264 crf 18, bicubic) in
-#    GC_RES720_OUT (default <deploy root>/private/x4c-res720/; never in the repo). An existing copy
-#    is reused, never overwritten (ffmpeg is needed only to make it; without ffmpeg on the Pi, make
-#    it elsewhere with the --dry-run settings and put it there). A clip whose short side is already
-#    <= 720 is refused (exit 2).
+#    GC_RES720_OUT (default <deploy root>/private/x4c-res720/; never in the repo). Next to it,
+#    <label>_720p.mp4.src.txt records the source sha256 and the filter/encode settings. An existing
+#    copy is reused only when that record matches; otherwise the old copy is renamed .old-<stamp>
+#    and a new one is made (nothing is deleted). ffmpeg is needed only to make it; without ffmpeg on
+#    the Pi, make it elsewhere with the --dry-run settings, put it there and write the record line
+#    the refusal prints. A clip whose short side is already <= 720 is refused (exit 2).
 # 2. scripts/pi_bench.sh runs `gc analyze` on the original and the copy, per model in
 #    GC_RES720_MODELS (default mediapipe:full), with GC_RES720_CORES (default 4) cores.
 # 3. Prints one line per model: reps at both sizes, the difference, e2e fps, the 60 s estimate at
-#    720p and the verdict from PM's rule (|difference| <= 1 rep -> adopt 720p, else report).
+#    720p and the verdict from PM's rule 7 (|difference| <= 1 rep and 60 s clip <= 90 s at 720p ->
+#    adopt 720p, else report).
 # Video: GC_RES720_LABEL (default fixed_clip) from GC_BENCH_VIDEOS / GC_BENCH_VIDEO / the private
 #   bench.env, as in run_e2e.sh. Only the label and sha256 are written.
 # Output: GC_RES720_RAW (default experiments/X4c_pi_pose/e2e/raw)/<stamp>.res720.{csv,proc.jsonl,
@@ -63,7 +66,7 @@ ENC=(-c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p -an -fps_mode passth
 
 if [ "$DRY" = 1 ]; then
   echo "# dry-run: print the plan only"
-  echo "ffmpeg -nostdin -v error -i <$LABEL> -vf \"$VF\" ${ENC[*]} <${LABEL}_720p> (skipped if it exists)"
+  echo "ffmpeg -nostdin -v error -i <$LABEL> -vf \"$VF\" ${ENC[*]} <${LABEL}_720p> (skipped if a copy with the same source sha256 and settings exists)"
   echo "bash scripts/pi_bench.sh --videos $LABEL=<…>,${LABEL}_720p=<…> --exercise $EXERCISE --backends $MODELS --cores $CORES"
   echo "→ $RAW_DIR/<stamp>.res720.*"
   exit 0
@@ -81,17 +84,29 @@ case "$short" in ''|*[!0-9]*) echo "res720: cannot read the size of $LABEL" >&2;
 mkdir -p "$OUT" "$RAW_DIR" || exit 2
 STAMP="$(date +%Y-%m-%d_%H%M%S)"
 LOG="$RAW_DIR/$STAMP.res720.log"
-if [ -f "$DST" ]; then
-  echo "res720: reusing the existing 720p copy" | tee -a "$LOG"
-  MADE="earlier run, or copied in (settings below are what this script would use)"
+# the copy is reused only if it was made from this clip with these settings
+REC="$DST.src.txt"
+src_sha="$(sha256sum "$SRC" | cut -d' ' -f1)"
+WANT="src_sha256=$src_sha filter=$VF encode=${ENC[*]}"
+if [ -f "$DST" ] && [ "$(cat "$REC" 2>/dev/null)" = "$WANT" ]; then
+  echo "res720: reusing the existing 720p copy (same source sha256 and settings)" | tee -a "$LOG"
+  MADE="earlier run (same source sha256 and settings)"
 else
-  command -v ffmpeg >/dev/null 2>&1 \
-    || { echo "res720: ffmpeg not found; make the copy elsewhere with the settings in --dry-run and put it at <root>/private/x4c-res720/${LABEL}_720p.mp4" >&2; exit 2; }
+  command -v ffmpeg >/dev/null 2>&1 || {
+    echo "res720: ffmpeg not found and no matching 720p copy; make it elsewhere with the settings in --dry-run, put it at <root>/private/x4c-res720/${LABEL}_720p.mp4 and write this one line to ${LABEL}_720p.mp4.src.txt next to it:" >&2
+    echo "$WANT" >&2
+    exit 2
+  }
+  if [ -f "$DST" ]; then  # made from another clip, with other settings, or with no record
+    mv "$DST" "$DST.old-$STAMP" || exit 2
+    [ -f "$REC" ] && { mv "$REC" "$REC.old-$STAMP" || exit 2; }
+    echo "res720: the existing 720p copy does not match this clip or these settings; kept it as ${DST##*/}.old-$STAMP and made a new one" | tee -a "$LOG"
+  fi
   MADE="this run"
   # a part file per run: an interrupted earlier run cannot block this one, and nothing is deleted
   part="$DST.part-$STAMP.mp4"
   ffmpeg -nostdin -v error -i "$SRC" -vf "$VF" "${ENC[@]}" "$part" \
-    && mv "$part" "$DST" \
+    && mv "$part" "$DST" && printf '%s\n' "$WANT" > "$REC" \
     || { echo "res720: ffmpeg failed (partial output left as ${part##*/})" | tee -a "$LOG" >&2; exit 1; }
 fi
 {
@@ -144,7 +159,8 @@ for backend in dict.fromkeys(p["backend"] for p in procs):
         bad = True
         continue
     diff = r_small - r_big
-    verdict = "adopt_720p" if abs(diff) <= 1 else "report_to_pm"
+    # rule 7 (RESULT.md, summarize.res720_verdicts): both the count and the 90 s budget must hold
+    verdict = "adopt_720p" if abs(diff) <= 1 and est <= 90 else "report_to_pm"
     print(f"res720: backend={backend} reps_orig={r_big} reps_720p={r_small} diff={diff:+d} "
           f"e2e_fps_orig={big[0]['e2e_fps']} e2e_fps_720p={small[0]['e2e_fps']} "
           f"est_60s_720p_s={est:.1f} verdict={verdict}")

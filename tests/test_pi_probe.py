@@ -414,6 +414,34 @@ def test_run_soak_stops_on_rejected_upload_and_on_failures_in_row(tmp_path: Path
         res = pi_probe.run_soak(client, video, exercise="bicep_curl", **kw)
     assert len(calls) == 1 and res["stop"] == "stopped: timeout timeout"
 
+    calls.clear()  # 查不到（後端重開）：立刻停，不等 15 分鐘逾時
+
+    def lost_job(*a, **k):
+        calls.append(1)
+        return {"state": "lost", "error_code": "http_404"}
+
+    with um.patch.object(pi_probe, "soak_job", lost_job):
+        res = pi_probe.run_soak(client, video, exercise="bicep_curl", **kw)
+    assert len(calls) == 1 and res["stop"] == "stopped: lost http_404"
+
+    calls.clear()  # 一直被限流：不算一支，但次數要看得到
+
+    def limited_job(*a, **k):
+        calls.append(1)
+        return {"state": "rate_limited"}
+
+    t = [0.0]
+
+    def clock():
+        t[0] += 10.0
+        return t[0]
+
+    with um.patch.object(pi_probe, "soak_job", limited_job):  # interval 0.01 ⇒ 等 0.01 秒再送
+        res = pi_probe.run_soak(client, video, exercise="bicep_curl", clock=clock,
+                                **{**kw, "minutes": 1, "interval": 0.01})  # fmt: skip
+    assert not res["ok"] and res["jobs"] == 0 and len(calls) >= 1
+    assert res["stop"] == f"minutes reached; rate_limited x{len(calls)}"
+
 
 def test_soak_job_tolerates_a_few_poll_errors():
     """吃滿 CPU 時偶爾一次查詢逾時不算後端掛了；連續 5 次才拋出。"""
@@ -436,6 +464,23 @@ def test_soak_job_tolerates_a_few_poll_errors():
     assert rec["state"] == "done"
     with pytest.raises(TimeoutError):
         pi_probe.soak_job(Flaky(5), "x", b"", poll_every=0, job_timeout=5, sleep=lambda _: None)
+
+
+def test_soak_job_stops_polling_when_the_job_is_gone():
+    """查 job 回 404（後端重開、job 不見）：馬上回 lost，不輪詢到 job_timeout。"""
+
+    class Gone:
+        polls = 0
+
+        def request(self, method, path, body=None, content_type=None):
+            if method == "POST":
+                return 202, {"job_id": "j1"}
+            Gone.polls += 1
+            return 404, {"error": {"code": "not_found"}}
+
+    rec = pi_probe.soak_job(Gone(), "x", b"", poll_every=0, job_timeout=900,
+                            sleep=lambda _: None)  # fmt: skip
+    assert rec == {"state": "lost", "error_code": "http_404:not_found"} and Gone.polls == 1
 
 
 def test_soak_cli_refuses_when_backend_is_down(tmp_path: Path, capsys):

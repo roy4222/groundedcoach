@@ -112,6 +112,32 @@ def test_end_to_end_with_fake_backend(tmp_path: Path, monkeypatch):
         assert row["proc_cpu_pct"] == row["sys_idle_pct"] == row["cores"] == "TBD"
 
 
+def test_failure_mid_run_still_writes_an_error_row(tmp_path: Path, monkeypatch):
+    """推到一半出錯：照樣寫一列 status=error（原因在列裡），結束碼 1，不是 traceback。"""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+    from groundedcoach.analysis import frame_processor as fp
+    from tests.test_pipeline import make_synthetic_video
+
+    video = make_synthetic_video(tmp_path / "clip.mp4", seconds=1.0)
+    for k in ("GC_POSE_BACKEND", "GC_MEDIAPIPE_MODEL"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("GC_POSE_MODEL", "fake")
+    monkeypatch.setenv("GC_ENV_FILE", "/nonexistent")
+    monkeypatch.setenv("GC_RUNS_DIR", str(tmp_path / "runs"))
+
+    def boom(self, *a, **k):
+        raise ValueError("timestamp went backwards, frame 3")
+
+    monkeypatch.setattr(fp.FrameProcessor, "push", boom)
+    out = tmp_path / "live.csv"
+    args = ["--video", str(video), "--label", "clip_a", "--fps", "15", "--seconds", "1",
+            "--out", str(out)]  # fmt: skip
+    assert ll.main(args) == 1
+    (row,) = list(csv.DictReader(out.open()))
+    assert row["status"] == "error: consumer: ValueError: timestamp went backwards; frame 3"
+    assert row["reps_counted"] == "TBD" and row["processed"] == "0"
+
+
 _SPATH = Path(__file__).with_name("summarize.py")
 _sspec = importlib.util.spec_from_file_location("x4c_summarize", _SPATH)
 sm = importlib.util.module_from_spec(_sspec)
