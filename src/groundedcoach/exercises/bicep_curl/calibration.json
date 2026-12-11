@@ -1,0 +1,36 @@
+{
+  "exercise": "bicep_curl",
+  "rules_version": "0.1.0",
+  "rules": [
+    {"rule_id": "upper_arm_swing", "proposed_value": 35, "calibrated": null},
+    {
+      "rule_id": "trunk_swing",
+      "proposed_value": 10,
+      "calibrated": null,
+      "by_backend": {
+        "mediapipe": {
+          "value": 10,
+          "or": [{"feature": "shoulder_shift_norm", "value": 0.10}],
+          "value_status": "proposed",
+          "evidence": null
+        },
+        "movenet": {
+          "value": 10,
+          "or": [{"feature": "shoulder_shift_norm", "value": 0.10}],
+          "value_status": "proposed",
+          "evidence": null
+        }
+      }
+    },
+    {
+      "rule_id": "elbow_flare",
+      "proposed_value": 0.35,
+      "calibrated": null,
+      "by_backend": {
+        "mediapipe": {"value": 0.35, "value_status": "proposed", "evidence": null},
+        "movenet": {"value": 0.35, "value_status": "proposed", "evidence": null}
+      }
+    },
+    {"rule_id": "eccentric_fast", "proposed_value": 0.8, "calibrated": null}
+  ]
+}

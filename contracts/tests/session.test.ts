@@ -57,6 +57,30 @@ test("RepRow：期中 18 欄在最前面、順序不變，metrics、rule_checks 
   assert.deepEqual(Object.keys(RepRow.shape), [...MIDTERM_REP_ROW, "metrics", "rule_checks"]);
 });
 
+test("rule_checks 的「或」條件：feature、threshold、value 記觸發的那個條件（PM 12/11，ROY-687 驗收 5）", () => {
+  const rc = load("session/bicep_curl.json").reps[5].rule_checks.find((c: any) => c.rule_id === "trunk_swing");
+  assert.deepEqual(
+    [rc.status, rc.triggered_by, rc.feature, rc.op, rc.threshold, rc.value],
+    ["flagged", "or:shoulder_shift_norm", "shoulder_shift_norm", ">", 0.1, 0.12],
+  );
+});
+
+test("RepRow 頂層可以多放特徵值：數字或 null 過；字串、物件就擋（PM 12/11）", () => {
+  const s = load("session/bicep_curl.json");
+  Object.assign(s.reps[5], { shoulder_shift_norm: 0.12, upper_arm_range_deg: null });
+  assert.equal(parse(Session, s).success, true);
+  for (const bad of ["0.12", { v: 0.12 }, [0.12]]) {
+    const b = load("session/bicep_curl.json");
+    b.reps[5].shoulder_shift_norm = bad;
+    const r = parse(Session, b);
+    assert.equal(r.success, false, JSON.stringify(bad));
+    assert.ok(
+      formatIssues(r.error!).some((x) => x.startsWith("$.reps[5].shoulder_shift_norm")),
+      formatIssues(r.error!).join("\n"),
+    );
+  }
+});
+
 test("bicep_curl.json 過；刪掉任一下的 min_elbow 就擋，並指出路徑", () => {
   const s = load("session/bicep_curl.json");
   assert.equal(parse(Session, s).success, true);
@@ -138,12 +162,19 @@ test("事件清單：upload → 各站 start／end、有 mcp_call 與 progress �
   for (const e of skipped) assert.ok(!steps.has(e.step_id), `${e.step_id} 被跳過卻有 start`);
 });
 
-test("匯出的 JSON Schema：每個有 properties 的物件都 additionalProperties: false", async () => {
+// 例外只有每一下的數據列：頂層多的欄位是規則條件用到的特徵值，只收數字或 null（PM 12/11，ROY-687）
+const OPEN_OBJECTS: Record<string, unknown> = {
+  "session #/$defs/rep_row": { type: ["number", "null"] },
+};
+
+test("匯出的 JSON Schema：每個有 properties 的物件都 additionalProperties: false（rep_row 例外）", async () => {
   for (const c of await loadConcepts()) {
     const doc = JSON.parse(buildSchemaFile(c));
     const walk = (n: any, at: string) => {
       if (!n || typeof n !== "object") return;
-      if (n.type === "object" && n.properties) assert.equal(n.additionalProperties, false, `${c.name} ${at}`);
+      const where = `${c.name} ${at}`;
+      if (n.type === "object" && n.properties)
+        assert.deepEqual(n.additionalProperties, where in OPEN_OBJECTS ? OPEN_OBJECTS[where] : false, where);
       for (const [k, v] of Object.entries(n)) walk(v, `${at}/${k}`);
     };
     walk(doc, "#");
