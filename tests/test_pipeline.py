@@ -16,7 +16,12 @@ from groundedcoach.config import POSE_MODEL_SUBDIR, REPO_ROOT, Settings
 from groundedcoach.counting.features import frame_features
 from groundedcoach.counting.session import assert_no_image
 from groundedcoach.pipeline import POSES_CSV_FIELDS, analyze_video, new_session_id
-from groundedcoach.schema import REP_ROW_FIELDS, SESSION_FIELDS, FramePose
+from groundedcoach.schema import (
+    REP_ROW_FIELDS,
+    SESSION_EXTRA_FIELDS,
+    SESSION_FIELDS,
+    FramePose,
+)
 from groundedcoach.vision.fake_pose import FakeSinePose, curl_keypoints
 from groundedcoach.vision.settings import load_pose_settings
 
@@ -72,14 +77,16 @@ def test_fake_pose_pipeline_counts_five(synthetic, fake_settings):
     res = analyze_video(synthetic, "bicep_curl", settings=fake_settings)
     s = json.loads(res.json_path.read_text())
     assert res.json_path == fake_settings.runs_dir / "sessions" / f"{s['session_id']}.json"
-    assert tuple(s) == SESSION_FIELDS
+    # 期中 10 鍵在前；別的模組掛上的觀察者多出的鍵只能是允許清單裡的（ROY-684）
+    assert tuple(s)[: len(SESSION_FIELDS)] == SESSION_FIELDS
+    assert set(tuple(s)[len(SESSION_FIELDS) :]) <= set(SESSION_EXTRA_FIELDS)
     assert s["summary"]["reps_counted"] == 5
     assert s["summary"]["reps_rejected"] == 0
     assert s["counter_mode"] == "hysteresis"
     assert all(isinstance(s["perf"][k], float) for k in ("e2e_fps", "pose_ms_p50", "pose_ms_p95"))
     assert s["perf"]["e2e_fps"] > 0
     assert s["model"]["pose"] == "fake_sine"
-    assert s["source"] == {"type": "file", "path_or_url": "synthetic.mp4", "license": None}
+    assert s["source"] == {"type": "upload", "path_or_url": "synthetic.mp4", "license": None}
     assert s["summary"]["dominant_view"] == "34"
     assert 0 <= s["summary"]["mean_keypoint_conf"] <= 1
     # 每一下的 view 來自 window 內 ratio 中位數；FakeSinePose 肩寬／軀幹長 0.5
