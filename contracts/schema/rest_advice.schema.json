@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "rest_advice.schema.json",
+  "$comment": "由 contracts/src 產生，不要手改；改 src 後跑 npm --prefix contracts run export",
+  "$ref": "#/$defs/RestAdvice",
+  "$defs": {
+    "RestAdvice": {
+      "type": "object",
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+        },
+        "seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600
+        },
+        "basis": {
+          "type": "object",
+          "properties": {
+            "level": {
+              "type": "string",
+              "enum": [
+                "beginner",
+                "intermediate",
+                "advanced"
+              ]
+            },
+            "velocity_loss_pct": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "value_status": {
+              "type": "string",
+              "enum": [
+                "source",
+                "proposed",
+                "calibrated"
+              ]
+            },
+            "source": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "allOf": [
+                    {
+                      "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                    },
+                    {
+                      "pattern": "^https?:\\/\\/[^\\s/]+\\.[^\\s]+$"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "level",
+            "velocity_loss_pct",
+            "value_status",
+            "source"
+          ],
+          "additionalProperties": false
+        },
+        "reason": {
+          "type": "object",
+          "properties": {
+            "en": {
+              "type": "string",
+              "maxLength": 2000,
+              "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+            },
+            "zh": {
+              "type": "string",
+              "maxLength": 2000,
+              "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+            }
+          },
+          "required": [
+            "en",
+            "zh"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "session_id",
+        "seconds",
+        "basis",
+        "reason"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
