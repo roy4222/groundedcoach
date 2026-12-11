@@ -1,0 +1,25 @@
+{
+  "type": "cue",
+  "seq": 9,
+  "t": 14.25,
+  "set": 1,
+  "reps": [
+    4,
+    5
+  ],
+  "severity": "major",
+  "rule_id": "trunk_swing",
+  "feature": "trunk_swing_deg",
+  "op": ">",
+  "threshold": 10,
+  "value": 13.4,
+  "unit": "deg",
+  "text": {
+    "en": "Keep your body still; move only at the elbow",
+    "zh": "身體不要擺，只動手肘"
+  },
+  "rep": 5,
+  "n_in_set": 1,
+  "timing": null,
+  "probability": 0.83
+}
