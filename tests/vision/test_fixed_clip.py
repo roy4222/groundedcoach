@@ -19,6 +19,8 @@ from groundedcoach.pipeline import analyze_video
 from groundedcoach.vision.backends import available_backends
 
 EXPECTED_REPS = 6  # Boss 12/11 確認
+# PM 12/11 決定：MediaPipe 的 conf_min 照 ROY-670 的 0.3，heavy 在 0.3 只有 4 下（0.2 才有 6 下），
+# 這條會紅；分後端定門檻交 ROY-714，這裡不放寬。
 PUT_DOWN_FROM = 37.0  # 影片最後彎腰放啞鈴（38–40 秒）：這之後結束的下都不能算
 
 
