@@ -5,8 +5,9 @@
 BodyLimit 在 upload_guard.py，由它自己插進 OriginCheck 的內側（413 也要帶 CORS 標頭）。
 
 端點標記：端點函式的屬性 gc_auth＝"code"（預設，要示範碼）｜"none"（公開）｜"live_id"
-（端點自己驗即時場次代號；給帶不了標頭的 WebSocket 與即時信令用）。啟動時掃路由表檢查值，
-每個請求照比對到的路由決定；之後的票只在自己的端點上設屬性，不改這裡。
+（端點自己驗即時場次代號；給帶不了標頭的 WebSocket 與即時信令用）｜"signed"（示範碼或
+時效簽名網址二選一；給帶不了標頭的 <video>，簽名見 media_urls.py，D8b1）。
+啟動時掃路由表檢查值，每個請求照比對到的路由決定；之後的票只在自己的端點上設屬性，不改這裡。
 示範碼與限流只管 /api/ 底下；/api/ 以外（例如 /mcp）只給本機用，轉送進來的一律 404。
 """
 
@@ -30,10 +31,11 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from groundedcoach.api.app import error_response
 from groundedcoach.api.guard_settings import GuardSettings, key_id, settings_for
 from groundedcoach.api.jobs import now_iso
+from groundedcoach.api.media_urls import EXPIRED, MISSING, OK, signer_for
 from groundedcoach.errors import GCError
 from groundedcoach.lockedfile import append_locked
 
-AUTH_MODES = ("code", "none", "live_id")
+AUTH_MODES = ("code", "none", "live_id", "signed")
 DEFAULT_AUTH = {"/api/health": "none"}  # D1e 的健康檢查沒標 gc_auth；端點自己標了就以端點為準
 UPLOAD_PATHS = frozenset({"/api/jobs"})  # 算「上傳」次數的端點（POST）
 WRONG_CODES_PER_MIN = 10  # 同一來源一分鐘內送錯碼的上限，超過連對的碼也先擋（防猜碼）
@@ -244,8 +246,10 @@ def _digest(raw: bytes) -> bytes:
 class ApiGate:
     """/api/ 底下：示範碼（固定時間比較）→ 限流。GC_API_OPEN=1 時兩個都不做，只記 key_id。"""
 
-    def __init__(self, app: ASGIApp, settings: GuardSettings, routes: Iterable[BaseRoute]):
-        self.app, self.s, self.routes = app, settings, routes
+    def __init__(
+        self, app: ASGIApp, settings: GuardSettings, routes: Iterable[BaseRoute], signer=None
+    ):
+        self.app, self.s, self.routes, self.signer = app, settings, routes, signer
         # 比雜湊而不是原碼：compare_digest 遇到長度不同會提早回，雜湊長度固定，不洩漏碼長
         self.codes = [(_digest(c.encode("utf-8")), key_id(c)) for c in settings.api_keys]
         self.uploads = SlidingWindow(settings.uploads_per_min)
@@ -282,7 +286,20 @@ class ApiGate:
             return
 
         src = client_key(scope)
-        if auth_mode(self.routes, scope) == "code":
+        mode = auth_mode(self.routes, scope)
+        signed = MISSING
+        if mode == "signed" and kid is None and self.signer is not None:
+            signed = self.signer.verify(scope["path"], scope.get("query_string", b""))
+            if signed != OK and signed != MISSING and got is None:
+                # 只帶簽名、簽名不對或過期：不算猜碼（簽名猜不到），直接 401
+                msg = (
+                    "media link expired; reload the session for a new one"
+                    if signed == EXPIRED
+                    else "invalid media link signature"
+                )
+                await reject(scope, receive, send, 401, "unauthorized", msg)
+                return
+        if mode in ("code", "signed") and signed != OK:
             wait = self.wrong_codes.retry_after(src)
             if wait:
                 msg = f"too many wrong demo codes; retry in {wait} s"
@@ -318,7 +335,7 @@ def install(app) -> None:
     """裝示範碼、限流、來源檢查、存取紀錄。add_middleware 每次加在最外層，所以由內往外加。"""
     s = settings_for(app)
     check_markers(app.routes)
-    app.add_middleware(ApiGate, settings=s, routes=app.router.routes)
+    app.add_middleware(ApiGate, settings=s, routes=app.router.routes, signer=signer_for(app))
     app.add_middleware(
         OriginCheck,
         allow_origins=s.cors_origins,
