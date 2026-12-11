@@ -1,0 +1,155 @@
+{
+ "task": "report",
+ "config": "deepseek_json",
+ "case": "bicep_new",
+ "i": 8,
+ "messages_sha256": "85a26df2213c1b761989475d963ad7f4d65306d51170f0bb44a54f104fb824e1",
+ "request": {
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "response_format": {
+   "type": "json_schema",
+   "json_schema": {
+    "name": "report",
+    "strict": true,
+    "schema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "overview",
+      "fix",
+      "good",
+      "next_set"
+     ],
+     "properties": {
+      "overview": {
+       "type": "string"
+      },
+      "fix": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "rule_id",
+         "reps",
+         "text"
+        ],
+        "properties": {
+         "rule_id": {
+          "type": "string"
+         },
+         "reps": {
+          "type": "array",
+          "items": {
+           "type": "integer"
+          }
+         },
+         "text": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "good": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "rule_id",
+        "text"
+       ],
+       "properties": {
+        "rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      },
+      "next_set": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "focus_rule_id",
+        "text"
+       ],
+       "properties": {
+        "focus_rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "reasoning": {
+   "enabled": false
+  },
+  "provider": {
+   "require_parameters": true,
+   "data_collection": "deny"
+  },
+  "max_tokens": 1500,
+  "temperature": 0.2
+ },
+ "started_at": "2026-12-11T01:09:21+00:00",
+ "latency_s": 1.195,
+ "http_status": 200,
+ "response": {
+  "id": "gen-1796951362-39rS7cZ00Ymr67gBK8bY",
+  "object": "chat.completion",
+  "created": 1796951362,
+  "model": "deepseek/deepseek-v4.1-flash-1017",
+  "provider": "Wafer",
+  "system_fingerprint": null,
+  "service_tier": null,
+  "choices": [
+   {
+    "index": 0,
+    "logprobs": null,
+    "finish_reason": "stop",
+    "native_finish_reason": "stop",
+    "message": {
+     "role": "assistant",
+     "content": "{\n  \"overview\": \"You completed 4 reps in 12.0 seconds, with 1 rep rejected for partial range. Most reps were solid, but one rep showed some body swing.\",\n  \"fix\": [\n    {\n      \"rule_id\": \"trunk_swing\",\n      \"reps\": [2],\n      \"text\": \"On rep 2 your trunk swung 12 degrees; keep your body still and move only at the elbow.\"\n    }\n  ],\n  \"good\": {\n    \"rule_id\": null,\n    \"text\": \"Your elbow range was strong on the counted reps, reaching from about 52 to 168 degrees on rep 1.\"\n  },\n  \"next_set\": {\n    \"focus_rule_id\": \"trunk_swing\",\n    \"text\": \"Brace your core and keep your torso quiet so every rep comes from the elbow.\"\n  }\n}",
+     "refusal": null,
+     "reasoning": null
+    }
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 1602,
+   "completion_tokens": 188,
+   "total_tokens": 1790,
+   "cost": 0.000199732,
+   "is_byok": false,
+   "prompt_tokens_details": {
+    "cached_tokens": 0,
+    "cache_write_tokens": 0,
+    "audio_tokens": 0,
+    "video_tokens": 0
+   },
+   "cost_details": {
+    "upstream_inference_cost": 0.000199732,
+    "upstream_inference_prompt_cost": 0.000105732,
+    "upstream_inference_completions_cost": 9.4e-05
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 0,
+    "image_tokens": 0,
+    "audio_tokens": 0
+   }
+  }
+ },
+ "error": null
+}

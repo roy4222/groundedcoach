@@ -1,49 +1,49 @@
 """影片 → session JSON／rep table CSV（spec §6.5）。
 
-組裝順序：iter_frames → PoseBackend.process（人物鎖定與平滑在後端裡）→ frame_features →
-counter_feature → RepCounter.update → 每個 RepEvent 配 classify_view(window 內的 ratios) →
-build_rep_row → build_session → write_session／rows_to_csv。
+上傳模式：iter_frames（跳幀只 grab）→ analysis.FrameProcessor.push 一幀一幀餵 → finish 組
+session → write_session／rows_to_csv。每一幀怎麼算（PoseBackend.process，人物鎖定與平滑在後端裡
+（ROY-674）→ 特徵 → 計次 → 每下的 rep row）在 FrameProcessor，即時模式用同一份（ROY-684）。
 """
 
 from __future__ import annotations
 
 import csv
 import secrets
-import time
-from collections import Counter
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-import numpy as np
-
+from groundedcoach.analysis import frame_processor as _fp
+from groundedcoach.analysis.frame_processor import (
+    AnalysisContext,
+    AnalysisResult,
+    FrameOutput,
+    FrameProcessor,
+)
 from groundedcoach.config import Settings
-from groundedcoach.counting.features import counter_feature, frame_features
-from groundedcoach.counting.rep_table import build_rep_row, rows_to_csv
+from groundedcoach.counting.rep_table import rows_to_csv
 from groundedcoach.counting.rules import ExerciseRules, load_exercise
-from groundedcoach.counting.session import build_session, write_session
-from groundedcoach.counting.state_machine import RepCounter
-from groundedcoach.schema import CounterMode, FramePose, RepRow
+from groundedcoach.counting.session import write_session
+from groundedcoach.errors import GCError
+from groundedcoach.schema import CounterMode, FramePose
 from groundedcoach.vision.backends import PoseBackend, make_backend
 from groundedcoach.vision.settings import load_pose_settings
 from groundedcoach.vision.tracker import TORSO
 from groundedcoach.vision.video import iter_frames, probe
-from groundedcoach.vision.view import classify_view, shoulder_torso_ratio
 
 POSES_CSV_FIELDS = (
     "frame_idx", "t_sec", "torso_x", "torso_y", "torso_conf",
     "crop_y0", "crop_x0", "crop_y1", "crop_x1", "feature_value", "state",
 )  # fmt: skip
 
-
-@dataclass
-class AnalysisResult:
-    session: dict
-    rows: list[RepRow]
-    json_path: Path
-    csv_path: Path
-    poses_csv: Path | None
+__all__ = [
+    "AnalysisResult",
+    "POSES_CSV_FIELDS",
+    "analyze_video",
+    "make_pose_model",
+    "new_session_id",
+]
 
 
 def new_session_id(video: Path) -> str:
@@ -84,96 +84,75 @@ def analyze_video(
     *,
     settings: Settings,
     counter_mode: CounterMode = "hysteresis",
-    pose_model: PoseBackend | None = None,
+    backend: PoseBackend | None = None,
+    rules: ExerciseRules | None = None,
     max_fps: float | None = None,
+    observers: Sequence | None = None,
+    rep_gates: Sequence | None = None,
+    user_id: str | None = None,
+    on_progress: Callable[..., None] | None = None,
     dump_poses: bool = False,
-    on_progress: Callable[[int, int], None] | None = None,
+    pose_model: PoseBackend | None = None,
 ) -> AnalysisResult:
-    """pose_model 只用一次：一支影片一個後端（tracker 有狀態），用完就 close。"""
+    """整支影片跑完、寫 session JSON 與 rep CSV（dump_poses ⇒ 另寫 poses CSV）。
+
+    backend：姿勢後端（ROY-674）；沒給 ⇒ 照設定建（make_pose_model）。pose_model 是同一件事的
+    舊參數名（cli、flaw_run 用）。後端只用一次：一支影片一個（tracker 有狀態），用完就 close。
+    observers／rep_gates：None ⇒ 預先登記且模組存在的那些；[] ⇒ 不掛。
+    on_progress(done, total)：done＝已讀到第幾幀（含跳過的），total＝影片總幀數。
+    """
     video = Path(video)
-    rules: ExerciseRules = load_exercise(exercise, settings.exercises_dir)  # 先規則檔，再影片
+    if backend is not None and pose_model is not None:
+        raise GCError("analyze_video: pass backend or pose_model, not both")
+    if rules is None:
+        rules = load_exercise(exercise, settings.exercises_dir)  # 先規則檔，再影片
     info = probe(video)
-    if pose_model is None:
-        pose_model = make_pose_model(settings, info.fps)
-    model_meta = pose_model.meta()
-    counter = RepCounter(rules, counter_mode)
-    conf_min = float(rules.counter["conf_min"])
+    if backend is None:
+        backend = pose_model if pose_model is not None else make_pose_model(settings, info.fps)
     session_id = new_session_id(video)
-
-    ratios: dict[float, float | None] = {}  # t_sec → 肩寬／軀幹長
-    events = []
-    pose_ms: list[float] = []
-    confs: list[float] = []
+    source = {
+        "type": "upload",  # 本機影片檔一律標 upload（C1 合約：upload｜live｜mock｜fixture）
+        "path_or_url": _relative(video, settings.resolved_video_dir),
+        "license": None,
+    }
     dump: list[list] = []
-    n = 0
-    t0 = time.perf_counter()
-    t_last = t0
     try:
-        for frame_idx, t_sec, rgb in iter_frames(video, max_fps=max_fps):
-            pose = pose_model.process(rgb, frame_idx, t_sec)
-            pose_ms.append(pose.pose_ms)
-            feats = frame_features(pose, exercise, conf_min)
-            confs.append(feats["conf_mean"])
-            ratios[t_sec] = shoulder_torso_ratio(
-                pose.keypoints, pose.frame_w, pose.frame_h, conf_min
-            )
-            value, side = counter_feature(feats, rules)
-            ev = counter.update(t_sec, value, side, feats)
-            t_last = time.perf_counter()
-            n += 1
-            if ev is not None:
-                events.append(ev)
-            if dump_poses:
-                tx, ty, tc = _torso_point(pose)
-                crop = pose.crop_box or (None, None, None, None)
-                dump.append(
-                    [frame_idx, _r(t_sec, 4), _r(tx, 4), _r(ty, 4), _r(tc, 4)]
-                    + [_r(c, 4) for c in crop]
-                    + [_r(value, 2), counter.state]
-                )
-            if on_progress is not None:
-                on_progress(n, info.n_frames)
-    finally:
-        pose_model.close()
-    elapsed = t_last - t0
-
-    rows: list[RepRow] = []
-    for ev in events:
-        view, view_conf = classify_view(
-            [ratios.get(t) for t, _ in ev.window], pose_model.view_thresholds
+        ctx = AnalysisContext(
+            session_id=session_id,
+            exercise=exercise,
+            rules=rules,
+            counter_mode=counter_mode,
+            fps=info.fps,
+            settings=settings,
+            source=source,
         )
-        rows.append(build_rep_row(ev, rules, exercise, view, _r(view_conf)))
-    if rows:
-        dominant = Counter(r.view for r in rows).most_common(1)[0][0]
-    else:
-        dominant = classify_view(list(ratios.values()), pose_model.view_thresholds)[0]
+        if observers is None:
+            observers = _fp.load_registered(_fp.OBSERVER_REGISTRY, ctx)
+        if rep_gates is None:
+            rep_gates = _fp.load_registered(_fp.GATE_REGISTRY, ctx)
+        proc = FrameProcessor(
+            exercise,
+            rules,
+            backend,
+            counter_mode,
+            observers,
+            rep_gates,
+            session_id=session_id,
+            exercises_dir=settings.exercises_dir,
+        )
+        for frame_idx, t_sec, rgb in iter_frames(video, max_fps=max_fps):
+            out = proc.push(rgb, frame_idx, t_sec)
+            if dump_poses:
+                dump.append(_dump_row(out))
+            if on_progress is not None:
+                on_progress(frame_idx + 1, info.n_frames)
+    finally:
+        backend.close()
+    res = proc.finish(source, info.duration_sec, user_id=user_id)
 
-    session = build_session(
-        session_id=session_id,
-        source={
-            "type": "file",
-            "path_or_url": _relative(video, settings.resolved_video_dir),
-            "license": None,
-        },
-        exercise=exercise,
-        model=model_meta,
-        rules=rules,
-        counter_mode=counter_mode,
-        rows=rows,
-        poses_meta={
-            "duration_sec": round(info.duration_sec, 3),
-            "dominant_view": dominant,
-            "mean_keypoint_conf": _r(float(np.mean(confs))) if confs else None,
-        },
-        perf={
-            "e2e_fps": round(n / elapsed, 2) if elapsed > 0 else 0.0,
-            "pose_ms_p50": _r(float(np.percentile(pose_ms, 50))) if pose_ms else 0.0,
-            "pose_ms_p95": _r(float(np.percentile(pose_ms, 95))) if pose_ms else 0.0,
-        },
-    )
-    json_path = write_session(session, settings.runs_dir)
+    json_path = write_session(res.session, settings.runs_dir)
     csv_path = json_path.with_suffix(".csv")
-    rows_to_csv(rows, csv_path)
+    rows_to_csv(res.rows, csv_path)
     poses_csv = None
     if dump_poses:
         poses_csv = json_path.with_name(f"{session_id}.poses.csv")
@@ -181,4 +160,15 @@ def analyze_video(
             wr = csv.writer(fh)
             wr.writerow(POSES_CSV_FIELDS)
             wr.writerows(["" if c is None else c for c in r] for r in dump)
-    return AnalysisResult(session, rows, json_path, csv_path, poses_csv)
+    return replace(res, json_path=json_path, csv_path=csv_path, poses_csv=poses_csv)
+
+
+def _dump_row(out: FrameOutput) -> list:
+    """期中 --dump-poses 的一列（POSES_CSV_FIELDS）。"""
+    tx, ty, tc = _torso_point(out.pose)
+    crop = out.pose.crop_box or (None, None, None, None)
+    return (
+        [out.frame_idx, _r(out.t_sec, 4), _r(tx, 4), _r(ty, 4), _r(tc, 4)]
+        + [_r(c, 4) for c in crop]
+        + [_r(out.value, 2), out.state]
+    )

@@ -1,0 +1,155 @@
+{
+ "task": "report",
+ "config": "qwen_json",
+ "case": "bicep_new",
+ "i": 4,
+ "messages_sha256": "85a26df2213c1b761989475d963ad7f4d65306d51170f0bb44a54f104fb824e1",
+ "request": {
+  "model": "qwen/qwen4-35b-a3b",
+  "response_format": {
+   "type": "json_schema",
+   "json_schema": {
+    "name": "report",
+    "strict": true,
+    "schema": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "overview",
+      "fix",
+      "good",
+      "next_set"
+     ],
+     "properties": {
+      "overview": {
+       "type": "string"
+      },
+      "fix": {
+       "type": "array",
+       "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+         "rule_id",
+         "reps",
+         "text"
+        ],
+        "properties": {
+         "rule_id": {
+          "type": "string"
+         },
+         "reps": {
+          "type": "array",
+          "items": {
+           "type": "integer"
+          }
+         },
+         "text": {
+          "type": "string"
+         }
+        }
+       }
+      },
+      "good": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "rule_id",
+        "text"
+       ],
+       "properties": {
+        "rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      },
+      "next_set": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "focus_rule_id",
+        "text"
+       ],
+       "properties": {
+        "focus_rule_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "reasoning": {
+   "enabled": false
+  },
+  "provider": {
+   "require_parameters": true,
+   "data_collection": "deny"
+  },
+  "max_tokens": 1500,
+  "temperature": 0.2
+ },
+ "started_at": "2026-12-11T01:07:55+00:00",
+ "latency_s": 2.628,
+ "http_status": 200,
+ "response": {
+  "id": "gen-1796951275-LjVL8ntaSfvtdvlEKI89",
+  "object": "chat.completion",
+  "created": 1796951275,
+  "model": "qwen/qwen4-35b-a3b",
+  "provider": "Makora",
+  "system_fingerprint": null,
+  "service_tier": null,
+  "choices": [
+   {
+    "index": 0,
+    "logprobs": null,
+    "finish_reason": "stop",
+    "native_finish_reason": "stop",
+    "message": {
+     "role": "assistant",
+     "content": "{\n  \"overview\": \"You completed 4 counted reps and 1 rejected rep over 12 seconds of bicep curling from a 3/4 side view. Rep 3 was rejected for partial range of motion, and rep 2 showed noticeable trunk swing.\",\n  \"fix\": [\n    {\n      \"rule_id\": \"trunk_swing\",\n      \"reps\": [2],\n      \"text\": \"Keep your body still; move only at the elbow. Rep 2 showed 12° of trunk swing — brace your core to lock your torso in place.\"\n    },\n    {\n      \"rule_id\": \"elbow_flare\",\n      \"reps\": [3],\n      \"text\": \"Keep your elbows tucked in. Rep 3 was rejected for partial range (min elbow 95° vs typical ~52–58°), which often accompanies letting the elbow drift forward.\"\n    },\n    {\n      \"rule_id\": \"eccentric_fast\",\n      \"reps\": [3],\n      \"text\": \"Lower the weight slowly and under control. Rep 3 lasted only 1.4 seconds end-to-end, suggesting the eccentric phase was rushed.\"\n    }\n  ],\n  \"good\": {\n    \"rule_id\": \"upper_arm_swing\",\n    \"text\": \"Your upper arm stayed stable throughout the set — no rep exceeded the 35° upper-arm range threshold, so your elbows remained well-positioned at your sides.\"\n  },\n  \"next_set\": {\n    \"focus_rule_id\": \"trunk_swing\",\n    \"text\": \"Focus on keeping your torso completely still this set. Imagine your spine is pinned against a wall — only your forearms should move.\"\n  }\n}",
+     "refusal": null,
+     "reasoning": null
+    }
+   }
+  ],
+  "usage": {
+   "prompt_tokens": 1526,
+   "completion_tokens": 385,
+   "total_tokens": 1911,
+   "cost": 0.000160646,
+   "is_byok": false,
+   "prompt_tokens_details": {
+    "cached_tokens": 1152,
+    "cache_write_tokens": 0,
+    "audio_tokens": 0,
+    "video_tokens": 0
+   },
+   "cost_details": {
+    "upstream_inference_cost": 0.000160646,
+    "upstream_inference_prompt_cost": 2.5896e-05,
+    "upstream_inference_completions_cost": 0.00013475
+   },
+   "completion_tokens_details": {
+    "reasoning_tokens": 0,
+    "image_tokens": 0,
+    "audio_tokens": 0
+   }
+  }
+ },
+ "error": null
+}
