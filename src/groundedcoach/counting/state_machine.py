@@ -1,7 +1,8 @@
 """計次狀態機（spec §6.2、form_standards §0.3）。
 
 輸入的 value 已是平滑後的角度（平滑在 vision 層做），這裡不再平滑。
-direction 只支援 down_then_up：角度先變小（彎起／蹲下）再變大。
+direction：down_then_up 角度先變小（彎起／蹲下）再變大；up_then_down 先變大（推起／抬起）再變小。
+up_then_down 在入口把值和門檻一起取負號，之後的遲滯、最少幀數、時長、暫停都是同一套邏輯。
 """
 
 from __future__ import annotations
@@ -9,7 +10,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass, field
 
-from groundedcoach.counting.rules import ExerciseRules
+from groundedcoach.counting.rules import DIRECTIONS, ExerciseRules
 from groundedcoach.errors import GCError
 
 TOP, ATTEMPT, BOTTOM, PAUSED = "TOP", "ATTEMPT", "BOTTOM", "PAUSED"
@@ -36,13 +37,19 @@ class RepCounter:
         if mode not in ("hysteresis", "single_threshold"):
             raise GCError(f"unknown counter mode: {mode}")
         c = rules.counter
+        direction = c.get("direction", "down_then_up")
+        if direction not in DIRECTIONS:
+            raise GCError(f"unknown counter direction: {direction!r} (use one of {DIRECTIONS})")
         self.rules = rules
         self.mode = mode
-        self.enter = float(c["enter_threshold"])
-        self.exit = float(c["exit_threshold"])
+        self.direction = direction
+        self._flip = direction == "up_then_down"  # 值和門檻一起取負號，狀態機不分方向
+        sign = -1.0 if self._flip else 1.0
+        self.enter = sign * float(c["enter_threshold"])
+        self.exit = sign * float(c["exit_threshold"])
         self.mid = (self.enter + self.exit) / 2.0
         st = c.get("single_threshold")
-        self.th = float(st) if st is not None else self.mid
+        self.th = sign * float(st) if st is not None else self.mid
         self.min_frames = max(1, int(c["min_frames_in_state"]))
         self.min_rep_sec = float(c["min_rep_sec"])
         self.max_rep_sec = float(c["max_rep_sec"])
@@ -61,6 +68,8 @@ class RepCounter:
         return self._state
 
     def update(self, t_sec: float, value: float | None, side: str, feats: dict) -> RepEvent | None:
+        if value is not None and self._flip:
+            value = -value
         cur = (t_sec, feats, value, side)
         if value is None:  # None 幀不推進也不清除待切換的計數
             if self._state == PAUSED:

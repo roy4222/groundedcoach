@@ -1,0 +1,65 @@
+{
+  "namespace": "profile",
+  "description": "使用者背景（程度、傷病、身高體重）與由背景推出的 policy。背景不改規則門檻。",
+  "tools": [
+    {
+      "local_name": "get",
+      "mounted_name": "profile_get",
+      "description": "取使用者背景；沒填過回合約定義的預設（新手、無傷病）並標 is_default。",
+      "params": [
+        { "name": "user_id", "type": "string", "required": true, "pattern": "^[a-z0-9_-]{3,64}$", "description": "使用者代號" }
+      ],
+      "returns": "user_profile",
+      "read_only": true,
+      "example": "contracts/fixtures/user_profile/",
+      "owner_ticket": "ROY-675",
+      "verified": false,
+      "deferred": false
+    },
+    {
+      "local_name": "save",
+      "mounted_name": "profile_save",
+      "description": "存使用者背景（個資：稽核只記參數鍵名）。",
+      "params": [
+        { "name": "user_id", "type": "string", "required": true, "pattern": "^[a-z0-9_-]{3,64}$", "description": "使用者代號" },
+        { "name": "profile", "type": "object", "required": true, "description": "UserProfile 內容（C1c）" }
+      ],
+      "returns": "user_profile",
+      "read_only": false,
+      "audit": "redact_args",
+      "example": "contracts/fixtures/user_profile/",
+      "owner_ticket": "ROY-675",
+      "verified": false,
+      "deferred": false
+    },
+    {
+      "local_name": "get_policy",
+      "mounted_name": "profile_get_policy",
+      "description": "依背景與動作給 policy：報幾個錯、口吻、注意事項、休息倍率。",
+      "params": [
+        { "name": "user_id", "type": "string", "required": true, "pattern": "^[a-z0-9_-]{3,64}$", "description": "使用者代號" },
+        { "name": "exercise", "type": "string", "required": true, "description": "動作 id" }
+      ],
+      "returns": "policy",
+      "read_only": true,
+      "example": "contracts/fixtures/policy/",
+      "owner_ticket": "ROY-647",
+      "verified": false,
+      "deferred": false
+    }
+  ],
+  "resources": [
+    {
+      "local_uri": "user://{user_id}",
+      "mounted_uri": "user://profile/{user_id}",
+      "template": true,
+      "description": "使用者背景（唯讀，給 MCP Inspector 展示）。",
+      "returns": "user_profile",
+      "example": "contracts/fixtures/user_profile/",
+      "owner_ticket": "ROY-675",
+      "verified": false,
+      "deferred": false
+    }
+  ],
+  "prompts": []
+}
