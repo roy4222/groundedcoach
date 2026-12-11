@@ -42,19 +42,35 @@ async function corsBridge(page: Page) {
   })
 }
 
-/** 瀏覽器這端的紀錄：每條 RTCPeerConnection 的狀態、gc-events 收到的事件型別、狀態列出現過的字、次數的變化。 */
+/**
+ * 瀏覽器這端的紀錄：每條 RTCPeerConnection 的狀態、gc-events／即時 WebSocket 收到的事件型別、狀態列出現過的字、次數的變化；
+ * 提示：後端送來的 cue（gc-events 或即時 WebSocket，記 rule_id）與畫面上出現過的提示（`live-cue` 的 rule_id）。
+ */
 export type Recorded = {
   pcStates: string[][]
   dcLabels: string[]
   dcTypes: string[]
+  wsTypes: string[]
   states: string[]
   counts: number[]
+  wireCues: string[]
+  screenCues: string[]
 }
 
 async function record(page: Page) {
   await page.addInitScript(() => {
-    const rec: Recorded = { pcStates: [], dcLabels: [], dcTypes: [], states: [], counts: [] }
+    const rec: Recorded = { pcStates: [], dcLabels: [], dcTypes: [], wsTypes: [], states: [], counts: [], wireCues: [], screenCues: [] }
     ;(window as unknown as { __rec: Recorded }).__rec = rec
+    const onEvent = (data: unknown) => {
+      let ev: { type?: unknown; rule_id?: unknown } | null = null
+      try {
+        ev = JSON.parse(String(data))
+      } catch {
+        /* 不是 JSON */
+      }
+      if (ev?.type === 'cue') rec.wireCues.push(String(ev.rule_id))
+      return ev
+    }
     const Native = window.RTCPeerConnection
     // 只加監聽、不改行為：連線物件還是瀏覽器原生的
     window.RTCPeerConnection = class extends Native {
@@ -67,24 +83,49 @@ async function record(page: Page) {
       override createDataChannel(label: string, init?: RTCDataChannelInit) {
         const channel = super.createDataChannel(label, init)
         rec.dcLabels.push(label)
-        channel.addEventListener('message', (e) => {
-          try {
-            rec.dcTypes.push(String(JSON.parse(String(e.data)).type))
-          } catch {
-            rec.dcTypes.push('?')
-          }
-        })
+        channel.addEventListener('message', (e) => rec.dcTypes.push(String(onEvent(e.data)?.type ?? '?')))
         return channel
       }
     } as typeof RTCPeerConnection
+    const NativeWs = window.WebSocket
+    window.WebSocket = class extends NativeWs {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols)
+        if (new URL(String(url), location.href).pathname.endsWith('/api/live/ws')) {
+          this.addEventListener('message', (e) => {
+            if (typeof e.data === 'string') rec.wsTypes.push(String(onEvent(e.data)?.type ?? '?'))
+          })
+        }
+      }
+    } as typeof WebSocket
+    const seenCues = new Set<string>()
     new MutationObserver(() => {
       const state = document.querySelector('[data-testid="live-state"]')?.textContent
       if (state && rec.states.at(-1) !== state) rec.states.push(state)
       const raw = document.querySelector('[data-testid="live-count"]')?.textContent
       const count = raw == null ? NaN : Number(raw)
       if (Number.isFinite(count) && rec.counts.at(-1) !== count) rec.counts.push(count)
+      for (const el of document.querySelectorAll('[data-testid="live-cue"]')) {
+        const key = el.getAttribute('data-cue-key') ?? ''
+        if (seenCues.has(key)) continue
+        seenCues.add(key)
+        rec.screenCues.push(el.getAttribute('data-rule-id') ?? '?')
+      }
     }).observe(document, { subtree: true, childList: true, characterData: true })
   })
+}
+
+/**
+ * 預期的提示（`GC_E2E_EXPECT_CUES`，逗號分隔的 rule_id，照出現順序；設成空字串＝這一組不該有提示）。
+ * 沒設 ⇒ null：只比「後端送的」和「畫面顯示的」一致，提示內容記在證據裡。
+ */
+export function expectedCues(): string[] | null {
+  const raw = process.env.GC_E2E_EXPECT_CUES
+  if (raw === undefined) return null
+  return raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
 }
 
 export const recorded = (page: Page) => page.evaluate(() => (window as unknown as { __rec: Recorded }).__rec)
