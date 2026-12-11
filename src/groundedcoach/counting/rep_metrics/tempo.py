@@ -46,7 +46,8 @@ METRICS = [
             "Seconds of the lifting (concentric) phase of the rep. The rep is split at the "
             "turning point of the counter joint angle. Both phases are timed between that point "
             "and the angle at which the rep window starts (where the angle crosses the counter "
-            "exit threshold), so motion beyond that threshold is not included."
+            "exit threshold), so motion beyond that threshold is not included. Use it to "
+            "compare reps, not as the full duration."
         ),
         compute=concentric_sec,
     ),
@@ -57,7 +58,8 @@ METRICS = [
             "Seconds of the lowering (eccentric) phase of the rep. The rep is split at the "
             "turning point of the counter joint angle. Both phases are timed between that point "
             "and the angle at which the rep window starts (where the angle crosses the counter "
-            "exit threshold), so motion beyond that threshold is not included."
+            "exit threshold), so motion beyond that threshold is not included. Use it to "
+            "compare reps, not as the full duration."
         ),
         compute=eccentric_sec,
     ),

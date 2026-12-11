@@ -119,6 +119,23 @@ The values appear in each rep row under `metrics.<NAME>`, in the CSV as
 `metrics_meta`. Metrics only measure. Thresholds and judgements belong in
 `rules.json`.
 
+### Known limit: range of motion and tempo are short
+
+A rep window starts only when the counter angle crosses `counter.exit_threshold`.
+Motion beyond that threshold (for a curl: the last part of straightening the
+arm, above 150 degrees) is not in the window. So `rom_deg`,
+`tempo_concentric_sec` and `tempo_eccentric_sec` are lower than the full
+movement. Example, the fake pose used by the tests (curl from 40 to 170 degrees,
+1 second down and 1 second up): `rom_deg` is 120.9, not 130, and each tempo
+phase is 0.77 seconds, not 1. Both phases lose the same part, so their ratio is
+still right.
+
+Use these three numbers to compare reps within a set (`rom_pct_of_first`,
+`velocity_loss_pct`), not as the full range or full duration. Measuring the
+missing part needs a change in the counting engine and is a separate ticket.
+`peak_velocity_deg_s` is not affected: the fastest part of the movement is
+inside the window.
+
 ## 5. Check that it loads
 
 Try a new exercise in a scratch folder first. `GC_EXERCISES_DIR` replaces the

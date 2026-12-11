@@ -297,3 +297,35 @@ def test_default_registry_names_and_units():
         "peak_velocity_pct_of_first": "pct_of_first_rep",
     }
     assert st == {"velocity_loss_pct": "pct", "mean_rep_sec": "sec"}
+
+
+# ---- 第 19 欄另外測（PM 回覆：期中測試只比前 18 欄，第 19 欄在這裡測）----
+
+
+def test_pipeline_rep_rows_carry_metrics_as_19th_column(tmp_path):
+    """D0 基準同一支 13 秒假影片：每一下第 19 個鍵是 metrics，值是這組指標的實際值。
+
+    假姿勢是 40°–170° 的餘弦、每下 2 秒（下 1 秒、上 1 秒）。計次視窗從角度跨過 exit 門檻（150°）
+    才開始，所以幅度量到 120.9°（不是 130°）、兩段節奏各 0.767 秒（不是 1 秒）；兩段仍然一樣長。
+    """
+    from groundedcoach.config import Settings
+    from groundedcoach.pipeline import analyze_video
+    from tests.test_pipeline import make_synthetic_video
+
+    video = make_synthetic_video(tmp_path / "synth13.mp4", seconds=13.0)
+    settings = Settings(data_dir=tmp_path, runs_dir=tmp_path / "runs", pose_model="fake")
+    res = analyze_video(video, "bicep_curl", settings=settings)
+    reps = res.session["reps"]
+    assert len(reps) == 5
+    names = [m.name for m in rep_metrics.registry()]
+    for r in reps:
+        assert list(r)[18] == "metrics" and list(r["metrics"]) == names
+        m = r["metrics"]
+        print(f"19th column rep {r['rep']}: {m}")
+        assert m["rom_deg"] == pytest.approx(120.936, abs=0.01)
+        assert m["tempo_concentric_sec"] == pytest.approx(0.767, abs=0.001)
+        assert m["tempo_eccentric_sec"] == pytest.approx(0.767, abs=0.001)
+        assert m["peak_velocity_deg_s"] == pytest.approx(65 * math.pi, rel=0.01)  # 餘弦峰值 65π
+        assert m["lr_diff_deg"] is None  # 假影片判成 34 視角，不是正面
+        # 和第一下比的兩個要等 SetMetricsObserver（D2a2 掛進管線前，管線上是 None）
+        assert m["rom_pct_of_first"] is None and m["peak_velocity_pct_of_first"] is None

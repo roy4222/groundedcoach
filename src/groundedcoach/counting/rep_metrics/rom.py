@@ -20,7 +20,8 @@ METRICS = [
         description=(
             "Range of motion: max minus min of the counter joint angle in the rep window. The "
             "window starts where the angle crosses the counter exit threshold, so motion beyond "
-            "that threshold is not included (same window as min_elbow and max_elbow)."
+            "that threshold is not included (same window as min_elbow and max_elbow). Use it "
+            "to compare reps, not as the full range."
         ),
         compute=rom_deg,
     ),
