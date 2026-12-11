@@ -1,0 +1,14 @@
+{
+  "rep": 3,
+  "question_id": "q_trunk_swing",
+  "type": "noul",
+  "choice": null,
+  "probabilities": {"true": 0.5, "false": 0.5},
+  "confidence": null,
+  "verdict": null,
+  "used_frames": ["rep3_bottom", "rep3_mid", "rep3_top"],
+  "latency_ms": 30000,
+  "judgeable": false,
+  "status": "timeout",
+  "cost_usd": null
+}

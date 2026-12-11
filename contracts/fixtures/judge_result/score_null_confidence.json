@@ -1,0 +1,14 @@
+{
+  "rep": 6,
+  "question_id": "q_trunk_swing_level",
+  "type": "score",
+  "choice": 1.99,
+  "probabilities": {"0": 0.0, "1": 0.01, "2": 0.99},
+  "confidence": null,
+  "verdict": "yes",
+  "used_frames": ["rep6_bottom", "rep6_mid", "rep6_top"],
+  "latency_ms": 1580,
+  "judgeable": true,
+  "status": "ok",
+  "cost_usd": 0.0004
+}
