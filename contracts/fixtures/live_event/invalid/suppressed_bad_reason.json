@@ -1,0 +1,18 @@
+{
+  "type": "set_end",
+  "seq": 20,
+  "t": 31.2,
+  "set": 1,
+  "count": 10,
+  "session_id": "demo-live-bicep-0001",
+  "reason": "idle",
+  "cues_suppressed": [
+    {
+      "rule_id": "elbow_flare",
+      "reason": "too_minor",
+      "reps": [
+        3
+      ]
+    }
+  ]
+}
