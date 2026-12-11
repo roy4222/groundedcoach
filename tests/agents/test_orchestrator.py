@@ -18,11 +18,13 @@ from groundedcoach.agents import (
     McpCaller,
     ReadOnlyMcpCaller,
     ReadOnlyToolError,
+    StationError,
     StationLoadError,
     job_state,
     load_orch_settings,
     load_stations,
 )
+from groundedcoach.errors import GCError
 
 AGENTS_DIR = Path(__file__).resolve().parents[2] / "src" / "groundedcoach" / "agents"
 SRC_DIR = AGENTS_DIR.parents[1]
@@ -75,6 +77,25 @@ def test_mode_defaults_to_env(monkeypatch, write_station, run_job, probe):
     run = run_job(mode=None)
     assert probe.max_inflight == 1
     assert run.elapsed_ms >= 600
+
+
+def test_explicit_mode_ignores_a_bad_env_mode(monkeypatch, write_station, run_job, probe):
+    """審查 r1 P2：有傳 mode= 時不讀 GC_ORCH_MODE，環境變數是壞值也照跑。"""
+    monkeypatch.setenv("GC_ORCH_MODE", "fastest")
+    _three_stations(write_station)
+    run = run_job(mode="sequential")
+    assert [r.status for r in run.records] == ["done", "done", "done"]
+    assert probe.max_inflight == 1
+
+
+def test_orchestrator_errors_are_gc_errors(monkeypatch, stations_dir):
+    monkeypatch.setenv("GC_ORCH_MODE", "fastest")
+    with pytest.raises(GCError):
+        load_orch_settings()
+    (stations_dir / "10_broken.py").write_text("x = 1\n", encoding="utf-8")
+    with pytest.raises(GCError):
+        load_stations(stations_dir)
+    assert issubclass(StationError, GCError)
 
 
 def test_bad_mode_is_rejected(monkeypatch):
@@ -401,6 +422,42 @@ def test_failed_tool_call_is_recorded(write_station, run_job):
     call = [e for e in run.events if e["phase"] == "mcp_call"][0]
     assert call["ok"] is False and call["state"] == "failed"
     assert call["error"]["code"] == "tool_error"
+
+
+LEAK = "SECRET-ARG-VALUE-9c1d"
+
+
+@pytest.mark.parametrize(
+    ("body", "code"),
+    [
+        # 參數型別錯：fastmcp 的驗證錯誤會帶 input_value
+        (f'await ctx.mcp.call_tool("slow_read", {{"tag": {{"x": "{LEAK}"}}}})', "tool_error"),
+        # server 的錯誤訊息回顯參數值
+        (f'await ctx.mcp.call_tool("echo_fail", {{"key": "{LEAK}"}})', "tool_error"),
+        # 找不到 resource：MCPError 的訊息帶整個 URI
+        (f'await ctx.mcp.read_resource("nope://{LEAK}")', "mcp_error"),
+        # substep 的 end 也走同一條路
+        (
+            f'with ctx.substep("lookup", "Lookup"):\n'
+            f'    await ctx.mcp.call_tool("echo_fail", {{"key": "{LEAK}"}})',
+            "tool_error",
+        ),
+    ],
+)
+def test_unhandled_mcp_error_does_not_leak_argument_values(body, code, write_station, run_job):
+    """審查 r1 必修 1：站沒接住 MCP 錯誤時，end 事件與 StageRecord 不能帶出參數值。"""
+    write_station("10_fetch.py", body)
+    run = run_job(mode="parallel")
+
+    ends = [e for e in run.events if e["phase"] == "end"]
+    leaked = [e["error"]["message"] for e in ends if LEAK in json.dumps(e)]
+    assert leaked == []
+    assert LEAK not in json.dumps(run.events)
+    assert LEAK not in json.dumps([r.to_dict() for r in run.records])
+    rec = run.records[0]
+    assert rec.status == "failed"
+    assert rec.error_code == code
+    assert ends and all(e["error"]["code"] == code for e in ends)
 
 
 # ── 驗收 6：唯讀守門 ──────────────────────────────────────────────────────────────

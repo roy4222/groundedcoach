@@ -22,7 +22,7 @@ from groundedcoach.agents.orchestrator import (
     load_stations,
     run_stations,
 )
-from groundedcoach.agents.settings import OrchSettings, load_orch_settings
+from groundedcoach.agents.settings import OrchSettings, OrchSettingsError, load_orch_settings
 
 __all__ = [
     "EVENT_KEYS",
@@ -31,6 +31,7 @@ __all__ = [
     "JobOptions",
     "McpCaller",
     "OrchSettings",
+    "OrchSettingsError",
     "ReadOnlyMcpCaller",
     "ReadOnlyToolError",
     "StageRecord",

@@ -79,6 +79,12 @@ def make_server(probe: ServerProbe) -> FastMCP:
         raise ToolError("fail_read always fails")
 
     @srv.tool(annotations={"readOnlyHint": True})
+    async def echo_fail(ctx: Context, key: str) -> str:
+        """錯誤訊息裡回顯參數值（期中 get_session 的 `session not found: <id>` 就是這樣）。"""
+        probe.hit("echo_fail", ctx, {"key": key})
+        raise ToolError(f"not found: {key}")
+
+    @srv.tool(annotations={"readOnlyHint": True})
     async def long_job(ctx: Context) -> str:
         """中途發 MCP 進度通知 1/3、2/3、3/3。"""
         probe.hit("long_job", ctx)

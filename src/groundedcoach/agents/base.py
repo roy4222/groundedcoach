@@ -18,18 +18,19 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from contextvars import ContextVar, Token
 from dataclasses import asdict, dataclass, field, fields
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastmcp.exceptions import ToolError
 from mcp import MCPError
 
-from groundedcoach.agents.events import EventLog, Kind, make_error, ms_since, one_line
+from groundedcoach.agents.events import EventLog, Kind, State, make_error, ms_since, one_line
+from groundedcoach.errors import GCError
 
 if TYPE_CHECKING:
     from fastmcp import Client
 
 
-class StationError(Exception):
+class StationError(GCError):
     """站失敗時丟這個：code 是給程式和網頁對的代碼，message 是一行說明。"""
 
     def __init__(self, code: str, message: str) -> None:
@@ -62,7 +63,7 @@ class StageRecord:
     display_name: str
     stage: int
     required: bool
-    status: str = "pending"
+    status: State | Literal["pending"] = "pending"
     ms: int | None = None
     started_at: str | None = None
     tool_calls: list[ToolCall] = field(default_factory=list)
@@ -362,11 +363,16 @@ class _Substep:
 
 
 def station_error(exc: BaseException) -> dict[str, str]:
-    """站（或 substep）失敗時 end 事件的 error：StationError 用它的代碼與一行訊息。"""
+    """站（或 substep）失敗時 end 事件的 error：StationError 用它的代碼與一行訊息。
+
+    站沒接住的 MCP 錯誤（ToolError、MCPError）和 mcp_call 事件一樣只放代碼與例外類別：
+    server 回的訊息可能帶參數值（驗證錯誤的 input_value、`not found: <id>`、resource 的 URI）。
+    站自己丟 StationError 時，message 也不要放參數值。
+    """
     if isinstance(exc, StationError):
         return make_error(exc.code, exc.message)
-    if isinstance(exc, asyncio.CancelledError):
-        return make_error("cancelled", "cancelled")
+    if isinstance(exc, (asyncio.CancelledError, ToolError, MCPError)):
+        return _error_for(exc)
     return make_error("unexpected_error", f"{type(exc).__name__}: {one_line(exc)}")
 
 

@@ -3,12 +3,12 @@
 - 站的檔名是 `<nn>_<名>.py`，`<nn>` 是兩位數段號：小的先跑；同段號在 parallel 模式一起跑
   （asyncio.gather，同一個 fastmcp.Client 同時發出多個呼叫），sequential 模式一站一站跑。
   加一站只要加一個檔。
-- 段號分配：05 正規化、10 取背景與標準、30 骨架、40 決策模型、45 休息建議、50 Coach、
-  60 Verifier、62 逐下檢查清單、65 報告保底、70 存檔、80 System 1 對照。
+- 段號分配寫在 agents/stations/__init__.py。
 - 每站開始發 start、結束發 end（帶 state 與 ms）；被 skip_if 跳過的站只發一則 end（skipped）。
 - 站丟例外 → 該站 failed，後面的站照跑；required 的站 failed 或 timeout → 這一段跑完後，
   後面的站全部標 skipped（error.code＝upstream_failed），job_state() 回 failed。
 - 站超過 GC_ORCH_STATION_TIMEOUT（或站自己的 timeout_s）→ 取消該站，status 是 timeout。
+  站不要吞掉 CancelledError：吞掉的話，逾時之後站還會繼續跑（最多等 CANCEL_GRACE_S 秒）。
 """
 
 from __future__ import annotations
@@ -36,8 +36,9 @@ from groundedcoach.agents.base import (
     bind_scope,
     station_error,
 )
-from groundedcoach.agents.events import EventListener, make_error, ms_since, utc_now_iso
-from groundedcoach.agents.settings import Mode, load_orch_settings, parse_mode
+from groundedcoach.agents.events import EventListener, State, make_error, ms_since, utc_now_iso
+from groundedcoach.agents.settings import Mode, load_mode, load_station_timeout, parse_mode
+from groundedcoach.errors import GCError
 
 logger = logging.getLogger(__name__)
 
@@ -46,10 +47,10 @@ STATION_NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 DEFAULT_STATIONS_DIR = Path(__file__).resolve().parent / "stations"
 _DEFAULT_PACKAGE = "groundedcoach.agents.stations"
 CANCEL_GRACE_S = 5.0
-FAILED_STATES = ("failed", "timeout")
+FAILED_STATES: tuple[State, ...] = ("failed", "timeout")
 
 
-class StationLoadError(ValueError):
+class StationLoadError(GCError, ValueError):
     """站的檔寫錯（沒有 station、缺屬性、名字重複…）。這是部署前就該修的錯，直接丟出來。"""
 
 
@@ -146,7 +147,9 @@ def _new_record(ls: LoadedStation) -> StageRecord:
     )
 
 
-def _finish(ctx: JobContext, record: StageRecord, state: str, ms: int, error=None) -> StageRecord:
+def _finish(
+    ctx: JobContext, record: StageRecord, state: State, ms: int, error: dict[str, str] | None = None
+) -> StageRecord:
     record.status = state
     record.ms = ms
     if error is not None:
@@ -156,7 +159,7 @@ def _finish(ctx: JobContext, record: StageRecord, state: str, ms: int, error=Non
         step_id=record.name,
         step_name=record.display_name,
         phase="end",
-        state=state,  # type: ignore[arg-type]
+        state=state,
         ms=ms,
         error=error,
     )
@@ -233,8 +236,8 @@ async def run_stations(
     mode 沒給就用 GC_ORCH_MODE（預設 parallel）；on_event 每則事件收到一份副本。
     回傳的紀錄也會接在 ctx.stages 後面；整個工作成功與否用 job_state(records)。
     """
-    settings = load_orch_settings()
-    run_mode = parse_mode(mode) if mode is not None else settings.mode
+    run_mode = parse_mode(mode) if mode is not None else load_mode()  # 有給 mode 就不讀環境變數
+    default_timeout = load_station_timeout()
     stations = load_stations(stations_dir)
     records: list[StageRecord] = []
     blocker: StageRecord | None = None
@@ -247,16 +250,13 @@ async def run_stations(
             elif run_mode == "parallel":
                 done = list(
                     await asyncio.gather(
-                        *(
-                            _run_one(ctx, ls, ls.timeout_s or settings.station_timeout_s)
-                            for ls in group
-                        )
+                        *(_run_one(ctx, ls, ls.timeout_s or default_timeout) for ls in group)
                     )
                 )
             else:
                 done = []
                 for ls in group:
-                    done.append(await _run_one(ctx, ls, ls.timeout_s or settings.station_timeout_s))
+                    done.append(await _run_one(ctx, ls, ls.timeout_s or default_timeout))
             records.extend(done)
             ctx.stages.extend(done)
             if blocker is None:
