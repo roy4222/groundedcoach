@@ -35,6 +35,15 @@ gc_resolve_root() {
   esac
 }
 
+# gc_keep_writes_inside <root>: point the per-user cache/config/data dirs into <root>. Libraries
+# write there on import (onnxruntime its device id in ~/.cache/Microsoft, matplotlib a font cache),
+# and nothing may be written outside the deploy root.
+gc_keep_writes_inside() {
+  export XDG_CACHE_HOME="$1/.cache" XDG_CONFIG_HOME="$1/.config" \
+    XDG_DATA_HOME="$1/.local/share" XDG_STATE_HOME="$1/.local/state" \
+    MPLCONFIGDIR="$1/.config/matplotlib"
+}
+
 # gc_tilde <text>: replace this host's $HOME with ~ (output may be pasted into a PR; no user names).
 gc_tilde() {
   local t='~'

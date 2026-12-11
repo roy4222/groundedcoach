@@ -9,7 +9,8 @@
 # which owns the same cv2 module as opencv-python-headless; when both are there the probe tries
 # "headless only" (uninstall contrib, reinstall headless) and imports everything again.
 # Pins: GC_PROBE_PKGS (push.sh fills it from uv.lock), else uv.lock next to this script.
-# Only the throwaway venv is removed afterwards (GC_PROBE_KEEP=1 keeps it); pip cache in .cache/pip.
+# Only the throwaway venv is removed afterwards (GC_PROBE_KEEP=1 keeps it). pip and library caches
+# go to $GC_DEPLOY_ROOT/.cache and .config (XDG_* point there), never to ~/.cache.
 # Exit: 0 every import works (after the headless-only fix if one was needed); 1 install or import
 #   failed; 2 refused root or bad usage.
 set -u
@@ -32,6 +33,7 @@ probe_main() {
   fi
   local root py pins commit venv vpy
   root="$(gc_resolve_root "${GC_DEPLOY_ROOT:-}")" || return 2
+  gc_keep_writes_inside "$root"
   py="$(gc_pick_python)" || return 1
   pins="${GC_PROBE_PKGS:-}"
   if [ -z "$pins" ]; then

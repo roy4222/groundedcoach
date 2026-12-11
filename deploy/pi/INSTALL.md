@@ -40,7 +40,8 @@ refuse: deploy root must be under ~/fitness_coach        (exit 2)
   app.prev/        the previous app/ (one generation)
   .venv/           product venv (UV_PROJECT_ENVIRONMENT); outside app/, so a re-push keeps it
   .uv-venv/        a venv that only holds uv (pip install uv==0.10.3); no system-wide uv
-  .cache/          uv and pip caches (nothing is written to ~/.cache)
+  .cache/ .config/ uv, pip and library caches: XDG_CACHE_HOME etc. point here, because
+                   onnxruntime and matplotlib write on import (nothing goes to ~/.cache)
   .probe-venv.*/   the probe's throwaway venv; removed when the probe ends
 ```
 
