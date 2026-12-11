@@ -39,6 +39,8 @@ def load(exercise_id: str, exercises_dir: Path | None = None) -> dict[str, Any] 
         text = (_dir(exercises_dir) / rel).read_text(encoding="utf-8")
     except FileNotFoundError:
         return None
+    except (OSError, UnicodeDecodeError) as e:
+        raise GCError(f"{rel}: cannot read ({type(e).__name__})") from None
     try:
         data = json.loads(text)
     except json.JSONDecodeError as e:

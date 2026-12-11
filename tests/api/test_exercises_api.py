@@ -209,6 +209,30 @@ def test_standards_goes_through_the_main_mcp(ex_dir, tmp_path, monkeypatch):
     assert r.json() == {"exercise": "bicep_curl", "from": "fake standards server"}
 
 
+def test_invalid_rules_give_500_with_the_reason(live, ex_dir):
+    """規則檔不合格（ROY-605 擋下）：回 500，message 是哪一條、缺什麼，不帶主機路徑。"""
+    path = ex_dir / "bicep_curl" / "rules.json"
+    rules = _read_json(path)
+    del rules["form_checks"][1]["source"]
+    path.write_text(json.dumps(rules), encoding="utf-8")
+    r = httpx.get(live.url + "/api/exercises/bicep_curl/standards", timeout=30)
+    assert r.status_code == 500
+    message = r.json()["error"]["message"]
+    assert "trunk_swing" in message and "missing source" in message
+    assert str(ex_dir) not in message
+
+
+def test_api_and_main_mcp_must_read_the_same_folder(ex_dir, tmp_path, monkeypatch):
+    """API 的 exercises_dir 和主 MCP 讀的 GC_EXERCISES_DIR 不同：回 500，不拿別處的規則。"""
+    monkeypatch.setenv("GC_EXERCISES_DIR", str(EXERCISES_DIR))
+    monkeypatch.setenv("GC_RUNS_DIR", str(tmp_path / "runs"))
+    monkeypatch.delenv("GC_MCP_SERVERS_DIR", raising=False)
+    with LiveServer(create_app(_settings(tmp_path / "runs", ex_dir))) as srv:
+        r = httpx.get(srv.url + "/api/exercises/bicep_curl/standards", timeout=30)
+    assert r.status_code == 500
+    assert "differs from GC_EXERCISES_DIR" in r.json()["error"]["message"]
+
+
 # ---- 已知會被擋 ------------------------------------------------------------------------
 
 
@@ -351,6 +375,11 @@ def test_catalog_load(tmp_path):
     _add_exercise(tmp_path, "wrong_id", {"id": "other", "status": "available"})
     with pytest.raises(GCError, match=r"wrong_id/catalog.json: id 'other'"):
         catalog.load("wrong_id", tmp_path)
+
+    folder = _add_exercise(tmp_path, "big5")
+    (folder / "catalog.json").write_bytes('{"name": "彎舉"}'.encode("big5"))
+    with pytest.raises(GCError, match=r"big5/catalog.json: cannot read \(UnicodeDecodeError\)"):
+        catalog.load("big5", tmp_path)
 
     for bad in ("../bicep_curl", "a/b", "", "..", "x\\y"):
         with pytest.raises(GCError, match="invalid exercise id"):
