@@ -1,9 +1,9 @@
 [
-  {"seq": 1, "ts": "2026-12-11T09:29:20.820+08:00", "job_id": "job-demo-0001", "step_id": "upload", "step_name": "Upload", "phase": "end", "state": "done", "ms": 820, "progress": null, "error": null, "kind": null, "name": null, "ok": null},
-  {"seq": 2, "ts": "2026-12-11T09:29:20.820+08:00", "job_id": "job-demo-0001", "step_id": "ingest", "step_name": "Read video", "phase": "start", "state": "running", "ms": null, "progress": null, "error": null, "kind": null, "name": null, "ok": null},
-  {"seq": 3, "ts": "2026-12-11T09:29:21.130+08:00", "job_id": "job-demo-0001", "step_id": "ingest", "step_name": "Read video", "phase": "end", "state": "done", "ms": 310, "progress": null, "error": null, "kind": null, "name": null, "ok": null},
-  {"seq": 4, "ts": "2026-12-11T09:29:21.130+08:00", "job_id": "job-demo-0001", "step_id": "pose", "step_name": "Pose", "phase": "start", "state": "running", "ms": null, "progress": null, "error": null, "kind": null, "name": null, "ok": null},
-  {"seq": 5, "ts": "2026-12-11T09:29:25.130+08:00", "job_id": "job-demo-0001", "step_id": "pose", "step_name": "Pose", "phase": "progress", "state": "running", "ms": null, "progress": null, "error": null, "kind": null, "name": null, "ok": null},
+  {"seq": 1, "ts": "2026-12-11T09:29:20.820+08:00", "job_id": "job-demo-0001", "step_id": "upload", "step_name": "Upload", "phase": "end", "state": "done", "ms": 820, "progress": null, "error": null, "kind": null, "name": null, "ok": null, "stub": null},
+  {"seq": 2, "ts": "2026-12-11T09:29:20.820+08:00", "job_id": "job-demo-0001", "step_id": "ingest", "step_name": "Read video", "phase": "start", "state": "running", "ms": null, "progress": null, "error": null, "kind": null, "name": null, "ok": null, "stub": null},
+  {"seq": 3, "ts": "2026-12-11T09:29:21.130+08:00", "job_id": "job-demo-0001", "step_id": "ingest", "step_name": "Read video", "phase": "end", "state": "done", "ms": 310, "progress": null, "error": null, "kind": null, "name": null, "ok": null, "stub": null},
+  {"seq": 4, "ts": "2026-12-11T09:29:21.130+08:00", "job_id": "job-demo-0001", "step_id": "pose", "step_name": "Pose", "phase": "start", "state": "running", "ms": null, "progress": null, "error": null, "kind": null, "name": null, "ok": null, "stub": null},
+  {"seq": 5, "ts": "2026-12-11T09:29:25.130+08:00", "job_id": "job-demo-0001", "step_id": "pose", "step_name": "Pose", "phase": "progress", "state": "running", "ms": null, "progress": null, "error": null, "kind": null, "name": null, "ok": null, "stub": null},
   {
     "seq": 6,
     "ts": "2026-12-11T09:29:29.430+08:00",
@@ -17,11 +17,12 @@
     "error": null,
     "kind": "tool",
     "name": "vision_pose_video",
-    "ok": true
+    "ok": true,
+    "stub": false
   },
-  {"seq": 7, "ts": "2026-12-11T09:29:29.550+08:00", "job_id": "job-demo-0001", "step_id": "pose", "step_name": "Pose", "phase": "end", "state": "done", "ms": 8420, "progress": null, "error": null, "kind": null, "name": null, "ok": null},
-  {"seq": 8, "ts": "2026-12-11T09:29:29.550+08:00", "job_id": "job-demo-0001", "step_id": "count", "step_name": "Count reps", "phase": "start", "state": "running", "ms": null, "progress": null, "error": null, "kind": null, "name": null, "ok": null},
-  {"seq": 9, "ts": "2026-12-11T09:29:29.645+08:00", "job_id": "job-demo-0001", "step_id": "count", "step_name": "Count reps", "phase": "end", "state": "done", "ms": 95, "progress": null, "error": null, "kind": null, "name": null, "ok": null},
+  {"seq": 7, "ts": "2026-12-11T09:29:29.550+08:00", "job_id": "job-demo-0001", "step_id": "pose", "step_name": "Pose", "phase": "end", "state": "done", "ms": 8420, "progress": null, "error": null, "kind": null, "name": null, "ok": null, "stub": null},
+  {"seq": 8, "ts": "2026-12-11T09:29:29.550+08:00", "job_id": "job-demo-0001", "step_id": "count", "step_name": "Count reps", "phase": "start", "state": "running", "ms": null, "progress": null, "error": null, "kind": null, "name": null, "ok": null, "stub": null},
+  {"seq": 9, "ts": "2026-12-11T09:29:29.645+08:00", "job_id": "job-demo-0001", "step_id": "count", "step_name": "Count reps", "phase": "end", "state": "done", "ms": 95, "progress": null, "error": null, "kind": null, "name": null, "ok": null, "stub": null},
   {
     "seq": 10,
     "ts": "2026-12-11T09:29:29.645+08:00",
@@ -35,7 +36,8 @@
     "error": null,
     "kind": null,
     "name": null,
-    "ok": null
+    "ok": null,
+    "stub": null
   },
   {
     "seq": 11,
@@ -50,10 +52,11 @@
     "error": null,
     "kind": "resource",
     "name": "standards://bicep_curl/rules",
-    "ok": true
+    "ok": true,
+    "stub": false
   },
-  {"seq": 12, "ts": "2026-12-11T09:29:29.785+08:00", "job_id": "job-demo-0001", "step_id": "standards", "step_name": "Standards", "phase": "end", "state": "done", "ms": 140, "progress": null, "error": null, "kind": null, "name": null, "ok": null},
-  {"seq": 13, "ts": "2026-12-11T09:29:29.785+08:00", "job_id": "job-demo-0001", "step_id": "judge", "step_name": "Form judge", "phase": "start", "state": "running", "ms": null, "progress": null, "error": null, "kind": null, "name": null, "ok": null},
+  {"seq": 12, "ts": "2026-12-11T09:29:29.785+08:00", "job_id": "job-demo-0001", "step_id": "standards", "step_name": "Standards", "phase": "end", "state": "done", "ms": 140, "progress": null, "error": null, "kind": null, "name": null, "ok": null, "stub": null},
+  {"seq": 13, "ts": "2026-12-11T09:29:29.785+08:00", "job_id": "job-demo-0001", "step_id": "judge", "step_name": "Form judge", "phase": "start", "state": "running", "ms": null, "progress": null, "error": null, "kind": null, "name": null, "ok": null, "stub": null},
   {
     "seq": 14,
     "ts": "2026-12-11T09:29:31.365+08:00",
@@ -67,7 +70,8 @@
     "error": null,
     "kind": "tool",
     "name": "judge_ask",
-    "ok": true
+    "ok": true,
+    "stub": false
   },
   {
     "seq": 15,
@@ -82,7 +86,8 @@
     "error": null,
     "kind": null,
     "name": null,
-    "ok": null
+    "ok": null,
+    "stub": null
   },
   {
     "seq": 16,
@@ -97,7 +102,8 @@
     "error": null,
     "kind": "tool",
     "name": "judge_ask",
-    "ok": true
+    "ok": true,
+    "stub": false
   },
   {
     "seq": 17,
@@ -112,7 +118,8 @@
     "error": null,
     "kind": null,
     "name": null,
-    "ok": null
+    "ok": null,
+    "stub": null
   },
   {
     "seq": 18,
@@ -127,7 +134,8 @@
     "error": null,
     "kind": "tool",
     "name": "judge_ask",
-    "ok": true
+    "ok": true,
+    "stub": false
   },
   {
     "seq": 19,
@@ -142,7 +150,8 @@
     "error": null,
     "kind": null,
     "name": null,
-    "ok": null
+    "ok": null,
+    "stub": null
   },
   {
     "seq": 20,
@@ -157,7 +166,8 @@
     "error": null,
     "kind": "tool",
     "name": "judge_ask",
-    "ok": true
+    "ok": true,
+    "stub": false
   },
   {
     "seq": 21,
@@ -172,7 +182,8 @@
     "error": null,
     "kind": null,
     "name": null,
-    "ok": null
+    "ok": null,
+    "stub": null
   },
   {
     "seq": 22,
@@ -187,7 +198,8 @@
     "error": null,
     "kind": "tool",
     "name": "judge_ask",
-    "ok": true
+    "ok": true,
+    "stub": false
   },
   {
     "seq": 23,
@@ -202,7 +214,8 @@
     "error": null,
     "kind": null,
     "name": null,
-    "ok": null
+    "ok": null,
+    "stub": null
   },
   {
     "seq": 24,
@@ -217,7 +230,8 @@
     "error": null,
     "kind": "tool",
     "name": "judge_ask",
-    "ok": true
+    "ok": true,
+    "stub": false
   },
   {
     "seq": 25,
@@ -232,10 +246,11 @@
     "error": null,
     "kind": null,
     "name": null,
-    "ok": null
+    "ok": null,
+    "stub": null
   },
-  {"seq": 26, "ts": "2026-12-11T09:29:39.435+08:00", "job_id": "job-demo-0001", "step_id": "judge", "step_name": "Form judge", "phase": "end", "state": "done", "ms": 9650, "progress": null, "error": null, "kind": null, "name": null, "ok": null},
-  {"seq": 27, "ts": "2026-12-11T09:29:39.435+08:00", "job_id": "job-demo-0001", "step_id": "coach", "step_name": "Coach", "phase": "start", "state": "running", "ms": null, "progress": null, "error": null, "kind": null, "name": null, "ok": null},
+  {"seq": 26, "ts": "2026-12-11T09:29:39.435+08:00", "job_id": "job-demo-0001", "step_id": "judge", "step_name": "Form judge", "phase": "end", "state": "done", "ms": 9650, "progress": null, "error": null, "kind": null, "name": null, "ok": null, "stub": null},
+  {"seq": 27, "ts": "2026-12-11T09:29:39.435+08:00", "job_id": "job-demo-0001", "step_id": "coach", "step_name": "Coach", "phase": "start", "state": "running", "ms": null, "progress": null, "error": null, "kind": null, "name": null, "ok": null, "stub": null},
   {
     "seq": 28,
     "ts": "2026-12-11T09:29:39.447+08:00",
@@ -249,7 +264,8 @@
     "error": null,
     "kind": "prompt",
     "name": "coach_report_prompt",
-    "ok": true
+    "ok": true,
+    "stub": false
   },
   {
     "seq": 29,
@@ -264,10 +280,11 @@
     "error": null,
     "kind": "tool",
     "name": "coach_write_report",
-    "ok": true
+    "ok": true,
+    "stub": false
   },
-  {"seq": 30, "ts": "2026-12-11T09:29:43.535+08:00", "job_id": "job-demo-0001", "step_id": "coach", "step_name": "Coach", "phase": "end", "state": "done", "ms": 4100, "progress": null, "error": null, "kind": null, "name": null, "ok": null},
-  {"seq": 31, "ts": "2026-12-11T09:29:43.535+08:00", "job_id": "job-demo-0001", "step_id": "verify", "step_name": "Verify", "phase": "start", "state": "running", "ms": null, "progress": null, "error": null, "kind": null, "name": null, "ok": null},
+  {"seq": 30, "ts": "2026-12-11T09:29:43.535+08:00", "job_id": "job-demo-0001", "step_id": "coach", "step_name": "Coach", "phase": "end", "state": "done", "ms": 4100, "progress": null, "error": null, "kind": null, "name": null, "ok": null, "stub": null},
+  {"seq": 31, "ts": "2026-12-11T09:29:43.535+08:00", "job_id": "job-demo-0001", "step_id": "verify", "step_name": "Verify", "phase": "start", "state": "running", "ms": null, "progress": null, "error": null, "kind": null, "name": null, "ok": null, "stub": null},
   {
     "seq": 32,
     "ts": "2026-12-11T09:29:43.875+08:00",
@@ -281,9 +298,10 @@
     "error": null,
     "kind": "tool",
     "name": "verifier_check_claims",
-    "ok": true
+    "ok": true,
+    "stub": false
   },
-  {"seq": 33, "ts": "2026-12-11T09:29:43.915+08:00", "job_id": "job-demo-0001", "step_id": "verify", "step_name": "Verify", "phase": "end", "state": "done", "ms": 380, "progress": null, "error": null, "kind": null, "name": null, "ok": null},
+  {"seq": 33, "ts": "2026-12-11T09:29:43.915+08:00", "job_id": "job-demo-0001", "step_id": "verify", "step_name": "Verify", "phase": "end", "state": "done", "ms": 380, "progress": null, "error": null, "kind": null, "name": null, "ok": null, "stub": null},
   {
     "seq": 34,
     "ts": "2026-12-11T09:29:43.915+08:00",
@@ -297,9 +315,10 @@
     "error": null,
     "kind": null,
     "name": null,
-    "ok": null
+    "ok": null,
+    "stub": null
   },
-  {"seq": 35, "ts": "2026-12-11T09:29:43.915+08:00", "job_id": "job-demo-0001", "step_id": "persist", "step_name": "Save", "phase": "start", "state": "running", "ms": null, "progress": null, "error": null, "kind": null, "name": null, "ok": null},
-  {"seq": 36, "ts": "2026-12-11T09:29:43.975+08:00", "job_id": "job-demo-0001", "step_id": "persist", "step_name": "Save", "phase": "end", "state": "done", "ms": 60, "progress": null, "error": null, "kind": null, "name": null, "ok": null},
-  {"seq": 37, "ts": "2026-12-11T09:29:43.985+08:00", "job_id": "job-demo-0001", "step_id": "done", "step_name": "Done", "phase": "end", "state": "done", "ms": 23975, "progress": null, "error": null, "kind": null, "name": null, "ok": null}
+  {"seq": 35, "ts": "2026-12-11T09:29:43.915+08:00", "job_id": "job-demo-0001", "step_id": "persist", "step_name": "Save", "phase": "start", "state": "running", "ms": null, "progress": null, "error": null, "kind": null, "name": null, "ok": null, "stub": null},
+  {"seq": 36, "ts": "2026-12-11T09:29:43.975+08:00", "job_id": "job-demo-0001", "step_id": "persist", "step_name": "Save", "phase": "end", "state": "done", "ms": 60, "progress": null, "error": null, "kind": null, "name": null, "ok": null, "stub": null},
+  {"seq": 37, "ts": "2026-12-11T09:29:43.985+08:00", "job_id": "job-demo-0001", "step_id": "done", "step_name": "Done", "phase": "end", "state": "done", "ms": 23975, "progress": null, "error": null, "kind": null, "name": null, "ok": null, "stub": null}
 ]

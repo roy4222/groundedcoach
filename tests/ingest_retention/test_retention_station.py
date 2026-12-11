@@ -134,8 +134,9 @@ def test_default_24h_keeps_yesterdays_young_files(env, stations, runs):
     assert files_of("job-23h", "sess-23h", UPLOADS + KEYFRAMES) <= set(snapshot(runs))
 
 
-def test_bad_retention_setting_fails_only_this_station(env, stations, runs):
-    env.setenv("GC_RETENTION_HOURS", "0")
+@pytest.mark.parametrize("hours", ["0", "1e300"])
+def test_bad_retention_setting_fails_only_this_station(env, stations, runs, hours):
+    env.setenv("GC_RETENTION_HOURS", hours)
     ctx = run_job(stations, "job-1", "sess-1")
     ret = stage(ctx, "retention")
     assert ret.status == "failed" and ret.error_code == "retention_refused"

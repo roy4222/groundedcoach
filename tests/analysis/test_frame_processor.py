@@ -510,6 +510,10 @@ def test_analyze_video_uses_registered_plugins_by_default(
 # ---------------------------------------------------------------- 和 C1 合約（ROY-618）對一次
 
 CONTRACT_SESSION = REPO_ROOT / "contracts" / "schema" / "session.schema.json"
+# 合約版本照匯出檔的 const 讀，不寫死（合約變更會改版號，例 1.0 → 1.1）
+CONTRACT_SCHEMA_VERSION = json.loads(CONTRACT_SESSION.read_text(encoding="utf-8"))["$defs"][
+    "Session"
+]["properties"]["schema_version"]["const"]
 
 
 def _resolve(node: dict, root: dict) -> dict:
@@ -554,7 +558,7 @@ def test_plugins_come_from_settings_exercises_dir(video13, tmp_path, monkeypatch
 
 # 存檔那一站要補的（PM 12/11 回覆：分析核心不補）。值是合約允許的最小值，只為了驗核心自己產的部分
 PERSIST_FILLS = {
-    "schema_version": "1.0",
+    "schema_version": CONTRACT_SCHEMA_VERSION,
     "user_id": "u-test",
     "created_at": "2026-12-11T00:00:00Z",
     "keyframes": [],

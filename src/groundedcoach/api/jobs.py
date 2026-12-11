@@ -37,7 +37,7 @@ ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")  # job_id、session_id：拿來當�
 
 JOB_STATES = ("queued", "running", "done", "failed")
 _STAGE_STATE = {"running": "running", "done": "done", "failed": "failed", "skipped": "skipped"}
-MCP_CALL_KEYS = ("kind", "name", "ok")
+MCP_CALL_KEYS = ("kind", "name", "ok", "stub")
 TIMEOUT_MESSAGE = "station timed out"
 INTERRUPTED = {"code": "interrupted", "message": "server restarted while the job was running"}
 NO_REPORT = {"code": "no_report", "message": "pipeline finished without a report"}
@@ -83,10 +83,11 @@ def make_event(
     kind: str | None = None,
     name: str | None = None,
     ok: bool | None = None,
+    stub: bool | None = None,
 ) -> dict:
     """一則事件（欄位同 D1d／合約 ProgressEvent）；seq 由 JobStore.on_event 填。
 
-    kind、name、ok 只有 mcp_call 有值，其他事件填 null（C1 審查 Q3(a)）。
+    kind、name、ok、stub 只有 mcp_call 有值，其他事件填 null（C1 審查 Q3(a)、ROY-727）。
     """
     ev = {
         "seq": None,
@@ -102,20 +103,24 @@ def make_event(
         "kind": kind,
         "name": name,
         "ok": ok,
+        "stub": stub,
     }
     return ev
 
 
-def normalize_event(event: dict) -> dict:
+def normalize_event(event: dict, *, stub: bool = False) -> dict:
     """總管的事件對齊合約（C1 審查 Q3），不改名、不刪鍵：
 
-    (a) 沒帶 kind、name、ok 的補 null；
+    (a) 沒帶 kind、name、ok、stub 的補 null；mcp_call 的 stub 合約要布林，
+        沒帶就補 runner 給的值（真站 false、D1c 假站／fixture runner true，ROY-727）；
     (c) state=timeout → state=failed＋error.code=timeout（原本的 message 留著）；
     合約 job.ts：只有 failed 有 error。跳過的站（D1d 的 upstream_failed）error 清成 null。
     """
     ev = dict(event)
     for k in MCP_CALL_KEYS:
         ev.setdefault(k, None)
+    if ev.get("phase") == "mcp_call" and ev["stub"] is None:
+        ev["stub"] = stub
     if ev.get("state") == "timeout":
         msg = (ev.get("error") or {}).get("message") or TIMEOUT_MESSAGE
         ev["state"] = "failed"
@@ -305,7 +310,7 @@ class JobStore:
         （C1 審查 Q3(d)：failed 的 job 不能再冒出 running 的站，done 一定是最後一則）。
         """
         try:
-            event = normalize_event(event)
+            event = normalize_event(event, stub=stub)
             check_event(event)
         except EventRejected as e:
             print(f"[api] event rejected for {job_id}: {e}", file=sys.stderr)
@@ -531,7 +536,7 @@ class FixtureRunner:
                     store,
                     make_event(
                         job.job_id, step_id, name, "mcp_call", "done",
-                        ms=c_ms, kind="tool", name=f"fixture_{step_id}", ok=True,
+                        ms=c_ms, kind="tool", name=f"fixture_{step_id}", ok=True, stub=True,
                     ),
                 )  # fmt: skip
                 if step_id == "judge":

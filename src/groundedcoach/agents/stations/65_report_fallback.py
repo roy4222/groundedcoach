@@ -2,7 +2,8 @@
 
 Coach（50）與 Verifier（60）到位後 ctx.report 已經有內容，這站就跳過。
 範例報告是合約本身的檔（不經 MCP）；session_id、user_id、exercise 換成這個工作的。
-沒有 Verifier、沒有提示詞，所以 meta.verified_by、meta.prompt_ref 設 null。
+沒有 Verifier、沒有提示詞，所以 meta.verified_by、meta.prompt_ref 設 null；
+也沒有語言模型寫，meta.model 設 null（ROY-727：範例檔的 model 是示範值，不能留著）。
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ class ReportFallbackStation(Station):
             "source": FIXTURE_SOURCE,
             "verified_by": None,
             "prompt_ref": None,
+            "model": None,
         }
         ctx.report.update(report)
 
