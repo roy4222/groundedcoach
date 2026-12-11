@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 import pytest
 
-from groundedcoach.config import REPO_ROOT, Settings
+from groundedcoach.config import POSE_MODEL_SUBDIR, REPO_ROOT, Settings
 from groundedcoach.counting.features import frame_features
 from groundedcoach.counting.session import assert_no_image
 from groundedcoach.pipeline import POSES_CSV_FIELDS, analyze_video, new_session_id
@@ -23,6 +23,7 @@ from groundedcoach.schema import (
     FramePose,
 )
 from groundedcoach.vision.fake_pose import FakeSinePose, curl_keypoints
+from groundedcoach.vision.settings import load_pose_settings
 
 KIMMERLE = "bicep_curl/bicep_curl_34side_dumbbell_kimmerle_yt-P8MNX2ocp2U.mp4"
 COACHMISCH = "squat/squat_side_air_squat_coachmisch_yt-aznbQpkS2Wc.mp4"
@@ -170,11 +171,52 @@ def test_new_session_id_unique(monkeypatch):
 
 
 def test_fake_pose_synth_loaded_by_path():
-    """`gc` console script 時 cwd 不在 sys.path；FakeSinePose 用檔案路徑載入 synth.py。"""
+    """合成序列在套件裡（ROY-674 從 tests/ 搬進來），裝成 wheel 後假模型也讀得到。"""
     from groundedcoach.vision import fake_pose
 
-    assert fake_pose.SYNTH_PATH == REPO_ROOT / "tests" / "fixtures" / "counting" / "synth.py"
+    assert fake_pose.SYNTH_PATH == REPO_ROOT / "src" / "groundedcoach" / "vision" / "_synth.py"
     assert fake_pose.SYNTH_PATH.is_file()
+
+
+def _real_video_skip_reason(s: Settings) -> str | None:
+    """真影片冒煙要不要 skip：回原因，不用 skip 回 None。
+
+    照實際要載入的 onnx 檢查（conftest 的 pose_onnx 只看 GC_POSE_MODEL，沒設＝Lightning）。
+    """
+    ps = load_pose_settings(s)
+    if ps.backend != "movenet":  # fake 後端看不到真影片，跑了只會 0 下
+        return f"真影片冒煙要 movenet 後端，現在是 {ps.backend}"
+    onnx = dataclasses.replace(s, pose_model=ps.movenet_variant).resolved_pose_onnx  # 同 movenet.py
+    if not onnx.is_file():
+        return f"pose onnx not found: {onnx}（設 GC_DATA_DIR／GC_MODEL_DIR 指到資料）"
+    return None
+
+
+@pytest.mark.parametrize(
+    ("env", "has_115t", "want"),
+    [
+        ({"GC_POSE_MODEL": "fake"}, True, "要 movenet 後端，現在是 fake"),
+        ({"GC_POSE_BACKEND": "fake"}, True, "要 movenet 後端，現在是 fake"),
+        ({}, False, "115T/model_float32.onnx"),
+        ({"GC_POSE_MODEL": "lightning"}, True, "115L/model_float32.onnx"),
+        ({}, True, None),
+    ],
+    ids=["legacy-fake", "backend-fake", "no-115t", "lightning-missing", "thunder-present"],
+)
+def test_real_video_smoke_skip_reason(monkeypatch, tmp_path, env, has_115t, want):
+    """選了 fake 後端時，真影片冒煙要 skip，不能拿 fake 跑真影片再 fail。"""
+    for k in ("GC_POSE_BACKEND", "GC_POSE_MODEL", "GC_MOVENET_VARIANT", "GC_POSE_ONNX"):
+        monkeypatch.delenv(k, raising=False)
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    if has_115t:
+        (tmp_path / "115T").mkdir()
+        (tmp_path / "115T" / "model_float32.onnx").write_bytes(b"")
+    reason = _real_video_skip_reason(Settings(data_dir=tmp_path, model_dir=tmp_path))
+    if want is None:
+        assert reason is None
+    else:
+        assert reason is not None and want in reason
 
 
 @pytest.mark.slow
@@ -183,14 +225,18 @@ def test_fake_pose_synth_loaded_by_path():
     [(KIMMERLE, "bicep_curl"), (COACHMISCH, "squat")],
     ids=["kimmerle", "coachmisch"],
 )
-def test_real_video_smoke(rel, exercise, video_path, pose_onnx, settings, tmp_path):
+def test_real_video_smoke(rel, exercise, video_path, settings, tmp_path):
     s = dataclasses.replace(settings, runs_dir=tmp_path / "runs")
+    reason = _real_video_skip_reason(s)
+    if reason:
+        pytest.skip(reason)
+    variant = load_pose_settings(s).movenet_variant  # 預設 thunder；GC_POSE_MODEL=lightning ⇒ 115L
     res = analyze_video(video_path(rel), exercise, settings=s)
     text = res.json_path.read_text()
     sess = json.loads(text)
     assert sess["summary"]["reps_counted"] >= 1
     assert 0 <= sess["summary"]["mean_keypoint_conf"] <= 1
-    assert sess["model"]["onnx"] == "115L/model_float32.onnx"
+    assert sess["model"]["onnx"] == f"{POSE_MODEL_SUBDIR[variant]}/model_float32.onnx"
     assert sess["source"]["path_or_url"] == rel
     assert not sess["source"]["path_or_url"].startswith("/")
     assert "base64" not in text and "/Volumes" not in text

@@ -20,7 +20,7 @@ from groundedcoach.config import REPO_ROOT, Settings
 from groundedcoach.counting.rules import load_exercise
 from groundedcoach.counting.session import build_session
 from groundedcoach.errors import GCError
-from groundedcoach.pipeline import analyze_video
+from groundedcoach.pipeline import analyze_video, make_pose_model
 from groundedcoach.schema import (
     SESSION_EXTRA_FIELDS,
     SESSION_FIELDS,
@@ -177,10 +177,8 @@ def golden() -> dict:
 
 
 def _backend(settings: Settings, fps: float = 30.0):
-    """照設定建姿勢後端（fake 或 MoveNet）。ROY-674 合併後：make_pose_model 直接回後端。"""
-    from groundedcoach.pipeline import _TrackerBackend, make_pose_model
-
-    return _TrackerBackend(make_pose_model(settings, fps), settings)
+    """照設定建姿勢後端（ROY-674：GC_POSE_BACKEND，舊變數 GC_POSE_MODEL 有設就以它為準）。"""
+    return make_pose_model(settings, fps)
 
 
 def _processor(settings, observers=(), rep_gates=(), fps: float = 30.0) -> FrameProcessor:

@@ -32,7 +32,13 @@ from groundedcoach.counting.session import build_session, check_extra
 from groundedcoach.counting.state_machine import RepCounter, RepEvent
 from groundedcoach.errors import GCError
 from groundedcoach.schema import FramePose, RepRow
-from groundedcoach.vision.view import classify_view, shoulder_torso_ratio
+from groundedcoach.vision.backends import PoseBackend
+from groundedcoach.vision.view import (
+    DEFAULT_VIEW_THRESHOLDS,
+    ViewThresholds,
+    classify_view,
+    shoulder_torso_ratio,
+)
 
 
 @dataclass
@@ -164,10 +170,10 @@ def _r(v: float | None, nd: int = 3) -> float | None:
     return round(float(v), nd) if v is not None else None
 
 
-def _classify(ratios: Sequence[float | None], thresholds) -> tuple[str, float]:
-    if thresholds is None:
-        return classify_view(ratios)
-    return classify_view(ratios, thresholds)
+def _classify(
+    ratios: Sequence[float | None], thresholds: ViewThresholds | None
+) -> tuple[str, float]:
+    return classify_view(ratios, thresholds or DEFAULT_VIEW_THRESHOLDS)
 
 
 def live_session_id(prefix: str = "live") -> str:
@@ -187,7 +193,7 @@ def assemble_session(
     rows: list[RepRow],
     stats: FrameStats,
     duration_sec: float,
-    view_thresholds=None,
+    view_thresholds: ViewThresholds | None = None,
     extra: Mapping | None = None,
 ) -> dict:
     """rep rows ＋ 跨幀累計 → session（期中 pipeline.py:148-179 抽出來）。"""
@@ -224,8 +230,8 @@ def assemble_session(
 class FrameProcessor:
     """一組訓練一個 FrameProcessor：push 一幀一幀餵，finish 組 session。
 
-    backend：姿勢後端（vision.backends.PoseBackend，ROY-674）。用到 process、meta；
-    有 conf_min／view_thresholds 就用後端的，沒有才退回規則檔的 conf_min 與預設門檻。
+    backend：姿勢後端（vision.backends.PoseBackend，ROY-674）。用到 process、meta、
+    conf_min、view_thresholds；後端沒給（None）才退回規則檔的 conf_min 與預設門檻。
     backend 由呼叫端建立與 close。exercises_dir：動作外掛的資料夾（沒給 ⇒ GC_EXERCISES_DIR），
     呼叫端手上有 Settings.exercises_dir 就傳進來，外掛才會和規則檔來自同一個資料夾。
     """
@@ -234,7 +240,7 @@ class FrameProcessor:
         self,
         exercise: str,
         rules: ExerciseRules,
-        backend,
+        backend: PoseBackend,
         counter_mode: str = "hysteresis",
         observers: Sequence = (),
         rep_gates: Sequence = (),
