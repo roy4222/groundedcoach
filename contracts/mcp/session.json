@@ -1,0 +1,111 @@
+{
+  "namespace": "session",
+  "description": "分析結果、報告、訓練紀錄、每週分析、休息建議。session 檔由 D2a2 的寫檔函式直接寫，不經 MCP（沒有 save_session）。",
+  "tools": [
+    {
+      "local_name": "get_session",
+      "mounted_name": "session_get_session",
+      "description": "取整份 session（期中同名工具，mcp_server/server.py:51）。",
+      "params": [
+        { "name": "session_id", "type": "string", "required": true, "description": "分析結果的代號" }
+      ],
+      "returns": "session",
+      "read_only": true,
+      "example": "contracts/fixtures/session/bicep_curl.json",
+      "owner_ticket": "ROY-675",
+      "verified": false,
+      "deferred": false
+    },
+    {
+      "local_name": "get_rep_table",
+      "mounted_name": "session_get_rep_table",
+      "description": "取每一下一列的數據（期中同名工具，mcp_server/server.py:63）。",
+      "params": [
+        { "name": "session_id", "type": "string", "required": true, "description": "分析結果的代號" }
+      ],
+      "returns": "rep_row[]",
+      "read_only": true,
+      "example": "contracts/fixtures/session/bicep_curl.json#/reps",
+      "owner_ticket": "ROY-675",
+      "verified": false,
+      "deferred": false
+    },
+    {
+      "local_name": "list",
+      "mounted_name": "session_list",
+      "description": "列出一位使用者練過的組（新到舊）；沒有資料回空陣列。",
+      "params": [
+        { "name": "user_id", "type": "string", "required": true, "pattern": "^[a-z0-9_-]{3,64}$", "description": "使用者代號" },
+        { "name": "limit", "type": "integer", "required": false, "description": "最多幾筆；不給用後端預設" }
+      ],
+      "returns": "history",
+      "read_only": true,
+      "example": "contracts/fixtures/history/",
+      "owner_ticket": "ROY-675",
+      "verified": false,
+      "deferred": false
+    },
+    {
+      "local_name": "get_report",
+      "mounted_name": "session_get_report",
+      "description": "取一組的報告。",
+      "params": [
+        { "name": "session_id", "type": "string", "required": true, "description": "分析結果的代號" }
+      ],
+      "returns": "report",
+      "read_only": true,
+      "example": "contracts/fixtures/report/",
+      "owner_ticket": "ROY-675",
+      "verified": false,
+      "deferred": false
+    },
+    {
+      "local_name": "save_report",
+      "mounted_name": "session_save_report",
+      "description": "存一組的報告（原子寫入），回傳存下的報告。",
+      "params": [
+        { "name": "user_id", "type": "string", "required": true, "pattern": "^[a-z0-9_-]{3,64}$", "description": "使用者代號" },
+        { "name": "session_id", "type": "string", "required": true, "description": "分析結果的代號" },
+        { "name": "report", "type": "object", "required": true, "description": "Report 內容（C1 步驟 2）" }
+      ],
+      "returns": "report",
+      "read_only": false,
+      "example": "contracts/fixtures/report/",
+      "owner_ticket": "ROY-675",
+      "verified": false,
+      "deferred": false
+    },
+    {
+      "local_name": "weekly_stats",
+      "mounted_name": "session_weekly_stats",
+      "description": "每週彙總：組數、次數、常犯的錯、下放秒數、左右對稱。",
+      "params": [
+        { "name": "user_id", "type": "string", "required": true, "pattern": "^[a-z0-9_-]{3,64}$", "description": "使用者代號" },
+        { "name": "weeks", "type": "integer", "required": false, "description": "往回幾週；不給用後端預設" }
+      ],
+      "returns": "weekly_stats",
+      "read_only": true,
+      "example": "contracts/fixtures/weekly_stats/",
+      "owner_ticket": "ROY-667",
+      "verified": false,
+      "deferred": false
+    },
+    {
+      "local_name": "rest_advice",
+      "mounted_name": "session_rest_advice",
+      "description": "這組之後建議休息幾秒，附依據（程度、速度衰退）。",
+      "params": [
+        { "name": "session_id", "type": "string", "required": true, "description": "分析結果的代號" },
+        { "name": "user_id", "type": "string", "required": true, "pattern": "^[a-z0-9_-]{3,64}$", "description": "使用者代號" }
+      ],
+      "returns": "rest_advice",
+      "read_only": true,
+      "example": "contracts/fixtures/rest_advice/",
+      "owner_ticket": "ROY-647",
+      "verified": false,
+      "deferred": false
+    }
+  ],
+  "resources": [],
+  "prompts": []
+}
