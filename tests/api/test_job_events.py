@@ -257,6 +257,8 @@ def test_real_orchestrator_events_become_contract_stages(api_settings, tiny_mp4,
         assert phases.count("start") == 1 and phases.count("end") == 1, (step, phases)
 
     assert final["state"] == "done"  # 失敗的只有非必要的站
+    # PM 12/11（ab7634f7 下的回覆）：done 時不能有 running／pending；非必要站失敗記 failed
+    assert {s["state"] for s in final["stages"]} == {"done", "failed", "skipped"}
     assert contract_errors("job_status", final) == []
     by_id = {s["id"]: s for s in final["stages"]}
     assert list(by_id)[0] == "upload"
