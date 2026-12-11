@@ -27,6 +27,7 @@ import numpy as np
 from groundedcoach.config import Settings, load_settings
 from groundedcoach.counting.calibration import rules_for_backend
 from groundedcoach.counting.features import counter_feature, frame_features
+from groundedcoach.counting.rep_metrics import fill_from_history
 from groundedcoach.counting.rep_table import build_rep_row
 from groundedcoach.counting.rules import ExerciseRules
 from groundedcoach.counting.session import build_session, check_extra
@@ -344,6 +345,7 @@ class FrameProcessor:
         row = build_rep_row(
             ev, self.rules, self.exercise, view, view_conf, exercises_dir=self.exercises_dir
         )
+        fill_from_history(row, self._rows)  # D13：和第一下比、交替式左右差要看前面幾下
         self._rows.append(row)
         return ev, row
 

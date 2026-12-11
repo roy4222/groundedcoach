@@ -5,12 +5,15 @@
     {
       "local_name": "check_claim",
       "mounted_name": "verifier_check_claim",
-      "description": "對照 session 查核一句教練說法。參數沿用期中 mcp_server/server.py:70。",
+      "description": "對照 session 查核一句教練說法。前四個參數沿用期中 mcp_server/server.py:70；期中把 rule_id、joint 寫死成 None，經 MCP 時 C3（視角）、C4（自編規則）不會觸發，所以改成參數。",
       "params": [
         { "name": "session_id", "type": "string", "required": true, "description": "分析結果的代號" },
         { "name": "claim_text", "type": "string", "required": true, "description": "要查核的那一句" },
         { "name": "claim_type", "type": "string", "required": false, "default": "form", "description": "句子種類，期中預設 form" },
-        { "name": "evidence", "type": "array", "items": "object", "required": false, "description": "這句引用的證據（rep、rule_id、數值）" }
+        { "name": "evidence", "type": "array", "items": "object", "required": false, "description": "這句引用的證據（rep、rule_id、數值）" },
+        { "name": "rule_id", "type": "string", "required": false, "description": "這句對到的規則 id（standards 的 rule_id）。對得到規則檔時，視角以規則檔為準（C3）；對不到算自編規則（C4）" },
+        { "name": "joint", "type": "string", "required": false, "description": "這句講到的部位或關節（例 right_elbow）；C2 拿它比規則檔的 unobservable 清單" },
+        { "name": "required_view", "type": "array", "items": "string", "required": false, "description": "沒有 rule_id 時，這句宣稱需要的視角（例 [\"front\"]）；有 rule_id 時不看" }
       ],
       "returns": null,
       "read_only": true,
@@ -29,7 +32,8 @@
       "params": [
         { "name": "session_id", "type": "string", "required": true, "description": "分析結果的代號" },
         { "name": "claim_text", "type": "string", "required": true, "description": "原句" },
-        { "name": "reason_code", "type": "string", "required": true, "description": "查核不過的原因代碼" }
+        { "name": "reason_code", "type": "string", "required": true, "description": "查核不過的原因代碼" },
+        { "name": "allowed_facts", "type": "string", "required": false, "default": "", "description": "改寫時只能用的事實：純文字，或 JSON 陣列字串（一項一個事實）。數字、第幾下、規則都只能從這裡來" }
       ],
       "owner_ticket": "ROY-673",
       "verified": false,
