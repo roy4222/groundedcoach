@@ -24,7 +24,7 @@ from pathlib import Path
 import cv2
 import httpx
 import numpy as np
-from dotenv import load_dotenv
+from dotenv import dotenv_values
 
 HERE = Path(__file__).resolve().parent
 API_URL = "https://openrouter.ai/api/alpha/decisions"
@@ -34,7 +34,7 @@ RESULT_MARKER = "<!-- X1a: run.py inserts new rows above this line; do not delet
 TIMEOUT_S = 60.0
 MIN_SIDE, MAX_SIDE = 256, 1568  # Jev：每邊 256–1,568 px，太小回 400、太大回 413
 MAX_IMAGE_BYTES = 300_000  # Clef-flash：編碼前超過約 300 KB 回 413
-MIMES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png"}  # Jev 只收這兩種
+MAGIC = ((b"\xff\xd8\xff", "image/jpeg"), (b"\x89PNG\r\n\x1a\n", "image/png"))  # Jev 只收這兩種
 
 # 題目和 12/10 那次一字不差，前後量測才比得起來。這裡不比準確度（那是 X1b）。
 STATE_TEXT = (
@@ -101,28 +101,32 @@ def usd(x: float | None) -> str:
 
 
 def load_api_key(env_file: str | None) -> str:
-    """環境變數已有就用；否則依序載入 --env-file → GC_ENV_FILE → ./.env → HOME_ENV_FILE。"""
+    """環境變數有非空值就用；否則從環境檔只取 OPENROUTER_API_KEY（其他變數不帶進來）。
+
+    給了 --env-file 就只看那個檔；沒給就依序找 GC_ENV_FILE → ./.env → HOME_ENV_FILE。
+    """
+    key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    if key:
+        return key
     if env_file and not Path(env_file).expanduser().is_file():
         raise UsageError("--env-file 指到的檔不存在")
     candidates = [env_file] if env_file else [os.environ.get("GC_ENV_FILE"), ".env", HOME_ENV_FILE]
     for c in candidates:
-        if os.environ.get("OPENROUTER_API_KEY", "").strip():
-            break
         if c and Path(c).expanduser().is_file():
-            load_dotenv(Path(c).expanduser(), override=False)
-    key = os.environ.get("OPENROUTER_API_KEY", "").strip()
-    if not key:
-        raise UsageError("找不到 OPENROUTER_API_KEY：用 --env-file 或 GC_ENV_FILE 指到環境檔")
-    return key
+            key = (dotenv_values(Path(c).expanduser()).get("OPENROUTER_API_KEY") or "").strip()
+            if key:
+                return key
+    raise UsageError("找不到 OPENROUTER_API_KEY：用 --env-file 或 GC_ENV_FILE 指到環境檔")
 
 
 def load_image(path: Path) -> tuple[bytes, str, int, int]:
-    mime = MIMES.get(path.suffix.lower())
-    if mime is None:
-        raise UsageError("圖片要是 .jpg／.jpeg／.png（Jev 只收 JPEG、PNG）")
+    """格式看檔頭，不看副檔名。"""
     if not path.is_file():
         raise UsageError(f"找不到圖片：{path.name}")
     data = path.read_bytes()
+    mime = next((m for magic, m in MAGIC if data.startswith(magic)), None)
+    if mime is None:
+        raise UsageError("圖片要是 JPEG 或 PNG（Jev 只收這兩種）")
     img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_UNCHANGED)
     if img is None:
         raise UsageError(f"圖片讀不出來：{path.name}")
@@ -172,9 +176,9 @@ def to_call(run: int, model: str, status: int, wall_s: float, text: str, raw: st
         status=status,
         wall_s=wall_s,
         answers=sum(q in answers for q in QUESTIONS),
-        input_tokens=usage.get("input_tokens"),
+        input_tokens=tokens if isinstance(tokens := usage.get("input_tokens"), int) else None,
         cost_usd=float(cost) if isinstance(cost, (int, float)) else None,
-        provider=d.get("provider"),
+        provider=prov if isinstance(prov := d.get("provider"), str) else None,
         raw=raw,
     )
 
@@ -206,6 +210,18 @@ def summary_rows(calls: list[Call], label: str, raw_dir: str) -> list[str]:
     return rows
 
 
+def new_run_dir(base: Path) -> Path:
+    """建 raw/<開始時間>/；同一秒已有就加 -2、-3…，不覆蓋舊的。"""
+    for n in range(1, 100):
+        d = base if n == 1 else base.with_name(f"{base.name}-{n}")
+        try:
+            d.mkdir(parents=True)
+            return d
+        except FileExistsError:
+            continue
+    raise UsageError(f"{base.name} 開頭的資料夾太多了")
+
+
 def git_commit() -> str:
     def git(*args: str) -> str:
         r = subprocess.run(["git", "-C", str(HERE), *args], capture_output=True, text=True)
@@ -235,7 +251,7 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
     ap.add_argument("--raw-dir", type=Path, default=HERE / "raw")
     ap.add_argument("--result", type=Path, default=HERE / "RESULT.md")
     args = ap.parse_args(argv)
-    models = [m.strip() for m in args.models.split(",") if m.strip()]
+    models = list(dict.fromkeys(m.strip() for m in args.models.split(",") if m.strip()))
     try:
         if not 1 <= args.runs <= 20 or not models:
             raise UsageError("--runs 要在 1–20，--models 不能空")
@@ -248,8 +264,7 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
         return 2
 
     started = datetime.now().astimezone()
-    out = args.raw_dir / started.strftime("%Y%m%dT%H%M%S")
-    out.mkdir(parents=True)
+    out = new_run_dir(args.raw_dir / started.strftime("%Y%m%dT%H%M%S"))
     out_rel = Path(os.path.relpath(out, args.result.parent)).as_posix()
     machine, commit = args.machine or machine_label(), git_commit()
     sha = hashlib.sha256(image).hexdigest()
@@ -259,7 +274,7 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
     data_url = f"data:{mime};base64,{base64.b64encode(image).decode()}"
 
     calls: list[Call] = []
-    total, stopped, leaked = 0.0, False, False
+    total, stopped, leaked, no_cost = 0.0, False, False, False
     for i in range(1, args.runs + 1):
         for model in models:
             if total >= args.max_cost_usd:
@@ -277,6 +292,9 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
             total += call.cost_usd or 0.0
             calls.append(call)
             print(call.line(), flush=True)
+            if status == 200 and call.cost_usd is None:  # 花費算不出來，上限就擋不住：停
+                stopped = no_cost = True
+                break
         if stopped:
             break
 
@@ -305,7 +323,9 @@ def main(argv: list[str] | None = None, transport: httpx.BaseTransport | None = 
 
     n_ok, n_all = sum(c.ok for c in calls), args.runs * len(models)
     print(f"total_cost_usd={usd(total)} ok={n_ok}/{n_all} raw={out_rel}/ result={args.result.name}")
-    if stopped:
+    if no_cost:
+        print("run.py: 200 回應裡沒有 usage.cost，花費無法累計，後面的呼叫沒打", file=sys.stderr)
+    elif stopped:
         print(f"run.py: 累計費用到上限 {args.max_cost_usd} 美元，後面的呼叫沒打", file=sys.stderr)
     passed = n_ok == n_all
     print(f"X1a: {'PASS' if passed else 'FAIL'}（{n_ok}/{n_all} 次 status=200 且 4 題都有答案）")

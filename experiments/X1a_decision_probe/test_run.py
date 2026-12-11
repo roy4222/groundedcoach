@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -180,3 +181,64 @@ def test_result_without_marker_exits_2(ws):
     seen: list = []
     assert run.main(ws["args"], transport=_transport(seen, lambda b: httpx.Response(200))) == 2
     assert seen == []
+
+
+# ---- code-review 第 1 輪的修正（先紅後綠）----
+
+
+def test_blank_env_var_does_not_block_env_file(ws, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "  ")
+    env = ws["tmp"] / "k.env"
+    env.write_text(f"OPENROUTER_API_KEY={FAKE_KEY}\nX1A_TEST_OTHER=1\n", "utf-8")
+    seen: list = []
+    t = _transport(seen, lambda b: httpx.Response(200, json=_ok_response(b["model"])))
+    args = [*ws["args"], "--env-file", str(env), "--runs", "1", "--models", "a/b"]
+    assert run.main(args, transport=t) == 0
+    assert seen[0]["headers"]["authorization"] == f"Bearer {FAKE_KEY}"
+    assert "X1A_TEST_OTHER" not in os.environ  # 只取金鑰，環境檔的其他變數不帶進來
+
+
+def test_duplicate_models_called_once_per_round(ws):
+    seen: list = []
+    t = _transport(seen, lambda b: httpx.Response(200, json=_ok_response(b["model"])))
+    assert run.main([*ws["args"], "--runs", "1", "--models", "a/b,a/b"], transport=t) == 0
+    assert len(seen) == 1
+
+
+def test_unhashable_provider_does_not_crash_summary(ws, capsys):
+    def respond(b):
+        d = _ok_response(b["model"])
+        d["provider"], d["usage"]["input_tokens"] = {"name": "X"}, [1]
+        return httpx.Response(200, json=d)
+
+    assert run.main([*ws["args"], "--runs", "1"], transport=_transport([], respond)) == 0
+    assert "provider=None" in capsys.readouterr().out
+
+
+def test_missing_cost_on_200_stops(ws, capsys):
+    def respond(b):
+        d = _ok_response(b["model"])
+        del d["usage"]["cost"]
+        return httpx.Response(200, json=d)
+
+    seen: list = []
+    assert run.main([*ws["args"], "--runs", "5"], transport=_transport(seen, respond)) == 1
+    assert len(seen) == 1 and "usage.cost" in capsys.readouterr().err
+
+
+def test_mime_comes_from_file_content(ws):
+    png_named_jpg = ws["tmp"] / "really_png.jpg"
+    ok, buf = cv2.imencode(".png", np.full((288, 512, 3), 128, np.uint8))
+    png_named_jpg.write_bytes(buf.tobytes())
+    seen: list = []
+    t = _transport(seen, lambda b: httpx.Response(200, json=_ok_response(b["model"])))
+    args = [*ws["args"], "--image", str(png_named_jpg), "--runs", "1", "--models", "a/b"]
+    assert run.main(args, transport=t) == 0
+    assert seen[0]["body"]["state"][1]["image_url"]["url"].startswith("data:image/png;base64,")
+
+
+def test_new_run_dir_never_reuses_existing(tmp_path):
+    base = tmp_path / "20261211T000000"
+    base.mkdir()
+    d = run.new_run_dir(base)
+    assert d != base and d.is_dir() and d.name.startswith(base.name)

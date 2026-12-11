@@ -15,15 +15,14 @@
 ## 先準備
 
 1. 在 repo 根目錄跑 `uv sync`。
-2. 金鑰：環境檔裡要有一行 `OPENROUTER_API_KEY=…`。程式依序找，找到就停：
-   1. 環境變數裡已經有 `OPENROUTER_API_KEY`
-   2. `--env-file <檔>`
-   3. 環境變數 `GC_ENV_FILE` 指的檔
-   4. 目前目錄的 `.env`
-   5. `~/.config/groundedcoach/.env`（Mac mini 放這裡）
+2. 金鑰：環境檔裡要有一行 `OPENROUTER_API_KEY=…`。程式這樣找：
+   1. 環境變數 `OPENROUTER_API_KEY` 有非空的值，就用它。
+   2. 給了 `--env-file <檔>`，就只看那個檔，不再往下找。
+   3. 沒給的話依序找，找到就停：環境變數 `GC_ENV_FILE` 指的檔 → 目前目錄的 `.env` → `~/.config/groundedcoach/.env`（Mac mini 放這裡）。
 
+   程式只從環境檔取 `OPENROUTER_API_KEY` 這一個值，其他變數不帶進來。
    不要把金鑰打在指令列上，也不要把它印出來或寫進任何檔案。程式只把它放進 HTTP 的 `Authorization` 標頭。
-3. 費用：3 家各 5 次，一共約 0.001 美元（12/10 實測 0.00102）。程式會累加回應裡的 `usage.cost`，到 `--max-cost-usd`（預設 0.05）就不再打。
+3. 費用：3 家各 5 次，一共約 0.001 美元（12/11 實測 0.00101）。程式會累加回應裡的 `usage.cost`，每次呼叫前檢查，累計到 `--max-cost-usd`（預設 0.05）就不再打；所以最後一次可能稍微超過上限。200 回應裡沒有 `usage.cost` 時花費算不出來，程式也會停。
 
 ## 跑
 
@@ -40,9 +39,9 @@ echo "exit=$?"
 |---|---|---|
 | `--image` | （必填） | CC BY 影格，JPEG 或 PNG。每邊 256–1,568 px（Jev 的限制）、小於 300 KB（Clef-flash 的限制） |
 | `--runs` | 5 | 每家打幾次（1–20） |
-| `--models` | 上表三個 | 逗號分隔的 model id |
+| `--models` | 上表三個 | 逗號分隔的 model id；重複的只打一次 |
 | `--env-file` | — | 放金鑰的環境檔（找法見上面） |
-| `--max-cost-usd` | 0.05 | 累計費用到這裡就停 |
+| `--max-cost-usd` | 0.05 | 累計費用到這裡就停（每次呼叫前檢查） |
 | `--machine` | 自動（Mac 是 `hw.model`＋macOS 版本，例：`Mac16,10` 是 Mac mini） | 結果表的機器欄；也可設環境變數 `GC_MACHINE_LABEL` |
 | `--raw-dir`、`--result` | `raw/`、`RESULT.md` | 測試用；平常不用改 |
 
@@ -60,12 +59,12 @@ echo "exit=$?"
    | 結束碼 | 意思 |
    |---|---|
    | 0 | 全部 `status=200`，而且 4 題都有答案 |
-   | 1 | 有呼叫失敗（非 200、網路錯誤印 `status=-1`、答案不滿 4 題），或撞到費用上限 |
+   | 1 | 有呼叫失敗（非 200、網路錯誤印 `status=-1`、答案不滿 4 題），或撞到費用上限，或 200 回應沒有 `usage.cost` |
    | 2 | 參數、圖片、金鑰或 RESULT.md 有問題；還沒打 API |
    | 3 | 回應裡出現金鑰（已遮蔽）；不更新 RESULT.md |
 
-3. **RESULT.md**：表的最後多出每家一列。失敗也照實記（`OK` 欄會少於總次數）。RESULT.md 照 `experiments/_template` 的四段寫英文（Question、Setup、Numbers、Conclusion）。
-4. **`raw/<開始時間>/`**：每次呼叫的回應原文 `<模型>_<第幾次>.json`，加上 `meta.json`（機器、commit、圖片 sha256、題目、每次的數字、總費用）。
+3. **RESULT.md**：表的最後多出每家一列。失敗也照實記（`OK` 欄會少於總次數）。RESULT.md 照 ROY-651（PR #3）的實驗結果模板寫英文四段：Question、Setup、Numbers、Conclusion。
+4. **`raw/<開始時間>/`**（同一秒跑兩次時，後面那次加 `-2`）：每次呼叫的回應原文 `<模型>_<第幾次>.json`，加上 `meta.json`（機器、commit、圖片 sha256、題目、每次的數字、總費用）。
 5. 不要只看結束碼。打開 `raw/` 裡的回應，確認 `answers` 有 4 題、`usage` 有數字、`provider` 有值。
 
 ## 審查的人怎麼重跑
