@@ -214,12 +214,17 @@ test('動作說明頁的占位框自動換成 3D（D8a3 的 PreviewSlot）：吃
   await expect(preview.locator('canvas')).toBeVisible()
   await expect(slot.getByTestId('preview-placeholder')).toHaveCount(0)
   await expect(preview).toHaveAttribute('data-mode', 'demo')
-  // size="lg" 對到外框高度 h-80：320×320 的正方形，在整列寬的外框裡置中（代號沒接上時寬高是無效的 CSS，會塌掉）
-  const box = await preview.boundingBox()
-  const frame = await slot.boundingBox()
-  if (!box || !frame) throw new Error('量不到預覽位的大小')
-  expect(box.width).toBeCloseTo(320, 0)
+  // size="lg"：跟著外框高度（h-80，預設字級是 320px）走的正方形，在整列寬的外框裡置中
+  // （代號沒接上時寬高是無效的 CSS：寬度撐滿外框，不是正方形）
+  const sizes = async () => {
+    const [box, frame] = [await preview.boundingBox(), await slot.boundingBox()]
+    if (!box || !frame) throw new Error('量不到預覽位的大小')
+    return { box, frame }
+  }
+  const { box, frame } = await sizes()
+  expect(box.height).toBeCloseTo(frame.height, 0)
   expect(box.height).toBeCloseTo(320, 0)
+  expect(box.width).toBeCloseTo(box.height, 0)
   expect(box.x - frame.x).toBeCloseTo(frame.x + frame.width - (box.x + box.width), 0)
   await nextFrames(page)
   await info.attach('exercise-page-demo.png', { body: await slot.screenshot(), contentType: 'image/png' })
@@ -237,5 +242,12 @@ test('動作說明頁的占位框自動換成 3D（D8a3 的 PreviewSlot）：吃
   await expect(preview).toHaveAttribute('data-mode', 'demo')
   await expect(preview.locator('canvas')).toBeVisible()
   await expect(page.locator('html')).toHaveAttribute('data-preview-engines', '1')
+
+  // 320 寬的手機：外框比 320 窄，寬度收進外框，不會撐出去
+  await page.setViewportSize({ width: 320, height: 640 })
+  const narrow = await sizes()
+  expect(narrow.frame.width).toBeLessThan(narrow.frame.height)
+  expect(narrow.box.x).toBeGreaterThanOrEqual(narrow.frame.x - 0.5)
+  expect(narrow.box.x + narrow.box.width).toBeLessThanOrEqual(narrow.frame.x + narrow.frame.width + 0.5)
   expect(pageErrors).toEqual([])
 })

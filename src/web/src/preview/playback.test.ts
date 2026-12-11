@@ -5,6 +5,7 @@ import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { MAX_FRAME_DT, RADIANS_PER_PX } from './controls';
 import { PreviewEngine, type RendererLike } from './engine';
+import { pickError } from './errors';
 import { JOINT_NAMES, type JointName } from './joints';
 import { checkErrorRules, type Motion, MotionFormatError, parseMotion } from './motion-format';
 import { applyPose } from './pose';
@@ -300,6 +301,23 @@ describe('模式與標紅', () => {
     expect(engine.rig.parts.left_elbow[0].material).toBe(original);
     engine.setMode('demo');
     expect(upperArm.material).toBe(original);
+  });
+
+  it('挑錯誤版：只給 ruleId 只比 rule_id（不被同名的 errors[].id 搶走）；給 errorId 先比 id 再比 rule_id', () => {
+    const base = curl().errors[0];
+    // 第一個的 id 剛好跟第二個的 rule_id 同名：動作說明頁傳 ruleId=upper_arm_swing 要挑到第二個
+    const motion = {
+      errors: [
+        { ...base, id: 'upper_arm_swing', rule_id: 'elbow_flare' },
+        { ...base, id: 'swing', rule_id: 'upper_arm_swing' },
+      ],
+    };
+    expect(pickError(motion, undefined, 'upper_arm_swing')?.id).toBe('swing');
+    expect(pickError(motion, undefined, 'trunk_swing')).toBeNull();
+    expect(pickError(motion, 'upper_arm_swing')?.id).toBe('upper_arm_swing');
+    expect(pickError(motion, 'elbow_flare', 'upper_arm_swing')?.id).toBe('upper_arm_swing');
+    expect(pickError(motion)?.id).toBe('upper_arm_swing');
+    expect(pickError({ errors: [] })).toBeNull();
   });
 
   it('沒有的錯誤版丟錯；沒有動作時不能切錯誤版', () => {

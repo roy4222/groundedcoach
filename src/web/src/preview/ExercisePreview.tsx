@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { type CSSProperties, useEffect, useRef, useState } from 'react'
 import { defineStrings, useLang, useStrings } from '@/lib/i18n'
 // 只 import 型別（編譯後消失）：three 和引擎在掛上畫布時才 import()，首頁的初始包不含 three。
 import type { PreviewEngine, PreviewMode } from './engine'
@@ -14,13 +14,14 @@ export interface ExercisePreviewProps {
   mode?: PreviewMode
   /** error 模式播哪一個錯誤版：動作檔 errors[].id 或 rule_id；不給就第一個。 */
   errorId?: string
-  /** 同 errorId；動作說明頁的 PreviewSlot（D8a3）用這個名字傳 rule_id。兩個都給時 errorId 優先。 */
+  /** error 模式照規則代號挑錯誤版（只比 rule_id）；動作說明頁的 PreviewSlot（D8a3）傳這個。errorId 有給時以 errorId 為準。 */
   ruleId?: string
   /**
-   * 縮小時的邊長（正方形），預設 240。數字是 CSS px；`sm`／`md`／`lg` 是 PreviewSlot 的尺寸代號，
-   * 對到它外框的高度，並在外框裡置中。點一下放大成全畫面，再點縮回。
+   * 縮小時的大小，點一下放大成全畫面，再點縮回。數字＝正方形邊長（CSS px），預設 240。
+   * `sm`／`md`／`lg` 是 PreviewSlot 的尺寸代號：它的外框已經定了高度，元件就跟著外框高度走，
+   * 正方形、置中；外框比高度還窄時寬度收進外框，不會撐出去。
    */
-  size?: number | PreviewSize
+  size?: number | 'sm' | 'md' | 'lg'
   /** 引擎掛好、第一張要畫了時呼叫（示範頁拿它讀更新率）。 */
   onReady?: (engine: PreviewEngine) => void
 }
@@ -58,13 +59,6 @@ function motionLoader(exerciseId: string): (() => Promise<string>) | null {
   return entry ? entry[1] : null
 }
 
-/**
- * PreviewSlot（`src/components/PreviewSlot.tsx`）的尺寸代號 → 邊長（CSS px）。
- * 對到它外框的 Tailwind 高度 h-40／h-64／h-80（10／16／20rem，根字級 16px）；畫面之間不互相 import，這裡各放一份。
- */
-const SLOT_SIZE_PX = { sm: 160, md: 256, lg: 320 } as const
-type PreviewSize = keyof typeof SLOT_SIZE_PX
-
 /** 頁面底色跟引擎的背景一致（engine.ts 的 BACKGROUND_COLOR），載入前不會閃。 */
 const STAGE_BG = 'bg-[#f1f0ec]'
 
@@ -75,33 +69,32 @@ const STAGE_BG = 'bg-[#f1f0ec]'
 export default function ExercisePreview({
   exerciseId,
   mode = 'demo',
-  errorId: errorIdProp,
+  errorId,
   ruleId,
-  size: sizeProp = 240,
+  size = 240,
   onReady,
 }: ExercisePreviewProps) {
-  const errorId = errorIdProp ?? ruleId
-  // 不認得的代號退回預設 240：寬高不會變成無效的 CSS 而塌掉。
-  const size = typeof sizeProp === 'number' ? sizeProp : (SLOT_SIZE_PX[sizeProp] ?? 240)
-  // 用代號的是 PreviewSlot：它的外框是整列寬，正方形放中間。
-  const center = typeof sizeProp === 'string' ? 'mx-auto' : ''
+  // 尺寸代號（PreviewSlot）：外框的高度由它定（rem），這裡跟著外框走，不另外寫死 px。
+  const box: CSSProperties =
+    typeof size === 'number' ? { width: size, height: size } : { height: '100%', aspectRatio: '1 / 1', maxWidth: '100%' }
+  const center = typeof size === 'number' ? '' : 'mx-auto'
   const t = useStrings(strings)
   const lang = useLang()
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const engineRef = useRef<PreviewEngine | null>(null)
   const onReadyRef = useRef(onReady)
-  const modeRef = useRef({ mode, errorId })
+  const modeRef = useRef({ mode, errorId, ruleId })
   const [enlarged, setEnlarged] = useState(false)
   const loader = motionLoader(exerciseId)
   /** 載入結果，記著是哪個動作的：換動作時舊結果自動不算（狀態在渲染時推出來，不在 effect 裡 setState）。 */
   const [loaded, setLoaded] = useState<{ loader: () => Promise<string>; motion: Motion | null } | null>(null)
   const current = loaded && loaded.loader === loader ? loaded : null
   const state = !loader ? 'missing' : !current ? 'loading' : current.motion ? 'ready' : 'failed'
-  const activeError = current?.motion && mode === 'error' ? pickError(current.motion, errorId) : null
+  const activeError = current?.motion && mode === 'error' ? pickError(current.motion, errorId, ruleId) : null
 
   useEffect(() => {
     onReadyRef.current = onReady
-    modeRef.current = { mode, errorId }
+    modeRef.current = { mode, errorId, ruleId }
   })
 
   // 換動作就整個重建引擎；離開頁面（元件卸下）時 dispose，釋放 WebGL 畫面。
@@ -116,7 +109,7 @@ export default function ExercisePreview({
         const motion = parseMotion(text)
         engine = new PreviewEngine({ spinSpeed: 0 })
         engine.setMotion(motion)
-        applyMode(engine, modeRef.current.mode, modeRef.current.errorId)
+        applyMode(engine, modeRef.current.mode, modeRef.current.errorId, modeRef.current.ruleId)
         engine.mount(canvas)
         engineRef.current = engine
         setLoaded({ loader, motion })
@@ -136,8 +129,8 @@ export default function ExercisePreview({
 
   useEffect(() => {
     const engine = engineRef.current
-    if (engine && state === 'ready') applyMode(engine, mode, errorId)
-  }, [mode, errorId, state])
+    if (engine && state === 'ready') applyMode(engine, mode, errorId, ruleId)
+  }, [mode, errorId, ruleId, state])
 
   useEffect(() => {
     if (!enlarged) return
@@ -153,7 +146,7 @@ export default function ExercisePreview({
       <div
         data-testid="exercise-preview"
         data-state={state}
-        style={{ width: size, height: size }}
+        style={box}
         className={`${center} flex items-center justify-center rounded-(--gc-radius) border border-dashed border-(--gc-border) bg-(--gc-surface) p-(--gc-space-4) text-center text-(length:--gc-text-sm) text-(--gc-muted)`}
       >
         {state === 'missing' ? t.missing : t.failed}
@@ -163,7 +156,7 @@ export default function ExercisePreview({
 
   return (
     // 外框固定佔 size×size，放大時裡面的舞台改成 fixed 蓋滿畫面，版面不會跳。
-    <div style={{ width: size, height: size }} className={`${center} shrink-0`}>
+    <div style={box} className={`${center} shrink-0`}>
       <button
         type="button"
         data-testid="exercise-preview"
@@ -205,12 +198,14 @@ export default function ExercisePreview({
 }
 
 /** 套模式；error 模式但動作檔沒有這個錯誤版時播示範並警告（說明頁不該因此整頁壞掉）。 */
-function applyMode(engine: PreviewEngine, mode: PreviewMode, errorId: string | undefined): void {
+function applyMode(engine: PreviewEngine, mode: PreviewMode, errorId: string | undefined, ruleId: string | undefined): void {
   const motion = engine.currentMotion
-  if (mode === 'error' && motion && !pickError(motion, errorId)) {
-    console.warn(`[ExercisePreview] ${motion.id} 沒有錯誤版 ${errorId ?? ''}，改播示範`)
+  const error = motion ? pickError(motion, errorId, ruleId) : null
+  if (mode === 'error' && motion && !error) {
+    console.warn(`[ExercisePreview] ${motion.id} 沒有錯誤版 ${errorId ?? ruleId ?? ''}，改播示範`)
     engine.setMode('demo')
     return
   }
-  engine.setMode(mode, errorId)
+  // 交給引擎的是已經挑好的 errors[].id（不重複），引擎不用再猜是 id 還是 rule_id。
+  engine.setMode(mode, error?.id ?? errorId)
 }
