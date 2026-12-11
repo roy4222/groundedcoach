@@ -82,6 +82,28 @@ Load average (1 min) at start → end of each run, out of 10 cores: run 1 5.68 �
 Overhead per call (sequential, wait / cpu): inproc 2.9 / 3.0, 4.0 / 3.9, 11.1 / 12.2, 8.7 / 8.9 ms; http 6.2 / 5.8, 7.6 / 8.0, 19.9 / 21.5, 16.5 / 16.2 ms.
 Concurrency of the parallel `cpu` batches: inproc 0.98, 1.21, 1.94, 2.03; http 0.96, 1.04, 1.81, 1.87.
 
+### Second machine, local rows only: Linux x86_64 VM (12 vCPU), 2 runs
+
+Same command and parameters on a second machine, to check that the local rows reproduce somewhere else. The proxy and direct rows of these runs are "not measured" (no `--remote`).
+
+- Machine: Linux 6.17 x86_64 VM, 12 vCPU Intel Xeon w7-2595X, 62 GB RAM. Shared with many other jobs: heavy jobs on this machine wait in a queue of at most 4, and these two runs ran inside that queue. Load average (1 min) at start → end: run A 29.50 → 14.18, run B 14.18 → 16.10 (12 vCPUs, so the machine was overloaded at the start of run A and busy during run B).
+- Python 3.13.15, fastmcp 4.0.3, mcp 2.2.0. Date 2026-12-11 15:04 and 15:05 (+08:00). Commit `52825d5`, run from a clean checkout of that commit.
+- Command: `uv run python scripts/bench_mcp.py --rounds 30 --targets inproc,http,proxy,direct --machine "Linux x86_64 VM, 12 vCPU Intel Xeon w7-2595X, shared with other jobs" --max-seconds 900 --out <raw file>`; exit 0 both times.
+- Raw: `raw/20261211T150423_local_linux.json` (run A), `raw/20261211T150553_local_linux.json` (run B).
+
+| Target | Tool | Mode | n | p50 run A (ms) | p50 run B (ms) | p95 run A / B (ms) | Tool time per call, A / B (ms) | Overhead per call (seq) or concurrency (par), A / B | Speed-up, A / B |
+|---|---|---|---|---|---|---|---|---|---|
+| inproc | wait | sequential | 30 | 415.4 | 416.6 | 424.4 / 425.9 | 100.2 / 100.2 | 3.6 / 3.9 ms | |
+| inproc | wait | parallel | 30 | 110.4 | 110.9 | 112.7 / 116.2 | 101.4 / 101.3 | 3.68 / 3.66 | 3.76 / 3.76× |
+| inproc | cpu | sequential | 30 | 394.6 | 425.3 | 526.5 / 567.0 | 92.8 / 102.1 | 3.8 / 4.0 ms | |
+| inproc | cpu | parallel | 30 | 412.9 | 433.7 | 467.8 / 514.2 | 366.0 / 374.3 | 3.45 / 3.51 | 0.96 / 0.98× |
+| http | wait | sequential | 30 | 441.9 | 446.9 | 454.1 / 463.5 | 100.4 / 100.4 | 9.9 / 10.8 ms | |
+| http | wait | parallel | 30 | 128.7 | 130.2 | 146.0 / 140.2 | 101.5 / 101.7 | 3.15 / 3.11 | 3.43 / 3.43× |
+| http | cpu | sequential | 30 | 407.3 | 450.8 | 586.0 / 533.3 | 92.8 / 100.2 | 9.8 / 10.2 ms | |
+| http | cpu | parallel | 30 | 424.9 | 468.5 | 492.2 / 593.9 | 355.8 / 393.3 | 3.29 / 3.32 | 0.96 / 0.96× |
+
+What differs from the Mac mini: the parallel `cpu` batches have a concurrency of 3.3–3.5 here, against 0.96–1.21 on the Mac mini at normal load. On this machine the 4 threads take turns holding the GIL, so each call's own time grows about 4× (93–102 ms → 356–393 ms). On the Mac mini they ran one after another. The outcome is the same: a parallel `cpu` batch is not faster (0.96–0.98×). The `wait` rows agree with the Mac mini; the overhead per call is about 4 ms in process and 10 ms over local HTTP (2.5–2.7×), a little higher than the Mac mini at normal load, as expected for a busy machine.
+
 ### Table 2: real pipeline, `GC_ORCH_MODE` sequential vs parallel
 
 | Mode | Jobs | Job wall time p50 / p95 (ms) | Per-station p50 (ms) | Decision model |
@@ -93,7 +115,8 @@ TBD — not measured: the analysis stations of the pipeline (`vision`, `judge`) 
 
 Raw files (environment, load averages, parameters, and every batch including the warm-up round):
 
-- `raw/20261211T112302_local.json` (run 1), `raw/20261211T112415_local.json` (run 2), `raw/20261211T113531_local.json` (run 3), `raw/20261211T113744_local.json` (run 4).
+- Mac mini: `raw/20261211T112302_local.json` (run 1), `raw/20261211T112415_local.json` (run 2), `raw/20261211T113531_local.json` (run 3), `raw/20261211T113744_local.json` (run 4).
+- Linux VM: `raw/20261211T150423_local_linux.json` (run A), `raw/20261211T150553_local_linux.json` (run B).
 
 ## Conclusion
 
@@ -101,25 +124,25 @@ Raw files (environment, load averages, parameters, and every batch including the
 
 | Case | Parallel faster? | Numbers (4 calls per batch) |
 |---|---|---|
-| Tools that mostly wait (model API over the network, I/O), same process | Yes, 3.72–3.87× in all four runs | Run 1: 419.4 → 108.4 ms. A parallel batch takes about one call plus 6 ms |
-| Same, main server over local HTTP | Yes, 3.64–3.71× in all four runs | Run 1: 430.7 → 116.1 ms |
-| Pure-Python CPU-bound sync tool, same process | No at normal load: 0.96× (runs 1–2). Under heavy overload: 1.29–1.47× (runs 3–4), but every call was 2.7–3.5× slower than at normal load | Run 1: 278.9 → 291.2 ms; concurrency 0.98, so the 4 calls ran one after another |
-| Same, main server in another process over HTTP | No at normal load: 0.96–0.97×. Under heavy overload: 1.41–1.59× | Run 1: 286.7 → 299.6 ms; concurrency 0.96 |
+| Tools that mostly wait (model API over the network, I/O), same process | Yes, 3.72–3.87× in all four Mac mini runs, 3.76× in both Linux VM runs | Run 1: 419.4 → 108.4 ms. A parallel batch takes about one call plus 6–10 ms |
+| Same, main server over local HTTP | Yes, 3.64–3.71× (Mac mini), 3.43× (Linux VM) | Run 1: 430.7 → 116.1 ms |
+| Pure-Python CPU-bound sync tool, same process | No. 0.96× on the Mac mini at normal load (runs 1–2), 0.96–0.98× on the Linux VM. Only under heavy overload of the Mac mini 1.29–1.47× (runs 3–4), and then every call was 2.7–3.5× slower than at normal load | Mac mini run 1: 278.9 → 291.2 ms (concurrency 0.98, the calls ran one after another). Linux VM run A: 394.6 → 412.9 ms (concurrency 3.45, the threads took turns on the GIL) |
+| Same, main server in another process over HTTP | No. 0.96–0.97× (Mac mini, normal load), 0.96× (Linux VM). Mac mini under heavy overload: 1.41–1.59× | Mac mini run 1: 286.7 → 299.6 ms; Linux VM run A: 407.3 → 424.9 ms |
 | Cross-machine proxy, direct to another machine | TBD | Not measured yet (Table 1) |
 
 Answers:
 
-1. For waiting tools, sending 4 calls at once is 3.6–3.9× faster than one by one (ideal: 4×), in every run. For a pure-Python CPU-bound sync tool, it is not faster at normal load (0.96–0.97×). Only one thread runs Python at a time (the GIL); the concurrency of 0.96–1.21 shows the 4 calls in fact ran one after another, because the CPU-bound thread also slows down the event loop that has to dispatch the next request. Under heavy overload (runs 3–4) the parallel CPU batches were 1.3–1.6× faster than the sequential ones, but they were still slower in absolute time than the sequential batches at normal load (610–760 ms vs 279–421 ms). The reason for that gain was not investigated. So the parallel orchestrator mode pays off for stations that wait on the decision models, not for pure-Python CPU work inside one server process.
-2. Mounting in the same process costs 2.9–4.0 ms per call at normal load, including the audit row. Local HTTP costs 5.8–8.0 ms per call, about twice as much. Under heavy load both grow, to 8.7–12.2 ms and 16.2–21.5 ms. Recommended mounting for now: mount every sub-server in the same process as the main server, which is what the 2026-12-10 decision does. The cross-machine cost (proxy vs direct) is TBD; it will decide whether a proxy is acceptable when something has to move off the Pi.
+1. For waiting tools, sending 4 calls at once is 3.4–3.9× faster than one by one (ideal: 4×), in every run on both machines. For a pure-Python CPU-bound sync tool, it is not faster: 0.96–0.97× on the Mac mini at normal load, 0.96–0.98× on the Linux VM. Only one thread runs Python at a time (the GIL); the concurrency of 0.96–1.21 shows the 4 calls in fact ran one after another, because the CPU-bound thread also slows down the event loop that has to dispatch the next request. Under heavy overload (runs 3–4) the parallel CPU batches were 1.3–1.6× faster than the sequential ones, but they were still slower in absolute time than the sequential batches at normal load (610–760 ms vs 279–421 ms). The reason for that gain was not investigated. So the parallel orchestrator mode pays off for stations that wait on the decision models, not for pure-Python CPU work inside one server process.
+2. Mounting in the same process costs 2.9–4.0 ms per call at normal load, including the audit row (3.6–4.0 ms on the busy Linux VM). Local HTTP costs 5.8–8.0 ms per call, about twice as much (9.8–10.8 ms on the Linux VM, 2.5–2.7×). Under heavy load both grow, to 8.7–12.2 ms and 16.2–21.5 ms. Recommended mounting for now: mount every sub-server in the same process as the main server, which is what the 2026-12-10 decision does. The cross-machine cost (proxy vs direct) is TBD; it will decide whether a proxy is acceptable when something has to move off the Pi.
 3. Pipeline: TBD (Table 2).
 
 Limits:
 
-- One machine, shared with other agent sessions. Absolute `cpu` times change a lot with machine load: the same 1,200,000 rounds took 66 ms per call in run 1 and 231 ms in run 4. A rerun should compare `cpu` rows only with a run at a similar load average (the raw JSON records it); compare `wait` rows and speed-up ratios across runs. Between runs 1 and 2 (load 6–9) every `wait` p50 stayed within 2.4%; under heavy load (runs 3–4) the `wait` p50s were up to 16% higher.
+- Both machines were shared with other agent sessions and jobs. Absolute `cpu` times change a lot with machine load: the same 1,200,000 rounds took 66 ms per call in run 1 and 231 ms in run 4. A rerun should compare `cpu` rows only with a run at a similar load average (the raw JSON records it); compare `wait` rows and speed-up ratios across runs. Between runs 1 and 2 (load 6–9) every `wait` p50 stayed within 2.4%; under heavy load (runs 3–4) the `wait` p50s were up to 16% higher.
 - The `cpu` tool is pure Python. Native libraries that release the GIL while they compute (for example ONNX Runtime inference) were not measured. fastmcp itself does not serialize sync tools: it runs each one in anyio's thread pool.
 - `wait` stands in for network calls; real model APIs add their own variance.
 - Only the local rows of Table 1 are measured. Proxy, direct and the whole of Table 2 are TBD.
-- These are Mac mini numbers. The product runs on the Pi, where the in-process and HTTP rows should also be measured.
+- These are Mac mini and x86_64 Linux VM numbers. The product runs on the Pi (Linux, arm64), where the in-process and HTTP rows should also be measured. How the threads share the GIL differed between the two machines (see "Second machine"), so the Pi's `cpu` rows may look like either.
 
 Next:
 
