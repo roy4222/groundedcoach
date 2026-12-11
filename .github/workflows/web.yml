@@ -1,0 +1,136 @@
+# 前端 CI（ROY-637）。四個 job：contracts、web、e2e-mock、e2e-live。
+# contracts 只在有 contracts/package.json 時才真的跑；e2e-live 只在有 *.live.spec.ts 時才真的跑。
+# 之後的前端票不改這個檔；要改另開票。
+name: web
+
+on:
+  pull_request:
+    paths:
+      - "src/web/**"
+      - "contracts/**"
+      - "motions/**"
+      - ".github/workflows/web.yml"
+  push:
+    branches: [main]
+    paths:
+      - "src/web/**"
+      - "contracts/**"
+      - "motions/**"
+      - ".github/workflows/web.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-${{ github.ref }}
+  # 只取消同一個 PR 的舊 run；main 上每個 commit 都要留 CI 結果
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: "22" # package.json 的 engines 要 22.22 以上
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - id: has
+        run: |
+          if [ -f contracts/package.json ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "沒有 contracts/package.json，略過"
+          fi
+      - if: steps.has.outputs.run == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: contracts/package-lock.json
+      - if: steps.has.outputs.run == 'true'
+        run: npm --prefix contracts ci
+      - if: steps.has.outputs.run == 'true'
+        run: npm --prefix contracts run --if-present typecheck
+      - if: steps.has.outputs.run == 'true'
+        run: npm --prefix contracts test
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: src/web/package-lock.json
+      - run: npm --prefix src/web ci
+      - run: npm --prefix src/web run typecheck
+      - run: npm --prefix src/web run lint
+      - run: npm --prefix src/web test
+      - run: npm --prefix src/web run build
+
+  e2e-mock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: src/web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: src/web/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e -- --project=mock
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-mock
+          path: src/web/playwright-report/
+          retention-days: 7
+
+  e2e-live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: src/web
+    steps:
+      - uses: actions/checkout@v7
+      - id: has
+        run: |
+          if find e2e -name '*.live.spec.ts' 2>/dev/null | grep -q .; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "沒有 *.live.spec.ts，略過"
+          fi
+      - if: steps.has.outputs.run == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: src/web/package-lock.json
+      - if: steps.has.outputs.run == 'true'
+        run: npm ci
+      - if: steps.has.outputs.run == 'true'
+        run: npx playwright install --with-deps chromium
+      # 沒設 E2E_LIVE_API_BASE 時沒有 live project，這步會失敗：故意的，不讓 live 測試悄悄沒跑。
+      - if: steps.has.outputs.run == 'true'
+        run: npm run e2e -- --project=live
+        env:
+          E2E_LIVE_API_BASE: ${{ vars.E2E_LIVE_API_BASE }}
+          E2E_LIVE_ACCESS_CODE: ${{ secrets.E2E_LIVE_ACCESS_CODE }}
+      - if: failure() && steps.has.outputs.run == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-live
+          path: src/web/playwright-report/
+          retention-days: 7
