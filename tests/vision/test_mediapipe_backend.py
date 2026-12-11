@@ -119,6 +119,18 @@ def test_flaw_rerun_command_reproduces_mediapipe(clean_pose_env, tmp_path):
     assert mpb.model_size() == "heavy"
 
 
+def test_view_thresholds_are_mediapipe_own():
+    """D2b2 表 3：MediaPipe 的比值比 MoveNet 小，正面門檻另外校（0.58），不沿用 MoveNet 的 0.66。"""
+    from groundedcoach.vision.view import DEFAULT_VIEW_THRESHOLDS, classify_view
+
+    th = mpb.MediaPipeBackend.view_thresholds
+    assert (th.front_min, th.side_max) == (0.58, 0.26)
+    # D2b2 實測：MediaPipe 正面影片中位數最低 0.628、非正面最高 0.541
+    assert classify_view([0.628], th)[0] == "front"
+    assert classify_view([0.628], DEFAULT_VIEW_THRESHOLDS)[0] == "34"  # 用 MoveNet 的門檻會判錯
+    assert classify_view([0.541], th)[0] == "34"
+
+
 # ---- 舊變數蓋過新設定時要出聲（ROY-674 審查建議 2） ----
 
 

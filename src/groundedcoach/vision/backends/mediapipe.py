@@ -39,8 +39,10 @@ FETCH_HINT = "scripts/fetch_pose_models.sh"
 # proposed：visibility 和 MoveNet 的 score 意義不同，先用 MediaPipe 自己的 0.5（官方三個信心門檻的
 # 預設值）。D2b2 比對結果頁（experiments/D2b2_pose_backend_compare/RESULT.md）有實測。
 CONF_MIN = 0.5
-# 視角門檻：先沿用期中 MoveNet 的值（proposed）；D2b2 結果頁的表 3 有 MediaPipe 實測的比值。
-VIEW_THRESHOLDS = ViewThresholds()
+# 視角門檻（D2b2 結果頁表 3）：MediaPipe 的肩寬／軀幹長比 MoveNet 小（9 支影片的中位數比值 0.87）。
+# front_min calibrated：正面 3 支 0.628–0.718、非正面 6 支 ≤0.541，取中點 0.58。
+# side_max proposed：側面和 3/4 重疊，分不開；先把 MoveNet 的 proposed 0.30 乘 0.87。
+VIEW_THRESHOLDS = ViewThresholds(front_min=0.58, side_max=0.26)
 # MediaPipe 自己找人、跟人的三個門檻（官方預設值）
 MIN_DETECTION_CONF = 0.5
 MIN_PRESENCE_CONF = 0.5

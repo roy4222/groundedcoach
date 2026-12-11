@@ -36,7 +36,7 @@ from groundedcoach.errors import GCError
 from groundedcoach.pipeline import analyze_video
 from groundedcoach.vision.backends import make_backend
 from groundedcoach.vision.settings import load_pose_settings
-from groundedcoach.vision.view import shoulder_torso_ratio
+from groundedcoach.vision.view import DEFAULT_VIEW_THRESHOLDS, shoulder_torso_ratio
 
 HERE = Path(__file__).resolve().parent
 RAW = HERE / "raw"
@@ -135,6 +135,7 @@ def run_one(video: Path, exercise: str, backend_name: str, base: Settings) -> di
         "csv": csv_text,
         "ratios": _ratio_stats(backend.ratios, backend.no_person),
         "conf_min": backend.conf_min,
+        "view_thresholds": dataclasses.asdict(backend.view_thresholds),
     }
 
 
@@ -217,6 +218,7 @@ def run_all(videos_dir: Path, base: Settings, selected) -> dict:
                     base.resolved_model_dir / (r["session"]["model"]["onnx"] or "")
                 ),
                 "conf_min_for_ratio": r["conf_min"],
+                "view_thresholds": r["view_thresholds"],
             }
             out = RAW / label
             out.mkdir(parents=True, exist_ok=True)
@@ -455,8 +457,22 @@ def table3(data: dict, meta: dict) -> tuple[str, dict]:
         proposal["front_min"] = (None, "proposed (front and not-front overlap)")
     _, s_hi = ranges[(mp, "side")]
     t_lo, _ = ranges[(mp, "34")]
+    # 每支影片 MediaPipe 中位數／MoveNet 中位數，取中位數：兩個後端比值的整體比例
+    factors = [
+        data[mp][_stem(rel)]["ratios"]["median"] / data[BACKENDS[1]][_stem(rel)]["ratios"]["median"]
+        for rel, _, _ in VIDEOS
+        if data[mp][_stem(rel)]["ratios"].get("median")
+        and data[BACKENDS[1]][_stem(rel)]["ratios"].get("median")
+    ]
+    factor = float(np.median(factors)) if factors else None
     if s_hi is not None and t_lo is not None and s_hi < t_lo:
         proposal["side_max"] = (round((s_hi + t_lo) / 2, 2), "calibrated")
+    elif factor is not None:
+        base_side = DEFAULT_VIEW_THRESHOLDS.side_max
+        proposal["side_max"] = (
+            round(base_side * factor, 2),
+            f"proposed (side and 3/4 overlap; MoveNet's proposed {base_side} × {factor:.2f})",
+        )
     else:
         proposal["side_max"] = (None, "proposed (side and 3/4 overlap)")
     text = (
@@ -464,6 +480,7 @@ def table3(data: dict, meta: dict) -> tuple[str, dict]:
         + "\n".join(per_video)
         + "\n\nBy filming angle (from docs/standards/SOURCES.md):\n\n"
         + "\n".join(summary)
+        + f"\n\nMedian per-video ratio {mp} / {BACKENDS[1]}: {_fmt(factor, 2)}"
         + "\n\nProposed MediaPipe thresholds (midpoint between the two groups when they do not overlap):\n\n"
         + "| Threshold | Value | Status |\n|---|---|---|\n"
         + "\n".join(f"| {k} | {_fmt(v, 2)} | {st} |" for k, (v, st) in proposal.items())
@@ -506,7 +523,9 @@ def render(data: dict, meta: dict) -> str:
         bm = meta["backends"][n]
         setup.append(
             f"| {n} | `{bm['pose']}`, model file `{bm['model_file']}` "
-            f"(sha256 `{bm['model_sha256_12']}…`), conf_min for the ratio {bm['conf_min_for_ratio']} |"
+            f"(sha256 `{bm['model_sha256_12']}…`), conf_min for the ratio {bm['conf_min_for_ratio']}, "
+            f"view thresholds in use front_min {bm['view_thresholds']['front_min']} / "
+            f"side_max {bm['view_thresholds']['side_max']} |"
         )
     setup.append(f"| rep alignment | one-to-one by time IoU ≥ {meta['iou_min']} (proposed) |")
     return "\n\n".join(

@@ -4,6 +4,9 @@
 兩個後端的 x 大小關係都相同。同一側的兩點（左肩對左髖、右肩對右髖）上下對齊、x 幾乎一樣，
 大小關係只是雜訊、和左右對調無關，所以不算進判定；四點完整順序（same_order）照樣印出來。
 
+兩個後端都先吃目標時間前 1 秒的幀再看目標那一幀：MoveNet 的 tracker 第一幀是全幀推論
+（1280×720 縮到 256 邊長，人很小、點不準），第二幀起才裁人；這樣比的是產品流程裡的點。
+
 用法（repo 根目錄）：
   uv run python experiments/D2b2_pose_backend_compare/lr_check.py \
       --video $GC_VIDEO_DIR/bicep_curl/bicep_curl_front_alternating_amandaking_yt-owqeyGCYUlE.mp4 \
@@ -31,19 +34,26 @@ CROSS_PAIRS = tuple(
     (a, b) for a in POINTS if a.startswith("left") for b in POINTS if b.startswith("right")
 )  # 一左一右的 4 組
 BACKENDS = ("mediapipe", "movenet")
+WARMUP_SEC = 1.0
 
 
-def frame_at(video: Path, t_sec: float):
+def frames_up_to(video: Path, t_sec: float, warmup: float = WARMUP_SEC) -> list:
+    """[t_sec - warmup, t_sec] 的幀，最後一幀是第一個 t ≥ t_sec 的幀。"""
+    frames = []
     for frame_idx, t, rgb in iter_frames(video):
+        if t >= t_sec - warmup:
+            frames.append((frame_idx, t, rgb))
         if t >= t_sec:
-            return frame_idx, t, rgb
+            return frames
     raise GCError(f"video shorter than {t_sec} s: {video}")
 
 
-def points_x(backend_name: str, rgb, frame_idx: int, t: float, settings: Settings) -> dict:
+def points_x(backend_name: str, frames: list, settings: Settings) -> dict:
+    """依序餵 frames，回最後一幀的四個點。"""
     b = make_backend(backend_name, settings=load_pose_settings(settings))
     try:
-        pose = b.process(rgb, frame_idx, t)
+        for frame_idx, t, rgb in frames:
+            pose = b.process(rgb, frame_idx, t)
         name = b.name
     finally:
         b.close()
@@ -60,10 +70,11 @@ def cross_relations(xs: dict) -> dict[str, str]:
 
 def check(video: Path, settings: Settings, t_sec: float = 5.0) -> dict:
     """一幀的結果：{"t", "mediapipe": {...}, "movenet": {...}, "same_order", "lr_consistent"}。"""
-    frame_idx, t, rgb = frame_at(Path(video), t_sec)
+    frames = frames_up_to(Path(video), t_sec)
+    frame_idx, t, _ = frames[-1]
     out: dict = {"t": round(t, 3), "frame_idx": frame_idx}
     for name in BACKENDS:
-        out[name] = points_x(name, rgb, frame_idx, t, settings)
+        out[name] = points_x(name, frames, settings)
     for name in BACKENDS:
         out[name]["cross"] = cross_relations(out[name]["x"])
     out["same_order"] = out["mediapipe"]["order"] == out["movenet"]["order"]
