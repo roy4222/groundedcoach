@@ -2,8 +2,8 @@ import { defineConfig, devices } from '@playwright/test'
 
 // 兩個 project，都開本機 dev server（Worker 一起跑）：
 // - mock：e2e/ 底下除了 *.live.spec.ts 的全部。
-// - live：只有設了 E2E_LIVE_API_BASE 才有，只跑 *.live.spec.ts；
-//   spec 自己把設定切到 live、apiBase 用這個值，通行碼讀 E2E_LIVE_ACCESS_CODE。
+// - live：只有設了 E2E_LIVE_API_BASE（或 GC_E2E_BACKEND_URL，ROY-620 票面的名字）才有，只跑 *.live.spec.ts；
+//   spec 自己把設定切到 live、apiBase 用這個值，通行碼讀 E2E_LIVE_ACCESS_CODE（或 GC_E2E_ACCESS_CODE）。
 // 同一台機器上可能有別的 worktree 也開著 dev server：不沿用現成的，被占用就直接失敗；要換埠設 E2E_PORT。
 const port = Number(process.env.E2E_PORT ?? 5173)
 const baseURL = `http://localhost:${port}`
@@ -18,7 +18,7 @@ export default defineConfig({
   use: { trace: 'retain-on-failure' },
   projects: [
     { name: 'mock', testIgnore: /\.live\.spec\.ts$/, use: browser },
-    ...(process.env.E2E_LIVE_API_BASE
+    ...((process.env.E2E_LIVE_API_BASE ?? process.env.GC_E2E_BACKEND_URL)
       ? [{ name: 'live', testMatch: /\.live\.spec\.ts$/, use: browser }]
       : []),
   ],
