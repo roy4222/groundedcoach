@@ -44,8 +44,7 @@ export function userKeypoints(
   return out
 }
 
-// 先紅：還沒看信心值與是否在畫面內
-const usable = (p: UserPoint | undefined, _minScore: number): p is UserPoint => !!p
+const usable = (p: UserPoint | undefined, minScore: number): p is UserPoint => !!p && p.inFrame && p.score >= minScore
 
 const mean = (pts: Pt[]): Pt => ({
   x: pts.reduce((s, p) => s + p.x, 0) / pts.length,

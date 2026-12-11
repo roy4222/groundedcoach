@@ -163,7 +163,7 @@ describe('alignToUser：髖中點當錨點、軀幹長當比例', () => {
 })
 
 describe('cameraFor：從本人的 2D 點判斷朝向', () => {
-  const at = (pts: Record<string, [number, number]>): UserKeypoints =>
+  const at = (pts: Record<string, readonly [number, number]>): UserKeypoints =>
     Object.fromEntries(Object.entries(pts).map(([k, [x, y]]) => [k, { x, y, score: 0.9, inFrame: true }]))
   const body = { left_hip: [110, 300], right_hip: [90, 300], left_shoulder: [120, 200], right_shoulder: [80, 200] } as const
   const swap = (pts: Record<string, readonly [number, number]>) =>
