@@ -12,16 +12,20 @@ ROY-683（D6b4）。同一下、同一條規則：規則有沒有旗標，決策
 - 有 `rule_checks`（C1 合約）時看那條規則的 `status`：flagged＝有旗標、ok＝沒旗標、unobservable＝不適用。
 - 沒有 `rule_checks`（期中格式）時：這一下的 `view` 不在規則的 `required_view` 裡＝不適用（期中 `counting/rep_table.py:111` 這時根本不評這條規則）；否則看 `flags` 有沒有這條規則。
 
-**決策模型**（`CheckContext.judge_results`，合約的 judge_result）：
+**決策模型**（`CheckContext.judge_results`：Form Judge `judge_ask_rep` 回的結果；C1 合約範例的形狀也認）：
 
-1. 找不到對到這條規則的題目結果（模型沒問這條，例「下放太快」）、`status` 不是 ok（逾時、出錯）、選項不在對照表裡、被選項目沒有機率 ⇒ 沒有結果。
-2. 有對到的題目時：同一下的可見性題（表下列的題號）沒過、這題 `judgeable` 是 false、或選了「看不出來」的選項 ⇒ 看不到。
-3. 只用**被選項目的機率**（`probabilities[choice]`），不用 `confidence` 欄。這是「模型回傳的選項機率」，不是校準過的機率。
+1. 找不到對到這條規則的題目結果（模型沒問這條，例「下放太快」）⇒ 沒有結果。
+2. 有對到的題目時，同一下的可見性題沒過 ⇒ 看不到。可見性題的認法和 Form Judge 一樣：是非題、不對到規則（或結果寫 `kind` 是 visibility）。
+3. 這題 `judgeable` 是 false：看 `reason`（表下「不可判的原因」）。看不到（`not_visible`）⇒ 看不到；逾時、出錯、回傳格式不對、這個角度沒問 ⇒ 沒有結果，只靠規則。合約範例的 `status` 不是 ok 也算沒有結果。
+4. 選了「看不出來」的選項 ⇒ 看不到；選項不在對照表裡、被選項目沒有機率 ⇒ 沒有結果。
+5. 只用**被選項目的機率**（`probabilities[choice]`），不用 `confidence` 欄。這是「模型回傳的選項機率」，不是校準過的機率。
    - 選「有」的選項：機率 ≥ 高門檻 ⇒ 有。
    - 選「沒有」的選項：機率 ≥ 1 − 低門檻 ⇒ 沒有（換成「有這個問題」的機率就是 ≤ 低門檻）。
    - 其他 ⇒ 沒把握。預設兩個門檻下，被選項目的機率都要 ≥ 0.7。
 
-題目對到哪條規則：看題目檔的 `maps_to_rule`（D4 格式；X5 定內容）。`judge_results` 可以是 `{"results": [...], "questions": [...]}`，直接帶題目清單；沒帶時讀 `<GC_EXERCISES_DIR>/<動作>/questions.json`；題目檔沒列的題號，和規則 id 同名就算對到。一條規則對到多題時取第一題。
+題目對到哪條規則：看題庫的 `maps_to_rule`。`judge_results` 可以是 `{"results": [...], "questions": [...]}`，直接帶題目清單；沒帶時用 D4 的 `load_standards` 讀 `<GC_EXERCISES_DIR>/<動作>/` 的題庫（不合格會報錯，和 Form Judge 一樣）；題庫沒列的題號，和規則 id 同名就算對到。一條規則對到多題時，取第一題讀得出說法的（沒有結果的往後找）。
+
+選項怎麼當成有／沒有：彎舉題庫寫明規則觸發 ⇔ 模型答 `large`（`docs/standards/bicep_curl.md`），`slight` 在規則門檻以下，所以當成沒有。
 
 ## 怎麼定案
 
@@ -64,8 +68,8 @@ ROY-683（D6b4）。同一下、同一條規則：規則有沒有旗標，決策
 | 模型有（`yes`） | 選了「有」的選項，被選項目的機率 ≥ 高門檻 |
 | 模型沒有（`no`） | 選了「沒有」的選項，被選項目的機率 ≥ 1 − 低門檻 |
 | 模型沒把握（`uncertain`） | 被選項目的機率沒到上面兩條的門檻 |
-| 模型看不到（`cannot_see`） | 有對到的題目，但同一下的可見性題沒過、judgeable 是 false，或選了「看不出來」 |
-| 模型沒有結果（`no_result`） | 沒有對到這條規則的題目結果、逾時或出錯（status 不是 ok）、選項或機率讀不出來 |
+| 模型看不到（`cannot_see`） | 有對到的題目，但同一下的可見性題沒過、judgeable 是 false 且原因是看不到（見「不可判的原因」），或選了「看不出來」 |
+| 模型沒有結果（`no_result`） | 沒有對到這條規則的題目結果；逾時、出錯、回傳格式不對、這個角度沒問（見「不可判的原因」），或合約欄位 status 不是 ok；選項或機率讀不出來 |
 
 | 原因代碼 | 說明 |
 | --- | --- |
@@ -82,10 +86,20 @@ ROY-683（D6b4）。同一下、同一條規則：規則有沒有旗標，決策
 | `false` | 沒有（`no`） |
 | `no` | 沒有（`no`） |
 | `none` | 沒有（`no`） |
+| `slight` | 沒有（`no`） |
 | `cannot_tell` | 看不到（`cannot_see`） |
 | `unclear` | 看不到（`cannot_see`） |
 
-可見性題：`arm_visible`
+| 不可判的原因（judgeable 是 false 時的 reason） | 當成 |
+| --- | --- |
+| `not_visible` | 看不到（`cannot_see`） |
+| `timeout` | 沒有結果（`no_result`） |
+| `provider_error` | 沒有結果（`no_result`） |
+| `bad_response` | 沒有結果（`no_result`） |
+| `view_not_supported` | 沒有結果（`no_result`） |
+| 沒有 reason 或其他代碼 | 看不到（`cannot_see`） |
+
+可見性題：結果的 kind 是 visibility，或題庫裡這題是是非題（noul）且 maps_to_rule 是 null。沒過＝選了 false 或看不出來，或 judgeable 是 false 且原因是看不到；可見性題自己逾時、出錯不算沒過。
 
 多下時取最嚴重的一下：`rule_model_disagree` ＞ `rule_cannot_see` ＞ `model_cannot_see` ＞ `model_uncertain`
 
@@ -94,5 +108,5 @@ ROY-683（D6b4）。同一下、同一條規則：規則有沒有旗標，決策
 
 ## 還沒定的
 
-- 選項代號對到「有／沒有」由 X5（ROY-608）定題目時補進 `choice_stance`；沒列到的選項（例 `slight`）目前當成沒有模型結果。
+- `slight` 當成沒有是照題庫文件推的；要改成「沒把握」或「沒有結果」只改表的 `choice_stance`。
 - 經 MCP 的 `verifier_check_claim` 目前沒有決策模型結果可讀（工具參數沒有這一欄，session 也不帶），所以經 MCP 查核時 C8 一律只靠規則；judge 結果存哪裡定了之後再接。

@@ -7,11 +7,13 @@
   python -m groundedcoach.verifier.arbitration --check      文件和表不一致 ⇒ 結束碼 1
 
 judge_results（CheckContext.judge_results）接受兩種形狀：
-- 合約 judge_result 的清單（rep、question_id、choice、probabilities、judgeable、status…）；
+- judge_result 的清單：D3a judge_ask_rep 回的（rep、question_id、kind、choice、probabilities、
+  judgeable、reason…），或 C1 合約的範例（多 status、type，沒有 kind、reason）；
 - {"results": [...], "questions": [...]}：questions 是題目清單（D4 的 questions.json 或
-  gc://standards/questions/{exercise} 的內容，取 question_id／id 與 maps_to_rule）。
-沒給 questions 時讀 <GC_EXERCISES_DIR>/<exercise>/questions.json；題目檔沒列的題號，
-和規則 id 同名就當成對到那條規則。其他形狀當成沒有模型結果。
+  gc://standards/questions/{exercise} 的內容，取 question_id／id、type、maps_to_rule）。
+沒給 questions 時用 D4 的 load_standards 讀 <GC_EXERCISES_DIR>/<exercise>/ 的題庫；題庫沒列的
+題號，和規則 id 同名就當成對到那條規則。其他形狀當成沒有模型結果。
+可見性題的認法和 D3a 的 is_visibility 一樣（是非題、不對到規則），或結果自己寫 kind=visibility。
 
 只用被選項目的機率（probabilities[choice]），不用 confidence 欄。這是「模型回傳的選項機率」，
 不是校準過的機率；門檻是提案值（settings.py）。
@@ -31,7 +33,9 @@ from typing import Any, cast
 from groundedcoach.config import REPO_ROOT, load_settings
 from groundedcoach.counting.rules import ExerciseRules
 from groundedcoach.errors import GCError
+from groundedcoach.judge.models import is_visibility
 from groundedcoach.schema import Verdict
+from groundedcoach.standards.loader import QUESTIONS_FILE, RULES_FILE, load_standards
 from groundedcoach.verifier.settings import XCheckSettings, load_xcheck_settings
 
 TABLE_PATH = Path(__file__).with_name("arbitration_table.json")
@@ -58,6 +62,13 @@ def _validate_table(t: dict) -> dict:
             raise GCError(f"{TABLE_PATH.name}: bad reason_code in row {r['rule']}×{r['model']}")
     if sorted(t["combine_order"]) != sorted(codes):
         raise GCError(f"{TABLE_PATH.name}: combine_order must list every reason code once")
+    ur = t["unjudgeable_reasons"]
+    for name, states in (
+        ("choice_stance", t["choice_stance"]["map"].values()),
+        ("unjudgeable_reasons", [*ur["map"].values(), ur["default"]]),
+    ):
+        if not set(states) <= set(model_ids):
+            raise GCError(f"{TABLE_PATH.name}: {name} must map to model states")
     return t
 
 
@@ -99,44 +110,63 @@ def find_result(judge_results: Any, rep: Any, question_id: str) -> dict | None:
     )
 
 
+@dataclass(frozen=True)
+class QuestionBank:
+    maps: dict[str, str | None]  # 題號 → 對到的規則 id（None＝不對到規則，例拍攝提醒、可見性）
+    visibility: frozenset[str]  # 可見性題的題號
+
+
+EMPTY_BANK = QuestionBank({}, frozenset())
+
+
 def _question_entries(doc: Any) -> list[dict]:
     items = doc.get("questions") if isinstance(doc, dict) else doc
     return [q for q in items if isinstance(q, dict)] if isinstance(items, list) else []
 
 
-@functools.lru_cache(maxsize=32)
-def _questions_file(path: str, mtime_ns: int) -> tuple[tuple[str, str | None], ...]:
-    try:
-        doc = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as e:
-        raise GCError(f"invalid questions file {path}: {e}") from e
-    return tuple(_pairs(_question_entries(doc)))
-
-
-def _pairs(entries: list[dict]) -> list[tuple[str, str | None]]:
-    out = []
+def _bank_from_entries(entries: list[dict]) -> QuestionBank:
+    maps: dict[str, str | None] = {}
+    vis: set[str] = set()
     for q in entries:
         qid = q.get("question_id", q.get("id"))
-        if isinstance(qid, str):
-            rule = q.get("maps_to_rule")
-            out.append((qid, rule if isinstance(rule, str) else None))
-    return out
+        if not isinstance(qid, str):
+            continue
+        rule = q.get("maps_to_rule")
+        maps[qid] = rule if isinstance(rule, str) else None
+        if q.get("type") == "noul" and maps[qid] is None:  # 同 judge.models.is_visibility
+            vis.add(qid)
+    return QuestionBank(maps, frozenset(vis))
 
 
-def question_map(judge_results: Any, exercise: str) -> dict[str, str | None]:
-    """題號 → 對到的規則 id（None＝不是規則題，例拍攝提醒、可見性）。"""
+@functools.lru_cache(maxsize=32)
+def _bank_from_standards(exercise: str, exercises_dir: str, mtimes: tuple) -> QuestionBank:
+    std = load_standards(exercise, Path(exercises_dir))  # 不合格丟 GCError（同 Form Judge）
+    return QuestionBank(
+        {q.question_id: q.maps_to_rule for q in std.questions},
+        frozenset(q.question_id for q in std.questions if is_visibility(q)),
+    )
+
+
+def question_bank(judge_results: Any, exercise: str) -> QuestionBank:
+    """題號 → 對到的規則，以及哪些是可見性題。沒有題庫回空的。"""
     if isinstance(judge_results, dict) and "questions" in judge_results:
-        return dict(_pairs(_question_entries(judge_results["questions"])))
-    path = load_settings().exercises_dir / exercise / "questions.json"
-    if not path.is_file():
-        return {}
-    return dict(_questions_file(str(path), path.stat().st_mtime_ns))
+        return _bank_from_entries(_question_entries(judge_results["questions"]))
+    d = load_settings().exercises_dir
+    qpath, rpath = d / exercise / QUESTIONS_FILE, d / exercise / RULES_FILE
+    if not (qpath.is_file() and rpath.is_file()):
+        return EMPTY_BANK
+    mtimes = (qpath.stat().st_mtime_ns, rpath.stat().st_mtime_ns)
+    return _bank_from_standards(exercise, str(d), mtimes)
 
 
-def _maps_to(qid: Any, rule_id: str, qmap: dict[str, str | None]) -> bool:
+def _maps_to(qid: Any, rule_id: str, bank: QuestionBank) -> bool:
     if not isinstance(qid, str):
         return False
-    return qmap[qid] == rule_id if qid in qmap else qid == rule_id
+    return bank.maps[qid] == rule_id if qid in bank.maps else qid == rule_id
+
+
+def _is_visibility(r: dict, bank: QuestionBank) -> bool:
+    return r.get("kind") == "visibility" or r.get("question_id") in bank.visibility
 
 
 # ---- 兩邊各自怎麼說 -------------------------------------------------------------------
@@ -242,23 +272,29 @@ def _stance(choice: Any) -> str | None:
     return load_table()["choice_stance"]["map"].get(str(choice).lower())
 
 
+def _unjudgeable_state(r: dict) -> str:
+    """judgeable 是 false 時，照 reason 當成 cannot_see 或 no_result。"""
+    ur = load_table()["unjudgeable_reasons"]
+    return ur["map"].get(str(r.get("reason")), ur["default"])
+
+
+def _unavailable(r: dict) -> str | None:
+    """模型這題沒給結果的原因（逾時、出錯、沒問）；有結果回 None。"""
+    if r.get("status", "ok") != "ok":  # C1 合約範例的欄位；D3a 沒有這欄
+        return f"status {r.get('status')}"
+    if r.get("judgeable") is False and _unjudgeable_state(r) == "no_result":
+        return f"reason {r.get('reason')}"
+    return None
+
+
 def _visibility_failed(r: dict) -> bool:
-    if r.get("status", "ok") != "ok":
+    if _unavailable(r) is not None:
         return False  # 可見性題本身沒結果 ⇒ 不知道，不拿來擋
     return r.get("judgeable") is False or _stance(r.get("choice")) in ("no", "cannot_see")
 
 
-def model_side(
-    rep: Any,
-    rule_id: str,
-    judge_results: Any,
-    qmap: dict[str, str | None],
-    settings: XCheckSettings,
-) -> ModelSide:
-    rows = [r for r in judge_rows(judge_results) if r.get("rep") == rep]
-    r = next((r for r in rows if _maps_to(r.get("question_id"), rule_id, qmap)), None)
-    if r is None:  # 模型沒問這條規則（例 下放太快）⇒ 可見性怎樣都不關它的事
-        return ModelSide("no_result", note=f"no model result for rep {rep} rule {rule_id}")
+def _read_one(r: dict, rep: Any, settings: XCheckSettings) -> ModelSide:
+    """對到這條規則的一題 → 模型這一邊的說法。"""
     qid, choice = r.get("question_id"), r.get("choice")
     extra = {k: r[k] for k in ("provider", "model", "used_frames") if k in r}
     raw = r.get("probabilities")
@@ -267,16 +303,12 @@ def model_side(
     def side(state: str, note: str = "", **kw: Any) -> ModelSide:
         return ModelSide(state, question_id=qid, choice=choice, note=note, extra=extra, **kw)
 
-    vis_ids = load_table()["visibility_questions"]["ids"]
-    vis = next((v for v in rows if v.get("question_id") in vis_ids and _visibility_failed(v)), None)
-    if vis is not None:
-        return side(
-            "cannot_see", f"visibility question {vis.get('question_id')} failed on rep {rep}"
-        )
-    if r.get("status", "ok") != "ok":
-        return side("no_result", f"{qid} status {r.get('status')}")
+    why = _unavailable(r)
+    if why is not None:
+        return side("no_result", f"{qid} {why}")
     if r.get("judgeable") is False:
-        return side("cannot_see", f"{qid} not judgeable on rep {rep}")
+        reason = f" ({r['reason']})" if r.get("reason") else ""
+        return side("cannot_see", f"{qid} not judgeable on rep {rep}{reason}")
     stance = _stance(choice)
     if stance is None:
         return side("no_result", f"{qid} choice {choice!r} not in choice_stance")
@@ -289,6 +321,36 @@ def model_side(
     if p + EPS >= need:
         return side(stance, probability=p, threshold=need, probabilities=dict(probs))
     return side("uncertain", probability=p, threshold=need, probabilities=dict(probs))
+
+
+def model_side(
+    rep: Any,
+    rule_id: str,
+    judge_results: Any,
+    bank: QuestionBank,
+    settings: XCheckSettings,
+) -> ModelSide:
+    rows = [r for r in judge_rows(judge_results) if r.get("rep") == rep]
+    mapped = [
+        r
+        for r in rows
+        if not _is_visibility(r, bank) and _maps_to(r.get("question_id"), rule_id, bank)
+    ]
+    if not mapped:  # 模型沒問這條規則（例 下放太快）⇒ 可見性怎樣都不關它的事
+        return ModelSide("no_result", note=f"no model result for rep {rep} rule {rule_id}")
+    vis = next((v for v in rows if _is_visibility(v, bank) and _visibility_failed(v)), None)
+    if vis is not None:
+        first = mapped[0]
+        return ModelSide(
+            "cannot_see",
+            question_id=first.get("question_id"),
+            choice=first.get("choice"),
+            note=f"visibility question {vis.get('question_id')} failed on rep {rep}",
+            extra={k: first[k] for k in ("provider", "model", "used_frames") if k in first},
+        )
+    # 一條規則對到好幾題（例 是非題＋等級題）：取第一個讀得出說法的
+    reads = [_read_one(r, rep, settings) for r in mapped]
+    return next((m for m in reads if m.state != "no_result"), reads[0])
 
 
 # ---- 裁定 -----------------------------------------------------------------------------
@@ -357,8 +419,8 @@ def cross_check(
     settings = settings or load_xcheck_settings()
     rows = {r.get("rep"): r for r in session.get("reps", []) if isinstance(r, dict)}
     rs = rule_side(rows.get(rep), fc)
-    qmap = question_map(judge_results, rules.exercise)
-    ms = model_side(rep, fc["id"], judge_results, qmap, settings)
+    bank = question_bank(judge_results, rules.exercise)
+    ms = model_side(rep, fc["id"], judge_results, bank, settings)
     row = row_for(rs.state, ms.state)
     return CrossCheck(
         rep=rep,
@@ -431,7 +493,11 @@ def render_markdown(table: dict | None = None) -> str:
     lines += [f"| `{k}` | {v['zh']} |" for k, v in t["reason_codes"].items()]
     lines += ["", "| 選項代號 | 當成 |", "| --- | --- |"]
     lines += [f"| `{k}` | {mz[v]}（`{v}`） |" for k, v in t["choice_stance"]["map"].items()]
-    lines += ["", "可見性題：" + "、".join(f"`{q}`" for q in t["visibility_questions"]["ids"])]
+    ur = t["unjudgeable_reasons"]
+    lines += ["", "| 不可判的原因（judgeable 是 false 時的 reason） | 當成 |", "| --- | --- |"]
+    lines += [f"| `{k}` | {mz[v]}（`{v}`） |" for k, v in ur["map"].items()]
+    lines += [f"| 沒有 reason 或其他代碼 | {mz[ur['default']]}（`{ur['default']}`） |"]
+    lines += ["", "可見性題：" + t["visibility_questions"]["how"]]
     lines += ["", "多下時取最嚴重的一下：" + " ＞ ".join(f"`{c}`" for c in t["combine_order"])]
     th = t["thresholds"]
     lines += [

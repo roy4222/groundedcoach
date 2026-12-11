@@ -14,8 +14,8 @@
     {"id": "yes", "zh": "有", "how": "選了「有」的選項，被選項目的機率 ≥ 高門檻"},
     {"id": "no", "zh": "沒有", "how": "選了「沒有」的選項，被選項目的機率 ≥ 1 − 低門檻"},
     {"id": "uncertain", "zh": "沒把握", "how": "被選項目的機率沒到上面兩條的門檻"},
-    {"id": "cannot_see", "zh": "看不到", "how": "有對到的題目，但同一下的可見性題沒過、judgeable 是 false，或選了「看不出來」"},
-    {"id": "no_result", "zh": "沒有結果", "how": "沒有對到這條規則的題目結果、逾時或出錯（status 不是 ok）、選項或機率讀不出來"}
+    {"id": "cannot_see", "zh": "看不到", "how": "有對到的題目，但同一下的可見性題沒過、judgeable 是 false 且原因是看不到（見「不可判的原因」），或選了「看不出來」"},
+    {"id": "no_result", "zh": "沒有結果", "how": "沒有對到這條規則的題目結果；逾時、出錯、回傳格式不對、這個角度沒問（見「不可判的原因」），或合約欄位 status 不是 ok；選項或機率讀不出來"}
   ],
   "rows": [
     {"rule": "flagged", "model": "yes", "status": "agree", "verdict": "supported", "reason_code": null, "can_say": true, "basis": "both"},
@@ -42,7 +42,7 @@
   },
   "combine_order": ["rule_model_disagree", "rule_cannot_see", "model_cannot_see", "model_uncertain"],
   "choice_stance": {
-    "$comment": "模型選的選項代號 → 有／沒有／看不到。題目是問「有沒有這個問題」，所以 true＝有。X5 定選項時在這裡補；沒列到的選項（例 slight）當成沒有模型結果，只靠規則。",
+    "$comment": "模型選的選項代號 → 有／沒有／看不到。題目是問「有沒有這個問題」，所以 true＝有。彎舉題庫（docs/standards/bicep_curl.md）寫明規則觸發 ⇔ 模型答 large，slight 在規則門檻以下，所以當成沒有。沒列到的選項當成沒有模型結果，只靠規則。",
     "map": {
       "true": "yes",
       "yes": "yes",
@@ -50,12 +50,24 @@
       "false": "no",
       "no": "no",
       "none": "no",
+      "slight": "no",
       "cannot_tell": "cannot_see",
       "unclear": "cannot_see"
     }
   },
+  "unjudgeable_reasons": {
+    "$comment": "judgeable 是 false 時看 reason（D3a judge/models.py 的固定代碼）。看不到才算模型看不到；逾時、出錯、沒問都算沒有模型結果（只靠規則）。沒有 reason 欄（合約範例）或不認得的代碼用 default。",
+    "map": {
+      "not_visible": "cannot_see",
+      "timeout": "no_result",
+      "provider_error": "no_result",
+      "bad_response": "no_result",
+      "view_not_supported": "no_result"
+    },
+    "default": "cannot_see"
+  },
   "visibility_questions": {
-    "$comment": "這些題目是可見性題（題目問「看不看得到」，true＝看得到）。同一下的可見性題沒過 ⇒ 這一下模型看不到。",
-    "ids": ["arm_visible"]
+    "$comment": "可見性題怎麼認，和 D3a 的 is_visibility 一樣（PM 12/11 定），不另列題號。",
+    "how": "結果的 kind 是 visibility，或題庫裡這題是是非題（noul）且 maps_to_rule 是 null。沒過＝選了 false 或看不出來，或 judgeable 是 false 且原因是看不到；可見性題自己逾時、出錯不算沒過。"
   }
 }

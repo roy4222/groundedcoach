@@ -1,8 +1,11 @@
 """ROY-683（D6b4）步驟 1：C8 交叉查核。規則和決策模型一致才講，對不上就無法判斷。
 
-judge_result 照 C1 步驟 2 的欄位（rep、question_id、type、choice、probabilities、confidence、
-verdict、used_frames、latency_ms、judgeable、status、cost_usd）。C1 步驟 2 還沒合併，
-範例先寫在這裡；數字照 12/10 的真實案例（Gemini 看第 2 下答「身體沒晃」0.80）。
+模型結果兩種形狀都測：
+- C1 合約的 judge_result（type、status、cost_usd…）：下面的範例每一個都過合約 schema 驗證，
+  另外直接讀 contracts/fixtures/judge_result/ 的範例檔；
+- Form Judge（D3a）真的回傳（kind、reason，沒有 status）：用 judge.service.ask_rep 配
+  寫好答案的假模型、真的彎舉題庫產生。
+數字照 12/10 的真實案例（Gemini 看第 2 下答「身體沒晃」0.80）。
 """
 
 from __future__ import annotations
@@ -10,15 +13,24 @@ from __future__ import annotations
 import copy
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
+import anyio
 import pytest
 
-from groundedcoach.config import EXERCISES_DIR
+from groundedcoach import contracts
+from groundedcoach.config import EXERCISES_DIR, REPO_ROOT
 from groundedcoach.counting.rules import load_exercise
 from groundedcoach.errors import GCError
+from groundedcoach.judge import models as judge_models
+from groundedcoach.judge import service as judge_service
+from groundedcoach.judge.models import ProviderAnswer, ProviderReply
+from groundedcoach.judge.providers import JudgeProvider
+from groundedcoach.judge.settings import JudgeSettings
+from groundedcoach.standards import list_exercises, load_standards
 from groundedcoach.verifier import arbitration
 from groundedcoach.verifier.arbitration import (
     DOC_PATH,
@@ -33,6 +45,9 @@ from groundedcoach.verifier.rules_verifier import run_checks, verify_claim
 from groundedcoach.verifier.settings import XCheckSettings, load_xcheck_settings
 
 REAL = Path(__file__).parent.parent / "fixtures" / "verifier" / "real_1210"
+CONTRACT_JUDGE = REPO_ROOT / "contracts" / "fixtures" / "judge_result"
+JUDGE_SESSION = REPO_ROOT / "contracts" / "fixtures" / "session" / "bicep_curl.json"
+JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 60 + b"\xff\xd9"  # 假的小 JPEG；假模型不解碼
 
 # C1 步驟 2 的 judge_result 欄位；choice 題（X5 的 torso_swing 對到規則 trunk_swing）
 JUDGE_EXAMPLE = {
@@ -59,9 +74,19 @@ VISIBLE = {
     "verdict": "yes",
 }
 QUESTIONS = [
-    {"question_id": "arm_visible", "maps_to_rule": None},
-    {"question_id": "torso_swing", "maps_to_rule": "trunk_swing"},
+    {"question_id": "arm_visible", "type": "noul", "maps_to_rule": None},
+    {"question_id": "torso_swing", "type": "choice", "maps_to_rule": "trunk_swing"},
 ]
+# 合約的逾時：沒有選項、機率、信心
+TIMEOUT = {
+    "status": "timeout",
+    "choice": None,
+    "probabilities": None,
+    "confidence": None,
+    "verdict": None,
+    "judgeable": False,
+    "cost_usd": None,
+}
 
 # 12/10 的樣子：規則標了身體晃動，句子拿實際觸發的「或」條件當證據，C1-C7 都會過
 CLAIM_1210 = {
@@ -104,8 +129,8 @@ MODEL = {  # 模型狀態 → 那一題的結果
         choice="none",
         probabilities={"none": 0.60, "slight": 0.30, "large": 0.05, "cannot_tell": 0.05},
     ),
-    "cannot_see": judge(judgeable=False),
-    "no_result": judge(status="timeout", choice=None, probabilities={}),
+    "cannot_see": judge(judgeable=False, verdict="not_visible"),
+    "no_result": judge(**TIMEOUT),
 }
 
 
@@ -209,14 +234,21 @@ def test_probability_between_thresholds_is_uncertain(session, rules):
 @pytest.mark.parametrize(
     "results",
     [
-        bundle(judge(judgeable=False)),  # 模型標不可判
+        bundle(judge(judgeable=False, verdict="not_visible")),  # 模型標不可判
         bundle(judge(choice="cannot_tell")),  # 選了看不出來
         bundle(
             {**VISIBLE, "choice": "false", "probabilities": {"true": 0.35, "false": 0.65}}, judge()
         ),
-        bundle({**VISIBLE, "judgeable": False}, judge()),  # 可見性題不過
+        bundle({**VISIBLE, "judgeable": False, "verdict": "not_visible"}, judge()),  # 可見性題不過
+        bundle(judge(judgeable=False, reason="not_visible")),  # D3a：整下看不到
     ],
-    ids=["not_judgeable", "cannot_tell", "visibility_false", "visibility_not_judgeable"],
+    ids=[
+        "not_judgeable",
+        "cannot_tell",
+        "visibility_false",
+        "visibility_not_judgeable",
+        "d3a_not_visible",
+    ],
 )
 def test_model_cannot_see_is_unobservable(results, session, rules):
     v = verify_claim(CLAIM_1210, session, rules, judge_results=results)
@@ -243,13 +275,34 @@ def test_visibility_passed_does_not_block(session, rules):
     [
         None,
         [],
-        bundle(judge(status="timeout", choice=None, probabilities={})),
-        bundle(judge(status="unavailable")),
+        bundle(judge(**TIMEOUT)),
+        bundle(judge(**{**TIMEOUT, "status": "unavailable"})),
         bundle(judge(rep=2)),  # 這一下沒有結果
-        bundle(judge(choice="slight", probabilities={"slight": 0.9})),  # 選項還沒對到有／沒有
+        bundle(judge(choice="medium", probabilities={"medium": 0.9})),  # 選項沒對到有／沒有
         {"q1": 0.9},  # 不認得的形狀
+        *(
+            bundle(judge(judgeable=False, reason=r, choice=None, probabilities={}))
+            for r in ("timeout", "provider_error", "bad_response", "view_not_supported")
+        ),  # D3a：模型掛了、回錯格式、這個角度沒問
+        bundle(  # D3a：可見性題本身回錯格式 ⇒ 整下 bad_response，不算看不到
+            {**VISIBLE, "judgeable": False, "reason": "bad_response", "choice": None},
+            judge(judgeable=False, reason="bad_response", choice=None, probabilities={}),
+        ),
     ],
-    ids=["none", "empty", "timeout", "unavailable", "other_rep", "unmapped_choice", "garbage"],
+    ids=[
+        "none",
+        "empty",
+        "timeout",
+        "unavailable",
+        "other_rep",
+        "unmapped_choice",
+        "garbage",
+        "d3a_timeout",
+        "d3a_provider_error",
+        "d3a_bad_response",
+        "d3a_view_not_supported",
+        "d3a_visibility_bad_response",
+    ],
 )
 def test_model_down_falls_back_to_rule_only(results, session, rules):
     v = verify_claim(CLAIM_1210, session, rules, judge_results=results)
@@ -263,11 +316,159 @@ def test_model_down_falls_back_to_rule_only(results, session, rules):
 
 def test_model_down_does_not_turn_everything_undecidable(session, rules):
     claims = json.loads((REAL / "claims.json").read_text(encoding="utf-8"))["claims"]
-    down = bundle(*(judge(rep=r, status="timeout") for r in range(1, 7)))
+    down = bundle(*(judge(rep=r, **TIMEOUT) for r in range(1, 7)))
     for c in [*claims, CLAIM_1210]:
         assert verify_claim(c, session, rules, judge_results=down) == verify_claim(
             c, session, rules
         )
+
+
+# ---- 合約範例：每個例子都過 C1 的 judge_result schema；合約的範例檔直接讀 ----
+def test_examples_here_follow_the_contract():
+    for name, r in [("judge", JUDGE_EXAMPLE), ("visible", VISIBLE), *MODEL.items()]:
+        assert contracts.validate("judge_result", r) == [], name
+
+
+@pytest.mark.parametrize(
+    "name, state, status",
+    [
+        ("noul_ok", "yes", "agree"),
+        ("not_visible", "cannot_see", "not_visible"),
+        ("timeout", "no_result", "no_model_result"),
+        ("choice_ok", "no_result", "no_model_result"),  # tucked 沒列在選項對照表
+        ("score_null_confidence", "no_result", "no_model_result"),  # 等級題的選項是數字
+    ],
+)
+def test_contract_judge_result_fixtures(name, state, status, session, rules):
+    r = json.loads((CONTRACT_JUDGE / f"{name}.json").read_text(encoding="utf-8"))
+    assert contracts.validate("judge_result", r) == []
+    q = {"question_id": r["question_id"], "type": r["type"], "maps_to_rule": "trunk_swing"}
+    cc = _cc(session, rules, {"results": [r], "questions": [q]}, rep=r["rep"])
+    print(name, "=>", cc.model.state, cc.status, cc.model.probability)
+    assert (cc.model.state, cc.status) == (state, status)
+    if name == "noul_ok":  # 用被選項目的機率 0.86，不是 confidence 0.72
+        assert cc.model.probability == 0.86
+
+
+# ---- Form Judge 真的回傳：judge.service.ask_rep＋真的彎舉題庫＋寫好答案的假模型 ----
+class _Scripted(JudgeProvider):
+    name = "scripted"
+
+    def __init__(self, reply):
+        self.reply = reply
+
+    async def ask(self, frames, context, questions):
+        if isinstance(self.reply, BaseException):
+            raise self.reply
+        return self.reply
+
+
+def _reply(torso: dict | None, arm: float = 0.9) -> ProviderReply:
+    answers = {
+        "whole_body_in_frame": ProviderAnswer(
+            {"in_frame": 0.9, "cut_off": 0.05, "cannot_tell": 0.05}
+        ),
+        "arm_visible": ProviderAnswer({"true": arm, "false": round(1 - arm, 6)}),
+        "upper_arm_swing": ProviderAnswer(
+            {"none": 0.9, "slight": 0.05, "large": 0.03, "cannot_tell": 0.02}
+        ),
+        "top_range": ProviderAnswer({"full": 0.9, "partial": 0.05, "cannot_tell": 0.05}),
+    }
+    if torso is not None:
+        answers["torso_swing"] = ProviderAnswer(torso)
+    return ProviderReply(answers=answers, model="test/scripted")
+
+
+def form_judge(tmp_path, reply, view: str = "side", rep: int = 1) -> list[dict]:
+    runs = tmp_path / "judge_runs"
+    s = json.loads(JUDGE_SESSION.read_text(encoding="utf-8"))
+    for k in s["keyframes"]:
+        (runs / k["ref"]).parent.mkdir(parents=True, exist_ok=True)
+        (runs / k["ref"]).write_bytes(JPEG)
+    for row in s["reps"]:
+        row["view"] = view
+    (runs / "sessions").mkdir(parents=True, exist_ok=True)
+    (runs / "sessions" / f"{s['session_id']}.json").write_text(json.dumps(s), encoding="utf-8")
+    settings = JudgeSettings(
+        provider="scripted",
+        yes_min=0.7,
+        no_max=0.3,
+        visible_min=0.5,
+        timeout_s=10.0,
+        fake_script=None,
+        runs_dir=runs,
+        exercises_dir=EXERCISES_DIR,
+    )
+    frames = [f"rep{rep}_{role}" for role in ("bottom", "mid", "top")]
+    return anyio.run(
+        lambda: judge_service.ask_rep(
+            s["session_id"], "bicep_curl", rep, frames, settings=settings, provider=_Scripted(reply)
+        )
+    )
+
+
+TORSO = {
+    "large": {"none": 0.05, "slight": 0.05, "large": 0.85, "cannot_tell": 0.05},
+    "none": {"none": 0.80, "slight": 0.10, "large": 0.05, "cannot_tell": 0.05},  # 12/10 的 0.80
+    "slight": {"none": 0.10, "slight": 0.80, "large": 0.05, "cannot_tell": 0.05},
+    "between": {"none": 0.60, "slight": 0.30, "large": 0.05, "cannot_tell": 0.05},
+    "cannot_tell": {"none": 0.10, "slight": 0.05, "large": 0.05, "cannot_tell": 0.80},
+}
+
+
+@pytest.mark.parametrize(
+    "reply, view, want",
+    [
+        (_reply(TORSO["large"]), "side", ("agree", "supported", None)),
+        (_reply(TORSO["none"]), "side", ("disagree", "unsupported", "rule_model_disagree")),
+        (_reply(TORSO["slight"]), "side", ("disagree", "unsupported", "rule_model_disagree")),
+        (_reply(TORSO["between"]), "side", ("rule_only", "unsupported", "model_uncertain")),
+        (_reply(TORSO["cannot_tell"]), "side", ("not_visible", "unobservable", "model_cannot_see")),
+        (
+            _reply(TORSO["none"], arm=0.3),
+            "side",
+            ("not_visible", "unobservable", "model_cannot_see"),
+        ),
+        (_reply(None), "side", ("no_model_result", "supported", None)),  # 缺題 bad_response
+        (RuntimeError("boom"), "side", ("no_model_result", "supported", None)),  # provider_error
+        (TimeoutError(), "side", ("no_model_result", "supported", None)),  # timeout
+        (_reply(TORSO["none"]), "front", ("no_model_result", "supported", None)),  # 正面不問這題
+    ],
+    ids=[
+        "large",
+        "none_1210",
+        "slight",
+        "between",
+        "cannot_tell",
+        "arm_not_visible",
+        "missing_answer",
+        "provider_error",
+        "timeout",
+        "view_not_supported",
+    ],
+)
+def test_real_form_judge_output(reply, view, want, tmp_path, monkeypatch, session, rules):
+    monkeypatch.setenv("GC_EXERCISES_DIR", str(EXERCISES_DIR))
+    results = form_judge(tmp_path, reply, view=view)
+    torso = next(r for r in results if r["question_id"] == "torso_swing")
+    print("form judge torso_swing =>", json.dumps(torso, ensure_ascii=False))
+    assert "status" not in torso and {"kind", "reason"} <= set(torso)  # D3a 的形狀，不是合約範例
+    cc = _cc(session, rules, results)
+    v = verify_claim(CLAIM_1210, session, rules, judge_results=results)
+    print("c8 =>", cc.status, "|", v.verdict, v.check, v.reason_code)
+    assert (cc.status, v.verdict) == want[:2]
+    assert v.reason_code == want[2] if want[2] else v.check != "cross_model"
+
+
+def test_unjudgeable_reasons_cover_form_judge_codes():
+    codes = {
+        judge_models.NOT_VISIBLE,
+        judge_models.TIMEOUT,
+        judge_models.PROVIDER_ERROR,
+        judge_models.BAD_RESPONSE,
+        judge_models.VIEW_NOT_SUPPORTED,
+    }
+    assert set(load_table()["unjudgeable_reasons"]["map"]) == codes
 
 
 # ---- 驗收 2：先紅後綠（拿掉 c8 ⇒ supported；加上 ⇒ unsupported、cross_model）----
@@ -341,21 +542,75 @@ def test_claims_outside_scope_get_no_opinion(session, rules):
     assert c8.run({**CLAIM_1210, "evidence": []}, ctx) is None  # 交給 C5
 
 
-# ---- 題目對到規則 ----
-def test_question_map_from_questions_file(tmp_path, monkeypatch, session, rules):
-    d = tmp_path / "bicep_curl"
-    d.mkdir()
-    doc = {
-        "exercise": "bicep_curl",
-        "questions_version": "0.1.0",
-        "questions": [
-            {"id": "torso_swing", "maps_to_rule": "trunk_swing"},
-            {"id": "arm_visible", "maps_to_rule": None},
-        ],
-    }
-    (d / "questions.json").write_text(json.dumps(doc), encoding="utf-8")
+# ---- 題目對到規則：預設讀真的題庫（D4 load_standards），可見性題同 Form Judge 的認法 ----
+def test_real_curl_bank_is_used_by_default(monkeypatch, session, rules):
+    monkeypatch.setenv("GC_EXERCISES_DIR", str(EXERCISES_DIR))
+    bank = arbitration.question_bank(None, "bicep_curl")
+    assert bank.maps["torso_swing"] == "trunk_swing"
+    assert bank.visibility == frozenset({"arm_visible"})
+    assert _cc(session, rules, [MODEL["no"]]).status == "disagree"  # 不帶題目清單也對得到
+    hidden = {**VISIBLE, "choice": "false", "probabilities": {"true": 0.35, "false": 0.65}}
+    assert _cc(session, rules, [hidden, MODEL["no"]]).status == "not_visible"
+
+
+def test_visibility_questions_match_form_judge_for_every_exercise(monkeypatch):
+    monkeypatch.setenv("GC_EXERCISES_DIR", str(EXERCISES_DIR))
+    exercises = list_exercises(EXERCISES_DIR)
+    assert {"bicep_curl", "shoulder_press"} <= set(exercises)
+    for ex in exercises:
+        std = load_standards(ex, EXERCISES_DIR)
+        bank = arbitration.question_bank(None, ex)
+        want = {q.question_id for q in std.questions if judge_models.is_visibility(q)}
+        print(ex, "visibility =>", sorted(bank.visibility))
+        assert bank.visibility == want
+        inline = {"results": [], "questions": [q.to_dict() for q in std.questions]}
+        assert arbitration.question_bank(inline, ex) == bank  # 帶題目清單結果一樣
+
+
+def test_questions_from_another_exercises_dir(tmp_path, monkeypatch, session, rules):
+    shutil.copytree(EXERCISES_DIR / "bicep_curl", tmp_path / "bicep_curl")
+    qfile = tmp_path / "bicep_curl" / "questions.json"
+    doc = json.loads(qfile.read_text(encoding="utf-8"))
+    for q in doc["questions"]:
+        if q["id"] == "torso_swing":
+            q["maps_to_rule"] = "upper_arm_swing"
+    qfile.write_text(json.dumps(doc), encoding="utf-8")
     monkeypatch.setenv("GC_EXERCISES_DIR", str(tmp_path))
-    assert _cc(session, rules, [MODEL["no"]]).status == "disagree"
+    assert _cc(session, rules, [MODEL["no"]]).status == "no_model_result"  # 不再對到 trunk_swing
+
+
+def test_broken_question_bank_fails_loudly(tmp_path, monkeypatch, session, rules):
+    shutil.copytree(EXERCISES_DIR / "bicep_curl", tmp_path / "bicep_curl")
+    (tmp_path / "bicep_curl" / "questions.json").write_text('{"questions": [{"id": 1}]}')
+    monkeypatch.setenv("GC_EXERCISES_DIR", str(tmp_path))
+    with pytest.raises(GCError, match="invalid standards for bicep_curl"):
+        _cc(session, rules, [MODEL["no"]])
+
+
+def test_slight_counts_as_no_problem(session, rules):
+    """彎舉題庫：規則觸發 ⇔ 答 large；slight 在規則門檻以下。"""
+    r = judge(
+        choice="slight",
+        probabilities={"none": 0.10, "slight": 0.80, "large": 0.05, "cannot_tell": 0.05},
+    )
+    cc = _cc(session, rules, bundle(r))
+    assert (cc.model.state, cc.status, cc.reason_code) == ("no", "disagree", "rule_model_disagree")
+
+
+def test_rule_with_two_questions_uses_the_first_that_says_something(session, rules):
+    questions = [
+        *QUESTIONS,
+        {"question_id": "control", "type": "score", "maps_to_rule": "trunk_swing"},
+    ]
+    score = judge(
+        question_id="control",
+        type="score",
+        choice="partly controlled",
+        probabilities={"uncontrolled": 0.1, "partly controlled": 0.8, "fully controlled": 0.1},
+    )
+    for results in ([score, MODEL["yes"]], [MODEL["yes"], score]):
+        cc = _cc(session, rules, {"results": results, "questions": questions})
+        assert (cc.model.question_id, cc.status) == ("torso_swing", "agree")
 
 
 def test_question_map_without_file_uses_same_name(tmp_path, monkeypatch, session, rules):
