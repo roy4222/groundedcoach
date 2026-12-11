@@ -1,0 +1,78 @@
+{
+  "exercise": "bent_over_row",
+  "questions_version": "0.1.0",
+  "questions": [
+    {
+      "id": "row_side_visible",
+      "type": "noul",
+      "instructions": "Look at every frame. Are the ear, shoulder, elbow and hip on the side of the arm holding the dumbbell all visible, not cut off by the frame edge and not hidden behind the body, the bench or furniture? The hand and the dumbbell may be hidden.",
+      "criteria": {
+        "true": "ear, shoulder, elbow and hip of the working side are visible in every frame",
+        "false": "at least one of them is cut off or hidden in some frame, or the working arm is hidden on the far side of the body"
+      },
+      "maps_to_rule": null,
+      "source": "https://www.acefitness.org/resources/everyone/exercise-library/126/single-arm-row/",
+      "source_read_at": "2026-12-11",
+      "applicable_views": ["front", "side", "34"]
+    },
+    {
+      "id": "torso_upright",
+      "type": "choice",
+      "instructions": "Look at the top frame (arm hanging straight down at the end of the rep). How far is the torso (the line from hip to shoulder) bent forward from standing?",
+      "criteria": {
+        "near_parallel": "the torso is about parallel to the floor or slightly above it",
+        "about_45": "the torso is bent forward roughly halfway, about 45 degrees",
+        "upright": "the torso is closer to standing than to 45 degrees",
+        "cannot_tell": null
+      },
+      "maps_to_rule": "torso_upright",
+      "source": "https://nfpt.com/proper-form-for-a-one-arm-dumbbell-row/",
+      "source_read_at": "2026-12-11",
+      "applicable_views": ["side", "34"]
+    },
+    {
+      "id": "trunk_swing",
+      "type": "choice",
+      "instructions": "Compare the bottom frame (elbow most bent, the top of the pull) with the top frame (arm hanging straight). Does the torso stay in the same position, or does it rise or swing to help lift the dumbbell?",
+      "criteria": {
+        "still": "the torso angle is about the same in both frames",
+        "slight": "the torso moves a little but the arm does the pulling",
+        "swings": "the torso clearly rises or swings to help lift the dumbbell",
+        "cannot_tell": null
+      },
+      "maps_to_rule": "trunk_swing",
+      "source": "https://nfpt.com/proper-form-for-a-one-arm-dumbbell-row/",
+      "source_read_at": "2026-12-11",
+      "applicable_views": ["side", "34"]
+    },
+    {
+      "id": "short_pull",
+      "type": "choice",
+      "instructions": "Look at the bottom frame (elbow most bent, the top of the pull). Where is the elbow of the working arm compared with the back (the line from hip to shoulder)?",
+      "criteria": {
+        "above_back": "the elbow is higher than the back and the dumbbell is beside the ribs",
+        "level_with_back": "the elbow is about level with the back",
+        "below_back": "the elbow stays clearly below the back; the dumbbell does not reach the ribs",
+        "cannot_tell": null
+      },
+      "maps_to_rule": "short_pull",
+      "source": "https://nfpt.com/proper-form-for-a-one-arm-dumbbell-row/",
+      "source_read_at": "2026-12-11",
+      "applicable_views": ["side", "34"]
+    },
+    {
+      "id": "shrug",
+      "type": "choice",
+      "instructions": "Compare the bottom frame (elbow most bent, the top of the pull) with the top frame (arm hanging straight). Does the shoulder of the working arm move up toward the ear?",
+      "criteria": {
+        "stays_down": "the gap between the shoulder and the ear stays about the same",
+        "toward_ear": "the shoulder clearly moves toward the ear (a shrug)",
+        "cannot_tell": null
+      },
+      "maps_to_rule": "shrug",
+      "source": "https://www.acefitness.org/resources/everyone/exercise-library/126/single-arm-row/",
+      "source_read_at": "2026-12-11",
+      "applicable_views": ["side", "34"]
+    }
+  ]
+}

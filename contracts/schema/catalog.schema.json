@@ -1,0 +1,251 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "catalog.schema.json",
+  "$comment": "由 contracts/src 產生，不要手改；改 src 後跑 npm --prefix contracts run export",
+  "$ref": "#/$defs/Catalog",
+  "$defs": {
+    "Catalog": {
+      "type": "object",
+      "properties": {
+        "exercises": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 2000,
+                "allOf": [
+                  {
+                    "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                  },
+                  {
+                    "pattern": "^[a-z][a-z0-9_]*$"
+                  }
+                ]
+              },
+              "name": {
+                "type": "object",
+                "properties": {
+                  "en": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                  },
+                  "zh": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                  }
+                },
+                "required": [
+                  "en",
+                  "zh"
+                ],
+                "additionalProperties": false
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "available",
+                  "coming_soon"
+                ]
+              },
+              "camera": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "views": {
+                        "minItems": 1,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "34",
+                            "front",
+                            "side"
+                          ]
+                        }
+                      },
+                      "must_include": {
+                        "minItems": 1,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "head",
+                            "hips",
+                            "feet"
+                          ]
+                        }
+                      },
+                      "tips": {
+                        "type": "object",
+                        "properties": {
+                          "en": {
+                            "type": "string",
+                            "maxLength": 2000,
+                            "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                          },
+                          "zh": {
+                            "type": "string",
+                            "maxLength": 2000,
+                            "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                          }
+                        },
+                        "required": [
+                          "en",
+                          "zh"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "views",
+                      "must_include",
+                      "tips"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "cues": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "en": {
+                      "type": "string",
+                      "maxLength": 2000,
+                      "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                    },
+                    "zh": {
+                      "type": "string",
+                      "maxLength": 2000,
+                      "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                    }
+                  },
+                  "required": [
+                    "en",
+                    "zh"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "common_errors": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "rule_id": {
+                      "type": "string",
+                      "maxLength": 2000,
+                      "allOf": [
+                        {
+                          "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                        },
+                        {
+                          "pattern": "^[a-z][a-z0-9_]*$"
+                        }
+                      ]
+                    },
+                    "label": {
+                      "type": "object",
+                      "properties": {
+                        "en": {
+                          "type": "string",
+                          "maxLength": 2000,
+                          "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                        },
+                        "zh": {
+                          "type": "string",
+                          "maxLength": 2000,
+                          "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                        }
+                      },
+                      "required": [
+                        "en",
+                        "zh"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "rule_id",
+                    "label"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "rest_sec_by_level": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "beginner": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "intermediate": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      "advanced": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "beginner",
+                      "intermediate",
+                      "advanced"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "motion_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000,
+                    "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "status",
+              "camera",
+              "cues",
+              "common_errors",
+              "rest_sec_by_level",
+              "motion_id"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "exercises"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

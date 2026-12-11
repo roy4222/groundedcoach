@@ -44,6 +44,8 @@ function checkConcept(c: Concept) {
   for (const ep of c.endpoints) {
     if (ep.response !== null && !(ep.response in c.schemas))
       fail(`${ep.method} ${ep.path}`, [`回應 schema ${ep.response} 不在 schemas 裡`]);
+    if (ep.request !== undefined && ep.request !== "multipart" && !Object.hasOwn(c.schemas, ep.request))
+      fail(`${ep.method} ${ep.path}`, [`請求 schema ${ep.request} 不在 schemas 裡（JSON body 填 schema 名，上傳填 "multipart"）`]);
     for (const f of ep.fixtures) {
       const spec = c.fixtures[f];
       if (spec !== ep.response)
