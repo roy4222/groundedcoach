@@ -3,6 +3,7 @@ import {
   BACKEND,
   backendSession,
   framesReceived,
+  sessionState,
   blockOffer,
   fakeCameraArgs,
   note,
@@ -81,10 +82,10 @@ test('WebRTC 連上真後端：connected、後端收到影格、事件從 gc-eve
   await expect(page.getByTestId('stat-path')).toHaveText('Direct')
   expect(rec.states).not.toContain('Reconnecting…')
 
-  // 停止（或這一組已經自己結束）：後端那一場關掉（DELETE）
+  // 停止（或這一組已經自己結束）：後端那一場關掉（DELETE）；關掉後查詢回 closed 或 404 都算
   await stopIfRunning(page)
   await expect(page.getByTestId('live-state')).toHaveText(/^(Stopped|Set finished)$/)
-  await expect.poll(async () => (await backendSession(page, liveId)).state).toBe('closed')
+  await expect.poll(() => sessionState(page, liveId)).toMatch(/^(closed|gone)$/)
 })
 
 test('offer 端點指到不存在的位址：5 秒內退回 WebSocket（同一個 live_id），畫面標示 WebSocket，影格照樣到後端', async ({ page }, testInfo) => {

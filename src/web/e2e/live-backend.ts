@@ -174,6 +174,14 @@ export async function backendSession(page: Page, liveId: string): Promise<Backen
   return (await res.json()) as BackendSession
 }
 
+/** 場次狀態；後端已經不認得這個 live_id（C1f：不存在、過期或已結束可以回 404）就是 'gone'。 */
+export async function sessionState(page: Page, liveId: string): Promise<string> {
+  const res = await page.request.get(`${BACKEND}/api/live/sessions/${liveId}`)
+  if (res.status() === 404) return 'gone'
+  expect(res.ok(), `GET /api/live/sessions/${liveId} → ${res.status()}`).toBe(true)
+  return ((await res.json()) as BackendSession).state
+}
+
 /** 後端收到幾張影格（LiveSession 的 stats.received）。 */
 export const framesReceived = async (page: Page, liveId: string) => (await backendSession(page, liveId)).stats?.received ?? 0
 
