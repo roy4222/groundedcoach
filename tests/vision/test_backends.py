@@ -291,3 +291,18 @@ def test_flaw_rerun_command_reproduces_backend(clean_pose_env, tmp_path, env, wa
     assert (again.backend, again.movenet_variant, again.fake_reps) == (
         first.backend, first.movenet_variant, first.fake_reps
     )  # fmt: skip
+
+
+@pytest.mark.slow
+def test_real_video_legacy_lightning_still_uses_115l(clean_pose_env, video_path, tmp_path):
+    """舊模型路徑還要被測到：GC_POSE_MODEL=lightning 跑整支真影片 ⇒ 115L。"""
+    from groundedcoach.pipeline import analyze_video
+
+    clean_pose_env.setenv("GC_POSE_MODEL", "lightning")
+    s = dataclasses.replace(load_settings(), runs_dir=tmp_path / "runs")
+    _require_onnx(s.resolved_model_dir / "115L" / "model_float32.onnx")
+    rel = "bicep_curl/bicep_curl_34side_dumbbell_kimmerle_yt-P8MNX2ocp2U.mp4"
+    sess = analyze_video(video_path(rel), "bicep_curl", settings=s).session
+    assert sess["model"]["pose"] == "movenet_lightning"
+    assert sess["model"]["onnx"] == "115L/model_float32.onnx"
+    assert sess["summary"]["reps_counted"] >= 1

@@ -12,12 +12,13 @@ import cv2
 import numpy as np
 import pytest
 
-from groundedcoach.config import REPO_ROOT, Settings
+from groundedcoach.config import POSE_MODEL_SUBDIR, REPO_ROOT, Settings
 from groundedcoach.counting.features import frame_features
 from groundedcoach.counting.session import assert_no_image
 from groundedcoach.pipeline import POSES_CSV_FIELDS, analyze_video, new_session_id
 from groundedcoach.schema import REP_ROW_FIELDS, SESSION_FIELDS, FramePose
 from groundedcoach.vision.fake_pose import FakeSinePose, curl_keypoints
+from groundedcoach.vision.settings import load_pose_settings
 
 KIMMERLE = "bicep_curl/bicep_curl_34side_dumbbell_kimmerle_yt-P8MNX2ocp2U.mp4"
 COACHMISCH = "squat/squat_side_air_squat_coachmisch_yt-aznbQpkS2Wc.mp4"
@@ -183,7 +184,8 @@ def test_real_video_smoke(rel, exercise, video_path, pose_onnx, settings, tmp_pa
     sess = json.loads(text)
     assert sess["summary"]["reps_counted"] >= 1
     assert 0 <= sess["summary"]["mean_keypoint_conf"] <= 1
-    assert sess["model"]["onnx"] == "115L/model_float32.onnx"
+    variant = load_pose_settings(s).movenet_variant  # 預設 thunder；GC_POSE_MODEL=lightning ⇒ 115L
+    assert sess["model"]["onnx"] == f"{POSE_MODEL_SUBDIR[variant]}/model_float32.onnx"
     assert sess["source"]["path_or_url"] == rel
     assert not sess["source"]["path_or_url"].startswith("/")
     assert "base64" not in text and "/Volumes" not in text
