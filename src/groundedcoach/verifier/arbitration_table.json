@@ -1,0 +1,61 @@
+{
+  "$comment": "C8 交叉查核的裁定表（ROY-683 D6b4）。程式（arbitration.py）和文件（docs/verifier/arbitration.md）都讀這一份；改表後跑 python -m groundedcoach.verifier.arbitration --write 重產文件。",
+  "version": "1",
+  "thresholds": {
+    "high": {"env": "GC_XCHECK_HIGH", "default": 0.7, "value_status": "proposed"},
+    "low": {"env": "GC_XCHECK_LOW", "default": 0.3, "value_status": "proposed"}
+  },
+  "rule_states": [
+    {"id": "flagged", "zh": "有旗標", "how": "rule_checks 這條是 flagged；沒有 rule_checks 時看 flags 有沒有這條規則"},
+    {"id": "not_flagged", "zh": "沒旗標", "how": "rule_checks 這條是 ok；沒有 rule_checks 時 flags 沒有這條規則"},
+    {"id": "not_applicable", "zh": "不適用", "how": "rule_checks 這條是 unobservable，或這一下的 view 不在規則的 required_view 裡"}
+  ],
+  "model_states": [
+    {"id": "yes", "zh": "有", "how": "選了「有」的選項，被選項目的機率 ≥ 高門檻"},
+    {"id": "no", "zh": "沒有", "how": "選了「沒有」的選項，被選項目的機率 ≥ 1 − 低門檻"},
+    {"id": "uncertain", "zh": "沒把握", "how": "被選項目的機率沒到上面兩條的門檻"},
+    {"id": "cannot_see", "zh": "看不到", "how": "有對到的題目，但同一下的可見性題沒過、judgeable 是 false，或選了「看不出來」"},
+    {"id": "no_result", "zh": "沒有結果", "how": "沒有對到這條規則的題目結果、逾時或出錯（status 不是 ok）、選項或機率讀不出來"}
+  ],
+  "rows": [
+    {"rule": "flagged", "model": "yes", "status": "agree", "verdict": "supported", "reason_code": null, "can_say": true, "basis": "both"},
+    {"rule": "flagged", "model": "no", "status": "disagree", "verdict": "unsupported", "reason_code": "rule_model_disagree", "can_say": false, "basis": "none"},
+    {"rule": "flagged", "model": "uncertain", "status": "rule_only", "verdict": "unsupported", "reason_code": "model_uncertain", "can_say": false, "basis": "none"},
+    {"rule": "flagged", "model": "cannot_see", "status": "not_visible", "verdict": "unobservable", "reason_code": "model_cannot_see", "can_say": false, "basis": "none"},
+    {"rule": "flagged", "model": "no_result", "status": "no_model_result", "verdict": "supported", "reason_code": null, "can_say": true, "basis": "rule"},
+    {"rule": "not_flagged", "model": "yes", "status": "disagree", "verdict": "unsupported", "reason_code": "rule_model_disagree", "can_say": false, "basis": "none"},
+    {"rule": "not_flagged", "model": "no", "status": "agree", "verdict": "supported", "reason_code": null, "can_say": true, "basis": "both"},
+    {"rule": "not_flagged", "model": "uncertain", "status": "rule_only", "verdict": "unsupported", "reason_code": "model_uncertain", "can_say": false, "basis": "none"},
+    {"rule": "not_flagged", "model": "cannot_see", "status": "not_visible", "verdict": "unobservable", "reason_code": "model_cannot_see", "can_say": false, "basis": "none"},
+    {"rule": "not_flagged", "model": "no_result", "status": "no_model_result", "verdict": "supported", "reason_code": null, "can_say": true, "basis": "rule"},
+    {"rule": "not_applicable", "model": "yes", "status": "model_only", "verdict": "unobservable", "reason_code": "rule_cannot_see", "can_say": false, "basis": "none"},
+    {"rule": "not_applicable", "model": "no", "status": "model_only", "verdict": "unobservable", "reason_code": "rule_cannot_see", "can_say": false, "basis": "none"},
+    {"rule": "not_applicable", "model": "uncertain", "status": "not_visible", "verdict": "unobservable", "reason_code": "rule_cannot_see", "can_say": false, "basis": "none"},
+    {"rule": "not_applicable", "model": "cannot_see", "status": "not_visible", "verdict": "unobservable", "reason_code": "rule_cannot_see", "can_say": false, "basis": "none"},
+    {"rule": "not_applicable", "model": "no_result", "status": "not_visible", "verdict": "unobservable", "reason_code": "rule_cannot_see", "can_say": false, "basis": "none"}
+  ],
+  "reason_codes": {
+    "rule_model_disagree": {"zh": "規則和決策模型對不上：一邊說有、一邊說沒有", "en": "The rule and the decision model disagree"},
+    "model_uncertain": {"zh": "模型回傳的選項機率落在低門檻和高門檻之間（模型沒把握）", "en": "The model-returned option probability is between the low and high thresholds"},
+    "model_cannot_see": {"zh": "可見性題沒過，或模型標這一下不可判、選了看不出來", "en": "The model could not see this rep (visibility failed or not judgeable)"},
+    "rule_cannot_see": {"zh": "規則在這一下量不到（rule_checks 標 unobservable 或視角不合），只有模型一方的說法不講", "en": "The rule could not measure this rep, so only one side has an opinion"}
+  },
+  "combine_order": ["rule_model_disagree", "rule_cannot_see", "model_cannot_see", "model_uncertain"],
+  "choice_stance": {
+    "$comment": "模型選的選項代號 → 有／沒有／看不到。題目是問「有沒有這個問題」，所以 true＝有。X5 定選項時在這裡補；沒列到的選項（例 slight）當成沒有模型結果，只靠規則。",
+    "map": {
+      "true": "yes",
+      "yes": "yes",
+      "large": "yes",
+      "false": "no",
+      "no": "no",
+      "none": "no",
+      "cannot_tell": "cannot_see",
+      "unclear": "cannot_see"
+    }
+  },
+  "visibility_questions": {
+    "$comment": "這些題目是可見性題（題目問「看不看得到」，true＝看得到）。同一下的可見性題沒過 ⇒ 這一下模型看不到。",
+    "ids": ["arm_visible"]
+  }
+}
