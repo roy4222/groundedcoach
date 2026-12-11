@@ -15,13 +15,18 @@ export const SCHEMA_DIR = join(ROOT, "schema");
 
 export type Concept = {
   name: string;
+  /** 來源檔（src/ 底下的檔名）。 */
+  file: string;
   schemas: Record<string, z.ZodType>;
   contractNames: Record<string, string>;
   endpoints: Endpoint[];
   fixtures: FixtureManifest;
 };
 
-/** src/<概念>.ts 裡有匯出 `schemas` 的才算概念（common.ts 不算）。加概念只要加檔。 */
+/**
+ * src/<概念>.ts 裡有匯出 `schemas` 的才算概念（common.ts 不算）。加概念只要加檔。
+ * 概念名預設是檔名；模組匯出 `concept` 時用它（例：judge.ts 的匯出檔與範例目錄叫 judge_result）。
+ */
 export async function loadConcepts(): Promise<Concept[]> {
   const files = readdirSync(SRC)
     .filter((f) => f.endsWith(".ts"))
@@ -31,7 +36,8 @@ export async function loadConcepts(): Promise<Concept[]> {
     const mod = await import(pathToFileURL(join(SRC, f)).href);
     if (!mod.schemas) continue;
     out.push({
-      name: f.replace(/\.ts$/, ""),
+      name: mod.concept ?? f.replace(/\.ts$/, ""),
+      file: f,
       schemas: mod.schemas,
       contractNames: mod.contractNames ?? {},
       endpoints: mod.endpoints ?? [],

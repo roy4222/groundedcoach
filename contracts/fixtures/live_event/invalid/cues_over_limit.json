@@ -1,0 +1,12 @@
+[
+  {"type": "hello", "seq": 1, "t": 0.4, "live_id": "9f2c4e6a8b0d1f3e5a7c9e1b3d5f7a90", "exercise": "bicep_curl", "transport": "webrtc", "resumed": false, "set": 1, "count": 0, "schema_version": "1.0"},
+  {"type": "rep_counted", "seq": 2, "t": 2.0, "set": 1, "count": 1, "timing": null},
+  {"type": "rep_counted", "seq": 3, "t": 4.0, "set": 1, "count": 2, "timing": null},
+  {"type": "cue", "seq": 4, "t": 4.05, "set": 1, "reps": [1, 2], "severity": "major", "rule_id": "trunk_swing", "feature": "trunk_swing_deg", "op": ">", "threshold": 10, "unit": "deg", "text": {"en": "Keep your torso still; don't swing the weight up.", "zh": "上半身不要晃，別用甩的把啞鈴帶上來。"}, "value": 13.4, "timing": null},
+  {"type": "rep_counted", "seq": 5, "t": 6.0, "set": 1, "count": 3, "timing": null},
+  {"type": "cue", "seq": 6, "t": 6.05, "set": 1, "reps": [2, 3], "severity": "major", "rule_id": "eccentric_fast", "feature": "eccentric_sec", "op": "<", "threshold": 0.8, "unit": "sec", "text": {"en": "Lower the weight slowly, about two seconds.", "zh": "放下時慢一點，大約兩秒。"}, "value": 0.61, "timing": null},
+  {"type": "rep_counted", "seq": 7, "t": 8.0, "set": 1, "count": 4, "timing": null},
+  {"type": "cue", "seq": 8, "t": 8.05, "set": 1, "reps": [3, 4], "severity": "major", "rule_id": "trunk_swing", "feature": "trunk_swing_deg", "op": ">", "threshold": 10, "unit": "deg", "text": {"en": "Keep your torso still; don't swing the weight up.", "zh": "上半身不要晃，別用甩的把啞鈴帶上來。"}, "value": 14.1, "timing": null},
+  {"type": "rep_counted", "seq": 9, "t": 10.0, "set": 1, "count": 5, "timing": null},
+  {"type": "cue", "seq": 10, "t": 10.05, "set": 1, "reps": [4, 5], "severity": "major", "rule_id": "eccentric_fast", "feature": "eccentric_sec", "op": "<", "threshold": 0.8, "unit": "sec", "text": {"en": "Lower the weight slowly, about two seconds.", "zh": "放下時慢一點，大約兩秒。"}, "value": 0.55, "timing": null}
+]

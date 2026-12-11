@@ -1,0 +1,21 @@
+{
+  "type": "cue",
+  "seq": 9,
+  "t": 14.25,
+  "set": 1,
+  "reps": [
+    5
+  ],
+  "severity": "major",
+  "rule_id": "trunk_swing",
+  "feature": "trunk_swing_deg",
+  "op": ">",
+  "threshold": 10,
+  "unit": "deg",
+  "text": {
+    "en": "Keep your torso still; don't swing the weight up.",
+    "zh": "上半身不要晃，別用甩的把啞鈴帶上來。"
+  },
+  "value": 13.4,
+  "timing": null
+}
