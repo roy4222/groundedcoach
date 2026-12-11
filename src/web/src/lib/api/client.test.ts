@@ -4,7 +4,7 @@ import { setSetting } from '@/lib/settings'
 import { api, getTimings, TIMEOUT_MS, uploadWithProgress } from './client'
 import { collectEndpoints } from './contract'
 import { ApiError, ContractError } from './errors'
-import { availableModes, collectSources } from './source'
+import { availableModes, collectSources, sourceFor } from './source'
 import { pollJob } from './useJob'
 
 // 合約的範例檔（C1 #13），一個字都不改，直接當後端回應。
@@ -99,21 +99,22 @@ describe('守門：回應照合約驗過才交給畫面', () => {
     expect(() => collectEndpoints({ 'a.ts': ok, 'b.ts': ok })).toThrow('b.ts：GET /api/x 在別的合約檔已經定義過')
   })
 
-  it('呼叫前就取消的請求不打網路；上傳找不到來源時是 reject（不是同步丟錯）', async () => {
+  it('呼叫前就取消的請求不打網路；上傳出錯是 reject（不是同步丟錯）', async () => {
     const ctl = new AbortController()
     ctl.abort()
     await expect(api.get('/api/jobs/{job_id}', { params: { job_id: 'x' }, signal: ctl.signal })).rejects.toThrow()
     expect(fetchMock).not.toHaveBeenCalled()
 
-    setSetting('mode', 'replay')
-    const pending = uploadWithProgress(new Blob(['x']), { exercise: 'bicep_curl', user_id: 'demo_novice' }, () => {})
-    await expect(pending).rejects.toMatchObject({ code: 'no_source' })
+    // 這一行如果同步丟錯，測試直接失敗；要的是回一個 reject 的 Promise
+    const pending = uploadWithProgress(new Blob(['x']), { exercise: 'bicep_curl', user_id: 'demo_novice' }, () => {}, ctl.signal)
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
   })
 })
 
 describe('資料來源：切 mode 就換 base 與標頭', () => {
   it('mock、live 都有；同一個呼叫打到不同的 base；live 帶守門標頭、mock 不帶', async () => {
-    expect(availableModes()).toEqual(['mock', 'live'])
+    // 只要求本票做的兩個在；之後新增來源檔（例：replay）不影響這條
+    expect(availableModes()).toEqual(expect.arrayContaining(['mock', 'live']))
     fetchMock.mockImplementation(() => respond(fixture('queued.json')))
 
     await getJob('abc')
@@ -127,10 +128,18 @@ describe('資料來源：切 mode 就換 base 與標頭', () => {
     expect(liveInit.headers).toHaveProperty('Authorization', 'Bearer demo-code')
   })
 
-  it('沒有來源檔的模式（replay 由 D8b1 加）：丟 no_source，不打網路', async () => {
-    setSetting('mode', 'replay')
-    await expect(getJob()).rejects.toMatchObject({ code: 'no_source' })
-    expect(fetchMock).not.toHaveBeenCalled()
+  it('來源表裡沒有的模式：丟 no_source（用自己建的表，不依賴 sources/ 底下實際有哪些檔）', () => {
+    const src = (mode: 'mock' | 'live') => ({ mode, base: () => '', headers: () => ({}) })
+    const table = collectSources({ 'mock.ts': src('mock'), 'live.ts': src('live') })
+    expect(sourceFor(table, 'live').mode).toBe('live')
+    let error: unknown
+    try {
+      sourceFor(table, 'replay')
+    } catch (e) {
+      error = e
+    }
+    expect(error).toBeInstanceOf(ApiError)
+    expect(error).toMatchObject({ code: 'no_source', message: expect.stringContaining('沒有 replay 模式的資料來源') })
   })
 
   it('來源檔格式錯或模式重複：註冊時就丟錯', () => {
