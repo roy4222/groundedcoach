@@ -81,7 +81,33 @@
   | 不同動作 | 1 | subject_007 back bad diagonal＝subject_007 squat good diagonal |
 
   不同人共用的片會讓 train／test 外洩：005、020 在 test，006、019 在 train。
-  怎麼處理（建議整組排除）已在票上問 PM，決定後寫回這裡。
+  **處理（PM 代 Boss 12/11 決定）：19 組 39 支整組排除，不進計次，也不進 X2 評估。**
+  `videos.csv` 的 `excluded` 欄標 `duplicate_content`；`summary.json` 的 `n_usable`＝555（594 − 39）。
+  各動作可用／全部：back 136／144、bicep_curl 136／150、shoulder 144／150、squat 139／150。
+
+  排除的 19 組：
+
+  | 組 | 影片（內容逐位元相同） |
+  |---:|---|
+  | 1 | `back/bad/diagonal/subject_007_back_bad_diagonal.mp4`<br>`squat/good/diagonal/subject_007_squat_good_diagonal.mp4` |
+  | 2 | `back/bad/diagonal/subject_019_back_bad_diagonal.mp4`<br>`back/bad/diagonal/subject_020_back_bad_diagonal.mp4` |
+  | 3 | `back/bad/diagonal/subject_023_back_bad_diagonal.mp4`<br>`back/bad/side/subject_023_back_bad_side.mp4`<br>`back/good/diagonal/subject_023_back_good_diagonal.mp4` |
+  | 4 | `back/bad/front/subject_023_back_bad_front.mp4`<br>`back/good/front/subject_023_back_good_front.mp4` |
+  | 5 | `bicep_curl/bad/diagonal/subject_017_bicep_curl_bad_diagonal.mp4`<br>`bicep_curl/good/diagonal/subject_017_bicep_curl_good_diagonal.mp4` |
+  | 6 | `bicep_curl/bad/front/subject_023_bicep_curl_bad_front.mp4`<br>`bicep_curl/good/front/subject_023_bicep_curl_good_front.mp4` |
+  | 7 | `bicep_curl/bad/side/subject_015_bicep_curl_bad_side.mp4`<br>`bicep_curl/bad/side/subject_026_bicep_curl_bad_side.mp4` |
+  | 8 | `bicep_curl/bad/side/subject_021_bicep_curl_bad_side.mp4`<br>`bicep_curl/good/side/subject_021_bicep_curl_good_side.mp4` |
+  | 9 | `bicep_curl/bad/side/subject_023_bicep_curl_bad_side.mp4`<br>`bicep_curl/good/side/subject_023_bicep_curl_good_side.mp4` |
+  | 10 | `bicep_curl/bad/side/subject_024_bicep_curl_bad_side.mp4`<br>`bicep_curl/good/side/subject_024_bicep_curl_good_side.mp4` |
+  | 11 | `bicep_curl/good/side/subject_015_bicep_curl_good_side.mp4`<br>`bicep_curl/good/side/subject_026_bicep_curl_good_side.mp4` |
+  | 12 | `shoulder/bad/diagonal/subject_023_shoulder_bad_diagonal.mp4`<br>`shoulder/good/front/subject_023_shoulder_good_front.mp4` |
+  | 13 | `shoulder/bad/side/subject_016_shoulder_bad_side.mp4`<br>`shoulder/good/side/subject_016_shoulder_good_side.mp4` |
+  | 14 | `shoulder/bad/side/subject_023_shoulder_bad_side.mp4`<br>`shoulder/good/side/subject_023_shoulder_good_side.mp4` |
+  | 15 | `squat/bad/diagonal/subject_003_squat_bad_diagonal.mp4`<br>`squat/good/diagonal/subject_003_squat_good_diagonal.mp4` |
+  | 16 | `squat/bad/side/subject_005_squat_bad_side.mp4`<br>`squat/bad/side/subject_006_squat_bad_side.mp4` |
+  | 17 | `squat/bad/side/subject_023_squat_bad_side.mp4`<br>`squat/good/side/subject_023_squat_good_side.mp4` |
+  | 18 | `squat/bad/side/subject_026_squat_bad_side.mp4`<br>`squat/good/side/subject_015_squat_good_side.mp4` |
+  | 19 | `squat/good/side/subject_005_squat_good_side.mp4`<br>`squat/good/side/subject_006_squat_good_side.mp4` |
 
 ## 依受試者切 train／test
 

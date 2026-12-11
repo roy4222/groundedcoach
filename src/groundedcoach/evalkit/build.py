@@ -53,6 +53,7 @@ VIDEO_FIELDS = (
     "pose_compute_sec",
     "wall_sec",
     "reason",
+    "excluded",  # duplicate_content：內容和別支完全相同（標籤互相矛盾），整組不進計次與 X2（PM 12/11）
 )
 
 
@@ -163,6 +164,10 @@ def main(argv: list[str] | None = None, *, settings: Settings | None = None) -> 
         videos.append(row)
         print(f"[{i}/{len(todo)}] {row['status']:8} {e.rel} {row['reason']}".rstrip(), flush=True)
 
+    dup_groups = sorted(sorted(rels) for rels in by_sha.values() if len(rels) > 1)
+    dup_rels = {r for g in dup_groups for r in g}
+    for v in videos:
+        v["excluded"] = "duplicate_content" if v["rel"] in dup_rels else ""
     _write_csv(out / "videos.csv", VIDEO_FIELDS, videos)
     elapsed = round(time.perf_counter() - t0, 3)
     failed = [{"rel": v["rel"], "reason": v["reason"]} for v in videos if v["status"] == "failed"]
@@ -184,7 +189,8 @@ def main(argv: list[str] | None = None, *, settings: Settings | None = None) -> 
         "cache_hits": sum(v["status"] == "cache" for v in videos),
         "cache_misses": sum(v["status"] == "computed" for v in videos),
         "failed": failed,
-        "duplicate_content": sorted(sorted(rels) for rels in by_sha.values() if len(rels) > 1),
+        "duplicate_content": dup_groups,
+        "n_usable": sum(v["status"] != "failed" and not v["excluded"] for v in videos),
         "elapsed_sec": elapsed,
     }
     (out / "summary.json").write_text(

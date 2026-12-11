@@ -96,6 +96,12 @@ def test_identical_files_under_different_names_are_reported(dataset, settings, t
     assert summary["duplicate_content"] == [
         ["squat/bad/subject_1_squat_bad_front.mp4", "squat/good/subject_1_squat_good_side.mp4"]
     ]
+    # PM 12/11：內容相同的整組排除，不進計次與 X2
+    excluded = {r["rel"]: r["excluded"] for r in _rows(out / "videos.csv")}
+    assert excluded["squat/bad/subject_1_squat_bad_front.mp4"] == "duplicate_content"
+    assert excluded["squat/good/subject_1_squat_good_side.mp4"] == "duplicate_content"
+    assert excluded["squat/good/subject_2_squat_good_side.mp4"] == ""
+    assert summary["n_usable"] == 6 - 1 - 2  # 6 支：1 支壞檔、2 支重複
 
 
 def test_videos_csv_reports_mean_keypoint_confidence(dataset, settings, tmp_path):
