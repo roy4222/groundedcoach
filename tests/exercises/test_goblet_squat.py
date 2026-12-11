@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
+from typing import Any
 
 import anyio
 import cv2
@@ -38,7 +39,7 @@ CONTRACT = json.loads((REPO_ROOT / "contracts" / "mcp" / "standards.json").read_
 MOUNTED = {r["mounted_uri"].split("/")[3]: r["mounted_uri"] for r in CONTRACT["resources"]}
 
 
-def _json(name: str) -> dict:
+def _json(name: str) -> dict[str, Any]:
     return json.loads((FOLDER / name).read_text(encoding="utf-8"))
 
 
@@ -197,9 +198,11 @@ def test_question_bank_passes_the_d4_check():
     assert [q.maps_to_rule for q in judged] == RULE_IDS
     rules = {r.rule_id: r for r in std.rules}
     for q in judged:
+        assert q.maps_to_rule is not None
+        rule = rules[q.maps_to_rule]
         assert q.type == "choice" and "cannot_tell" in q.criteria and len(q.criteria) >= 3
-        assert q.source == rules[q.maps_to_rule].source
-        assert set(q.applicable_views) <= set(rules[q.maps_to_rule].applicable_views)
+        assert q.source == rule.source
+        assert set(q.applicable_views) <= set(rule.applicable_views)
 
 
 def test_mcp_serves_rules_questions_and_sources(monkeypatch, tmp_path):
@@ -309,6 +312,7 @@ def test_thigh_angle_keeps_its_sign_when_the_body_turns(alpha):
     turned = goblet_keypoints(alpha, 35, 30, x_scale=0.7)
     angle_34 = frame_features(FramePose(0, 0.0, turned, 480, 480), EX, 0.3)["thigh_angle_left"]
     assert side["thigh_angle_left"] == pytest.approx(alpha, abs=0.01)
+    assert angle_34 is not None
     if alpha == 0.0:
         assert angle_34 == pytest.approx(0.0, abs=0.01)
     else:
@@ -340,7 +344,7 @@ class GobletFakePose(FakeSinePose):
 
 
 def _blank_video(path: Path, n_frames: int, fps: int = 30) -> Path:
-    w = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (640, 480))
+    w = cv2.VideoWriter(str(path), cv2.VideoWriter.fourcc(*"mp4v"), fps, (640, 480))
     for i in range(n_frames):
         frame = np.full((480, 640, 3), 40, np.uint8)
         cv2.circle(frame, (320, 240), 20 + i % 50, (200, 200, 200), -1)

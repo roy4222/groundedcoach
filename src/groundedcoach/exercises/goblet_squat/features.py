@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import math
+from typing import Any
 
 from groundedcoach.counting.features import SIDES
 from groundedcoach.counting.rep_table import min_of, series, vals
@@ -33,8 +34,8 @@ def thigh_angle_deg(px, side: str) -> float | None:
     return math.degrees(math.atan2(dy, dx))
 
 
-def frame_features(kp, px, h) -> dict:
-    f: dict = {}
+def frame_features(kp, px, h) -> dict[str, float | None]:
+    f: dict[str, float | None] = {}
     for s in SIDES:
         f[f"knee_angle_{s}"] = h.angle(f"{s}_hip", f"{s}_knee", f"{s}_ankle")
     for s in SIDES:
@@ -70,10 +71,10 @@ def _rise_ratio(window, bottom_t: float | None) -> list[tuple[float, float]]:
     return out
 
 
-def rep_features(window, side: str, rules: ExerciseRules) -> dict:
+def rep_features(window, side: str, rules: ExerciseRules) -> dict[str, Any]:
     w, s = window, side
     knee = f"knee_angle_{s}"
-    r: dict = {"min_knee": min_of(vals(w, knee))}  # rep row 的期中欄位
+    r: dict[str, Any] = {"min_knee": min_of(vals(w, knee))}  # rep row 的期中欄位
     r["min_thigh_angle"] = min_of(vals(w, f"thigh_angle_{s}"))
     bottom_t = next((t for t, f in w if f.get(knee) is not None and f[knee] == r["min_knee"]), None)
     r["hip_shoulder_rise_ratio"] = _rise_ratio(w, bottom_t)

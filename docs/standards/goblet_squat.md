@@ -29,6 +29,7 @@
 徒手深蹲的「膝角 > 100 度算不夠深」會放過（測試 `test_depth_uses_the_thigh_not_the_knee_angle`）。
 
 大腿角在斜拍時：平行還是 0、低於平行還是負的；高於平行會被放大（水平方向被壓扁），所以斜拍只會更嚴，不會放過。
+已知限制：越接近正面，大腿的水平長度越短，角度越不穩；正面不判（`applicable_views` 只有側拍、斜拍）。
 計次照舊看膝角（髖-膝-踝），rep row 的 `min_knee` 照填。
 
 ### 和徒手深蹲（`squat`）的差別
@@ -97,15 +98,17 @@ X2 校正後把 `calibrated` 填成物件（至少有 `value`），同時把 `ru
 
 ```bash
 V="$GC_VIDEO_DIR/goblet_squat"; mkdir -p "$V"
-yt-dlp -j https://www.youtube.com/watch?v=bgrt61Qcw3A | jq -r .license   # 要是 Creative Commons Attribution
-yt-dlp -j https://www.youtube.com/watch?v=gm4ln6PO4rc | jq -r .license
+for id in bgrt61Qcw3A gm4ln6PO4rc; do   # 都要印 Creative Commons Attribution license (reuse allowed)
+  yt-dlp -j "https://www.youtube.com/watch?v=$id" | python3 -c 'import json,sys; print(json.load(sys.stdin)["license"])'
+done
 yt-dlp -f "bv*[vcodec^=avc1][height<=720]" -o "$V/goblet_squat_34side_emily_yt-bgrt61Qcw3A.mp4" https://www.youtube.com/watch?v=bgrt61Qcw3A
 yt-dlp -f "bv*[vcodec^=avc1][height<=720]" -o "/tmp/gm4ln6PO4rc.mp4" https://www.youtube.com/watch?v=gm4ln6PO4rc
-ffmpeg -ss 102.5 -to 111.0 -i /tmp/gm4ln6PO4rc.mp4 -an -c:v libx264 "$V/goblet_squat_side_hinge_colossus_yt-gm4ln6PO4rc_102-111.mp4"
+ffmpeg -ss 102.5 -i /tmp/gm4ln6PO4rc.mp4 -t 8.5 -an -c:v libx264 "$V/goblet_squat_side_hinge_colossus_yt-gm4ln6PO4rc_102-111.mp4"
 uv run gc analyze "$V/goblet_squat_34side_emily_yt-bgrt61Qcw3A.mp4" --exercise goblet_squat
 uv run gc analyze "$V/goblet_squat_side_hinge_colossus_yt-gm4ln6PO4rc_102-111.mp4" --exercise goblet_squat
 ```
 
 每支記：`reps_counted`、和上表縮圖數的差、每下的數據表（`gc analyze` 印出的 csv：`min_knee`、`trunk_swing_deg`、`flags`…）。
+csv 是期中固定的 18 欄，沒有 `min_thigh_angle`、`max_trunk_tilt`；觸發哪條看 `flags`（每條規則的數值等 D2d 的 `rule_checks`）。
 做得不好那支至少要有一下標 `trunk_lean`。往後坐時膝蓋彎得少，膝角可能沒低於 130 度、一下都數不到；
 那就照實記下，改用備案影片，並把「髖鉸鏈數不到」回報給動作外掛介面那張票（ROY-679）。
