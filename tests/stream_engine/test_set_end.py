@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import asyncio
+import json
 
 import pytest
 
 from groundedcoach.errors import GCError
+from groundedcoach.stream.engine.session import LiveSet
 from groundedcoach.stream.engine.set_end import (
     DISCARD_NO_REPS,
     DISCARD_TOO_FEW,
     SetEndTimer,
     discard_reason,
 )
+from tests.stream_engine.fakes import FakeLiveContext, feed
 from tests.stream_engine.helpers import FakeReports, make_engine, run_live, saved_sessions
 from tests.stream_engine.synth import curl_frames, empty_frames
 
@@ -182,3 +185,82 @@ def test_timer_rejects_non_positive_seconds():
 )
 def test_discard_reason(counted, min_reps, want):
     assert discard_reason(counted, min_reps) == want
+
+
+# ---------------------------------------------------------------- 出錯與收尾（自查補的）
+
+
+def test_save_failure_tells_phone_and_keeps_counting(runs_dir, monkeypatch):
+    real_save = LiveSet.save
+    calls = []
+
+    def flaky_save(self, user_id):
+        calls.append(self.index)
+        if len(calls) == 1:
+            raise OSError("disk full")
+        return real_save(self, user_id)
+
+    monkeypatch.setattr(LiveSet, "save", flaky_save)
+    engine = make_engine(runs_dir, set_end_sec=60)
+    ctx = asyncio.run(
+        run_live(
+            engine,
+            [
+                ("frames", (_quick_reps(2), 30)),
+                ("control", END_SET),
+                ("frames", (_quick_reps(2), 30)),
+                ("control", END_SET),
+                ("wait", 0.3),
+            ],
+        )
+    )
+    (err,) = ctx.of_type("error")
+    assert (err["code"], err["set"], err["message"]) == ("save_failed", 1, "disk full")
+    assert [(e["set"], e["reps"]) for e in ctx.of_type("set_end")] == [(2, 2)]
+    assert [e["count"] for e in ctx.of_type("rep_counted")] == [1, 2, 1, 2]
+    assert len(saved_sessions(runs_dir)) == 1
+
+
+def test_close_between_sets_cleans_up_the_unstarted_set(runs_dir, monkeypatch):
+    discarded: list[str] = []
+    real_discard = LiveSet.discard
+
+    def spy(self):
+        discarded.append(self.session_id)
+        real_discard(self)
+
+    monkeypatch.setattr(LiveSet, "discard", spy)
+    engine = make_engine(runs_dir, set_end_sec=60)
+    ctx = asyncio.run(
+        run_live(
+            engine,
+            [
+                ("frames", (_quick_reps(2), 30)),
+                ("control", END_SET),
+                ("frames", (_quick_reps(0), 30)),
+            ],
+        )
+    )
+    (end,) = ctx.of_type("set_end")
+    assert len(discarded) == 1 and discarded[0] != end["session_id"]
+
+
+def test_cancelled_engine_still_saves_the_set_in_progress(runs_dir):
+    """總機取消引擎（例：新場次把舊的擠掉）：做到一半的那組夠下數就存，不產報告。"""
+    reports = FakeReports()
+    engine = make_engine(runs_dir, set_end_sec=60, reports=reports)
+
+    async def go():
+        ctx = FakeLiveContext()
+        task = asyncio.create_task(engine.run(ctx))
+        await feed(ctx, _quick_reps(3), 30)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        return ctx
+
+    ctx = asyncio.run(go())
+    assert len(ctx.of_type("rep_counted")) == 3
+    (path,) = saved_sessions(runs_dir)
+    assert json.loads(path.read_text(encoding="utf-8"))["summary"]["reps_counted"] == 3
+    assert ctx.of_type("set_end") == [] and reports.calls == []

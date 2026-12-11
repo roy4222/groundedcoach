@@ -11,6 +11,7 @@ push 會在工作執行緒裡跑（姿勢分析很重），其他方法在事件
 from __future__ import annotations
 
 import importlib
+import threading
 from pathlib import Path
 
 import cv2
@@ -51,6 +52,10 @@ class LiveSet:
         self.session_id = live_session_id()
         self.app_settings = app_settings
         self.opened = opened
+        self.closed = False  # 已經存了或丟了
+        self._lock = (
+            threading.Lock()
+        )  # push 在工作執行緒跑；取消時的 save 不能和它同時碰 FrameProcessor
         self.counted = 0
         self.n_frames = 0
         self.t0: float | None = None  # 第一幀的 t_recv
@@ -78,6 +83,10 @@ class LiveSet:
 
     def push(self, frame) -> FrameOutput:
         """一幀 → FrameOutput（在工作執行緒裡跑：解碼、轉 RGB、姿勢、計次）。"""
+        with self._lock:
+            return self._push(frame)
+
+    def _push(self, frame) -> FrameOutput:
         rgb = cv2.cvtColor(frame.as_bgr(), cv2.COLOR_BGR2RGB)
         if self.t0 is None:
             self.t0 = frame.t_recv
@@ -93,9 +102,10 @@ class LiveSet:
 
     def save(self, user_id: str | None) -> tuple[dict, Path]:
         """組 session 並寫檔（寫檔前 assert_no_image）。之後這一組不能再 push。"""
-        res = self.proc.finish(live_source(), self.last_t, user_id=user_id)
-        path = write_session(res.session, self.app_settings.runs_dir)
-        return res.session, path
+        with self._lock:
+            res = self.proc.finish(live_source(), self.last_t, user_id=user_id)
+            path = write_session(res.session, self.app_settings.runs_dir)
+            return res.session, path
 
     def discard(self) -> None:
         """不存檔：清掉觀察者在這一組寫的關鍵幀（D2a3 還沒裝就沒有要清的）。"""

@@ -36,4 +36,7 @@ def test_live_count_equals_offline_on_real_clip(alias_path):
         pytest.skip(f"{alias}: 影片不存在")
     out = compare(alias, path, fps=15.0)
     print(out)
-    assert out["live_reps_counted"] == out["offline_reps_counted_native"], out
+    # 基準＝同一批 15fps 幀的離線分析（待 PM 確認；整支 30fps 的次數一起印出來）。
+    # 丟幀多時即時看到的幀和離線不同，卡在門檻邊的片會不一樣：先確認丟幀不多。
+    assert out["dropped"] <= 0.05 * out["received"], out
+    assert out["live_reps_counted"] == out["offline_reps_counted_same_frames"], out

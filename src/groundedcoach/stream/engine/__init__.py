@@ -15,7 +15,8 @@
   report_ready  set、session_id、job_id
   set_discarded set、reason（no_reps｜too_few_reps）、trigger、reps；不存檔
   stats         received、dropped（總機的）、processed、fps、lag_ms_p95、set、reps
-  error         code（report_unavailable｜report_failed）、message、session_id
+  error         code（save_failed｜report_unavailable｜report_failed）、message、session_id
+引擎被取消時（總機關場）：進行中的一組夠下數就存，但不產報告、不送事件。
 GC_LIVE_TIMING=1 時 rep_counted 與 cue 多帶 timing：t_recv、t_pose_done、t_emit。
 
 提示插槽（D14b 實作，本檔只定介面）：模組 `groundedcoach.stream.engine.cue_policy` 存在就載入，
@@ -230,6 +231,7 @@ class _LiveRun:
             await self._loop()
         except asyncio.CancelledError:
             cancelled = True
+            self._salvage()
             raise
         finally:
             if self.reports:
@@ -237,9 +239,29 @@ class _LiveRun:
                     for t in self.reports:
                         t.cancel()
                 await asyncio.gather(*list(self.reports), return_exceptions=True)
-            self.backend.close()
-            if not cancelled:
-                await self._emit_stats()
+            try:  # 收尾的錯只記 log，不蓋掉原本的例外
+                self.backend.close()
+                if not cancelled:
+                    await self._emit_stats()
+            except Exception:
+                logger.exception("live: cleanup failed")
+
+    def _salvage(self) -> None:
+        """引擎被取消（總機關場、程序要停）：進行中的一組夠下數就存（不產報告、不送事件），
+        不夠就清掉它的關鍵幀。在取消的路上，不 await，直接同步做。"""
+        cur = self.cur
+        if cur is None or cur.closed:
+            return
+        try:
+            if cur.opened and discard_reason(cur.counted, self.settings.min_reps) is None:
+                cur.save(self.ctx.user_id)
+                logger.warning(
+                    "live: engine cancelled; saved set %s without report", cur.session_id
+                )
+            else:
+                cur.discard()
+        except Exception:
+            logger.exception("live: could not save or discard set %s on cancel", cur.session_id)
 
     # ---- 主迴圈 ----
     async def _loop(self) -> None:
@@ -259,7 +281,7 @@ class _LiveRun:
                 if out.rep is not None and out.rep.counted:
                     await self._on_rep(out.rep, frame.t_recv, t_done)
                 now = frame.t_recv
-                self._maybe_recycle()
+                await self._maybe_recycle()
             if self.timer.due(now):
                 await self._end_set(END_TIMER)
             if self.clock() >= self._next_stats:
@@ -272,7 +294,7 @@ class _LiveRun:
             timeout = min(timeout, max(left, 0.01))
         try:
             frame = await asyncio.wait_for(self.ctx.next_frame(), timeout)
-        except TimeoutError:
+        except (asyncio.TimeoutError, TimeoutError):  # 3.10 的 asyncio.TimeoutError 是另一個類別
             return None
         return _CLOSED if frame is None else frame
 
@@ -348,17 +370,25 @@ class _LiveRun:
             counter_mode=self.eng.counter_mode,
         )
 
-    def _maybe_recycle(self) -> None:
+    async def _maybe_recycle(self) -> None:
         """下一組還沒開始、而且休息超過 GC_LIVE_SET_END_SEC：換一個新的，session 不會從休息算起。"""
         cur = self.cur
         if cur.opened or cur.last_t < self.settings.set_end_sec or cur.state not in (TOP, PAUSED):
             return
-        cur.discard()
+        await self._discard_quietly(cur)
         self.cur = self._new_set(opened=False)
+
+    async def _discard_quietly(self, cur: LiveSet) -> None:
+        try:
+            await asyncio.to_thread(cur.discard)
+        except Exception:  # 清不掉關鍵幀不影響計次
+            logger.exception("live: could not discard set %s", cur.session_id)
 
     async def _end_set(self, trigger: str) -> None:
         cur = self.cur
         if not cur.opened:  # 上一組剛結束、下一組還沒開始：沒有東西可以結束
+            if trigger == END_CLOSED:
+                await self._discard_quietly(cur)
             return
         try:  # 三種結束都呼叫；下一組 _new_set 會換新的插槽（提示狀態歸零）
             extra = dict(self._policy().on_set_end() or {})
@@ -367,7 +397,7 @@ class _LiveRun:
             extra = {}
         reason = discard_reason(cur.counted, self.settings.min_reps)
         if reason is not None:
-            await asyncio.to_thread(cur.discard)
+            await self._discard_quietly(cur)
             await self._emit(
                 {
                     "type": "set_discarded",
@@ -378,20 +408,27 @@ class _LiveRun:
                 }
             )
         else:
-            await asyncio.to_thread(cur.save, self.ctx.user_id)
-            await self._emit(
-                {
-                    **extra,
-                    "type": "set_end",
-                    "set": cur.index,
-                    "session_id": cur.session_id,
-                    "reason": trigger,
-                    "reps": cur.counted,
-                }
-            )
-            task = asyncio.create_task(self._report(cur.index, cur.session_id))
-            self.reports.add(task)
-            task.add_done_callback(self.reports.discard)
+            try:
+                await asyncio.to_thread(cur.save, self.ctx.user_id)
+            except Exception as e:  # 存不進去：告訴手機，這一場即時照樣往下一組走
+                logger.exception("live: saving set %s failed", cur.session_id)
+                await self._error("save_failed", e, cur.session_id, set=cur.index)
+                await self._discard_quietly(cur)
+            else:
+                await self._emit(
+                    {
+                        **extra,
+                        "type": "set_end",
+                        "set": cur.index,
+                        "session_id": cur.session_id,
+                        "reason": trigger,
+                        "reps": cur.counted,
+                    }
+                )
+                task = asyncio.create_task(self._report(cur.index, cur.session_id))
+                self.reports.add(task)
+                task.add_done_callback(self.reports.discard)
+        cur.closed = True
         self.n_done += 1
         if trigger != END_CLOSED:
             self.cur = self._new_set(opened=False)

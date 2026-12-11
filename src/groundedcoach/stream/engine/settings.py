@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -21,8 +22,10 @@ class LiveEngineSettings:
     timing: bool = False  # 事件多帶 timing（t_recv、t_pose_done、t_emit），給 X7c 量延遲
 
     def __post_init__(self) -> None:
-        if not self.set_end_sec > 0:
-            raise GCError(f"GC_LIVE_SET_END_SEC must be > 0, got {self.set_end_sec!r}")
+        if not (math.isfinite(self.set_end_sec) and self.set_end_sec > 0):
+            raise GCError(
+                f"GC_LIVE_SET_END_SEC must be a finite number > 0, got {self.set_end_sec!r}"
+            )
         if self.min_reps < 1:
             raise GCError(f"GC_LIVE_MIN_REPS must be >= 1, got {self.min_reps!r}")
 

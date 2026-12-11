@@ -10,6 +10,7 @@ session，所以上傳檢查與骨架站會跳過（D1f），其他站照跑、�
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -43,20 +44,24 @@ async def pipeline_report(
         from groundedcoach.api.settings import load_api_settings
     except ImportError as e:
         raise ReportUnavailable(f"report pipeline is not installed: {e}") from e
-    settings = load_api_settings()
-    store = jobs.JobStore(settings.runs_dir)
-    job_id = jobs.new_job_id()
-    req = jobs.JobRequest(
-        job_id=job_id,
-        session_id=session_id,
-        user_id=user_id or "",
-        exercise=exercise,
-        lang=lang,
-        video_ref="",  # 即時模式沒有影片檔
-        created_at=jobs.now_iso(),
-        options={"start_from_session": session_id},
-    )
-    store.create(req)
-    status = await jobs.execute(req, store, jobs.make_runner(settings))
+
+    def prepare():  # 讀設定、建 job 檔：在工作執行緒做，不卡住計次的事件迴圈
+        settings = load_api_settings()
+        store = jobs.JobStore(settings.runs_dir)
+        req = jobs.JobRequest(
+            job_id=jobs.new_job_id(),
+            session_id=session_id,
+            user_id=user_id or "",
+            exercise=exercise,
+            lang=lang,
+            video_ref="",  # 即時模式沒有影片檔
+            created_at=jobs.now_iso(),
+            options={"start_from_session": session_id},
+        )
+        store.create(req)
+        return req, store, jobs.make_runner(settings)
+
+    req, store, runner = await asyncio.to_thread(prepare)
+    status = await jobs.execute(req, store, runner)
     ok = status.get("state") == "done"
-    return ReportOutcome(session_id, job_id, ok, None if ok else status.get("error"))
+    return ReportOutcome(session_id, req.job_id, ok, None if ok else status.get("error"))

@@ -4,7 +4,9 @@
 
 姿勢後端用產品預設（GC_POSE_BACKEND，沒設＝movenet thunder）。影片邊解碼邊送（解碼在另一條執行緒，
 先解好幾幀放著），照真實時間間隔每秒 fps 幀。離線跑兩次：整支原始幀率、以及 max_fps=fps（和即時
-送進去的是同一批幀，比起訖時間用這個）。輸出只寫代稱與 sha256，不寫檔名與路徑。
+送進去的是同一批幀，比起訖時間用這個）。結束碼 0＝即時次數等於 --baseline 指的那一種離線
+（預設 same＝同一批幀；native＝整支原始幀率。用哪一種當驗收 6 的基準，已在票上問 PM）。
+輸出只寫代稱與 sha256，不寫檔名與路徑。
 """
 
 from __future__ import annotations
@@ -92,6 +94,10 @@ def _counted(session: dict) -> int:
     return session["summary"]["reps_counted"]
 
 
+def _rejects(session: dict | None) -> list[str]:
+    return [r["reject_reason"] for r in (session or {}).get("reps", []) if not r["counted"]]
+
+
 def compare(alias: str, video: Path, fps: float = 15.0, set_end_sec: float = 60.0) -> dict:
     video = Path(video)
     with tempfile.TemporaryDirectory() as tmp:
@@ -103,7 +109,9 @@ def compare(alias: str, video: Path, fps: float = 15.0, set_end_sec: float = 60.
         )
         ctx, late = asyncio.run(live_run(video, fps, tmp / "live", set_end_sec))
         files = saved_sessions(tmp / "live")
-        live = json.loads(files[0].read_text(encoding="utf-8")) if files else None
+        lives = [json.loads(f.read_text(encoding="utf-8")) for f in files]
+    # 片中停超過 set_end_sec 會分成好幾組：次數加總，起訖只和第一組比
+    live = lives[0] if lives else None
     live_reps = live["reps"] if live else []
     pairs = list(zip(live_reps, same.session["reps"], strict=False))
     return {
@@ -112,10 +120,14 @@ def compare(alias: str, video: Path, fps: float = 15.0, set_end_sec: float = 60.
         "machine": f"{platform.system()} {platform.machine()}",
         "pose": native.session["model"],
         "fps_in": fps,
-        "live_reps_counted": _counted(live) if live else 0,
+        "live_sessions": len(lives),
+        "live_reps_counted": sum(_counted(x) for x in lives),
         "live_rep_events": len(ctx.of_type("rep_counted")),
         "offline_reps_counted_same_frames": _counted(same.session),
         "offline_reps_counted_native": _counted(native.session),
+        "live_rejects": [r for x in lives for r in _rejects(x)],
+        "offline_rejects_same_frames": _rejects(same.session),
+        "offline_rejects_native": _rejects(native.session),
         "live_rows": len(live_reps),
         "offline_rows_same_frames": len(same.session["reps"]),
         "max_abs_dt_start": max((abs(a["t_start"] - b["t_start"]) for a, b in pairs), default=None),
@@ -132,11 +144,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("video", type=Path)
     ap.add_argument("--alias", required=True, help="輸出用的代稱（例：fixed_clip）；不寫檔名")
     ap.add_argument("--fps", type=float, default=15.0)
+    ap.add_argument("--baseline", choices=("same", "native"), default="same")
     args = ap.parse_args(argv)
     out = compare(args.alias, args.video, args.fps)
     print(json.dumps(out, ensure_ascii=False, indent=2))
-    ok = out["live_reps_counted"] == out["offline_reps_counted_same_frames"]
-    print(f"live == offline(same frames): {ok}", file=sys.stderr)
+    key = {"same": "same_frames", "native": "native"}[args.baseline]
+    ok = out["live_reps_counted"] == out[f"offline_reps_counted_{key}"]
+    print(f"live == offline({args.baseline}): {ok}", file=sys.stderr)
     return 0 if ok else 1
 
 

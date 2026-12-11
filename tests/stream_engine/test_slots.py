@@ -281,6 +281,7 @@ def test_settings_defaults(monkeypatch):
     [
         ("GC_LIVE_SET_END_SEC", "0"),
         ("GC_LIVE_SET_END_SEC", "abc"),
+        ("GC_LIVE_SET_END_SEC", "inf"),
         ("GC_LIVE_MIN_REPS", "0"),
         ("GC_LIVE_MIN_REPS", "1.5"),
         ("GC_LIVE_TIMING", "yes"),
