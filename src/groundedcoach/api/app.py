@@ -17,6 +17,7 @@ import contextlib
 import importlib
 import importlib.util
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from types import ModuleType
 
@@ -36,10 +37,14 @@ HOOKS = (SECURITY_HOOK, "groundedcoach.mcp.http")
 DEFAULT_ROUTES_DIR = Path(routes_pkg.__file__).parent
 
 
-def error_response(status: int, code: str, message: str) -> JSONResponse:
+def error_response(
+    status: int, code: str, message: str, headers: Mapping[str, str] | None = None
+) -> JSONResponse:
     """合約的錯誤格式 {error:{code,message}}，message 一行。"""
     line = " ".join(str(message).split())
-    return JSONResponse({"error": {"code": code, "message": line}}, status_code=status)
+    return JSONResponse(
+        {"error": {"code": code, "message": line}}, status_code=status, headers=headers
+    )
 
 
 # 代碼表正本是 contracts/src/errors.ts；表裡沒有的狀態：4xx 記 bad_request、5xx 記 internal
@@ -56,7 +61,8 @@ _HTTP_CODES = {
 async def _http_error(request: Request, exc: HTTPException) -> JSONResponse:
     fallback = "internal" if exc.status_code >= 500 else "bad_request"
     code = _HTTP_CODES.get(exc.status_code, fallback)
-    return error_response(exc.status_code, code, exc.detail or code)
+    # 例外帶的標頭照留：405 的 Allow、守門模組 429 的 Retry-After、401 的 WWW-Authenticate
+    return error_response(exc.status_code, code, exc.detail or code, headers=exc.headers)
 
 
 async def _internal_error(request: Request, exc: Exception) -> JSONResponse:

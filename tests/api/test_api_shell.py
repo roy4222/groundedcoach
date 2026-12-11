@@ -162,6 +162,29 @@ def test_unknown_path_and_wrong_method_use_error_format(api_settings):
     assert r405.status_code == 405 and r405.json()["error"]["code"] == "method_not_allowed"
     for r in (r404, r405):
         assert contract_errors("error", r.json()) == []
+    assert r405.headers["allow"]  # 例外帶的標頭照留
+
+
+RATE_LIMITED = """
+from starlette.exceptions import HTTPException
+from starlette.routing import Route
+
+async def limited(request):
+    raise HTTPException(429, "slow down", headers={"Retry-After": "30"})
+
+routes = [Route("/api/limited", limited)]
+"""
+
+
+def test_error_keeps_exception_headers(api_settings, tmp_path):
+    """守門模組回 429 時 Retry-After 要留著（contracts/api.md §4）。"""
+    routes_dir = tmp_path / "routes"
+    shutil.copytree(DEFAULT_ROUTES_DIR, routes_dir, ignore=shutil.ignore_patterns("__pycache__"))
+    (routes_dir / "limited.py").write_text(RATE_LIMITED, encoding="utf-8")
+    with LiveServer(create_app(api_settings, routes_dir=routes_dir)) as srv:
+        r = httpx.get(srv.url + "/api/limited")
+    assert r.status_code == 429 and r.headers["retry-after"] == "30"
+    assert r.json() == {"error": {"code": "rate_limited", "message": "slow down"}}
 
 
 def test_traversal_job_id_404_without_reading_files(api_settings, monkeypatch):

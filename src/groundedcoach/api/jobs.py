@@ -40,6 +40,9 @@ _STAGE_STATE = {"running": "running", "done": "done", "failed": "failed", "skipp
 MCP_CALL_KEYS = ("kind", "name", "ok")
 TIMEOUT_MESSAGE = "station timed out"
 INTERRUPTED = {"code": "interrupted", "message": "server restarted while the job was running"}
+NO_REPORT = {"code": "no_report", "message": "pipeline finished without a report"}
+# done 時還沒收到 end 的站（end 事件被拒寫之類）：記 failed，合約不准 done 時有 running／pending
+STAGE_NO_END = {"code": "internal", "message": "stage did not report its end"}
 
 
 def now_iso() -> str:
@@ -185,7 +188,7 @@ def apply_event(stages: list[dict], event: dict, *, stub: bool = False) -> None:
             "name": event.get("name"),
             "ms": event.get("ms"),
             "ok": bool(event.get("ok")),
-            "stub": stub,
+            "stub": bool(event["stub"]) if event.get("stub") is not None else stub,
         }
         stage["tool_calls"].append(call)
         if stage["mcp_tool"] is None and call["kind"] == "tool":
@@ -359,7 +362,14 @@ class JobStore:
                 return copy.deepcopy(status)
             end_ts = now_iso()
             total_ms = ms_between(status["created_at"], end_ts)
-            if state == "done" and report is not None:
+            if state == "done" and report is None:  # 合約：done 時一定有 session_id（報告）
+                state, error = "failed", dict(NO_REPORT)
+            # Q3(d)：job 結束時不能還有 running／pending 的站（done、failed 都一樣）。
+            # 先收站再寫 trace，報告的 trace.stages 才和步驟清單一致。
+            _close_open_stages(
+                status["stages"], error if state == "failed" else dict(STAGE_NO_END), end_ts
+            )
+            if state == "done":
                 sid = req["session_id"]
                 trace = {
                     "job_id": job_id,
@@ -375,18 +385,12 @@ class JobStore:
                     state, error = "failed", report_save_error(e)
                 else:
                     status["session_id"] = sid
-            if state == "failed":  # Q3(d)：job failed 時不能還有 running／pending 的站
-                for st in status["stages"]:
-                    if st["state"] in ("pending", "running"):
-                        st["state"] = "failed"  # 合約：failed 的站要有 started_at、ms、error
-                        st["started_at"] = st["started_at"] or end_ts
-                        st["ms"] = ms_between(st["started_at"], end_ts)
-                        st["error"] = error
             status.update(state=state, total_ms=total_ms, error=error)
             self._save(job_id, data)
             done = make_event(job_id, "done", "Done", "end", state, ms=total_ms, error=error)
             done["ts"] = end_ts
             self.on_event(job_id, done)
+            self._seq.pop(job_id, None)
             return copy.deepcopy(status)
 
     def get(self, job_id: str) -> dict | None:
@@ -427,6 +431,15 @@ class JobStore:
                 self.finish(job_id, "failed", error=dict(INTERRUPTED))
                 fixed.append(job_id)
         return fixed
+
+
+def _close_open_stages(stages: list[dict], error: dict | None, end_ts: str) -> None:
+    for st in stages:
+        if st["state"] in ("pending", "running"):
+            st["state"] = "failed"  # 合約：failed 的站要有 started_at、ms、error
+            st["started_at"] = st["started_at"] or end_ts
+            st["ms"] = ms_between(st["started_at"], end_ts)
+            st["error"] = error
 
 
 def _write_json(path: Path, obj: Any) -> None:
@@ -639,7 +652,5 @@ async def execute(job: JobRequest, store: JobStore, runner: Runner) -> dict:
     except Exception as e:
         traceback.print_exc(file=sys.stderr)
         return store.finish(job.job_id, "failed", error=error_from_exc(e))
-    if not report:
-        err = {"code": "no_report", "message": "pipeline finished without a report"}
-        return store.finish(job.job_id, "failed", error=err)
-    return store.finish(job.job_id, "done", report=report)
+    # 沒報告時 finish 會轉成 failed（no_report）
+    return store.finish(job.job_id, "done", report=report or None)

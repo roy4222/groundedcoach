@@ -433,3 +433,68 @@ def test_optional_failure_done_job_passes_zod_contract(api_settings, tiny_mp4, s
     assert not {s["state"] for s in final["stages"]} & {"running", "pending"}
     # 合約（contracts/api.md §1）：done 時失敗的非必要站記 failed，Zod 要過
     assert zod_errors("job_status", final, tmp_path / "zod") == []
+
+
+# ---- 收尾防呆：done 時沒收到 end 的站、done 沒報告、run log 半行、mcp_call 的 stub ----
+
+
+def _store_with_job(runs_dir, job_id: str = "job_w") -> JobStore:
+    store = JobStore(runs_dir)
+    sid = "s_" + job_id.removeprefix("job_")
+    store.create(JobRequest(job_id, sid, "demo", "bicep_curl", "en", f"uploads/{job_id}/source",
+                            now_iso()))  # fmt: skip
+    return store
+
+
+@needs_zod
+def test_done_closes_stage_without_end_and_trace_matches(api_settings, tmp_path):
+    report = json.loads(
+        (api_settings.contracts_dir / "fixtures/report/all_verified.json").read_text("utf-8")
+    )
+    store = _store_with_job(tmp_path / "runs")
+    store.on_event("job_w", make_event("job_w", "upload", "Upload", "end", "done", ms=1))
+    store.on_event("job_w", make_event("job_w", "coach", "Coach", "start", "running"))  # end 沒到
+    final = store.finish("job_w", "done", report=report)
+    assert final["state"] == "done" and final["session_id"] == "s_w"
+    coach = next(s for s in final["stages"] if s["id"] == "coach")
+    assert coach["state"] == "failed" and coach["error"]["code"] == "internal"
+    assert coach["ms"] is not None
+    assert zod_errors("job_status", final, tmp_path / "zod") == []
+    assert store.report("s_w")["trace"]["stages"] == final["stages"]  # trace 和步驟清單一致
+
+
+def test_done_without_report_becomes_failed_no_report(tmp_path):
+    store = _store_with_job(tmp_path)
+    final = store.finish("job_w", "done")
+    assert final["state"] == "failed" and final["session_id"] is None
+    assert final["error"]["code"] == "no_report"
+    assert contract_errors("job_status", final) == []
+    assert "job_w" not in store._seq  # 收尾後不留 seq 快取
+
+
+def test_truncated_run_log_line_is_skipped_and_restart_still_works(tmp_path, capsys):
+    store = _store_with_job(tmp_path)
+    store.on_event("job_w", make_event("job_w", "upload", "Upload", "end", "done", ms=1))
+    store.on_event("job_w", make_event("job_w", "pose", "Pose", "start", "running"))
+    with open(store.run_log.path("job_w"), "ab") as f:
+        f.write('{"seq":3,"step_name":"姿'.encode()[:-1])  # 寫到一半當機：連中文字都切一半
+
+    fresh = JobStore(tmp_path)  # 重啟
+    assert fresh.recover_interrupted() == ["job_w"]
+    events = fresh.events("job_w")
+    assert [e["seq"] for e in events] == [1, 2, 3]
+    assert events[-1]["step_id"] == "done" and events[-1]["error"]["code"] == "interrupted"
+    assert "unreadable line skipped" in capsys.readouterr().err
+    assert fresh.get("job_w")["state"] == "failed"
+
+
+def test_mcp_call_event_stub_goes_to_tool_calls(tmp_path):
+    store = _store_with_job(tmp_path)
+    for stub in (True, None):
+        ev = make_event("job_w", "pose", "Pose", "mcp_call", "done", ms=3, kind="tool",
+                        name="vision_pose", ok=True)  # fmt: skip
+        if stub is not None:
+            ev["stub"] = stub  # D1d 從 MCP 回應 meta 帶進來（PM 12/11）
+        store.on_event("job_w", ev)
+    calls = store.get("job_w")["stages"][0]["tool_calls"]
+    assert [c["stub"] for c in calls] == [True, False]
