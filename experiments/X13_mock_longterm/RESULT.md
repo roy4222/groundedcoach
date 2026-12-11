@@ -22,7 +22,7 @@ Command used, copied exactly:
 uv run python experiments/X13_mock_longterm/run.py --seed 7 --weeks 4 --n 50
 ```
 
-Inputs: no videos and no model calls. `run.py` generates the data with `python -m groundedcoach.store.mockgen --users 3 --weeks 4 --seed 7 --end 2026-12-11` (end = the day of the run) into a temp folder. Rerunning that mockgen command twice gives tree sha256 `cf83f601…bddb9b392` both times. The report wording was polished after the timing run, which changed the bytes but not the counts. It then starts `python -m groundedcoach.api` on 127.0.0.1 with `GC_DATA_DIR` = `GC_RUNS_DIR` = that folder and `GC_API_OPEN=1`.
+Inputs: no videos and no model calls. `run.py` generates the data with `python -m groundedcoach.store.mockgen --users 3 --weeks 4 --seed 7 --end 2026-12-11` (end = the day of the run) into a temp folder. Rerunning that mockgen command twice gives tree sha256 `18515002…c45914c36` both times. The report wording and shape were updated after the timing run (to the final Report contract), which changed the bytes but not the counts. It then starts `python -m groundedcoach.api` on 127.0.0.1 with `GC_DATA_DIR` = `GC_RUNS_DIR` = that folder and `GC_API_OPEN=1`.
 
 ## Data format
 

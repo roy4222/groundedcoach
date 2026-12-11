@@ -89,7 +89,6 @@ HABITS = {
 TEXT = {
     "en": {
         "summary": "Demo data (mock): {n} reps counted; {k} form issue(s) flagged.",
-        "overview": "You completed {n} counted reps.",
         "on_reps": " (reps {reps})",
         "did_well": "Every rep passed the {label} check.",
         "next_focus": "Next set: {msg}",
@@ -99,7 +98,6 @@ TEXT = {
     },
     "zh": {
         "summary": "示範資料（mock）：這組計入 {n} 下，{k} 項動作要注意。",
-        "overview": "這組計入 {n} 下。",
         "on_reps": "（第 {reps} 下）",
         "did_well": "每一下都通過 {label} 檢查。",
         "next_focus": "下一組：{msg}",
@@ -235,13 +233,14 @@ VERIFIED = {
 }
 
 
-def _rule_basis(fc: dict, value: float | None) -> dict:
+def _rule_basis(fc: dict, value: float | None, *, triggered: bool) -> dict:
     return {
         "rule_id": fc["id"],
         "feature": fc["feature"],
         "op": fc["op"],
         "threshold": fc["value"],
         "value": value,
+        "triggered_by": "primary" if triggered else None,  # mock 的值都由主條件決定
         "value_status": fc["value_status"],
         "source_url": fc.get("source"),
     }
@@ -298,6 +297,7 @@ def make_report(session: dict, profile: dict, rules: ExerciseRules) -> dict:
                         "unit": _unit(fc["feature"]),
                         "value_status": fc["value_status"],
                         "flagged": flagged,
+                        "triggered_by": c["triggered_by"],
                         "null_reason": None,
                     },
                     "model": None,
@@ -323,7 +323,7 @@ def make_report(session: dict, profile: dict, rules: ExerciseRules) -> dict:
     claims = [
         _sentence(
             "s1",
-            text["overview"].format(n=n),
+            text["summary"].format(n=n, k=len(ranked)),  # 合約：summary＝概況句
             "count",
             "overview",
             {"kind": "count", "rule": None, "model": None},
@@ -342,7 +342,7 @@ def make_report(session: dict, profile: dict, rules: ExerciseRules) -> dict:
                 + text["on_reps"].format(reps=", ".join(str(r) for r, _ in rule_hits)),
                 "tempo" if _unit(fc["feature"]) == "sec" else "form",
                 "to_fix",
-                {"kind": "rule", "rule": _rule_basis(fc, worst), "model": None},
+                {"kind": "rule", "rule": _rule_basis(fc, worst, triggered=True), "model": None},
                 evidence=[{"rep": r, "field": fc["feature"], "value": v} for r, v in rule_hits],
                 rule_id=rule_id,
                 required_view=list(fc["required_view"]),
@@ -375,7 +375,9 @@ def make_report(session: dict, profile: dict, rules: ExerciseRules) -> dict:
                 "did_well",
                 {
                     "kind": "rule",
-                    "rule": _rule_basis(fc, (max if fc["op"] in (">", ">=") else min)(values)),
+                    "rule": _rule_basis(
+                        fc, (max if fc["op"] in (">", ">=") else min)(values), triggered=False
+                    ),
                     "model": None,
                 },
                 rule_id=fc["id"],
@@ -383,7 +385,7 @@ def make_report(session: dict, profile: dict, rules: ExerciseRules) -> dict:
             )
         )
     return {
-        "summary": text["summary"].format(n=n, k=len(ranked)),
+        "summary": claims[0]["text"],
         "claims": claims,
         "cannot_judge": [
             {
