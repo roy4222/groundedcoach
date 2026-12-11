@@ -1,14 +1,16 @@
 """每個用途（role）一組 LLM 設定（X16，ROY-665）。config.Settings 已凍結，新設定都放這裡。
 
 用途：
-- coach、rewrite：要嚴格 JSON、要快 → `achat_json`；主用 Qwen、備援 DeepSeek；關思考。
+- coach、rewrite：要嚴格 JSON、要快 → `achat_json`；主用 Qwen 鎖 Alibaba、備援 DeepSeek
+  （備援的模型與供應商等 Boss 決定，先用環境變數換；預設不鎖）；關思考。
 - system1：期中的簡單教練對照組 → `chat`；固定讀 `Settings.llm_model`（和期中同一顆），
   請求只送 model 與 messages，不走備援。
 
 環境變數（<ROLE> 是 COACH／REWRITE／SYSTEM1）：
   GC_LLM_<ROLE>_MODEL              主用模型（system1 預設＝Settings.llm_model）
   GC_LLM_<ROLE>_FALLBACK           備援模型；設成空字串＝不要備援（system1 一律沒有備援）
-  GC_LLM_<ROLE>_PROVIDER           主用鎖一家供應商（OpenRouter 的 slug，例 alibaba、deepinfra/fp8）
+  GC_LLM_<ROLE>_PROVIDER           主用鎖一家供應商（OpenRouter 的 slug，例 alibaba、deepinfra/fp8）；
+                                   沒設時：主用是預設的 Qwen 才鎖 alibaba；設成空字串＝不鎖
   GC_LLM_<ROLE>_FALLBACK_PROVIDER  備援鎖一家供應商
   GC_LLM_<ROLE>_BASE_URL           預設 Settings.llm_base_url
   GC_LLM_<ROLE>_KEY_ENV            金鑰所在的環境變數「名稱」（預設 OPENROUTER_API_KEY）；值不進這裡
@@ -31,6 +33,9 @@ JSON_ROLES: tuple[str, ...] = ("coach", "rewrite")
 
 # Boss 12/10 決定；X16 量測（experiments/X16_report_llm/RESULT.md）後只改這幾行與 env.d/X16.env。
 DEFAULT_PRIMARY_MODEL = "qwen/qwen4-35b-a3b"
+# 12/11 PM 代 Boss 決定：主用鎖 Alibaba（量測 20/20、中位 2.38 秒、編造規則代號 0 次）
+DEFAULT_PRIMARY_PROVIDER = "alibaba"
+# 備援等 Boss 決定：模型先沿用 12/10 的 DeepSeek，供應商不鎖；兩者都用環境變數換
 DEFAULT_FALLBACK_MODEL = "deepseek/deepseek-v4.1-flash-1017"
 DEFAULT_KEY_ENV = "OPENROUTER_API_KEY"
 DEFAULT_TIMEOUT_SEC = {"coach": 20.0, "rewrite": 15.0}
@@ -101,15 +106,22 @@ def load_role_settings(
             structured=False,
         )
     fallback_raw = _get(env, role, "FALLBACK")
+    model = _opt(_get(env, role, "MODEL")) or DEFAULT_PRIMARY_MODEL
+    provider_raw = _get(env, role, "PROVIDER")
+    if provider_raw is not None:
+        provider = _opt(provider_raw)  # 有設就照設的（空字串＝不鎖）
+    else:
+        # 預設的鎖只配預設的模型：換了模型沒指定供應商就不鎖（Alibaba 不一定有那顆）
+        provider = DEFAULT_PRIMARY_PROVIDER if model == DEFAULT_PRIMARY_MODEL else None
     return RoleSettings(
         role=role,
-        model=_opt(_get(env, role, "MODEL")) or DEFAULT_PRIMARY_MODEL,
+        model=model,
         fallback_model=DEFAULT_FALLBACK_MODEL if fallback_raw is None else _opt(fallback_raw),
         base_url=base_url,
         api_key_env=key_env,
         structured=True,
         reasoning=_bool(_get(env, role, "REASONING"), False),
-        provider=_opt(_get(env, role, "PROVIDER")),
+        provider=provider,
         fallback_provider=_opt(_get(env, role, "FALLBACK_PROVIDER")),
         max_tokens=_num(_get(env, role, "MAX_TOKENS"), int, DEFAULT_MAX_TOKENS[role]),
         timeout_sec=_num(_get(env, role, "TIMEOUT"), float, DEFAULT_TIMEOUT_SEC[role]),

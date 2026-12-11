@@ -48,7 +48,9 @@ def test_defaults_per_role():
     assert system1.model == s.llm_model == DEEPSEEK  # 和期中同一顆
     assert system1.fallback_model is None and system1.structured is False
     for rs in (coach, rewrite):
-        assert rs.structured is True and rs.reasoning is False and rs.provider is None
+        assert rs.structured is True and rs.reasoning is False
+        assert rs.provider == "alibaba"  # 主用預設鎖 Alibaba（X16）
+        assert rs.fallback_provider is None  # 備援等 Boss 決定：預設不鎖
         assert rs.api_key_env == "OPENROUTER_API_KEY" and rs.base_url == s.llm_base_url
         assert rs.temperature == 0.2  # 和 X16 量測同條件
 
@@ -75,10 +77,19 @@ def test_three_roles_send_their_own_model(tmp_path, monkeypatch, fixtures_dir):
     naive_coach(session, "en", c)
     assert wire.models == ["acme/coach-1", "acme/rewrite-1", "acme/system1-1"]
     coach_body, rewrite_body, system1_body = wire.requests
+    # 換了主用模型又沒指定供應商：不套 Alibaba 的預設鎖（那家不一定有這顆）
     assert "order" not in coach_body["provider"]
     assert rewrite_body["provider"]["order"] == ["deepinfra/fp8"]
     assert set(system1_body) == {"model", "messages"}
     assert [r["role"] for r in c.logger.read_all()] == ["coach", "rewrite", "system1"]
+
+
+def test_primary_lock_can_be_turned_off_or_changed(monkeypatch):
+    monkeypatch.setenv("GC_LLM_COACH_PROVIDER", "")
+    monkeypatch.setenv("GC_LLM_REWRITE_PROVIDER", "fireworks")
+    s = Settings()
+    assert load_role_settings("coach", s).provider is None
+    assert load_role_settings("rewrite", s).provider == "fireworks"
 
 
 def test_env_overrides_and_fallback_can_be_disabled(monkeypatch):

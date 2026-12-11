@@ -4,7 +4,8 @@
 
 | 用途 | 模型 | 供應商 | 思考 | 狀態 |
 |---|---|---|---|---|
-| coach、rewrite | 主用 `qwen/qwen4-35b-a3b`、備援 `deepseek/deepseek-v4.1-flash-1017` | 建議：主用鎖 `alibaba`、備援鎖 `deepinfra/fp8` | 關（`reasoning.enabled=false`；量到的思考 token 每次都是 0） | **待 PM 決定**（見下） |
+| coach、rewrite 主用 | `qwen/qwen4-35b-a3b` | 鎖 `alibaba` | 關（`reasoning.enabled=false`；量到的思考 token 每次都是 0） | **已定**（12/11 PM 代 Boss） |
+| coach、rewrite 備援 | 先沿用 `deepseek/deepseek-v4.1-flash-1017` | 不鎖（量測建議 `deepinfra/fp8`） | 關 | **待 Boss 決定**；用 `GC_LLM_<ROLE>_FALLBACK`、`GC_LLM_<ROLE>_FALLBACK_PROVIDER` 換，不用改程式 |
 | system1 | `deepseek/deepseek-v4.1-flash-1017`（和期中同一顆） | 不鎖 | 不設（和期中一樣只送 model、messages） | 不變 |
 
 門檻是量之前寫好的提案值，看 `qwen_json`（不鎖供應商）那一列：
@@ -13,12 +14,17 @@
 - 過：延遲中位 2.44 秒 ≤ 8 秒
 - **沒過**：編造規則代號 1 次（`partial_range`），門檻是 0 次
 
-照預先寫好的規則，沒過就是「主用與備援對調」。但同一組設定的 DeepSeek 編造 3 次（`.`×2、空字串×1），比 Qwen 多；對調會讓這一項變差。四次編造都是同一種情況（見「觀察」3）。所以已在票上問 PM，建議：
+照預先寫好的規則，沒過就是「主用與備援對調」。但同一組設定的 DeepSeek 編造 3 次（`.`×2、空字串×1），比 Qwen 多；對調會讓這一項變差。四次編造都是同一種情況（見「觀察」3）。所以在票上問了 PM，12/11 PM 代 Boss 回覆：
 
-- 維持 Qwen 主用，鎖 `alibaba`：這一列三項都過（20/20、中位 2.38 秒、p95 3.09 秒、編造 0 次），每次費用中位 0.000126 USD。
-- DeepSeek 備援，鎖 `deepinfra/fp8`：20/20、中位 1.68 秒、編造 0 次。
+- 維持 Qwen 主用，鎖 `alibaba`。依據是 `qwen_json_lock` 那一列三項都過：20/20、中位 2.38 秒、p95 3.09 秒、編造 0 次，每次費用中位 0.000126 USD。
+- 備援等 Boss 決定，先做成可以換的設定，不寫死。量測上 DeepSeek 鎖 `deepinfra/fp8` 是 20/20、中位 1.68 秒、編造 0 次，供 Boss 參考。
 
-PM 回覆前，`src/groundedcoach/llm/settings.py` 與 `env.d/X16.env` 維持 Boss 12/10 的決定（Qwen 主用、DeepSeek 備援、不鎖供應商）。改的時候只動這兩個檔的幾行。
+已落地（`src/groundedcoach/llm/settings.py`、`env.d/X16.env`）：
+
+- coach、rewrite 的主用預設鎖 `alibaba`。只有主用是預設的 Qwen 時才套這個鎖；換了主用模型又沒設 `GC_LLM_<ROLE>_PROVIDER`，就不鎖，因為那家不一定有那顆。`GC_LLM_<ROLE>_PROVIDER=` 設空字串也是不鎖。
+- 備援的供應商預設不鎖。模型與供應商都由環境變數決定，`env.d/X16.env` 留了空位與建議值。
+- 改寫（表 2）只量了不鎖的情況。主用鎖 `alibaba` 套到改寫，是依據同一顆模型在表 1 鎖定那列的結果，改寫本身沒有另外量。
+- 鎖定後再打一次真金鑰冒煙（coach）：走到 Alibaba，`reasoning_tokens` 0，`schema_ok` true，1.12 秒。
 
 ## 條件
 
@@ -171,7 +177,8 @@ scripts/scan_public.sh --path experiments/X16_report_llm
 | 步驟 1 真金鑰冒煙（`groundedcoach.llm.smoke --role coach`） | 1 | 0.0000325 |
 | 探測（`raw/probe/`） | 7 | 0.001787 |
 | 正式（`raw/main/`） | 140 | 0.037422 |
-| **合計** | 148 | **0.039242** |
+| 鎖 Alibaba 後的冒煙（同一支指令） | 1 | 0.0000430 |
+| **合計** | 149 | **0.039285** |
 
 上限是 1 美元（Boss 12/11 同意）。
 

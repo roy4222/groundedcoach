@@ -130,7 +130,9 @@ def test_json_request_body_carries_format_reasoning_provider(tmp_path):
     assert body["reasoning"] == {"enabled": False}
     assert body["provider"]["require_parameters"] is True
     assert body["provider"]["data_collection"] == "deny"
-    assert "order" not in body["provider"]  # 預設不鎖供應商
+    # 主用預設鎖 Alibaba（X16 量測後 PM 代 Boss 決定，12/11）
+    assert body["provider"]["order"] == ["alibaba"]
+    assert body["provider"]["allow_fallbacks"] is False
     assert r.data == VALID_REPORT and r.provider == "TestProvider"
 
 
@@ -191,6 +193,24 @@ def test_fallback_also_fails_raises(tmp_path, no_sleep):
     with pytest.raises(GCError, match="503"):
         _ask(_client(tmp_path, wire, no_sleep))
     assert wire.models == [QWEN] * 3 + [DEEPSEEK] * 3
+
+
+def test_fallback_provider_unlocked_by_default_and_swappable_by_env(
+    tmp_path, no_sleep, monkeypatch
+):
+    """備援等 Boss 決定：預設不鎖供應商；模型與供應商都能用環境變數換，不用改程式。"""
+    wire = Wire(_primary_down)
+    _ask(_client(tmp_path / "default", wire, no_sleep))
+    assert wire.models[-1] == DEEPSEEK
+    assert "order" not in wire.requests[-1]["provider"]
+
+    monkeypatch.setenv("GC_LLM_COACH_FALLBACK", "acme/backup-1")
+    monkeypatch.setenv("GC_LLM_COACH_FALLBACK_PROVIDER", "deepinfra/fp8")
+    wire2 = Wire(_primary_down)
+    r = _ask(_client(tmp_path / "env", wire2, no_sleep))
+    assert wire2.models == [QWEN] * 3 + ["acme/backup-1"]
+    assert wire2.requests[-1]["provider"]["order"] == ["deepinfra/fp8"]
+    assert r.fallback_from == QWEN
 
 
 def test_fallback_has_its_own_provider_lock(tmp_path, no_sleep):
