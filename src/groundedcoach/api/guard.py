@@ -77,9 +77,7 @@ async def reject(
     if scope["type"] == "websocket":
         await send({"type": "websocket.close", "code": 1008, "reason": code})
         return
-    response = error_response(status, code, message)
-    response.headers.update(headers or {})
-    await response(scope, receive, send)
+    await error_response(status, code, message, headers)(scope, receive, send)
 
 
 class SlidingWindow:
