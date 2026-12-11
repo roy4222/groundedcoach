@@ -20,7 +20,7 @@ import re
 from collections.abc import Callable
 from typing import Any
 
-from groundedcoach.agents.base import JobContext, Station, StationError
+from groundedcoach.agents.base import JobContext, McpCaller, Station, StationError
 from groundedcoach.agents.events import one_line
 from groundedcoach.config import load_settings
 from groundedcoach.errors import GCError
@@ -65,9 +65,13 @@ def _error_line(exc: BaseException) -> str:
     return one_line(f"{type(exc).__name__}: {exc}")
 
 
-def _scrub(line: str) -> str:
+def _safe_error(exc: BaseException) -> str:
+    """一行原因：遮金鑰；萬一訊息本身不合合約字串規則（像影像資料），只留例外類別。"""
+    line = _error_line(exc)
     key = load_settings().api_key
-    return line.replace(key, "***") if key else line
+    if key:
+        line = line.replace(key, "***")
+    return line if _not_storable(line) is None else f"{type(exc).__name__}: message withheld"
 
 
 class System1Compare(Station):
@@ -86,8 +90,10 @@ class System1Compare(Station):
         session = ctx.data.get("session")
         if not isinstance(session, dict):
             raise StationError("no_session", "ctx.data has no session for System 1")
+        if ctx.mcp is None:  # 先擋：存不回去就不花這一次模型呼叫
+            raise StationError("no_mcp", "no MCP caller to save the report")
         ctx.report["system1"] = await self._ask(session, ctx.lang)
-        await self._save(ctx, session)
+        await self._save(ctx, ctx.mcp, session)
 
     async def _ask(self, session: dict, lang: str) -> dict[str, Any]:
         model = load_settings().llm_model
@@ -98,7 +104,7 @@ class System1Compare(Station):
                 asyncio.to_thread(naive_coach, session, lang, client), timeout=LLM_TIMEOUT_S
             )
         except Exception as exc:  # 失敗只記在 system1.error，主報告照出
-            return self._block(model=model, lang=lang, error=_scrub(_error_line(exc)))
+            return self._block(model=model, lang=lang, error=_safe_error(exc))
         problem = _not_storable(result.text)
         if problem is not None:
             return self._block(model=result.model, lang=lang, call_id=result.call_id, error=problem)
@@ -122,12 +128,10 @@ class System1Compare(Station):
             "error": error,
         }
 
-    async def _save(self, ctx: JobContext, session: dict) -> None:
-        if ctx.mcp is None:
-            raise StationError("no_mcp", "no MCP caller to save the report")
+    async def _save(self, ctx: JobContext, mcp: McpCaller, session: dict) -> None:
         session_id = ctx.session_id or session.get("session_id")
         try:
-            await ctx.mcp.call_tool(
+            await mcp.call_tool(
                 SAVE_TOOL,
                 {"user_id": ctx.user_id, "session_id": session_id, "report": ctx.report},
             )

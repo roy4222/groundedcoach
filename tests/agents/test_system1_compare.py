@@ -500,3 +500,15 @@ def test_reply_at_the_limit_is_kept_whole(flow, run_job, monkeypatch):
     fake_llm(monkeypatch, reply)
     run = run_job(mode="sequential", options={"compare": True})
     assert run.ctx.report["system1"]["text"] == reply
+
+
+def test_error_line_that_looks_like_image_data_is_withheld(flow, run_job, monkeypatch):
+    def echo(messages):
+        raise GCError("llm call failed: 400 bad payload data,base64,QUJD")
+
+    flow()
+    fake_llm(monkeypatch, echo)
+    run = run_job(mode="sequential", options={"compare": True})
+    s1 = run.ctx.report["system1"]
+    assert s1["text"] is None
+    assert s1["error"] == "GCError: message withheld"
