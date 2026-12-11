@@ -48,6 +48,13 @@ async function setVisible(page: Page, visible: boolean) {
 
 const remaining = (page: Page) => page.getByTestId('rest-remaining')
 
+/**
+ * 直接發 set_end 的測試開這頁：休息倒數是全域浮層，哪一頁都會出現。
+ * 不開首頁，因為第一次進站時首頁會跳出背景表單（對話框蓋住整頁，role 查不到底下的元素）；
+ * 錄影頁不帶動作時，不開相機、也不跳表單。
+ */
+const NO_DIALOG_PAGE = '/capture'
+
 test('頁面內錄影停止後倒數自動出現（從建議秒數開始），全程沒有輸入框；可加減 15 秒', async ({ page }, testInfo) => {
   const errors = watchErrors(page)
   const restSec = await curlBeginnerRest(page)
@@ -102,7 +109,7 @@ test('Wake Lock 被拒：倒數照常、不報錯', async ({ page }) => {
     })
   })
   const errors = watchErrors(page)
-  await page.goto('/')
+  await page.goto(NO_DIALOG_PAGE)
   await emitSetEnd(page)
   await expect(page.getByTestId('rest-timer')).toHaveAttribute('data-phase', 'running')
   const first = Number(await remaining(page).getAttribute('data-sec'))
@@ -117,7 +124,7 @@ test('切到背景再回來：剩餘秒數照時間差算，不是暫停；歸�
   const restSec = await curlBeginnerRest(page)
   const t0 = new Date('2026-12-18T10:00:00Z').getTime()
   await page.clock.install({ time: t0 })
-  await page.goto('/')
+  await page.goto(NO_DIALOG_PAGE)
   await emitSetEnd(page)
   await expect(page.getByTestId('rest-timer')).toHaveAttribute('data-phase', 'running')
   await expect(remaining(page)).toHaveAttribute('data-sec', String(restSec))
