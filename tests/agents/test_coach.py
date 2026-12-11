@@ -11,7 +11,6 @@ import asyncio
 import json
 import os
 import shutil
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -29,11 +28,8 @@ from groundedcoach.errors import GCError
 from groundedcoach.llm.client import FakeClient
 from groundedcoach.mcp.main import build_main
 from groundedcoach.mcp.settings import McpSettings
+from tests.agents.coach_data import ROOT, RULES, contract_session, judge_results, load, policy, rest
 
-sys.path.insert(0, str(Path(__file__).parent))
-from test_claims import JUDGE_DIR, RULES, contract_session, load, policy, rest  # noqa: E402
-
-ROOT = Path(__file__).resolve().parents[2]
 COACH_SERVER = ROOT / "src/groundedcoach/mcp/servers/coach.py"
 COACH_STATION = ROOT / "src/groundedcoach/agents/stations/50_coach.py"
 JOB = "job-d6a-0001"
@@ -94,10 +90,6 @@ def rules(exercise: str) -> str:
     return RULES
 """,
 }
-
-
-def judge_results() -> list[dict]:
-    return [load(p) for p in sorted(JUDGE_DIR.glob("*.json"))]
 
 
 @pytest.fixture(autouse=True)

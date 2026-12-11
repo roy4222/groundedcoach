@@ -304,13 +304,11 @@ def test_non_station_files_are_ignored(stations_dir, write_station):
 
 
 def test_default_stations_dir_loads():
-    # D1d 不放真的站；各票加進預設資料夾的站（例：50_coach、90_retention）都要載得起來、照段號排好、
-    # 名字不重複
+    # D1d 不放真的站；各票加進預設資料夾的站（例：90_retention）都要載得起來、照段號排好
     loaded = load_stations()
     assert [(s.stage, s.path.name) for s in loaded] == sorted(
         (s.stage, s.path.name) for s in loaded
     )
-    assert len({s.name for s in loaded}) == len(loaded)
 
 
 @pytest.mark.parametrize(

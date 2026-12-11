@@ -9,7 +9,6 @@ from __future__ import annotations
 import copy
 import json
 import re
-from pathlib import Path
 
 import pytest
 
@@ -26,16 +25,17 @@ from groundedcoach.judge.models import JudgeResult
 from groundedcoach.schema.coach import CANNOT_JUDGE_CODES, SENTENCE_FIELDS, SEVERITIES
 from groundedcoach.verifier.checks.c4_rule_exists import REJECT_REASONS
 from groundedcoach.verifier.checks.c6_praise import PRAISE_WORDS
-
-ROOT = Path(__file__).resolve().parents[2]
-SESSION = ROOT / "contracts/fixtures/session/bicep_curl.json"
-JUDGE_DIR = ROOT / "contracts/fixtures/judge_result"
-RULES = ROOT / "src/groundedcoach/exercises/bicep_curl/rules.json"
-FIX = ROOT / "tests/fixtures/coach"
-
-
-def load(path: Path):
-    return json.loads(path.read_text(encoding="utf-8"))
+from tests.agents.coach_data import (
+    FIX,
+    JUDGE_DIR,
+    RULES,
+    SESSION,
+    contract_session,
+    judge_results,
+    load,
+    policy,
+    rest,
+)
 
 
 @pytest.fixture
@@ -45,19 +45,7 @@ def rules() -> dict:
 
 @pytest.fixture
 def judge() -> list[dict]:
-    return [load(p) for p in sorted(JUDGE_DIR.glob("*.json"))]
-
-
-def policy(name: str) -> dict:
-    return load(FIX / f"policy_{name}.json")
-
-
-def rest() -> dict:
-    return load(FIX / "rest_advice.json")
-
-
-def contract_session() -> dict:
-    return load(SESSION)
+    return judge_results()
 
 
 def flags_only_session() -> dict:

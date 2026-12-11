@@ -15,8 +15,8 @@
 - 決策模型的答案只並列放進 basis（kind=both），不在這裡判定規則和模型誰對（D6b4）。
 - 只計入的下（counted）會產生候選；check_ids 照 `r<第幾下>:<rule_id>`，對得上 D6b5 每下×每條規則的檢查列。
 
-`rules` 可以是規則檔（exercises/<動作>/rules.json，`form_checks[].id`）、standards resource 的內容
-（`gc://standards/rules/{exercise}`，`rules[].rule_id`）或 counting.rules.ExerciseRules。
+`rules` 可以是規則檔（exercises/<動作>/rules.json，`form_checks[].id`）或 standards resource 的內容
+（`gc://standards/rules/{exercise}`，`rules[].rule_id`）。
 `judge_results`、`rest_advice` 的格式（40、45 站要照這個放進 ctx.data）寫在 agents/coach.py 的
 DATA_JUDGE、DATA_REST 旁邊。對不到規則的題目記 errors（judge_unmapped），不默默丟掉。
 `policy` 照 C1c（profile_get_policy）：level、max_to_fix、tone、report_min_severity、escalate_joints、cautions。
@@ -222,20 +222,12 @@ def _rule(raw: Mapping[str, Any], where: str) -> Rule:
 
 
 def normalize_rules(rules: Any) -> RuleSet:
-    """規則檔、standards resource 內容或 ExerciseRules → RuleSet。"""
+    """規則檔或 standards resource 的內容 → RuleSet。"""
     if isinstance(rules, RuleSet):
         return rules
-    raw: Mapping[str, Any]
-    if hasattr(rules, "form_checks"):  # counting.rules.ExerciseRules
-        raw = {
-            "exercise": rules.exercise,
-            "form_checks": rules.form_checks,
-            "unobservable": rules.unobservable,
-        }
-    elif isinstance(rules, Mapping):
-        raw = rules
-    else:
-        raise ClaimsError(f"rules must be a dict or ExerciseRules, got {type(rules).__name__}")
+    if not isinstance(rules, Mapping):
+        raise ClaimsError(f"rules must be a dict, got {type(rules).__name__}")
+    raw: Mapping[str, Any] = rules
     items = raw.get("form_checks", raw.get("rules"))
     if not isinstance(items, list):
         raise ClaimsError("rules: need form_checks[] (rules.json) or rules[] (standards)")
@@ -877,7 +869,6 @@ class CoachDraft:
     policy: Policy
     forbidden_codes: frozenset[str]
     has_flags: bool  # 有任何旗標或被退的下（不准泛稱讚）
-    candidates_total: int = 0  # 要改的＋做得好的候選（含被擠掉的）
     omitted_sentences: list[CoachSentence] = field(default_factory=list, repr=False)
 
     def sentences(self) -> list[CoachSentence]:
@@ -932,8 +923,6 @@ class CoachDraft:
     def to_report(
         self,
         *,
-        summary: str | None = None,
-        next_set_tip: str | None = None,
         removed: Sequence[Mapping[str, Any]] = (),
         extra_errors: Sequence[Mapping[str, Any]] = (),
         meta: Mapping[str, Any] | None = None,
@@ -960,14 +949,12 @@ class CoachDraft:
             },
         }
         return {
-            "summary": summary if summary is not None else self.overview_sentence.text,
+            "summary": self.overview_sentence.text,
             "claims": [s.to_claim() for s in self.sentences()],
             "cannot_judge": [
                 {"topic": c["topic"], "reason": c["reason"]} for c in self.cannot_judge
             ],
-            "next_set_tip": next_set_tip
-            if next_set_tip is not None
-            else self.next_set_sentence.text,
+            "next_set_tip": self.next_set_sentence.text,
             "lang": self.lang,
             "schema_version": SCHEMA_VERSION,
             "session_id": self.session_id,
@@ -1094,7 +1081,6 @@ def build_candidates(
         policy=pol,
         forbidden_codes=forbidden,
         has_flags=has_flags,
-        candidates_total=len(cands) + (1 if good else 0),
         omitted_sentences=omitted_sents,
     )
     return draft
