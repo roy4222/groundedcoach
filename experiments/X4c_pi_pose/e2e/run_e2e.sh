@@ -16,7 +16,8 @@
 #   ("upload,live"), GC_BENCH_COOLDOWN (15 s between runs), GC_LIVE_FPS, GC_LIVE_SECONDS,
 #   GC_LIVE_TIMEOUT (seconds per live run, default GC_LIVE_SECONDS + 180).
 # Output: experiments/X4c_pi_pose/e2e/raw/<stamp>.upload.csv (+ .upload.vcgencmd.txt,
-#   .upload.proc.jsonl, .videos.txt), <stamp>.live.csv, <stamp>.env.txt, <stamp>.log.
+#   .upload.proc.jsonl, .videos.txt), <stamp>.live.csv, <stamp>.env.txt, <stamp>.log
+#   (+ <stamp>.stderr.txt with library logs, git-ignored; a failing run's message is there).
 # Exit: 0 every run finished; 1 a run failed (the log says which); 2 setup.
 set -u
 cd "$(dirname "$0")/../../.." || exit 2
@@ -91,7 +92,8 @@ mkdir -p "$RAW_DIR" || exit 2
 STAMP="$(date +%F_%H%M%S)"
 ENVTXT="$RAW_DIR/$STAMP.env.txt"
 LOG="$RAW_DIR/$STAMP.log"
-: > "$LOG"
+ERR="$RAW_DIR/$STAMP.stderr.txt"  # MediaPipe/LiteRT chatter; git-ignored
+: > "$LOG"; : > "$ERR"
 log() { echo "$(date -u +%FT%TZ) $*" | tee -a "$LOG"; }
 tilde() { sed "s|$HOME|~|g"; }  # the log is committed: no home path (it carries the account name)
 
@@ -140,7 +142,7 @@ case ",$PARTS," in *,upload,*)
   TMPRUNS="$ROOT/.tmp/x4c-e2e-runs.$STAMP"
   mkdir -p "$TMPRUNS" || exit 2
   GC_RUNS_DIR="$TMPRUNS" GC_PYTHON="$PY" bash scripts/pi_bench.sh --videos "$VIDEOS" \
-    --exercise bicep_curl --backends "$MODELS" --cores "$CORES" 2>&1 | tilde >> "$LOG"
+    --exercise bicep_curl --backends "$MODELS" --cores "$CORES" 2>> "$ERR" | tilde >> "$LOG"
   urc=${PIPESTATUS[0]}
   log "upload: pi_bench rc=$urc"
   [ "$urc" = 0 ] || rc=1
@@ -166,7 +168,7 @@ case ",$PARTS," in *,live,*)
           taskset -c "0-$((c - 1))" \
           "$PY" experiments/X4c_pi_pose/e2e/live_load.py --video "$path" --label "$label" \
           --exercise bicep_curl --fps "$LIVE_FPS" --seconds "$LIVE_SECONDS" \
-          --out "$RAW_DIR/$STAMP.live.csv" 2>&1 | tilde >> "$LOG"
+          --out "$RAW_DIR/$STAMP.live.csv" 2>> "$ERR" | tilde >> "$LOG"
         lrc=${PIPESTATUS[0]}
         log "live: $label $m cores=$c rc=$lrc"
         [ "$lrc" = 0 ] || rc=1
