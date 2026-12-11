@@ -1,0 +1,71 @@
+{
+  "exercise": "shoulder_press",
+  "questions_version": "0.1.0",
+  "questions": [
+    {
+      "id": "press_visible",
+      "type": "noul",
+      "instructions": "In every keyframe, can you see the torso from shoulders to hips and the pressing arm nearest the camera (shoulder, elbow, wrist and dumbbell), including the dumbbell at the top of the press, without it being cut off by the frame edge or hidden? In a front view, both arms must be visible.",
+      "criteria": {
+        "true": "torso and the pressing arm(s) with dumbbells are visible in every keyframe",
+        "false": "a needed body part or dumbbell is cut off, hidden or too blurry in some keyframe"
+      },
+      "maps_to_rule": null,
+      "source": "https://www.acefitness.org/resources/everyone/exercise-library/45/seated-overhead-press/",
+      "source_read_at": "2026-12-11",
+      "applicable_views": ["front", "side", "34"]
+    },
+    {
+      "id": "no_lockout",
+      "type": "noul",
+      "instructions": "At the top of this rep, do the elbows stay clearly bent instead of straightening overhead?",
+      "criteria": {
+        "true": "elbows are clearly bent at the top of the press",
+        "false": "arms are straight or almost straight overhead at the top"
+      },
+      "maps_to_rule": "no_lockout",
+      "source": "https://www.acefitness.org/resources/everyone/exercise-library/45/seated-overhead-press/",
+      "source_read_at": "2026-12-11",
+      "applicable_views": ["front"]
+    },
+    {
+      "id": "uneven_arms",
+      "type": "noul",
+      "instructions": "During this rep, does one dumbbell rise clearly higher or earlier than the other?",
+      "criteria": {
+        "true": "one dumbbell is clearly higher or ahead of the other during the press",
+        "false": "both dumbbells move up and down together at about the same height"
+      },
+      "maps_to_rule": "uneven_arms",
+      "source": "https://www.acefitness.org/resources/everyone/exercise-library/45/seated-overhead-press/",
+      "source_read_at": "2026-12-11",
+      "applicable_views": ["front"]
+    },
+    {
+      "id": "lean_back",
+      "type": "noul",
+      "instructions": "While pressing, does the person lean the upper body backward instead of standing tall?",
+      "criteria": {
+        "true": "the upper body leans clearly backward behind the hips during the press",
+        "false": "the upper body stays upright over the hips"
+      },
+      "maps_to_rule": "lean_back",
+      "source": "https://www.wwl.nhs.uk/media/.leaflets/65782839b9f209.72421315.pdf",
+      "source_read_at": "2026-12-11",
+      "applicable_views": ["side", "34"]
+    },
+    {
+      "id": "drift_forward",
+      "type": "noul",
+      "instructions": "At the top of this rep, are the dumbbells clearly in front of the head instead of directly above the shoulders?",
+      "criteria": {
+        "true": "the dumbbells end clearly in front of the head",
+        "false": "the dumbbells end directly above the shoulders"
+      },
+      "maps_to_rule": "drift_forward",
+      "source": "https://www.acefitness.org/resources/everyone/exercise-library/71/standing-shoulder-press/",
+      "source_read_at": "2026-12-11",
+      "applicable_views": ["side", "34"]
+    }
+  ]
+}

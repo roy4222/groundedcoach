@@ -161,10 +161,14 @@ def test_rows_to_csv(tmp_path, five_rows):
     p = tmp_path / "out" / "t.csv"
     rows_to_csv(five_rows, p)
     lines = p.read_text(encoding="utf-8").splitlines()
-    assert lines[0] == ",".join(REP_ROW_FIELDS)
+    header = lines[0].split(",")
+    assert header[:18] == list(
+        REP_ROW_FIELDS[:18]
+    )  # 期中 18 欄；D13 起 metrics 展開成 metrics.<名>
+    assert all(c.startswith("metrics.") for c in header[18:])
     assert len(lines) == 6
     df = pd.read_csv(p)
-    assert list(df.columns) == list(REP_ROW_FIELDS)
+    assert list(df.columns) == header
     assert df["counted"].tolist() == [True] * 5
     assert df["visible_joints"][0] == "right_shoulder;right_elbow;right_wrist;right_hip"
     flagged = five_rows[0]

@@ -28,8 +28,9 @@ def test_sample_session_matches_schema(fixtures_dir):
     assert tuple(data) == schema.SESSION_FIELDS
     assert tuple(data["summary"]) == schema.SESSION_SUMMARY_FIELDS
     assert tuple(data["perf"]) == schema.SESSION_PERF_FIELDS
-    for row in data["reps"]:
-        assert tuple(row) == schema.REP_ROW_FIELDS
+    for row in data["reps"]:  # 期中的範例檔：前 18 欄相同，D13 起新增的欄可以沒有
+        assert tuple(row)[:18] == schema.REP_ROW_FIELDS[:18]
+        assert set(row) <= set(schema.REP_ROW_FIELDS)
     assert "base64" not in json.dumps(data)
 
 

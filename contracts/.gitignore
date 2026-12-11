@@ -1,1 +1,3 @@
 node_modules/
+# mock 的測試影片由 npm run mock:assets 產生，不進 repo
+mock/assets/
