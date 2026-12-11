@@ -4,7 +4,8 @@
 #   bash experiments/X4c_pi_pose/infer/run_all.sh --dry-run     # print the plan only
 #
 # Venv: its own measurement venv at $GC_DEPLOY_ROOT/.bench-venv (pip: mediapipe==1.3.0,
-# onnxruntime, opencv-python-headless); never the product venv.
+# onnxruntime==1.32.0, opencv-python-headless==5.1.0.95 = the versions in RESULT.md);
+# never the product venv.
 # Videos: GC_BENCH_VIDEOS="label=path,label=path", else the private env file $GC_BENCH_ENV
 # (default $GC_DEPLOY_ROOT/private/bench.env, not in the repo). Only labels + sha256 are written.
 # Matrix: required {mediapipe heavy, full; movenet thunder} x reference {mediapipe lite;
@@ -14,7 +15,8 @@
 # Knobs: GC_BENCH_FRAMES / _WARMUP / _TIMEOUT / _COOLDOWN / _SANITY (defaults 300/30/300/15/1).
 # Output: experiments/X4c_pi_pose/infer/raw/<date>.csv, .vcgencmd.txt, .env.txt, .log
 # (+ .stderr.txt with library logs, git-ignored)
-# Exit: 0 every required row ok; 1 a required row failed/timed out (the row says why); 2 setup.
+# Exit: 0 every required row has status=ok; 1 a required row is error/short/timed out (the row
+# says why; bench_infer.py exits non-zero for those); 2 setup.
 set -u
 cd "$(dirname "$0")/../../.." || exit 2
 
@@ -83,7 +85,7 @@ if [ ! -x "$PY" ]; then
   python3 -m venv "$VENV" || { echo "run_all: venv create failed" >&2; exit 2; }
 fi
 "$PY" -m pip install -q --disable-pip-version-check \
-  "mediapipe==1.3.0" onnxruntime opencv-python-headless \
+  "mediapipe==1.3.0" "onnxruntime==1.32.0" "opencv-python-headless==5.1.0.95" \
   || { echo "run_all: pip install failed" >&2; exit 2; }
 
 mkdir -p "$RAW_DIR" || exit 2

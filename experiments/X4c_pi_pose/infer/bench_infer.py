@@ -15,7 +15,8 @@ Host column: $GC_BENCH_HOST if set (use a generic name when the hostname is pers
 Threads: movenet = onnxruntime intra-op threads (inter 1, spinning off, same as the product);
 mediapipe 1.3.0 has no thread option, so the run re-execs itself under `taskset -c 0-(N-1)`.
 Temperature / throttling are read through groundedcoach.eval.pi_probe (call only).
-Exit: 0 ok; 2 usage; 3 model/run error (row written with status=error when --out is given).
+Exit: 0 ok; 2 usage; 3 model/run error; 4 video ended before --frames (status=short).
+A row is written for 3 and 4 when --out is given.
 """
 
 from __future__ import annotations
@@ -170,6 +171,24 @@ def fmt(v, nd: int = 1) -> str:
     if isinstance(v, float):
         return f"{v:.{nd}f}"
     return str(v)
+
+
+STATUS_RC = {"ok": 0, "error": 3, "short": 4}
+
+
+def rc_for_status(status: str) -> int:
+    """Exit code for a row status; anything but "ok" is non-zero so run_all.sh can't say OK."""
+    return STATUS_RC.get(status, 3)
+
+
+def scrub(msg: str, video: Path, label: str, models_dir: Path | str) -> str:
+    """Error text safe to commit: video -> <label>, models dir -> <models>, home -> ~."""
+    out = msg.replace(str(video), f"<{label}>").replace(str(models_dir), "<models>")
+    out = out.replace(str(DEPLOY_ROOT), "<deploy_root>")
+    home = os.path.expanduser("~")
+    if home and home != "/":
+        out = out.replace(home, "~")
+    return out.replace("\n", " ")
 
 
 def sha256_file(path: Path) -> str:
@@ -384,7 +403,7 @@ def write_row(out: Path | None, row: dict[str, str]) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     new = not out.exists() or out.stat().st_size == 0
     with open(out, "a", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=FIELDS)
+        w = csv.DictWriter(f, fieldnames=FIELDS, lineterminator="\n")
         if new:
             w.writeheader()
         w.writerow(row)
@@ -512,7 +531,7 @@ def measure(a, video: Path, row: dict[str, str], vc_log: Path | None) -> int:
         row["note"] = f"video ended after {n} timed frames (asked {a.frames})"
     elif a.frames == 0:  # whole clip: say when each counted rep happened
         row["note"] = "rep_t_s=" + "/".join(f"{t:.1f}" for t in counter.rep_t)
-    return 0
+    return rc_for_status(row["status"])
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -557,7 +576,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         rc = measure(a, video, row, a.vcgencmd_log)
     except Exception as e:  # noqa: BLE001 - recorded as a TBD row, never hidden
-        msg = f"{type(e).__name__}: {e}".replace(str(video), f"<{label}>").replace("\n", " ")
+        msg = scrub(f"{type(e).__name__}: {e}", video, label, Path(a.models_dir).expanduser())
         row.update(status="error", note=msg[:300])
         rc = 3
     write_row(a.out, row)

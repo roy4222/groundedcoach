@@ -15,7 +15,7 @@
 | Network | none during measurement (everything local on the Pi) |
 | Other load | load average 0.00 0.07 0.10 just before run 1 (`2026-12-11.env.txt`); run 2 started right after run 1 |
 | Date | 2026-12-11, run 1 01:05–01:28 UTC, run 2 01:28–01:50 UTC |
-| Scripts commit | run 1: `07a2bbd` · run 2 (tables below): `c2a590a` · Mac parity: `1aeae92`. `bench_infer.py` differs between them only in the whole-clip `rep_t_s` note (added in `c2a590a`) and the `GC_BENCH_HOST` label (added in `1aeae92`); `run_all.sh` changes are housekeeping (empty CSV first, board line, `GC_BENCH_SANITY`). |
+| Scripts commit | run 1: `07a2bbd` · run 2 (tables below): `c2a590a` · Mac parity: `1aeae92`. `bench_infer.py` differs between them only in the whole-clip `rep_t_s` note (added in `c2a590a`) and the `GC_BENCH_HOST` label (added in `1aeae92`); `run_all.sh` changes are housekeeping (empty CSV first, board line, `GC_BENCH_SANITY`). Review round 1 changed only error-text scrubbing, the exit code of short rows, CSV line ends and the pinned versions in `run_all.sh`; the timed code path is unchanged. |
 
 Models (in `~/fitness_coach/gc-final/models/`, not in the repo):
 
@@ -42,6 +42,8 @@ Raw data in `infer/raw/`:
 | `2026-12-11.csv`, `.vcgencmd.txt`, `.env.txt`, `.log` | run 1 — same matrix, used for the repeatability check (1.5) |
 | `2026-12-11.mac_parity.csv` | Mac mini, same script, whole `fixed_clip` — behaviour parity only (1.6); its speed columns are **not** Pi evidence |
 
+The three CSVs were written with CRLF line ends and converted to LF in review round 1. The content is otherwise byte-identical: the sha256 of the CR-stripped file is the same before and after.
+
 ### 1.2 Method
 
 - One run = one model × one core count × one video. Frames are read in order from the start of the clip: 30 warm-up frames, then 300 timed frames. MediaPipe runs in VIDEO mode (`num_poses=1`, default confidences) — the mode the product will use. Timestamps increase strictly.
@@ -60,7 +62,8 @@ Raw data in `infer/raw/`:
 
 Fixed before the full matrix ran; at that point only two smoke runs (heavy on 2 cores, Thunder on 4 cores, 30–60 frames) had been seen. The budget and thresholds come from the ticket.
 
-1. **Upload mode.** Estimate the pose stage of a 60-second clip at the product's default sampling: source fps capped at 30 (`gc analyze` default is every frame; `scripts/pi_bench.sh` passes `--max-fps 30`) → 1800 frames. Estimate = 1800 × mean ms ÷ 1000, using the **4-core** row and the **slower of the two videos**. Upload jobs run alone, so all four cores are available.
+1. **Upload mode.** Estimate the pose stage of a 60-second clip **recorded at 30 fps** → 1800 frames. Estimate = 1800 × mean ms ÷ 1000, using the **4-core** row and the **slower of the two videos**. Upload jobs run alone, so all four cores are available.
+   - *Correction after review round 1:* the first version of this rule called 30 fps "the product's default sampling". It is not. `gc analyze` runs every frame by default: `--max-fps` defaults to `None` (`src/groundedcoach/cli.py:158`), and `src/groundedcoach/vision/video.py:56` then sends every frame. Only `scripts/pi_bench.sh` passes `--max-fps 30`. The arithmetic (1800 frames) is unchanged. The premise is: the clip is ≤ 30 fps, or the upload path caps sampling at 30 fps. Both test clips are ≤ 30 fps (30 and 23.98).
    - Budget: **90 s** for the pose stage (proposal; Boss has not confirmed).
    - heavy ≤ budget → heavy. Else full ≤ budget → full. Else fall back to MoveNet Thunder and report to the lead (another option: host on the Mac mini).
    - This is a lower bound: decode, tracking and counting add time. Step 2 checks it end to end.
@@ -130,7 +133,7 @@ Same matrix, run back to back (run 1 on `07a2bbd`, run 2 on `c2a590a`; the timed
 
 ### 1.6 Sanity check: same model behaviour on the Pi as on the Mac mini
 
-Whole `fixed_clip` (1276 frames, no warm-up excluded), 4 cores, run 2. The Mac mini column is the **same script and the same model files** (sha256 above) in a temporary venv with the same versions (`mediapipe 1.3.0`, `onnxruntime 1.32.0`, `cv2 5.1.0`, Python 3.13.12), file `2026-12-11.mac_parity.csv`. The Mac run was repeated three times (only the last is kept, after the host label fix); detected % and reps were identical each time. The last column is the 12/10 Mac mini note from the ticket; its script was not kept, and its detected % counted only the part of the clip where the person is exercising, so it is not directly comparable.
+Whole `fixed_clip` (1276 frames, no warm-up excluded), 4 cores, run 2. The Mac mini column is the **same script and the same model files** (sha256 above) in a temporary venv with the same versions (`mediapipe 1.3.0`, `onnxruntime 1.32.0`, `cv2 5.1.0`, Python 3.13.12), file `2026-12-11.mac_parity.csv`. The Mac run was repeated three times (only the last is kept, after the host label fix); detected % and reps were identical each time. The last column is the 12/10 Mac mini note from the ticket. Its script and its frame window were not kept. The 12/10 note describes its detected % as frames "within the exercise interval"; that is our reading of the note, not something this repo can prove. So it is not directly comparable.
 
 | model | detected % Pi | detected % Mac mini (same script) | reps Pi | reps Mac mini (same script) | rep times Pi (s) | rep times Mac mini (s) | Mac mini 12/10 (other script): detected % / reps |
 |---|---:|---:|---:|---:|---|---|---|
@@ -142,34 +145,37 @@ Whole `fixed_clip` (1276 frames, no warm-up excluded), 4 cores, run 2. The Mac m
 
 Reading:
 
-- **Detected % matches.** Pi vs Mac mini with the same script differ by at most 1.2 points (heavy 93.4 vs 92.2, full 81.3 vs 80.5, lite 88.9 vs 89.7). The gap to the 12/10 figures (98.3 / 88.3 / 96.0) is the denominator (whole clip vs exercising part), not the Pi: the Mac mini shows the same gap.
+- **Detected % matches.** Pi vs Mac mini with the same script differ by at most 1.2 points (heavy 93.4 vs 92.2, full 81.3 vs 80.5, lite 88.9 vs 89.7). The gap to the 12/10 figures (98.3 / 88.3 / 96.0) is most likely the denominator (whole clip here vs the exercise interval named in the 12/10 note; unproven, see above). It is not the Pi: the Mac mini with this script shows the same gap.
 - **MoveNet is identical** on both machines (same detected %, same reps at the same times).
 - **MediaPipe heavy finds the same six reps** at the same times (±0.3 s) on both machines. The Pi adds two extra counts at 11.6 s and 29.8 s, each about one second after a real rep: the simple counter flips across its 70°/140° thresholds on slightly different landmarks. full and lite also differ by one count each (Pi 11 vs 10, 12 vs 11). So MediaPipe's output on the Pi is close to, but not bit-identical with, the Mac mini's, although the model files are the same (presumably different CPU kernels; not checked). This counter is a sanity check only and is not robust to that; it says nothing about the product counter.
 - With this counter, Lightning counts 6 on both machines, not the 12/10 "0 reps". The 12/10 counts came from a different script, so lite and Lightning stay reference-only as the ticket says.
 
 ### 1.7 Conclusion by the rules in 1.3
 
-| model | 4-core mean ms per video | slower | est. pose stage, 60 s @ 30 fps (1800 fr) | info: @ 15 fps (900 fr) | 2-core fps per video | slower |
-|---|---|---:|---:|---:|---|---:|
-| MediaPipe heavy | fixed_clip 153.18, ccby_curl_1 152.27 | 153.18 | 276 s | 138 s | fixed_clip 6.60, ccby_curl_1 6.59 | 6.59 |
-| MediaPipe full | fixed_clip 48.02, ccby_curl_1 41.56 | 48.02 | 86 s | 43 s | fixed_clip 21.09, ccby_curl_1 24.19 | 21.09 |
-| MoveNet Thunder | fixed_clip 59.07, ccby_curl_1 53.03 | 59.07 | 106 s | 53 s | fixed_clip 12.54, ccby_curl_1 13.63 | 12.54 |
-| MediaPipe lite (ref) | fixed_clip 31.89, ccby_curl_1 28.72 | 31.89 | 57 s | 29 s | fixed_clip 31.61, ccby_curl_1 34.94 | 31.61 |
-| MoveNet Lightning (ref) | fixed_clip 19.16, ccby_curl_1 19.08 | 19.16 | 34 s | 17 s | fixed_clip 44.04, ccby_curl_1 44.01 | 44.01 |
+| model | 4-core mean ms per video | slower | est. pose stage, 60 s clip @ 30 fps (1800 fr) | 60 s clip @ 60 fps, no cap (3600 fr) | info: @ 15 fps (900 fr) | 2-core fps per video | slower |
+|---|---|---:|---:|---:|---:|---|---:|
+| MediaPipe heavy | fixed_clip 153.18, ccby_curl_1 152.27 | 153.18 | 276 s | 551 s | 138 s | fixed_clip 6.60, ccby_curl_1 6.59 | 6.59 |
+| MediaPipe full | fixed_clip 48.02, ccby_curl_1 41.56 | 48.02 | 86 s | 173 s | 43 s | fixed_clip 21.09, ccby_curl_1 24.19 | 21.09 |
+| MoveNet Thunder | fixed_clip 59.07, ccby_curl_1 53.03 | 59.07 | 106 s | 213 s | 53 s | fixed_clip 12.54, ccby_curl_1 13.63 | 12.54 |
+| MediaPipe lite (ref) | fixed_clip 31.89, ccby_curl_1 28.72 | 31.89 | 57 s | 115 s | 29 s | fixed_clip 31.61, ccby_curl_1 34.94 | 31.61 |
+| MoveNet Lightning (ref) | fixed_clip 19.16, ccby_curl_1 19.08 | 19.16 | 34 s | 69 s | 17 s | fixed_clip 44.04, ccby_curl_1 44.01 | 44.01 |
 
-(@ 15 fps is for information only; the rule uses the product default of 30 fps.)
+The rule uses 1800 frames (a 60 s clip at 30 fps). The 60 fps column is what an uncapped 60 fps phone clip costs, because `gc analyze` runs every frame by default. The 15 fps column is information only.
 
 | question | rule result | numbers |
 |---|---|---|
-| Upload mode model | **MediaPipe full** | heavy: 276 s > 90 s budget → no. full: 86 s ≤ 90 s → yes. |
+| Upload mode model | **MediaPipe full**, only if the clip is ≤ 30 fps or the upload path caps sampling at 30 fps | heavy: 276 s > 90 s budget → no. full: 86 s ≤ 90 s → yes. A 60 fps clip with no cap: full ≈ 173 s, heavy ≈ 551 s, Thunder ≈ 213 s, so nothing fits. Whether to cap at 30 fps belongs to the ticket that owns the CLI and settings; reported to the lead. |
 | Live mode model | **MediaPipe full** | 2 cores, slower video: heavy 6.6 fps (no), full 21.1 fps (holds ≥ 15). |
 | Core count | MediaPipe: more than one core does not help; MoveNet (if used): 4 ORT threads | MediaPipe CPU 100–106 % and the same ms on 2 and 4 cores (heavy 152.4 vs 153.2 ms). Thunder: 79.7 → 58.9 ms (2 → 4 threads) on `fixed_clip`. |
 | Does the Pi cope (step 1 only)? | full: yes on pure inference, with almost no margin in upload mode | 86 s vs 90 s is 4 s of margin before decode, tracking and counting are added. Step 2 decides. |
 
 Caveats the lead should see:
 
-1. **full's upload margin is tiny.** The 86 s is a lower bound (inference only). Decoding a 1080×1920 clip, tracking and counting come on top, so step 2 may well put full over 90 s at 30 fps. Levers if it does (none measured here): sample at 15 fps (full ≈ 43 s, heavy ≈ 138 s by the same arithmetic), run several MediaPipe workers in parallel since one instance uses only one core, or host on the Mac mini.
+1. **full's upload margin is tiny, and it assumes ≤ 30 fps.** The 86 s is a lower bound (inference only) for a 30 fps clip; at 60 fps with no cap it is ≈ 173 s (see the correction in 1.3). Decoding a 1080×1920 clip, tracking and counting come on top, so step 2 may well put full over 90 s at 30 fps. Levers if it does (none measured here): sample at 15 fps (full ≈ 43 s, heavy ≈ 138 s by the same arithmetic), run several MediaPipe workers in parallel since one instance uses only one core, or host on the Mac mini.
 2. **The rule picks full, but full is the model that miscounted the known clip.** Accuracy is out of scope for this ticket. Still, on `fixed_clip` (6 true reps) the simple counter gives full 11 on the Pi and 10 on the Mac mini, against 6 for Thunder and 6–8 for heavy, consistent with the 12/10 note (full 11). If the B block's real counter shows the same, the priority order heavy → full → Thunder may need Boss's review. This is one clip only.
+   - Where full's extra counts are (Pi, 1.6): four before the first real rep (2.9, 4.3, 4.7, 6.4 s) and one after the last (38.3 s). Inside the exercise part (about 10–34 s) full counts exactly six (10.5, 14.1, 19.0, 23.8, 28.7, 33.5 s), within 0.2 s of Thunder. So full's problem on this clip is counting before the set starts and after it ends, which points at the rep start/end boundaries (B block).
+   - heavy is different: its two extra counts on the Pi (11.6 s, 29.8 s) fall inside the exercise part, about one second after a real rep, so they are double counts.
+   - Downstream: if the product counter also counts outside the start/end boundaries, an upload report based on full could nearly double the count on a clip like this one (11 vs 6). The ticket that sets the default model should check that first.
 3. **full's p95 jumps on `fixed_clip`** (68 ms vs 43 ms p50) but not on `ccby_curl_1` (41.8 vs 41.3). Detection is 69 % on that window of `fixed_clip` and 100 % on `ccby_curl_1`. A likely reason, not measured: MediaPipe re-runs its person detector when tracking is lost. Live mode will see the spikes on clips like that one.
 4. The priority order and the sanity check rest on **one video with known reps** (`fixed_clip`).
 
@@ -194,6 +200,12 @@ The code goes to `~/fitness_coach/gc-final/app/` as `git archive HEAD` (X4a's `p
 
   ```sh
   ssh $GC_PI_SSH 'cd ~/fitness_coach/gc-final/app && ~/fitness_coach/gc-final/.bench-venv/bin/python experiments/X4c_pi_pose/infer/bench_infer.py --backend movenet --variant thunder --video $GC_BENCH_VIDEO --frames 300 --threads 4'
+  ```
+
+- Offline tests of the helpers (counter, env file, path scrubbing, exit codes, LF), on any machine. `scripts/verify` does not collect them, because they are outside `tests/`:
+
+  ```sh
+  uv run pytest experiments/X4c_pi_pose/infer/test_bench_infer.py -q
   ```
 
 - Whole matrix (about 23 minutes; writes `infer/raw/<date>.csv` on the Pi, exit 0 when every required row is `ok`):
