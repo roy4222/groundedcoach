@@ -67,7 +67,7 @@ def get(user_id: str) -> dict:
 
 
 @server.tool(annotations={"readOnlyHint": True})
-def get_policy(user_id: str, exercise: str) -> dict:
+def get_policy(user_id: str, exercise: str, lang: str | None = None) -> dict:
     # 假站故意多帶身高體重：Coach 不能把它們送給語言模型
     return {**POLICY, "height_cm": __HEIGHT__, "weight_kg": __WEIGHT__}
 

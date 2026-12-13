@@ -4,7 +4,7 @@
 注意事項（有傷病時相關的提醒先列）、要優先報的關節、休息倍率。**不改任何規則門檻**
 （12/10 決定 13：每個門檻都有出處）：表裡出現門檻類的鍵，載入時就報錯；輸出也沒有門檻。
 
-  get_policy(user_id, exercise) -> dict     合約 C1c 的 Policy（不多塞鍵）
+  get_policy(user_id, exercise, lang=None) -> dict  合約 C1c 的 Policy（不多塞鍵）
   build_policy(user_id, exercise, profile)  同上，背景由呼叫端給（測試、休息建議用）
   load_table(path=None) -> dict             讀並檢查 policy_table.json；不合格丟 PolicyTableError
   register(server)                          ROY-675 的 profile server 預先登記的加掛點：
@@ -15,7 +15,8 @@
 injury:shoulder），不是表裡的 basis。
 
 沒填背景（is_default）或程度不認得 → 用新手（表的 fallback_level），輸出 fallback: true。
-caution 的文字照背景的 lang（en、zh），不認得的用 en。
+caution 的文字照背景的 lang（en、zh），不認得的用 en；呼叫端帶 lang（例：Coach 照報告的語言，
+ROY-759）就照它挑，表裡每句本來就有 en、zh 兩種。
 
 背景從哪來：ROY-675 的 ProfileStore（還沒合併時先讀同一個檔
 $GC_DATA_DIR/users/<user_id>/profile.json，沒有就當沒填過；ROY-675 合併後刪掉這段）。
@@ -288,14 +289,31 @@ def _applies(caution: dict, exercise: str) -> bool:
     return caution["exercises"] == "*" or exercise in caution["exercises"]
 
 
-def build_policy(user_id: str, exercise: str, profile: dict, *, table: dict | None = None) -> dict:
-    """由背景（合約 UserProfile 的 level、injuries、lang、is_default）推出 Policy。"""
+def check_lang(lang: Any) -> str | None:
+    """選填的 lang：None 或 en、zh；其他擋（GCError）。"""
+    if lang is not None and lang not in LANGS:
+        raise GCError(f"invalid lang {lang!r}（要是 {'、'.join(LANGS)}）")
+    return lang
+
+
+def build_policy(
+    user_id: str,
+    exercise: str,
+    profile: dict,
+    *,
+    table: dict | None = None,
+    lang: str | None = None,
+) -> dict:
+    """由背景（合約 UserProfile 的 level、injuries、lang、is_default）推出 Policy。
+
+    lang：提醒句的語言；沒給照背景的 lang（不認得的用 en）。其他欄位和 lang 無關。
+    """
     table = table or load_table()
     raw_level = profile.get("level")
     known = isinstance(raw_level, str) and raw_level in table["levels"]
     level = raw_level if known else table["fallback_level"]
     values = table["levels"][level]
-    lang = profile.get("lang") if profile.get("lang") in LANGS else "en"
+    lang = check_lang(lang) or (profile.get("lang") if profile.get("lang") in LANGS else "en")
 
     cautions: list[dict] = []
     joints: list[str] = []
@@ -358,11 +376,17 @@ def load_profile(user_id: str) -> dict:
     return ProfileStore().get(user_id)
 
 
-def get_policy(user_id: str, exercise: str, *, table: dict | None = None) -> dict:
-    """這位使用者做這個動作的 Policy（合約 C1c）。擋：user_id、exercise 格式不對（GCError）。"""
+def get_policy(
+    user_id: str, exercise: str, *, table: dict | None = None, lang: str | None = None
+) -> dict:
+    """這位使用者做這個動作的 Policy（合約 C1c）。擋：user_id、exercise、lang 格式不對（GCError）。
+
+    lang 沒給：提醒句照背景的語言（和以前一樣）；給了照它。
+    """
     check_user_id(user_id)
     check_exercise(exercise)
-    return build_policy(user_id, exercise, load_profile(user_id), table=table)
+    check_lang(lang)
+    return build_policy(user_id, exercise, load_profile(user_id), table=table, lang=lang)
 
 
 # ---- MCP 加掛點 -----------------------------------------------------------------------
@@ -370,6 +394,10 @@ def get_policy(user_id: str, exercise: str, *, table: dict | None = None) -> dic
 READ_ONLY = {"readOnlyHint": True}
 UserId = Annotated[str, Field(description="使用者代號", pattern=USER_ID_PATTERN)]
 Exercise = Annotated[str, Field(description="動作 id", pattern=EXERCISE_PATTERN)]
+Lang = Annotated[
+    str | None,
+    Field(description="提醒句的語言：en 或 zh；不給照背景的 lang", pattern=r"^(en|zh)$"),
+]
 
 
 @contextlib.contextmanager
@@ -389,8 +417,10 @@ def register(server: Any) -> None:
     load_table()
 
     @server.tool(name="get_policy", annotations=READ_ONLY)
-    def get_policy_tool(user_id: UserId, exercise: Exercise) -> dict:
+    def get_policy_tool(user_id: UserId, exercise: Exercise, lang: Lang = None) -> dict:
         """Return the personal policy for this user and exercise: how many fixes to report,
-        tone, cautions, joints to escalate and rest multiplier. Never changes rule thresholds."""
+        tone, cautions, joints to escalate and rest multiplier. Never changes rule thresholds.
+        lang (en or zh, optional) picks the language of the cautions; without it they follow
+        the user's profile language."""
         with tool_errors():
-            return get_policy(user_id, exercise)
+            return get_policy(user_id, exercise, lang=lang)

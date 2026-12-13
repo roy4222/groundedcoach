@@ -38,7 +38,8 @@
       "description": "依背景與動作給 policy：報幾個錯、口吻、注意事項、休息倍率。",
       "params": [
         { "name": "user_id", "type": "string", "required": true, "pattern": "^[a-z0-9_-]{3,64}$", "description": "使用者代號" },
-        { "name": "exercise", "type": "string", "required": true, "description": "動作 id" }
+        { "name": "exercise", "type": "string", "required": true, "description": "動作 id" },
+        { "name": "lang", "type": "string", "required": false, "pattern": "^(en|zh)$", "description": "提醒句（cautions[].text）的語言：en 或 zh；不給照背景的 lang（ROY-759）" }
       ],
       "returns": "policy",
       "read_only": true,

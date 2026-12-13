@@ -3,7 +3,7 @@
 流程（一律經 MCP 的唯讀呼叫器，一次報告裡 tool、resource、prompt 三種都有呼叫紀錄）：
 
     session_get_session（tool）          這一組的數據
-    profile_get_policy（tool）           個人化策略（名額、口吻、要優先報的關節、提醒句）
+    profile_get_policy（tool）           個人化策略（名額、口吻、要優先報的關節、提醒句；帶報告的 lang）
     gc://standards/rules/{exercise}      規則（resource）
     coach_report（prompt）               給語言模型的 system 訊息；meta.prompt_ref 寫進報告
 
@@ -18,6 +18,9 @@
   （a minute、幾秒、半分鐘）也擋
 - 出現規則代號、特徵名、旗標、退件原因（清單由規則檔與退件原因組成），或其他底線代號
 - 有旗標或被退的下時，用了「完美」這類泛稱讚
+- 中文報告（lang=zh）的句子帶英文字；做得好的句子用了規則「要改」的訊息（ROY-759）
+「做得好」只能指到每一下都通過的規則：通過的檢查列（D6b5 outcome＝ok）由這裡先算好交給
+claims.build_candidates（和 62 站寫報告 reps[] 用同一個函式）。
 有傷病的提醒句（policy 的 cautions）由程式保證：模型寫的句子裡沒有，就補在句尾。
 語言模型壞掉（逾時、格式錯、沒金鑰）也有報告：全部用內建訊息，meta.llm_fallback 是 true、meta.model 是 null。
 語言模型有回答時，meta.model 記實際回答的那顆（主用或備援的 id）。
@@ -47,6 +50,8 @@ from groundedcoach.agents.claims import (
 )
 from groundedcoach.errors import GCError, MissingAPIKey
 from groundedcoach.verifier.checks.c6_praise import PRAISE_WORDS
+from groundedcoach.verifier.rep_checks import build_rep_checks
+from groundedcoach.verifier.templates import latin_words
 
 if TYPE_CHECKING:
     from groundedcoach.llm.client import LLMClient
@@ -186,12 +191,23 @@ def _item(s: CoachSentence) -> dict[str, Any]:
     }
 
 
+# 中文報告另外寫明：提示詞的建議口吻例句是英文的（"try to ..."，mcp/servers/coach.py 規則 5），
+# 12/13 實測模型照抄成「第 4、9 下Try to …」（ROY-759）。檢查仍會擋下帶英文的句子（check_text）。
+LANGUAGE_NOTE = {
+    "zh": (
+        "Write every sentence in Traditional Chinese as used in Taiwan, with no English words. "
+        "For a suggestion write 「可以試著…」 instead of “try to …”."
+    ),
+}
+
+
 def llm_payload(draft: CoachDraft) -> dict[str, Any]:
     """候選清單：只有句子要用的事實。不放 user_id、session_id、使用者背景。"""
     middle = [*draft.to_fix, *([draft.did_well] if draft.did_well else [])]
     ns = draft.next_set_sentence
     return {
         "lang": draft.lang,
+        **({"language_note": LANGUAGE_NOTE[draft.lang]} if draft.lang in LANGUAGE_NOTE else {}),
         "tone": draft.policy.tone,
         "overview": {
             "facts": draft.overview_sentence.facts,
@@ -271,6 +287,15 @@ def check_text(s: CoachSentence, text: Any, draft: CoachDraft) -> str | None:
         return "too_long"
     if _IMAGE.search(text):
         return "image_data"
+    if draft.lang == "zh":
+        # 提醒句由程式照 policy 帶（語言跟著使用者背景），不算模型寫的
+        caution = s.facts.get("caution")
+        probe = text.replace(caution, "") if isinstance(caution, str) and caution else text
+        if foreign := latin_words(probe):
+            return f"not_in_report_language:{foreign[0]}"
+    low = text.casefold()
+    if cue := next((b for b in s.banned if b.casefold() in low), None):
+        return f"fix_cue_in_did_well:{cue}"
     for tok in _CODE_TOKEN.findall(text):
         kind = "code_word" if tok.lower() in draft.forbidden_codes else "code_like"
         return f"{kind}:{tok}"
@@ -450,21 +475,30 @@ async def write_report(
     judge_results: Sequence[Mapping[str, Any]] | Mapping[Any, Any] | None = None,
     rest_advice: Mapping[str, Any] | None = None,
     job_id: str = "local",
+    questions: Any = None,
 ) -> CoachResult:
-    """經 MCP 取數據、policy、規則、提示詞，寫一份合約格式的報告。client 是 None＝不叫語言模型。"""
+    """經 MCP 取數據、policy、規則、提示詞，寫一份合約格式的報告。client 是 None＝不叫語言模型。
+
+    questions：10 站放的題目（gc://standards/questions/{exercise}）；沒給時逐下檢查自己讀動作資料夾。
+    """
     if not isinstance(mcp, ReadOnlyMcpCaller):
         raise StationError("coach_needs_readonly", "Coach must use the read-only MCP caller")
     session = _data(await mcp.call_tool(SESSION_TOOL, {"session_id": session_id}), SESSION_TOOL)
     exercise = exercise or (session.get("exercise") if isinstance(session, Mapping) else None)
     if not exercise:
         raise StationError("coach_input_invalid", "no exercise in the job or the session")
+    # 提醒句照報告的語言（ROY-759 P1-2）；不帶 lang 時 policy 照使用者背景的語言
     policy = _data(
-        await mcp.call_tool(POLICY_TOOL, {"user_id": user_id, "exercise": exercise}), POLICY_TOOL
+        await mcp.call_tool(POLICY_TOOL, {"user_id": user_id, "exercise": exercise, "lang": lang}),
+        POLICY_TOOL,
     )
     rules = await _read_json_resource(mcp, RULES_URI.format(exercise=exercise), "rules")
     system_text, prompt_ref = await _system_prompt(mcp, session_id, user_id, lang)
+    passing = _passing_checks(session, rules, judge_results, questions)
     try:
-        draft = build_candidates(session, rules, judge_results, policy, rest_advice, lang)
+        draft = build_candidates(
+            session, rules, judge_results, policy, rest_advice, lang, passing=passing
+        )
     except ClaimsError as e:
         raise StationError("coach_input_invalid", str(e)) from None
 
@@ -519,6 +553,18 @@ async def write_report(
         job_id=job_id,
     )
     return result
+
+
+def _passing_checks(
+    session: Any, rules: Any, judge_results: Any, questions: Any
+) -> set[str] | None:
+    """通過的檢查列 id（D6b5 的 reps[].checks[]，outcome＝ok）。算不出來（例：session 沒有 reps）
+    回 None：「做得好」只看規則，查核（60 站）照樣擋下引用不能講的檢查的句子。"""
+    try:
+        rows = build_rep_checks(session, rules, judge_results, questions=questions)
+    except (GCError, LookupError, TypeError, ValueError):  # 格式不對：claims 自己會報清楚的錯
+        return None
+    return {c["check_id"] for r in rows for c in r["checks"] if c["outcome"] == "ok"}
 
 
 def load_client() -> LLMClient | None:
