@@ -3,7 +3,9 @@ import { AngleCurve, type CurveBand } from '@/components/hud/AngleCurve'
 import { BigAngle, CheckList, Details, LiveReadout, NumberGrid, Panel, Phases, ScoreHeader, SectionTitle, StatCard } from '@/components/hud/blocks'
 import { CoachColumn, type CoachLine } from '@/components/hud/CoachColumn'
 import { RepStrip, type RepCard } from '@/components/hud/RepStrip'
+import { Stage } from '@/components/hud/Stage'
 import type { CurvePoint } from '@/components/hud/geometry'
+import type { Bone, Keypoint, Marker } from '@/components/hud/skeleton'
 
 // tokens.css 還沒有這些變數（T1a 加）：先在外層照 Spec 色碼表定義。
 const VARS = {
@@ -13,6 +15,18 @@ const VARS = {
   '--gc-font-num': "'Barlow Condensed', system-ui, sans-serif", color: '#f8fafc',
 } as CSSProperties
 
+// 側面彎舉的 MediaPipe 33 點（只填身體）；30 號可見度低、32 號在畫面外：兩個都不該畫出來。
+const XY: Record<number, [number, number, number?]> = {
+  11: [0.48, 0.3], 12: [0.53, 0.3], 13: [0.47, 0.46], 14: [0.55, 0.46], 15: [0.5, 0.33], 16: [0.57, 0.6], 17: [0.505, 0.31], 18: [0.575, 0.63],
+  19: [0.51, 0.315], 20: [0.58, 0.625], 23: [0.49, 0.6], 24: [0.53, 0.6], 25: [0.49, 0.76], 26: [0.53, 0.76], 27: [0.49, 0.91], 28: [0.53, 0.91],
+  29: [0.48, 0.93], 31: [0.52, 0.94], 30: [0.52, 0.93, 0.3], 32: [0.56, 1.05],
+}
+const POSE: (Keypoint | null)[] = Array.from({ length: 33 }, (_, i) => {
+  const p = XY[i]
+  return p ? { x: p[0], y: p[1], vis: p[2] ?? 0.9 } : null
+})
+const MARKERS: Marker[] = [{ n: 1, idx: 13 }, { n: 2, idx: 11 }, { n: 3, idx: 15 }]
+const ARM: Bone[] = [[11, 13], [13, 15]]
 const CURVE: CurvePoint[] = Array.from({ length: 400 }, (_, i) => ({ t: i / 20, v: i % 97 > 90 ? null : 110 + 50 * Math.cos((i / 20) * 2.6) }))
 const BANDS: CurveBand[] = Array.from({ length: 8 }, (_, i) => ({ n: i + 1, a: i * 2.42 + 0.3, b: i * 2.42 + 2.2, tone: i === 3 ? 'fix' : 'ok' }))
 const REPS: RepCard[] = Array.from({ length: 10 }, (_, i) => ({
@@ -44,7 +58,7 @@ export default function HudDemo() {
   }, [])
   return (
     <div style={VARS} className="fixed inset-0 z-50 flex flex-col overflow-auto bg-(--gc-page) lg:flex-row lg:overflow-hidden" data-testid="hud-demo">
-      <div className="aspect-video bg-(--gc-stage) lg:aspect-auto lg:flex-1" /> {/* 影片疊骨架舞台另一張票做 */}
+      <Stage points={POSE} mediaSize={{ w: 1280, h: 720 }} markers={MARKERS} highlight={ARM} className="aspect-video shrink-0 lg:aspect-auto lg:flex-1" />
       <Panel>
         <ScoreHeader title="Bicep curl" sub="啞鈴彎舉・第 2 組" score={82} unit="%" label="檢查通過率" />
         <CoachColumn lines={COACH} right="LLM 寫報告…" />

@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { CheckList } from './blocks'
 import { curveCache, curveGeometry, revealCard, type CurvePoint } from './geometry'
 import { RepStrip } from './RepStrip'
+import { BONES, drawStage, projectPoints, videoRect, visibleRect, type Ctx2D, type Keypoint, type SkeletonKind, type StageColors } from './skeleton'
+import { Stage } from './Stage'
 
 // vitest 跑在 Node、沒有 DOM：用伺服器渲染看畫面上的字。
 // useStrings 讀語言要 useSyncExternalStore，伺服器渲染沒有 getServerSnapshot 會丟錯，所以只把「讀語言」換成固定中文。
@@ -87,5 +89,108 @@ describe('檢查清單', () => {
     expect(html).toContain('看不到')
     expect(html).toContain('0.5 s')
     expect(html).not.toContain('等待')
+  })
+})
+
+// ── 影片疊骨架舞台 ──
+const COLORS: StageColors = { bone: '#bone', boneHi: '#hi', dot: '#000', marks: ['#m1', '#m2', '#m3'], font: 'x' }
+
+/** 假的畫布 context：記下裁切矩形、每條線（顏色＋兩端）、每個圓點的圓心。 */
+function fakeCtx() {
+  const log = { rects: [] as number[][], clips: 0, lines: [] as { color: string; from: number[]; to: number[] }[], dots: [] as number[][] }
+  let pen = [0, 0]
+  const ctx: Ctx2D = {
+    lineCap: 'butt', lineWidth: 1, strokeStyle: '', fillStyle: '', font: '', textAlign: 'start', textBaseline: 'alphabetic',
+    save() {}, restore() {}, beginPath() {}, stroke() {}, fill() {}, fillText() {},
+    rect: (x, y, w, h) => void log.rects.push([x, y, w, h]),
+    clip: () => void log.clips++,
+    moveTo: (x, y) => void (pen = [x, y]),
+    lineTo: (x, y) => {
+      log.lines.push({ color: String(ctx.strokeStyle), from: pen, to: [x, y] })
+      pen = [x, y]
+    },
+    arc: (x, y) => void log.dots.push([x, y]),
+  }
+  return { ctx, log }
+}
+
+/** 全部可見、分散在畫面中間的一組點。 */
+const allVisible = (n: number): Keypoint[] => Array.from({ length: n }, (_, i) => ({ x: 0.3 + (0.4 * i) / n, y: 0.2 + (0.6 * i) / n, vis: 1 }))
+const BOX = { w: 400, h: 400 }
+const HD = { w: 1280, h: 720 }
+
+describe('舞台：骨架只畫在影片看得到的範圍', () => {
+  it('裁切矩形＝影片實際看得到的範圍：contain 是上下有黑邊的影片矩形', () => {
+    const { ctx, log } = fakeCtx()
+    const { clip } = drawStage(ctx, { box: BOX, media: HD, fit: 'contain', mirror: false, points: allVisible(33), skeleton: 'mediapipe33', colors: COLORS })
+    expect(clip).toEqual({ x: 0, y: 87.5, w: 400, h: 225 }) // 1280×720 縮成 400×225，上下各 87.5 黑邊
+    expect(log.rects).toEqual([[0, 87.5, 400, 225]])
+    expect(log.clips).toBe(1)
+  })
+
+  it('裁切矩形＝影片實際看得到的範圍：cover 是整個框（影片比框大，左右被裁掉）', () => {
+    const video = videoRect(BOX, HD, 'cover')
+    expect(video.w).toBeCloseTo(711.11, 2) // 放大成 711×400，左右各裁掉約 155.6
+    expect(video.x).toBeCloseTo(-155.56, 2)
+    expect(visibleRect(BOX, video)).toEqual({ x: 0, y: 0, w: 400, h: 400 })
+    const { ctx, log } = fakeCtx()
+    drawStage(ctx, { box: BOX, media: HD, fit: 'cover', mirror: false, points: allVisible(33), skeleton: 'mediapipe33', colors: COLORS })
+    expect(log.rects).toEqual([[0, 0, 400, 400]])
+  })
+
+  it('畫面外的點不畫：座標超出 0–1、vis < 0.5、被 cover 裁掉的點，連到它的線也不畫', () => {
+    const points: (Keypoint | null)[] = Array.from({ length: 33 }, () => null)
+    points[11] = { x: 0.5, y: 0.3, vis: 0.9 } // 左肩：看得到
+    points[12] = { x: 0.6, y: 0.3, vis: 0.9 } // 右肩：看得到
+    points[13] = { x: 1.05, y: 0.5, vis: 0.9 } // 左肘：在原始畫面外
+    points[14] = { x: 0.6, y: 0.5, vis: 0.3 } // 右肘：可見度太低
+    points[23] = { x: 0.1, y: 0.6, vis: 0.9 } // 左髖：contain 看得到，cover 被裁掉（x ≈ -84）
+    const run = (fit: 'contain' | 'cover') => {
+      const { ctx, log } = fakeCtx()
+      drawStage(ctx, { box: BOX, media: HD, fit, mirror: false, points, skeleton: 'mediapipe33', colors: COLORS })
+      return log
+    }
+    const contain = run('contain')
+    expect(contain.dots).toHaveLength(3) // 11、12、23
+    expect(contain.lines.filter((l) => l.color === COLORS.bone)).toHaveLength(2) // 11–12、11–23
+    const cover = run('cover')
+    expect(cover.dots).toHaveLength(2) // 只剩兩肩
+    expect(cover.dots.every(([x, y]) => x >= 0 && x <= 400 && y >= 0 && y <= 400)).toBe(true)
+    expect(cover.lines.filter((l) => l.color === COLORS.bone)).toHaveLength(1) // 只剩 11–12
+    expect(cover.lines.flatMap((l) => [l.from[0], l.to[0]]).every((x) => x >= 0 && x <= 400)).toBe(true)
+  })
+
+  it('vis 或座標是 NaN 也不畫', () => {
+    const video = videoRect(BOX, HD, 'contain')
+    const clip = visibleRect(BOX, video)
+    expect(projectPoints([{ x: Number.NaN, y: 0.5, vis: 1 }, { x: 0.5, y: 0.5, vis: Number.NaN }], BOX.w, video, clip, false)).toEqual([null, null])
+  })
+
+  it('鏡像只翻顯示：畫的位置對框的中線翻，輸入的點不變', () => {
+    const points = Object.freeze([Object.freeze({ x: 0.25, y: 0.5, vis: 1 }), null])
+    const before = structuredClone(points)
+    const video = videoRect(BOX, HD, 'contain')
+    const clip = visibleRect(BOX, video)
+    const [plain] = projectPoints(points, BOX.w, video, clip, false)
+    const [flipped] = projectPoints(points, BOX.w, video, clip, true)
+    expect(plain).toEqual({ x: 100, y: 200 })
+    expect(flipped).toEqual({ x: 300, y: 200 })
+    expect(points).toEqual(before)
+    // 元件：影片用 CSS 翻（-scale-x-100），畫布不翻（骨架已經畫在翻過的位置）
+    const html = renderToStaticMarkup(<Stage points={points} mirror mediaSize={HD} />)
+    expect(html).toMatch(/<video[^>]*class="[^"]*-scale-x-100/)
+    expect(html).not.toMatch(/<canvas[^>]*-scale-x-100/)
+    expect(renderToStaticMarkup(<Stage points={points} mediaSize={HD} />)).not.toContain('-scale-x-100')
+  })
+
+  it.each<[SkeletonKind, number]>([['mediapipe33', 33], ['coco17', 17]])('%s：每條骨架連線都畫得出來，加粗的手臂另外畫一次', (skeleton, n) => {
+    const { ctx, log } = fakeCtx()
+    const arm = BONES[skeleton].slice(1, 3)
+    drawStage(ctx, { box: BOX, media: HD, fit: 'contain', mirror: false, points: allVisible(n), skeleton, colors: COLORS, highlight: arm, markers: [{ n: 1, idx: arm[0][1] }] })
+    const bones = log.lines.filter((l) => l.color === COLORS.bone)
+    expect(bones).toHaveLength(BONES[skeleton].length)
+    expect(log.lines.filter((l) => l.color === COLORS.boneHi)).toHaveLength(2)
+    expect(log.lines.filter((l) => l.color === COLORS.marks[0])).toHaveLength(1) // ① 的引線
+    expect(Math.max(...BONES[skeleton].flat())).toBeLessThan(n)
   })
 })
