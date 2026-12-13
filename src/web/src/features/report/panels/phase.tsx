@@ -28,4 +28,5 @@ function Phase({ ctx }: PanelProps) {
   )
 }
 
-export default { id: 'phase', order: 40, when: (ctx) => ctx.series !== null, Component: Phase } satisfies PanelDef
+/** ROY-782：原始數字（角度）搬進「進階」。 */
+export default { id: 'phase', order: 150, zone: 'details', when: (ctx) => ctx.series !== null, Component: Phase } satisfies PanelDef

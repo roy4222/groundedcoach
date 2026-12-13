@@ -57,18 +57,27 @@ export async function testBackend(apiBase: string, code: string): Promise<Result
   return { ...ok, guard }
 }
 
-/** 這個後端要不要示範碼（ROY-784）：health 回 auth: none 才回 true；連不上、舊後端（沒有 auth）都當成要。 */
+/**
+ * 這個後端要不要示範碼（ROY-784）：health 回 auth: none 才回 true；連不上、舊後端（沒有 auth）都當成要。
+ * 換網址時先回到「要」，並取消上一個還沒回來的請求，免得新的 health 回來前還留著舊後端的「不用示範碼」。
+ */
 function useNoCode(apiBase: string): boolean {
   const [noCode, setNoCode] = useState(false)
   useEffect(() => {
-    let alive = true
+    setNoCode(false)
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS) // 不用 AbortSignal.any：舊的 iOS Safari 沒有
+    let stale = false
     const base = apiBase.trim().replace(/\/+$/, '')
-    fetch(`${base}/api/health`, { cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT_MS) })
+    fetch(`${base}/api/health`, { cache: 'no-store', signal: ctrl.signal })
       .then((r) => (r.ok ? r.json() : null))
-      .then((j) => alive && setNoCode(Health.safeParse(j).data?.auth === 'none'))
-      .catch(() => alive && setNoCode(false))
+      .then((j) => !stale && setNoCode(Health.safeParse(j).data?.auth === 'none'))
+      .catch(() => !stale && setNoCode(false))
+      .finally(() => clearTimeout(timer))
     return () => {
-      alive = false
+      stale = true
+      clearTimeout(timer)
+      ctrl.abort()
     }
   }, [apiBase])
   return noCode

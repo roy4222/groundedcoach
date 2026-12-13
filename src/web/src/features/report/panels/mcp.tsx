@@ -72,10 +72,10 @@ function Mcp({ ctx }: PanelProps) {
   )
 }
 
-/** 緊接在「模型與耗時」（order 90）後面；沒有報告（沒有 job_id）時不顯示。 */
+/** 進階裡，緊接在查核結果（檢查清單、看不到的項目）後面；沒有報告（沒有 job_id）時不顯示。 */
 export default {
   id: 'mcp',
-  order: 91,
+  order: 140,
   zone: 'details',
   when: (ctx) => Boolean(ctx.report?.trace.job_id),
   Component: Mcp,

@@ -71,4 +71,4 @@ function RepNumbers({ ctx }: PanelProps) {
   )
 }
 
-export default { id: 'rep_numbers', order: 60, zone: 'details', Component: RepNumbers } satisfies PanelDef
+export default { id: 'rep_numbers', order: 170, zone: 'details', Component: RepNumbers } satisfies PanelDef

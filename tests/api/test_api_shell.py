@@ -543,3 +543,9 @@ def test_real_store_is_used_end_to_end(real_store_pkg, api_settings, tiny_mp4):
     assert sessions.CALLS == [("demo", final["session_id"])]  # 存進真的存檔層，不是替身
     assert fake_report_store.calls == []
     assert rep.status_code == 200 and rep.json()["trace"]["job_id"] == job_id
+
+
+def test_health_auth_is_none_without_the_guard_hook(api_settings):
+    """守門模組沒裝（hook_names=()）：沒有任何東西在查示範碼，health 回 auth: none（ROY-784）。"""
+    with LiveServer(create_app(api_settings, hook_names=())) as srv:
+        assert httpx.get(srv.url + "/api/health").json()["auth"] == "none"

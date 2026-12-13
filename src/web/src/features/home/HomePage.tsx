@@ -8,6 +8,7 @@ import { PATHS, toPath } from '@/app/paths'
 import { Status } from '@/app/Status'
 import shell from '@/app/strings'
 import { useSetting } from '@/app/user'
+import { CoachG } from '@/components/coach/CoachG'
 import { Figure } from '@/components/figure/Figure'
 import { NUM, SectionTitle, StatCard } from '@/components/hud/blocks'
 import { ApiError, ContractError } from '@/lib/api/errors'
@@ -138,6 +139,54 @@ function Hero({ catalog, t, lang }: { catalog: Exercise[] | null; t: T; lang: La
   )
 }
 
+/** 第一次使用時 Coach G 請使用者填資料；按了「之後再說」或去填，就記在這個瀏覽器、不再問。 */
+const PROFILE_ASK_KEY = 'gc.coach.profileAsk'
+
+function askedBefore(): boolean {
+  try {
+    return localStorage.getItem(PROFILE_ASK_KEY) !== null
+  } catch {
+    return true // 瀏覽器不給存：記不住答案，就不要每次都問
+  }
+}
+
+/**
+ * Coach G 打招呼（ROY-783）：一次只講一句。第一次使用：請使用者花一分鐘填資料（去填／之後再說）；之後：「今天練什麼？」。
+ * 不是對話框（不擋畫面），只是首頁上面的一段。
+ */
+function HomeCoach({ t }: { t: T }) {
+  const [ask, setAsk] = useState(() => !askedBefore())
+  const answer = () => {
+    try {
+      localStorage.setItem(PROFILE_ASK_KEY, 'answered')
+    } catch {
+      // 存不進去就只在這次有效
+    }
+    setAsk(false)
+  }
+  const action = 'inline-flex min-h-(--gc-tap) items-center rounded-full px-(--gc-space-4) text-(length:--gc-text-sm) font-semibold'
+  return (
+    <section data-testid="home-coach" data-kind={ask ? 'profile-ask' : 'hello'} className="max-w-xl">
+      <CoachG
+        size={72}
+        say={ask ? t.coachProfile : t.coachHello}
+        sayExtra={
+          ask && (
+            <div className="relative mt-(--gc-space-2) flex flex-wrap gap-(--gc-space-2)">
+              <Link to={PATHS.profile} onClick={answer} className={`${action} bg-(--gc-accent) text-(--gc-accent-fg)`}>
+                {t.coachProfileGo}
+              </Link>
+              <button type="button" onClick={answer} className={`${action} border border-current/25`}>
+                {t.coachProfileLater}
+              </button>
+            </div>
+          )
+        }
+      />
+    </section>
+  )
+}
+
 function RecentRow({ s, catalog, t, lang }: { s: Session; catalog: Exercise[]; t: T; lang: Lang }) {
   const when = new Intl.DateTimeFormat(HTML_LANG[lang], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
   const body = (
@@ -198,7 +247,7 @@ function RecentRow({ s, catalog, t, lang }: { s: Session; catalog: Exercise[]; t
   )
 }
 
-/** 總覽：大小人輪流示範＋即時／上傳兩顆大按鈕、三個大數字（組數、次數、最常要改）、最近 4 組。資料：目錄＋這位使用者的紀錄。 */
+/** 總覽：Coach G 打招呼、大小人輪流示範＋即時／上傳兩顆大按鈕、三個大數字（組數、次數、最常要改）、最近 4 組。資料：目錄＋這位使用者的紀錄。 */
 export default function HomePage() {
   const t = useStrings(strings)
   const s = useStrings(shell)
@@ -218,6 +267,8 @@ export default function HomePage() {
         <h1 className={`${NUM} text-[32px] tracking-wide uppercase lg:text-[44px]`}>{s.homeTitle}</h1>
         <p className="text-[15px] text-(--gc-muted)">{s.homeIntro}</p>
       </header>
+
+      <HomeCoach t={t} />
 
       <Hero catalog={catalog.data?.exercises ?? null} t={t} lang={lang} />
 
