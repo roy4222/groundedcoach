@@ -43,10 +43,24 @@ export function curveCache() {
 }
 
 // ── 每下小卡列 ──
-/** 把小卡捲到列的中間；已經整張看得到就不動（列要是 position: relative，offsetLeft 才是相對列）。 */
-export function revealCard(strip: { scrollLeft: number; clientWidth: number; scrollTo(o: ScrollToOptions): void }, card: { offsetLeft: number; offsetWidth: number } | null) {
+/**
+ * 把小卡捲進列裡；已經整張看得到就不動（列要是 position: relative，offsetLeft 才是相對列）。
+ * 盡量放在列的中間；有給 starts（每張卡的左緣）就改停在某張卡的左緣，左邊不會切到半張卡：
+ * 在「這張整張看得到」的停點裡挑最靠中間的，一樣近就挑左邊那個（多露出前面做完的幾下）。
+ * 捲到最右邊時瀏覽器把位置夾在最大值；列寬剛好放整數張（RepStrip 的卡寬）時，最大值也是某張卡的左緣。
+ */
+export function revealCard(
+  strip: { scrollLeft: number; clientWidth: number; scrollTo(o: ScrollToOptions): void },
+  card: { offsetLeft: number; offsetWidth: number } | null,
+  starts: readonly number[] = [],
+) {
   if (!card) return
   const { scrollLeft: s, clientWidth: w } = strip
-  if (card.offsetLeft >= s && card.offsetLeft + card.offsetWidth <= s + w) return
-  strip.scrollTo({ left: Math.max(0, card.offsetLeft - (w - card.offsetWidth) / 2), behavior: 'smooth' })
+  const right = card.offsetLeft + card.offsetWidth
+  // offsetLeft 是整數、scrollLeft 可以有小數：差不到 1 px 算看得到，不為了半個像素再捲一次
+  if (card.offsetLeft >= s - 0.5 && right <= s + w + 0.5) return
+  const center = card.offsetLeft - (w - card.offsetWidth) / 2
+  const fits = starts.filter((x) => x <= card.offsetLeft && x + w >= right)
+  const left = fits.length ? fits.reduce((a, b) => (Math.abs(b - center) < Math.abs(a - center) ? b : a)) : center
+  strip.scrollTo({ left: Math.max(0, left), behavior: 'smooth' })
 }

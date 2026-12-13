@@ -67,6 +67,28 @@ describe('每下小卡列：自動捲到目前那一下', () => {
     expect(s.scrollTo).not.toHaveBeenCalled()
   })
 
+  // ROY-764 驗收第 4 項：手機 390 寬的列 350 px。卡寬照列寬分（一列剛好三張：卡 111、間距 8），捲動停在卡的左緣。
+  const phone = (scrollLeft: number) => ({ scrollLeft, clientWidth: 350, scrollTo: vi.fn() })
+  const starts = (pitch: number, n: number) => Array.from({ length: n }, (_, i) => i * pitch)
+
+  it('手機三下：三張整張放得下 → 不捲（以前卡寬 124、三張 388 px，會捲 38 px 把第 1 下切掉）', () => {
+    const s = phone(0)
+    revealCard(s, { offsetLeft: 2 * 119, offsetWidth: 111 }, starts(119, 3))
+    expect(s.scrollTo).not.toHaveBeenCalled()
+  })
+
+  it('有給每張卡的左緣：停在卡的左緣；一列三張時目前那一下在中間、左邊是整張的前一下', () => {
+    const s = phone(0)
+    revealCard(s, { offsetLeft: 5 * 119, offsetWidth: 111 }, starts(119, 10))
+    expect(s.scrollTo).toHaveBeenCalledExactlyOnceWith({ left: 4 * 119, behavior: 'smooth' })
+  })
+
+  it('一列兩張（置中會停在半張上）：挑整張看得到、最靠中間的卡緣，一樣近就挑左邊（多露出做完的那下）', () => {
+    const s = phone(0)
+    revealCard(s, { offsetLeft: 2 * 179, offsetWidth: 171 }, starts(179, 4))
+    expect(s.scrollTo).toHaveBeenCalledExactlyOnceWith({ left: 179, behavior: 'smooth' })
+  })
+
   it('目前那一下有標記（框起來）；其他張沒有', () => {
     const html = renderToStaticMarkup(<RepStrip reps={[1, 2, 3].map((n) => ({ n, value: 100, segs: ['ok'] }))} current={2} />)
     expect(html.match(/aria-current="true"/g)).toHaveLength(1)

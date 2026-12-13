@@ -10,17 +10,33 @@ import strings from './hud.strings'
  */
 export type RepCard = { n: number; value: ReactNode; unit?: string; segs: Status[]; note?: string; dim?: boolean }
 
-/** 每下小卡列：current 那一下框起來，並自動捲進畫面；點小卡呼叫 onSelect(n)。 */
+/**
+ * 卡寬照列寬分：列裡剛好放整數張（每張至少 96 px、間距 8 px），左右兩邊都不會露出半張卡（ROY-764 驗收第 4 項：
+ * 以前固定 124 px，手機 350 px 寬的列放 2.65 張，捲到最新一張時第一張被左邊切掉）。用容器查詢，看的是列本身的寬度。
+ */
+const CARD_W =
+  'w-[calc((100%_-_0.5rem)/2)] @min-[304px]:w-[calc((100%_-_1rem)/3)] @min-[408px]:w-[calc((100%_-_1.5rem)/4)] @min-[512px]:w-[calc((100%_-_2rem)/5)] @min-[616px]:w-[calc((100%_-_2.5rem)/6)]'
+
+/**
+ * 每下小卡列：current 那一下框起來，並自動捲進畫面；點小卡呼叫 onSelect(n)。
+ * 捲動對齊卡片左緣（revealCard 的 starts、加上 scroll-snap），手滑也停在整張卡上。
+ */
 export function RepStrip({ reps, current, onSelect }: { reps: RepCard[]; current?: number; onSelect?: (n: number) => void }) {
   const t = useStrings(strings)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const strip = ref.current
-    if (strip && current !== undefined) revealCard(strip, strip.querySelector<HTMLElement>(`[data-rep="${current}"]`))
+    if (!strip || current === undefined) return
+    const cards = [...strip.querySelectorAll<HTMLElement>('[data-rep]')]
+    revealCard(
+      strip,
+      cards.find((c) => c.dataset.rep === String(current)) ?? null,
+      cards.map((c) => c.offsetLeft),
+    )
   }, [current, reps.length])
   if (!reps.length) return <p className="py-3 text-sm opacity-50">{t.repsEmpty}</p>
   return (
-    <div ref={ref} className="relative mt-3 flex gap-2 overflow-x-auto pb-1">
+    <div ref={ref} className="@container relative mt-3 flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1">
       {reps.map((r) => (
         <button
           key={r.n}
@@ -29,11 +45,13 @@ export function RepStrip({ reps, current, onSelect }: { reps: RepCard[]; current
           aria-current={r.n === current || undefined}
           title={r.note}
           onClick={() => onSelect?.(r.n)}
-          className={`w-[124px] shrink-0 rounded-md border bg-(--gc-stage)/25 px-2.5 pt-1.5 pb-2 text-left ${r.n === current ? 'border-(--gc-accent)' : 'border-current/15'} ${r.dim ? 'opacity-45' : ''}`}
+          className={`@container ${CARD_W} shrink-0 snap-start rounded-md border bg-(--gc-stage)/25 px-2.5 pt-1.5 pb-2 text-left ${r.n === current ? 'border-(--gc-accent)' : 'border-current/15'} ${r.dim ? 'opacity-45' : ''}`}
         >
-          <div className="flex items-start justify-between">
-            <span className="text-xs opacity-60">{t.rep.replace('{n}', String(r.n))}</span>
-            <span className="flex items-baseline gap-0.5">
+          {/* 卡裡放得下「第 10 下」和「1 項要改」（內容寬約 98 px，卡寬約 120 px）才排同一列；
+              窄的卡（手機一列三張）上下排，數字不會擠出卡外。容器查詢量的是卡的內容寬（扣掉框線和左右留白） */}
+          <div className="flex flex-col gap-0.5 @min-[98px]:flex-row @min-[98px]:items-start @min-[98px]:justify-between">
+            <span className="text-xs whitespace-nowrap opacity-60">{t.rep.replace('{n}', String(r.n))}</span>
+            <span className="flex items-baseline gap-0.5 whitespace-nowrap">
               <span className={`${NUM} text-[30px]`}>{r.value}</span>
               {r.unit && <span data-unit className="text-[11px] opacity-70">{r.unit}</span>}
             </span>

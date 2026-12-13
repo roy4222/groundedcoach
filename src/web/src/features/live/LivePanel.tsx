@@ -1,8 +1,9 @@
+import { TriangleAlert } from 'lucide-react'
 import { useMemo, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { PATHS, toPath } from '@/app/paths'
 import { AngleCurve, type CurveBand } from '@/components/hud/AngleCurve'
-import { BigAngle, CheckList, Details, LiveReadout, NumberGrid, Panel, Phases, ScoreHeader, SectionTitle } from '@/components/hud/blocks'
+import { BigAngle, CheckList, Details, LiveReadout, NUM, NumberGrid, Panel, Phases, SectionTitle } from '@/components/hud/blocks'
 import { CoachColumn, type CoachLine } from '@/components/hud/CoachColumn'
 import { RepStrip, type RepCard } from '@/components/hud/RepStrip'
 import { coachLines, passRate, repVerdicts } from '@/lib/coach/lines'
@@ -12,6 +13,7 @@ import { EXERCISES } from '@/lib/live/exercises'
 import liveStrings from '@/lib/live/strings'
 import type { CheckResult, ExerciseId, Rep } from '@/lib/live/types'
 import type { SessionSnapshot } from './session'
+import { isLowFps } from './stats'
 import strings, { fill } from './strings'
 import type { CoachState } from './useCoach'
 
@@ -64,6 +66,33 @@ function localLines(reps: Rep[], t: T, tl: TL): CoachLine[] {
     })
 }
 
+/**
+ * 即時頁的分數標頭（驗收第 5 項：手機和查核後的寬螢幕，「啞鈴二頭彎舉」被右邊的分數擠成「啞鈴二頭彎／舉」）。
+ * 和共用的 ScoreHeader 一樣是左邊動作名、右邊 56 px 分數，差在：
+ * - 分數下面的說明（例：「檢查通過率（AI 教練查核）」，比分數寬很多）移到第二列和「這組 N 下」同一列，不再佔標題那一列的寬度。
+ * - 動作名不在字中間斷行（keep-all）；和分數放不下同一列時，分數換到下一列。英文名照空白換行。
+ *   名稱長到自己一列都放不下（很窄的螢幕）才在字中間斷，不超出面板。
+ * - 動作名 40 px，螢幕窄於 400 px 時跟著縮（最小 30 px），常見的手機寬度六個字和分數放得下同一列。
+ * 報告頁的標頭還是用共用的 ScoreHeader（報告頁不在這張卡的範圍）。
+ */
+function LiveScoreHeader({ title, sub, score, unit, label }: { title: string; sub: string; score: ReactNode; unit?: string; label: string }) {
+  return (
+    <header>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <h1 className={`${NUM} max-w-full flex-1 text-[clamp(30px,10vw,40px)] tracking-wide break-keep wrap-break-word uppercase`}>{title}</h1>
+        <div className="ml-auto shrink-0 text-right">
+          <span className={`${NUM} text-[56px]`}>{score}</span>
+          {unit && <span className="text-lg text-(--gc-accent)">{unit}</span>}
+        </div>
+      </div>
+      <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-3">
+        <p className="text-[15px] opacity-70">{sub}</p>
+        <p className="ml-auto text-right text-xs opacity-50">{label}</p>
+      </div>
+    </header>
+  )
+}
+
 type Report = NonNullable<Extract<CoachState, { phase: 'done' }>['report']>
 
 /** 查核後的每下小卡（報告 reps[]）：✓＝沒問題、?＝無法判斷，要改的寫「1 項要改」＋規則名。 */
@@ -111,7 +140,7 @@ export function LivePanel(props: { exercise: ExerciseId; name?: string; snap: Se
       {consent}
       <div data-testid="live-score" data-source={final ? 'verified' : 'local'}>
         {final ? (
-          <ScoreHeader
+          <LiveScoreHeader
             title={props.name ?? t[`ex_${exercise}`]}
             sub={fill(t.subVerified, { n: final.sections.overview.reps_counted })}
             score={rate === null ? '—' : Math.round(rate * 100)}
@@ -119,7 +148,13 @@ export function LivePanel(props: { exercise: ExerciseId; name?: string; snap: Se
             label={t.scoreVerified}
           />
         ) : (
-          <ScoreHeader title={props.name ?? t[`ex_${exercise}`]} sub={fill(t.sub, { n: reps.length })} score={score} label={t.scoreLabel} />
+          <LiveScoreHeader title={props.name ?? t[`ex_${exercise}`]} sub={fill(t.sub, { n: reps.length })} score={score} label={t.scoreLabel} />
+        )}
+        {/* 幀率太低（例：沒有 GPU 的瀏覽器只有 4–5 fps）會漏數：即時次數旁邊直接提示，不用打開齒輪選單（驗收第 7 項） */}
+        {!final && isLowFps(snap) && (
+          <p data-testid="live-low-fps-note" role="status" className="mt-2 flex items-center gap-1.5 text-sm text-(--gc-fix)">
+            <TriangleAlert aria-hidden className="size-4 shrink-0" /> {t.lowFps}
+          </p>
         )}
       </div>
       <div data-testid="live-coach" data-state={coach.phase}>
@@ -132,10 +167,11 @@ export function LivePanel(props: { exercise: ExerciseId; name?: string; snap: Se
       </div>
       <div data-testid="live-reps" data-source={final ? 'verified' : 'local'}>
         <SectionTitle right={final ? t.repsVerified : t.repsLocal}>{t.reps}</SectionTitle>
+        {/* 兩種小卡用不同的 key：換成查核結果時重新掛一個列，從第 1 下開始看，不沿用即時列捲到最後的位置 */}
         {final ? (
-          <RepStrip reps={verifiedCards(final, t, lang)} />
+          <RepStrip key="verified" reps={verifiedCards(final, t, lang)} />
         ) : (
-          <RepStrip reps={reps.map((r, i) => ({ n: i + 1, value: r.score, segs: r.checks.map((c) => c.outcome) }))} current={reps.length || undefined} />
+          <RepStrip key="local" reps={reps.map((r, i) => ({ n: i + 1, value: r.score, segs: r.checks.map((c) => c.outcome) }))} current={reps.length || undefined} />
         )}
       </div>
       <BigAngle value={angleNow} label={t[`angle_${exercise}`]} phase={phase} />
