@@ -31,8 +31,8 @@ async function video(page: Page): Promise<string> {
 }
 
 async function pickAndSubmit(page: Page, file: string) {
-  // 查詢字串帶動作：ROY-769 改成 /upload/<動作> 後，舊網址會自己轉過去，兩種都通
-  await page.goto(`/upload?exercise=${EXERCISE}`)
+  // 動作放路徑（ROY-769：/upload/:exerciseId?）
+  await page.goto(`/upload/${EXERCISE}`)
   await page.locator('input[type=file]').setInputFiles(file)
   await page.getByRole('checkbox').check()
   await page.getByRole('button', { name: /^(Upload and analyze|上傳並分析)$/ }).click()
