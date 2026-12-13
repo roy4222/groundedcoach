@@ -180,7 +180,12 @@ def test_list_shows_verifier_as_real():
     comp = json.loads(p.stdout)
     mine = [t for t in comp["tools"] + comp["prompts"] if t["namespace"] == "verifier"]
     print([(t["name"], t["meta"]) for t in mine])
-    assert sorted(t["name"] for t in mine) == ["verifier_check_claim", "verifier_rewrite"]
+    # ROY-781 加了 verifier_check_rep（即時每一下）
+    assert sorted(t["name"] for t in mine) == [
+        "verifier_check_claim",
+        "verifier_check_rep",
+        "verifier_rewrite",
+    ]
     assert all(t["meta"].get("stub") is False for t in mine)
 
 

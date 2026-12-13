@@ -86,6 +86,7 @@ node contracts/mcp/check.mjs --strict                # 範例檔或 returns 的 
 | coach | prompt | `coach_report` | `report` | — | — | ROY-654 | 未實跑 |
 | coach | prompt | `coach_next_tip` | `next_tip` | — | — | ROY-654 | 未實跑 |
 | judge | tool | `judge_ask_rep` | `ask_rep` | 是 | `judge_result[]` | ROY-606 | 未實跑 |
+| judge | tool | `judge_ask_live_rep` | `ask_live_rep` | 是 | `judge_result[]` | ROY-781 | 未實跑 |
 | judge | tool | `judge_classify_rep` | `classify_rep` | 是 | `judge_result[]` | X14 | 未實跑、延後 |
 | profile | tool | `profile_get` | `get` | 是 | `user_profile` | ROY-675 | 未實跑 |
 | profile | tool | `profile_save` | `save` | 否 | `user_profile` | ROY-675 | 未實跑 |
@@ -102,6 +103,7 @@ node contracts/mcp/check.mjs --strict                # 範例檔或 returns 的 
 | standards | resource 模板 | `gc://standards/questions/{exercise}` | `gc://questions/{exercise}` | 是 | `questions` | ROY-605 | 未實跑 |
 | standards | resource 模板 | `gc://standards/sources/{exercise}` | `gc://sources/{exercise}` | 是 | — | ROY-605 | 未實跑 |
 | verifier | tool | `verifier_check_claim` | `check_claim` | 是 | — | D6b4 | 未實跑 |
+| verifier | tool | `verifier_check_rep` | `check_rep` | 是 | — | ROY-781 | 未實跑 |
 | verifier | prompt | `verifier_rewrite` | `rewrite` | — | — | ROY-673 | 未實跑 |
 | vision | tool | `vision_analyze_set` | `analyze_set` | 否 | `session` | ROY-662 | 未實跑 |
 | vision | tool | `vision_get_keyframes` | `get_keyframes` | 是 | `keyframe[]` | D2a3 | 未實跑 |

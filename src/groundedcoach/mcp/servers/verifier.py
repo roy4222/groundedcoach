@@ -14,6 +14,9 @@
   （calibration.json 的 by_backend，ROY-714），和 60 Verify、計次的旗標同一組。
 - 決策模型的結果：這個工具沒有這一欄，session 也不帶，所以 C8 經 MCP 一律只靠規則
   （docs/verifier/arbitration.md「還沒定的」）。
+
+check_rep（ROY-781）→ verifier_check_rep：即時每一下用，session 檔還不存在。收這一下的數據列和
+模型結果，回報告 reps[] 的一項（D6b5 的檢查清單，C8 的 cross_check 和報告同一條規則）。
 """
 
 from __future__ import annotations
@@ -25,15 +28,16 @@ from typing import Annotated, Any
 
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
-from pydantic import WithJsonSchema
+from pydantic import Field, WithJsonSchema
 
 from groundedcoach.config import load_settings
 from groundedcoach.counting.calibration import rules_for_session
-from groundedcoach.counting.rules import load_exercise
+from groundedcoach.counting.rules import exercise_rules_path, load_exercise
 from groundedcoach.counting.session import assert_no_image
 from groundedcoach.errors import GCError
 from groundedcoach.verifier.checks import Check, CheckContext
 from groundedcoach.verifier.outcome import REASON_CODES, to_status
+from groundedcoach.verifier.rep_checks import build_one_rep
 from groundedcoach.verifier.rules_verifier import CHECKS, run_checks
 
 NAMESPACE = "verifier"
@@ -163,6 +167,58 @@ def check_claim(
         "checks": [v.check],
         "status": s.status,
     }
+
+
+_EXERCISE_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+REP_ROW_MAX_BYTES = 8192  # 一下的數據列（規則逐條判定＋特徵值）；不含影像
+
+
+@server.tool(name="check_rep", annotations={"readOnlyHint": True})
+def check_rep(
+    exercise: Annotated[str, Field(description="動作 id，用來找規則檔")],
+    rep_row: Annotated[
+        dict[str, Any],
+        Field(
+            description="C1 的一下數據列：rep、view、rule_checks、flags 和特徵值（≤ 8 KB，不含影像）"
+        ),
+    ],
+    judge_results: Annotated[
+        list[dict[str, Any]] | None,
+        Field(
+            description="這一下的 judge_result[]（judge_ask_live_rep 的回傳）；空的或不給＝只靠規則"
+        ),
+    ] = None,
+    pose_backend: Annotated[
+        str | None,
+        Field(description="姿勢後端（同 session.model.pose），換門檻用；不給＝rules.json 的門檻"),
+    ] = None,
+) -> dict:
+    """Live mode (ROY-781): the D6b5 checklist for one rep, before the session file exists.
+
+    Cross-checks every rule of the rep row against this rep's model answers with the same C8
+    table as the report. Returns one item of the report's reps[]: {rep, status, n_issues,
+    checks: CheckRow[]}. When rep_row has rule_checks, only those rules are listed. Read-only.
+    """
+    exercises_dir = load_settings().exercises_dir
+    if (
+        not isinstance(exercise, str)
+        or not _EXERCISE_RE.match(exercise)
+        or not exercise_rules_path(exercise, exercises_dir).is_file()
+    ):  # 錯誤訊息不帶伺服器上的路徑
+        raise ToolError(f"unknown exercise: {exercise!r}")
+    try:
+        size = len(json.dumps(rep_row, ensure_ascii=False).encode("utf-8"))
+    except (TypeError, ValueError):
+        raise ToolError("rep_row must be a JSON object") from None
+    if size > REP_ROW_MAX_BYTES:
+        raise ToolError(f"rep_row is {size} bytes; the limit is {REP_ROW_MAX_BYTES}")
+    try:
+        rules = load_exercise(exercise, exercises_dir)
+        return build_one_rep(
+            rep_row, rules, judge_results or [], pose_backend, exercises_dir=exercises_dir
+        )
+    except GCError as e:
+        raise ToolError(str(e)) from None
 
 
 REWRITE_PROMPT = """\
