@@ -170,7 +170,7 @@ export function VideoStage({
         )}
         <div data-testid="standard-figure" className="absolute top-2 right-2 flex flex-col items-end gap-1">
           <Suspense fallback={null}>
-            <Figure exerciseId={session.exercise} size={wide ? 160 : 56} />
+            <Figure exerciseId={session.exercise} size={wide ? 160 : 56} paused={p.playing} />
           </Suspense>
           <span className="rounded bg-black/60 px-2 py-0.5 text-[11px] text-white/80">{t.standard}</span>
         </div>
