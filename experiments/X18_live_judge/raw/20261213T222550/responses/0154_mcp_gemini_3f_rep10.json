@@ -1,0 +1,140 @@
+{
+ "key": "1d42e635b7715342c88ec356cc31f8d129b659087e28bc5fd9c1babb7d38e3b7",
+ "status": 200,
+ "latency_ms": 403,
+ "request": {
+  "api_url": "https://openrouter.ai/api/alpha/decisions",
+  "model": "google/gemini-decision-1",
+  "state": [
+   "3 keyframes (bottom, mid, top) of rep 10 of a bicep curl set, in time order. Answer each question about this rep as a whole.",
+   {
+    "type": "image_url",
+    "sha256": "025a7dd2d0d0cfb6e75bba46525e756aa24834e8d2d148aef6353abdcb845142"
+   },
+   {
+    "type": "image_url",
+    "sha256": "d8774ee50edf1978786a67e258ec601ec8d6c8ae0a82bd1868d237549485813b"
+   },
+   {
+    "type": "image_url",
+    "sha256": "e52a39d1b248324cfb5d2d64401ce0622a7f65b951826204f35dc638b12cec3c"
+   }
+  ],
+  "questions": {
+   "arm_visible": {
+    "type": "noul",
+    "instructions": "Pick the lifting arm nearest the camera. In every frame, are its shoulder, elbow and wrist, and the hip on the same side, all inside the image and not hidden behind the body or an object?",
+    "criteria": {
+     "true": "All four points of that arm are visible in every frame",
+     "false": "At least one of the four points is cut off by the image edge or hidden in at least one frame"
+    }
+   },
+   "whole_body_in_frame": {
+    "type": "choice",
+    "instructions": "Are the person's head and both feet inside the image in every frame?",
+    "criteria": {
+     "in_frame": "The head and both feet are inside the image in every frame",
+     "cut_off": "The head or a foot is cut off by the image edge in at least one frame",
+     "cannot_tell": "The frames are too dark, blurry or blocked to decide"
+    }
+   },
+   "upper_arm_swing": {
+    "type": "choice",
+    "instructions": "Watch the upper arm (shoulder to elbow) of the lifting arm across the frames. Does the elbow move away from the side of the torso (forward, up or back) during the rep?",
+    "criteria": {
+     "none": "The elbow stays beside the torso; the upper arm stays about vertical",
+     "slight": "The elbow drifts a little; the upper arm turns less than about 35 degrees",
+     "large": "The elbow clearly swings forward, up or back; the upper arm turns about 35 degrees or more",
+     "cannot_tell": "The upper arm is not clear enough in these frames to judge"
+    }
+   },
+   "torso_swing": {
+    "type": "choice",
+    "instructions": "Watch the torso (shoulders to hips) across the frames. Does the person lean back or rock the body to help lift the weight?",
+    "criteria": {
+     "none": "The torso stays still and upright in every frame",
+     "slight": "The torso moves a little, less than about 10 degrees",
+     "large": "The torso clearly leans back or rocks, about 10 degrees or more, to help lift",
+     "cannot_tell": "The torso is not clear enough in these frames to judge"
+    }
+   },
+   "top_range": {
+    "type": "choice",
+    "instructions": "Look at the frame where the dumbbell is highest. How far is the weight curled up?",
+    "criteria": {
+     "full": "The dumbbell is close to the shoulder; the elbow is bent well past a right angle, under about 70 degrees between upper arm and forearm",
+     "partial": "The curl stops short of that; the angle between upper arm and forearm stays above about 70 degrees",
+     "cannot_tell": "No frame clearly shows the highest point of the curl"
+    }
+   }
+  },
+  "provider": {
+   "data_collection": "deny"
+  }
+ },
+ "response": {
+  "model": "google/gemini-decision-1-20261111",
+  "answers": {
+   "whole_body_in_frame": {
+    "type": "choice",
+    "choice": "in_frame",
+    "probabilities": {
+     "cut_off": 0.08173031665194302,
+     "cannot_tell": 0.008126195054801435,
+     "in_frame": 0.9101434882932555
+    },
+    "confidence": 0.9101434882932555
+   },
+   "upper_arm_swing": {
+    "type": "choice",
+    "choice": "none",
+    "probabilities": {
+     "slight": 0.3818255922890087,
+     "cannot_tell": 0.02060665886116588,
+     "large": 0.16746650089945025,
+     "none": 0.43010124795037524
+    },
+    "confidence": 0.43010124795037524
+   },
+   "arm_visible": {
+    "type": "noul",
+    "noul": 0.7894967207718004,
+    "confidence": 0.7894967207718004
+   },
+   "torso_swing": {
+    "type": "choice",
+    "choice": "none",
+    "probabilities": {
+     "none": 0.6661581237611257,
+     "large": 0.0867321942123631,
+     "cannot_tell": 0.012428855270259524,
+     "slight": 0.23468082675625163
+    },
+    "confidence": 0.6661581237611257
+   },
+   "top_range": {
+    "type": "choice",
+    "choice": "partial",
+    "probabilities": {
+     "full": 0.40298864750071217,
+     "cannot_tell": 0.01754719456212478,
+     "partial": 0.579464157937163
+    },
+    "confidence": 0.579464157937163
+   }
+  },
+  "usage": {
+   "input_tokens": 4025,
+   "output_tokens": 0,
+   "cost": 0.0004025,
+   "is_byok": false,
+   "cost_details": {
+    "upstream_inference_cost": 0.0004025,
+    "upstream_inference_prompt_cost": 0.0004025,
+    "upstream_inference_completions_cost": 0
+   }
+  },
+  "id": "gen-dec-1797172034-73b7LRlgTlTVIdY33wcW",
+  "provider": "Google AI Studio"
+ }
+}

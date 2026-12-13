@@ -1,0 +1,143 @@
+{
+ "key": "e8fc1fc67e33b862416cc2fdd7e450f50478dd5a8d26305256775c1a67d6c923",
+ "status": 200,
+ "latency_ms": 479,
+ "request": {
+  "api_url": "https://openrouter.ai/api/alpha/decisions",
+  "model": "cloudflare/clef-flash",
+  "state": [
+   "3 keyframes (bottom, mid, top) of rep 5 of a bicep curl set, in time order. Answer each question about this rep as a whole.",
+   {
+    "type": "image_url",
+    "sha256": "535aefb1c5e80d662425ad212e8e73f882ea7ca0af9873b5b7fddd2f5379faf4"
+   },
+   {
+    "type": "image_url",
+    "sha256": "f295d32e55b339d393d325fde924a196216876542a719d72a408ce6c4867b171"
+   },
+   {
+    "type": "image_url",
+    "sha256": "08e99a66012d4e46a03807b9d2cd849df6fbffee346dde2e8254b976a20cfa2b"
+   }
+  ],
+  "questions": {
+   "arm_visible": {
+    "type": "noul",
+    "instructions": "Pick the lifting arm nearest the camera. In every frame, are its shoulder, elbow and wrist, and the hip on the same side, all inside the image and not hidden behind the body or an object?",
+    "criteria": {
+     "true": "All four points of that arm are visible in every frame",
+     "false": "At least one of the four points is cut off by the image edge or hidden in at least one frame"
+    }
+   },
+   "whole_body_in_frame": {
+    "type": "choice",
+    "instructions": "Are the person's head and both feet inside the image in every frame?",
+    "criteria": {
+     "in_frame": "The head and both feet are inside the image in every frame",
+     "cut_off": "The head or a foot is cut off by the image edge in at least one frame",
+     "cannot_tell": "The frames are too dark, blurry or blocked to decide"
+    }
+   },
+   "upper_arm_swing": {
+    "type": "choice",
+    "instructions": "Watch the upper arm (shoulder to elbow) of the lifting arm across the frames. Does the elbow move away from the side of the torso (forward, up or back) during the rep?",
+    "criteria": {
+     "none": "The elbow stays beside the torso; the upper arm stays about vertical",
+     "slight": "The elbow drifts a little; the upper arm turns less than about 35 degrees",
+     "large": "The elbow clearly swings forward, up or back; the upper arm turns about 35 degrees or more",
+     "cannot_tell": "The upper arm is not clear enough in these frames to judge"
+    }
+   },
+   "torso_swing": {
+    "type": "choice",
+    "instructions": "Watch the torso (shoulders to hips) across the frames. Does the person lean back or rock the body to help lift the weight?",
+    "criteria": {
+     "none": "The torso stays still and upright in every frame",
+     "slight": "The torso moves a little, less than about 10 degrees",
+     "large": "The torso clearly leans back or rocks, about 10 degrees or more, to help lift",
+     "cannot_tell": "The torso is not clear enough in these frames to judge"
+    }
+   },
+   "top_range": {
+    "type": "choice",
+    "instructions": "Look at the frame where the dumbbell is highest. How far is the weight curled up?",
+    "criteria": {
+     "full": "The dumbbell is close to the shoulder; the elbow is bent well past a right angle, under about 70 degrees between upper arm and forearm",
+     "partial": "The curl stops short of that; the angle between upper arm and forearm stays above about 70 degrees",
+     "cannot_tell": "No frame clearly shows the highest point of the curl"
+    }
+   }
+  },
+  "provider": {
+   "data_collection": "deny",
+   "order": [
+    "cloudflare"
+   ],
+   "allow_fallbacks": false
+  }
+ },
+ "response": {
+  "model": "cloudflare/clef-flash",
+  "answers": {
+   "arm_visible": {
+    "type": "noul",
+    "noul": 0.5375
+   },
+   "whole_body_in_frame": {
+    "type": "choice",
+    "choice": "in_frame",
+    "probabilities": {
+     "in_frame": 0.9308,
+     "cut_off": 0.054,
+     "cannot_tell": 0.0152
+    },
+    "confidence": 0.8045
+   },
+   "upper_arm_swing": {
+    "type": "choice",
+    "choice": "slight",
+    "probabilities": {
+     "none": 0.3182,
+     "slight": 0.4285,
+     "large": 0.1663,
+     "cannot_tell": 0.087
+    },
+    "confidence": 0.0934
+   },
+   "torso_swing": {
+    "type": "choice",
+    "choice": "none",
+    "probabilities": {
+     "none": 0.772,
+     "slight": 0.168,
+     "large": 0.0294,
+     "cannot_tell": 0.0306
+    },
+    "confidence": 0.5013
+   },
+   "top_range": {
+    "type": "choice",
+    "choice": "full",
+    "probabilities": {
+     "full": 0.7798,
+     "partial": 0.1364,
+     "cannot_tell": 0.0838
+    },
+    "confidence": 0.4505
+   }
+  },
+  "usage": {
+   "input_tokens": 1901,
+   "output_tokens": 0,
+   "cost": 7.2238e-05,
+   "is_byok": false,
+   "cost_details": {
+    "upstream_inference_cost": 7.2238e-05,
+    "upstream_inference_prompt_cost": 7.2238e-05,
+    "upstream_inference_completions_cost": 0
+   }
+  },
+  "id": "gen-dec-1797171996-LhIgIQPdEg3ruFxavhkH",
+  "provider": "Cloudflare"
+ }
+}

@@ -414,6 +414,48 @@
       "json_schema_blocks": true
     },
     {
+      "fixture": "fixtures/live_rep/meta_bicep_curl.json",
+      "schema_file": "schema/live_rep.schema.json",
+      "def": "LiveRepMeta",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/live_rep/result_jev.json",
+      "schema_file": "schema/live_rep.schema.json",
+      "def": "LiveRepResult",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/live_rep/result_model_timeout.json",
+      "schema_file": "schema/live_rep.schema.json",
+      "def": "LiveRepResult",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/live_rep/invalid/meta_repeated_rule.json",
+      "schema_file": "schema/live_rep.schema.json",
+      "def": "LiveRepMeta",
+      "valid": false,
+      "expect": "rule_id upper_arm_swing 重複",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/live_rep/invalid/result_n_issues_wrong.json",
+      "schema_file": "schema/live_rep.schema.json",
+      "def": "LiveRepResult",
+      "valid": false,
+      "expect": "outcome＝fix 的有 1 列",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/live_rep/invalid/result_reason_when_judgeable.json",
+      "schema_file": "schema/live_rep.schema.json",
+      "def": "LiveRepResult",
+      "valid": false,
+      "expect": "judgeable 是 false 時才有 reason",
+      "json_schema_blocks": false
+    },
+    {
       "fixture": "fixtures/mcp_calls/done.json",
       "schema_file": "schema/mcp_calls.schema.json",
       "def": "McpCalls",

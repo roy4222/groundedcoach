@@ -21,6 +21,25 @@
       "deferred": false
     },
     {
+      "local_name": "ask_live_rep",
+      "mounted_name": "judge_ask_live_rep",
+      "description": "即時模式每一下用：一組還沒結束、session 檔還不存在時問這一下的固定選項題。關鍵幀照代號找 keyframes/<session_id>/，不讀 session；回傳格式同 ask_rep，不內嵌影像。模型、備援、逾時讀 GC_LIVE_JUDGE_*。",
+      "params": [
+        { "name": "session_id", "type": "string", "required": true, "description": "這一組的代號；即時頁是 web-<set_key>" },
+        { "name": "exercise", "type": "string", "required": true, "description": "動作 id，用來找題庫" },
+        { "name": "rep", "type": "integer", "required": true, "description": "這一組第幾下（從 1 起）" },
+        { "name": "keyframe_ids", "type": "array", "items": "string", "required": true, "description": "rep<k>_<role>，1–3 個，k 要等於 rep，例 rep3_bottom" },
+        { "name": "view", "type": "string", "required": false, "description": "front｜side｜34；不給、null 或 unknown＝不濾題" },
+        { "name": "question_ids", "type": "array", "items": "string", "required": false, "description": "要問的題號；不給就問這個動作題庫的全部題目" }
+      ],
+      "returns": "judge_result[]",
+      "read_only": true,
+      "example": "contracts/fixtures/judge_result/",
+      "owner_ticket": "ROY-781",
+      "verified": false,
+      "deferred": false
+    },
+    {
       "local_name": "classify_rep",
       "mounted_name": "judge_classify_rep",
       "description": "支線 B 選配：姿勢小分類器判某一下，回傳格式同 ask_rep。",

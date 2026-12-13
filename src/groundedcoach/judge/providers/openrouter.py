@@ -150,6 +150,35 @@ def load_openrouter_settings(
     )
 
 
+LIVE_MODEL = "jev"  # X18：3 張 p50 0.28 s、p90 0.31 s，和規則一致 90%
+LIVE_FALLBACK = "clef"  # X18：3 張 p90 0.69 s；鎖 Cloudflare（DEFAULT_PINS）
+
+
+def load_live_openrouter_settings(
+    env: Mapping[str, str] | None = None, judge: JudgeSettings | None = None
+) -> OpenRouterSettings:
+    """即時每一下（ROY-781）用：讀 GC_LIVE_JUDGE_MODEL、GC_LIVE_JUDGE_FALLBACK，不讀 GC_JUDGE_OPENROUTER_*，
+    一組結束後的報告（40_judge）和即時才能用不同家。
+
+    重試固定 0（結果晚到就沒用；逾時直接換備援比重打同一家快）；鎖定供應商用預設（clef=cloudflare）；
+    快取照 GC_JUDGE_CACHE、GC_JUDGE_CACHE_DIR；整次時限跟 judge.timeout_s（即時的 GC_LIVE_JUDGE_TIMEOUT_S）。
+    """
+    env = os.environ if env is None else env
+    cache_env = {k: v for k, v in env.items() if k in ("GC_JUDGE_CACHE", "GC_JUDGE_CACHE_DIR")}
+    base = load_openrouter_settings(cache_env, judge=judge)
+
+    def get(name: str) -> str | None:
+        raw = env.get(name)
+        return raw if raw and raw.strip() else None
+
+    model = _alias("GC_LIVE_JUDGE_MODEL", get("GC_LIVE_JUDGE_MODEL") or LIVE_MODEL)
+    fb_raw = get("GC_LIVE_JUDGE_FALLBACK") or LIVE_FALLBACK
+    fallback = (
+        None if fb_raw.strip().lower() == "none" else _alias("GC_LIVE_JUDGE_FALLBACK", fb_raw)
+    )
+    return replace(base, model=model, fallback=fallback, retries=0, pins=dict(DEFAULT_PINS))
+
+
 # ---------- 結果 ----------
 
 

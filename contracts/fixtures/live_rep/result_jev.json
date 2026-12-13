@@ -1,0 +1,166 @@
+{
+  "set_key": "63872337-19ae-457c-950f-585081d9bfa4",
+  "rep": 1,
+  "status": "fix",
+  "n_issues": 1,
+  "checks": [
+    {
+      "check_id": "r1:upper_arm_swing",
+      "rep": 1,
+      "rule_id": "upper_arm_swing",
+      "label": "Upper arm swing",
+      "rule": {
+        "feature": "upper_arm_range_deg",
+        "op": ">",
+        "threshold": 35,
+        "value": 10.6,
+        "unit": "deg",
+        "value_status": "source",
+        "flagged": false,
+        "triggered_by": null,
+        "null_reason": null
+      },
+      "model": {
+        "provider": "unknown",
+        "model": "typesafe/jev-1.14-20261014",
+        "question_id": "upper_arm_swing",
+        "question_text": "upper_arm_swing",
+        "choice": "none",
+        "probabilities": {
+          "none": 0.72,
+          "slight": 0.18,
+          "large": 0.1,
+          "cannot_tell": 0.0
+        },
+        "probability": 0.1,
+        "threshold_yes": 0.7,
+        "threshold_no": 0.3,
+        "verdict": "no",
+        "judgeable": true,
+        "used_frames": [
+          "rep1_bottom",
+          "rep1_mid",
+          "rep1_top"
+        ]
+      },
+      "cross_check": {
+        "status": "agree",
+        "reason_code": null,
+        "can_say": true
+      },
+      "outcome": "ok",
+      "source": {
+        "title": "https://arxiv.org/abs/2006.11718",
+        "url": "https://arxiv.org/abs/2006.11718",
+        "accessed": "2026-10-29"
+      },
+      "keyframes": [
+        "rep1_bottom",
+        "rep1_mid",
+        "rep1_top"
+      ]
+    },
+    {
+      "check_id": "r1:trunk_swing",
+      "rep": 1,
+      "rule_id": "trunk_swing",
+      "label": "Trunk swing",
+      "rule": {
+        "feature": "trunk_swing_deg",
+        "op": ">",
+        "threshold": 10,
+        "value": 2.9,
+        "unit": "deg",
+        "value_status": "proposed",
+        "flagged": false,
+        "triggered_by": null,
+        "null_reason": null
+      },
+      "model": {
+        "provider": "unknown",
+        "model": "typesafe/jev-1.14-20261014",
+        "question_id": "torso_swing",
+        "question_text": "torso_swing",
+        "choice": "none",
+        "probabilities": {
+          "none": 0.9,
+          "slight": 0.09,
+          "large": 0.01,
+          "cannot_tell": 0.0
+        },
+        "probability": 0.01,
+        "threshold_yes": 0.7,
+        "threshold_no": 0.3,
+        "verdict": "no",
+        "judgeable": true,
+        "used_frames": [
+          "rep1_bottom",
+          "rep1_mid",
+          "rep1_top"
+        ]
+      },
+      "cross_check": {
+        "status": "agree",
+        "reason_code": null,
+        "can_say": true
+      },
+      "outcome": "ok",
+      "source": {
+        "title": "https://arxiv.org/abs/2006.11718",
+        "url": "https://arxiv.org/abs/2006.11718",
+        "accessed": "2026-10-29"
+      },
+      "keyframes": [
+        "rep1_bottom",
+        "rep1_mid",
+        "rep1_top"
+      ]
+    },
+    {
+      "check_id": "r1:eccentric_fast",
+      "rep": 1,
+      "rule_id": "eccentric_fast",
+      "label": "Eccentric fast",
+      "rule": {
+        "feature": "eccentric_sec",
+        "op": "<",
+        "threshold": 0.8,
+        "value": 0.7,
+        "unit": "sec",
+        "value_status": "proposed",
+        "flagged": true,
+        "triggered_by": "primary",
+        "null_reason": null
+      },
+      "model": null,
+      "cross_check": {
+        "status": "no_model_result",
+        "reason_code": null,
+        "can_say": true
+      },
+      "outcome": "fix",
+      "source": {
+        "title": "https://arxiv.org/abs/2006.11718",
+        "url": "https://arxiv.org/abs/2006.11718",
+        "accessed": "2026-10-29"
+      },
+      "keyframes": [
+        "rep1_bottom",
+        "rep1_mid",
+        "rep1_top"
+      ]
+    }
+  ],
+  "model": {
+    "model": "typesafe/jev-1.14-20261014",
+    "judgeable": true,
+    "reason": null,
+    "latency_ms": 766.6
+  },
+  "timing": {
+    "model_ms": 785.9,
+    "verifier_ms": 15.6,
+    "total_ms": 908.7
+  },
+  "rule_source": "browser"
+}

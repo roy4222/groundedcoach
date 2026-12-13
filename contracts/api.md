@@ -39,10 +39,14 @@ Cloudflare 代理層單一請求上限 100 MB、回應逾時 125 秒（<https://
 | `too_large` | 413 | 上傳超過 `limits.max_bytes` |
 | `not_a_video` | 415 | 上傳的不是影片（MIME 或檔頭不對） |
 | `unsupported_codec` | 415 | 是影片，但解不了這種編碼 |
+| `unsupported_media_type` | 415 | 即時每一下（`POST /api/live/reps`）的請求不是 `multipart/form-data` |
 | `video_too_long` | 422 | 影片超過 `limits.max_duration_sec` |
 | `decode_failed` | 422 | 影片檔壞掉、讀不出畫面 |
+| `bad_image` | 422 | 即時每一下的關鍵幀不是 JPEG／PNG、解不開、超過 300 KB，或任一邊不在 256–1568 px |
 | `rate_limited` | 429 | 太頻繁；附 `Retry-After` 標頭（秒） |
+| `set_cap` | 429 | 即時每一下：同一組（`set_key`）問模型的下數到了上限（`GC_LIVE_JUDGE_MAX_REPS`） |
 | `internal` | 500 | 後端自己出錯 |
+| `busy` | 503 | 即時每一下：同時在問模型的下數滿了（`GC_LIVE_JUDGE_CONCURRENCY`），不排隊；附 `Retry-After` |
 | `interrupted` | — | 工作被中斷（重開機、取消）；只出現在 `JobStatus`／stage 的 `error` |
 | `timeout` | — | 某一站超時；只出現在 `JobStatus`／stage 的 `error` |
 
@@ -147,3 +151,17 @@ WebSocket 的關閉碼（`WS_CLOSE_CODES`）：
 - **error**：bad_frame、bad_message 不斷線；engine_error 之後接 `closed`（error）。
 
 **風險**：事件走 DataChannel 是提案。D7b2 第一步若發現不穩，改成另開一條 WebSocket 收事件（訊息格式不變），並開合約變更。
+
+## 8. 即時頁每一下問模型（ROY-781 prototype）
+
+正本是 `src/live_rep.ts`（`LiveRepMeta`、`LiveRepResult`、`LIVE_REP_LIMITS`、`LIVE_REP_ERRORS`）；範例在 `fixtures/live_rep/`；匯出檔 `schema/live_rep.schema.json` 整個檔就是一則 `LiveRepResult`。後端要 `GC_LIVE_JUDGE=on` 才開這個端點，而且會真的呼叫付費模型，所以不在 `api:list`、`api:check`、mock 裡。
+
+| 方法 | 路徑 | 成功 | 驗證 | 請求 | 回應 |
+|---|---|---|---|---|---|
+| POST | `/api/live/reps` | 200 | 示範碼（`GC_API_OPEN=1` 或 `GC_API_NO_CODE=1` 時不用） | multipart：`meta`（LiveRepMeta 的 JSON，≤ 8 KB）＋`bottom`（必填）、`mid`、`top` | LiveRepResult |
+
+- 圖：JPEG 或 PNG（看檔頭），每張 ≤ 300,000 bytes，每邊 256–1568 px；整個請求 ≤ 1,000,000 bytes（`GC_LIVE_REP_MAX_BYTES`）。
+- 後端把圖存成 `keyframes/web-<set_key>/rep<k>_<role>.jpg`，經 MCP 依序呼叫 `judge_ask_live_rep`、`verifier_check_rep`（`mcp_audit.jsonl` 每一下兩列，`job_id` 是 `web-<set_key>`）。
+- 模型失敗（逾時、出錯、看不到）也回 200：`model.judgeable` 是 false、`reason` 寫原因，`checks` 只靠規則。
+- `checks` 只列 `meta.rules` 送了的規則；規則一方是瀏覽器算的（`rule_source: "browser"`），報告用後端的規則，兩邊可能不一樣。瀏覽器的旗標和規則檔門檻對不上時，那一列的 `rule.value` 填 null。
+- 錯誤：400 `bad_request`（part 或 meta 不對）、401 `unauthorized`、404 `not_found`（`GC_LIVE_JUDGE` 沒開）、413 `too_large`、415 `unsupported_media_type`（不是 multipart）、422 `bad_image`（解碼前先看檔頭的寬高；檔頭讀不出寬高也擋）、429 `rate_limited`（每個示範碼每分鐘 40 下，附 `Retry-After`）、429 `set_cap`（同一個 `set_key` 最多 30 個請求，同一下重送也算一次）、503 `busy`（同時 4 下在問，不排隊，附 `Retry-After: 1`）、500 `internal`（設定壞了、關鍵幀寫不進去、verifier 出錯；寫不進去時不扣額度）。三個上限在驗圖之前先查（滿了不解碼）。每分鐘、每組、同時三個上限是擋費用的，`GC_API_OPEN=1`、`GC_API_NO_CODE=1` 時照樣有效。

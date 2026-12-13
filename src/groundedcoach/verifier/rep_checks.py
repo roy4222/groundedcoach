@@ -14,10 +14,15 @@
 
 from __future__ import annotations
 
+import dataclasses
 import re
+from pathlib import Path
 from typing import Any
 
+from groundedcoach.config import load_settings
+from groundedcoach.counting.calibration import rules_for_backend
 from groundedcoach.counting.rules import ExerciseRules
+from groundedcoach.counting.session import assert_no_image
 from groundedcoach.errors import GCError
 from groundedcoach.verifier import arbitration
 from groundedcoach.verifier.settings import XCheckSettings, load_xcheck_settings
@@ -65,6 +70,55 @@ def build_rep_checks(
             }
         )
     return out
+
+
+def build_one_rep(
+    rep_row: dict,
+    rules: ExerciseRules,
+    judge_results: Any,
+    pose_backend: str | None = None,
+    *,
+    exercises_dir: Path | None = None,
+) -> dict:
+    """即時每一下（ROY-781）：一列 C1 數據列＋這一下的模型結果 → 報告 reps[] 的一項。
+
+    把 rep_row 包成只有這一下的 session，交給 build_rep_checks（裡面就是 C8 的 cross_check，
+    和報告同一條規則）。門檻照 pose_backend 換成那個姿勢後端的（rules_for_backend；None＝rules.json）。
+    rep_row 有 rule_checks 時只列它有的規則（即時頁只送瀏覽器量得到的幾條）；沒有就列規則檔全部，
+    旗標看 flags。關鍵幀取模型結果的 used_frames。
+    """
+    if not isinstance(rep_row, dict):
+        raise GCError("rep_row must be an object")
+    assert_no_image(rep_row, "$.rep_row")
+    rep = rep_row.get("rep")
+    if not isinstance(rep, int) or isinstance(rep, bool) or rep < 1:
+        raise GCError(f"rep_row.rep must be an integer from 1, got {rep!r}")
+    d = exercises_dir if exercises_dir is not None else load_settings().exercises_dir
+    rules = rules_for_backend(rules, pose_backend, d)
+    checks = rep_row.get("rule_checks")
+    if checks is not None:
+        if not isinstance(checks, list) or not checks:
+            raise GCError("rep_row.rule_checks must be a non-empty list when given")
+        ids = [c.get("rule_id") if isinstance(c, dict) else None for c in checks]
+        known = [fc["id"] for fc in rules.form_checks]
+        unknown = [i for i in ids if i not in known]
+        if unknown:
+            raise GCError(f"rep_row.rule_checks: unknown rule_id for {rules.exercise}: {unknown}")
+        if len(set(ids)) != len(ids):
+            raise GCError(f"rep_row.rule_checks: duplicate rule_id: {ids}")
+        rules = dataclasses.replace(
+            rules, form_checks=[fc for fc in rules.form_checks if fc["id"] in ids]
+        )
+    rows = [r for r in judge_rows(judge_results) if r.get("rep") == rep]
+    frames = list(
+        dict.fromkeys(f for r in rows for f in r.get("used_frames") or [] if isinstance(f, str))
+    )
+    session = {
+        "exercise": rules.exercise,
+        "reps": [{**rep_row, "counted": True}],
+        "keyframes": [{"id": f, "rep": rep} for f in frames],
+    }
+    return build_rep_checks(session, rules, rows)[0]
 
 
 def rep_status(checks: list[dict]) -> str:
