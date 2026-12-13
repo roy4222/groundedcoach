@@ -206,8 +206,6 @@ test('動作說明頁的占位框自動換成 3D（D8a3 的 PreviewSlot）：吃
   const pageErrors: string[] = []
   page.on('pageerror', (e) => pageErrors.push(e.message))
   await page.goto('/exercise/bicep_curl')
-  // 第一次進站會跳背景表單，先按「稍後再填」（同 exercise.spec.ts 的 skipProfile）
-  await page.getByRole('dialog').getByRole('button', { name: 'Later' }).click()
 
   const slot = page.getByTestId('preview-slot')
   const preview = slot.locator(READY)

@@ -92,7 +92,7 @@ function Ready({ data, sessionId }: { data: AnalysisData; sessionId: string }) {
       {/* 寬螢幕跳出外殼 40rem 的內容寬度；橫向且夠寬（900 以上）時左右兩欄，其餘上下排、影片固定在上方 */}
       <div
         data-testid="analysis"
-        className="relative left-1/2 grid w-[min(calc(100vw-2rem),80rem)] -translate-x-1/2 items-start gap-(--gc-space-3) min-[900px]:landscape:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]"
+        className="relative left-1/2 grid w-[min(calc(100vw-2rem),80rem)] -translate-x-1/2 lg:w-[min(calc(100vw-var(--gc-rail-w)-2rem),80rem)] items-start gap-(--gc-space-3) min-[900px]:landscape:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]"
       >
         <div className="sticky top-0 z-20 min-w-0 min-[900px]:landscape:top-20">
           {video && <VideoStage data={data} sessionId={sessionId} store={store} video={video} onVideoError={onVideoError} />}

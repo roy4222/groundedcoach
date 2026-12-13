@@ -27,17 +27,11 @@ function realPreview(): boolean {
   return false
 }
 
-/** 第一次進站會跳背景表單（步驟 1），這裡先按「稍後再填」。 */
-async function skipProfile(page: Page) {
-  await page.getByRole('dialog').getByRole('button', { name: 'Later' }).click()
-}
-
 for (const viewport of SIZES) {
   test(`從首頁選動作：要領、常見錯誤、建議視角與入鏡要求都在（${viewport.width}×${viewport.height}）`, async ({ page }, testInfo) => {
     await page.setViewportSize(viewport)
     const errors = noErrors(page)
     await page.goto('/')
-    await skipProfile(page)
     await page.getByRole('link', { name: /Dumbbell biceps curl/ }).click()
     await expect(page).toHaveURL(/\/exercise\/bicep_curl$/)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Dumbbell biceps curl')
@@ -88,7 +82,6 @@ test('文字來自資料：把目錄範例的鏡頭提示改掉，畫面跟著�
     await route.fulfill({ response, json })
   })
   await page.goto('/exercise/bicep_curl')
-  await skipProfile(page)
   await expect(page.getByTestId('camera-tips')).toHaveText('TEST tip: phone on a shelf, facing you.')
   await expect(page.getByTestId('camera-views')).toHaveText('Film from: the front')
   await expect(page.getByTestId('camera-parts')).toHaveText('Keep in frame: head and feet')
@@ -127,7 +120,6 @@ test('標準讀不到：錯誤清單照樣顯示，另外提示讀不到判斷�
   page.on('pageerror', (e) => errors.push(e.message))
   await page.route('**/api/exercises/*/standards', (route) => route.fulfill({ status: 503, json: { error: { code: 'unavailable', message: 'down' } } }))
   await page.goto('/exercise/bicep_curl')
-  await skipProfile(page)
   const alert = page.getByTestId('standards-error')
   await expect(alert).toContainText("Couldn't load the viewing angles and sources")
   await expect(page.getByTestId('common-errors').getByRole('listitem').first()).toBeVisible()
@@ -145,7 +137,6 @@ test('3D 預覽位：沒有元件檔時顯示占位框、不報錯；放一個�
   test.skip(realPreview(), 'src/preview/ExercisePreview.tsx 已存在（3D 元件已接上），這條只驗沒有元件檔的情境')
   const errors = noErrors(page)
   await page.goto('/exercise/bicep_curl')
-  await skipProfile(page)
   const slot = page.getByTestId('preview-slot')
   await expect(slot.getByTestId('preview-placeholder')).toHaveText('A 3D demo of this exercise is coming soon.')
   // 點一個常見錯誤：預覽位切到錯誤版（rule_id 之後對到 D9a3 的 3D 錯誤版）

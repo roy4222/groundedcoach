@@ -1,6 +1,6 @@
 import { defineStrings } from '@/lib/i18n'
 
-/** 外殼（頁首、首頁框架、狀態標籤）的字串。 */
+/** 外殼（頁首、導覽、首頁框架、狀態標籤）的字串。 */
 export default defineStrings({
   en: {
     appName: 'GroundedCoach',
@@ -16,7 +16,12 @@ export default defineStrings({
     mode_live: 'Live',
     mode_replay: 'Replay',
     navLabel: 'Main',
-    navHome: 'Home',
+    nav_overview: 'Overview',
+    nav_live: 'Live',
+    nav_upload: 'Upload',
+    nav_history: 'History',
+    nav_exercises: 'Exercises',
+    nav_settings: 'Settings',
     loading: 'Loading…',
   },
   zh: {
@@ -33,7 +38,12 @@ export default defineStrings({
     mode_live: '真後端',
     mode_replay: '重播',
     navLabel: '主選單',
-    navHome: '首頁',
+    nav_overview: '總覽',
+    nav_live: '即時',
+    nav_upload: '上傳',
+    nav_history: '紀錄',
+    nav_exercises: '動作',
+    nav_settings: '設定',
     loading: '載入中…',
   },
 })
