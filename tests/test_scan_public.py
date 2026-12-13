@@ -91,6 +91,9 @@ def test_name_at_version_is_not_an_account(tmp_path: Path):
         "pkg" + AT + "1.2.3\n"
         "// Runtime types generated with workerd" + AT + "1.20261208.1 2026-12-08\n"
         "npm i @scope/pkg" + AT + "5.0.1 vite" + AT + "7.1.3\n"
+        # 提示詞版本：整數 < 2^24 換成 IPv4 是 0.x.x.x，不是位址；下一行是時間寫法
+        '"prompt_ref": "coach_' + "report" + AT + '2"\n'
+        "mean" + AT + "1.0s, peak" + AT + "0.4s, p95" + AT + "250ms\n"
     )
     r = _scan("--path", str(tmp_path))
     assert r.returncode == 0, r.stdout + r.stderr

@@ -120,8 +120,18 @@ _GH_USES = re.compile(r"""(\buses:\s*["']?[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+)@""")
 _VERSION = re.compile(r"[0-9]+(?:\.[0-9]+){2,}")
 
 
+_DURATION = re.compile(r"[0-9]+(?:\.[0-9]+)?m?s")
+
+
 def _is_version(host: str) -> bool:
-    """@ 後面是版本號。四段且每段都 ≤255 的長得跟 IPv4 一樣，當位址照擋（寧可多擋）。"""
+    """@ 後面不是主機：版本號、時間（1.0s、250ms），或小於 2^24 的整數。
+
+    - 版本號：四段且每段都 ≤255 的長得跟 IPv4 一樣，當位址照擋（寧可多擋）。
+    - 整數：小於 2^24 的整數換成 IPv4 是 0.x.x.x，不是可用的位址；
+      `coach_report@2` 這種提示詞版本放行。更大的整數照擋。
+    """
+    if _DURATION.fullmatch(host) or (host.isdigit() and int(host) < 1 << 24):
+        return True
     if not _VERSION.fullmatch(host):
         return False
     parts = host.split(".")
