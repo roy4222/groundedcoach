@@ -49,6 +49,7 @@ LIVE_ENV = (
     "GC_JUDGE_TIMEOUT_S",
     "GC_EXERCISES_DIR",
     "GC_API_KEYS",
+    "GC_API_NO_CODE",
 )
 
 
@@ -411,6 +412,38 @@ def test_per_minute_limit_counts_each_demo_code_separately(live):
     with live.serve(open=False) as srv:
         codes = [post(srv.url, meta(), headers=h).status_code for h in (a, a, b)]
     assert codes == [200, 429, 200]
+
+
+def test_no_code_mode_skips_the_code_but_keeps_all_three_caps(live):
+    """ROY-784 的 GC_API_NO_CODE=1（tailnet demo）：不查示範碼，但每分鐘、每組、同時三個上限照常。"""
+    live.monkeypatch.setenv("GC_API_OPEN", "0")
+    live.monkeypatch.setenv("GC_API_NO_CODE", "1")
+    live.monkeypatch.setenv("GC_RATE_LIVE_REPS_PER_MIN", "3")
+    live.monkeypatch.setenv("GC_LIVE_JUDGE_MAX_REPS", "1")
+    live.monkeypatch.setenv("GC_LIVE_JUDGE_CONCURRENCY", "1")
+    live.script({"delay_s": 1.0})
+    m = meta()
+
+    async def both(url: str):
+        async with httpx.AsyncClient(timeout=15) as c:
+
+            async def one(delay: float):
+                await asyncio.sleep(delay)
+                return await c.post(url + PATH, data={"meta": json.dumps(meta())},
+                                    files=files("bottom"))  # fmt: skip
+
+            return await asyncio.gather(one(0), one(0.3))
+
+    with live.serve(open=False) as srv:
+        first = post(srv.url, m)  # 沒帶碼也收
+        capped = post(srv.url, meta(set_key=m["set_key"], rep=4))  # 每組 1 下
+        slow, busy = asyncio.run(both(srv.url))  # 同時 1 下
+        third = post(srv.url, meta())  # 被擋的不算：到這裡才第 3 下
+        limited = post(srv.url, meta())  # 每分鐘 3 下：第 4 下擋
+    assert [r.status_code for r in (first, slow, third)] == [200, 200, 200], third.text
+    assert_error(capped, 429, "set_cap")
+    assert_error(busy, 503, "busy")
+    assert_error(limited, 429, "rate_limited", "limit is 3 per minute")
 
 
 def test_set_cap_counts_requests_per_set_key(live):

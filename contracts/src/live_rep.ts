@@ -5,7 +5,7 @@
  * 請求是 `multipart/form-data`，part 名只收四個：
  * - `meta`：`LiveRepMeta` 的 JSON 字串（一般欄位或 application/json 檔都收），≤ 8 KB。
  * - `bottom`（必填）、`mid`、`top`（選填）：這一下的關鍵幀，JPEG 或 PNG，每張 ≤ 300,000 bytes、每邊 256–1568 px。
- * 整個請求 ≤ 1,000,000 bytes（`GC_LIVE_REP_MAX_BYTES`）。要帶示範碼（`GC_API_OPEN=1` 時不用）。
+ * 整個請求 ≤ 1,000,000 bytes（`GC_LIVE_REP_MAX_BYTES`）。要帶示範碼（`GC_API_OPEN=1` 或 `GC_API_NO_CODE=1` 時不用）。
  *
  * 後端存圖、經 MCP 依序呼叫 `judge_ask_live_rep`、`verifier_check_rep`，回 `LiveRepResult`。
  * 模型失敗（逾時、出錯、看不到）也回 200：`model.judgeable` 是 false、`reason` 寫原因，`checks` 只靠規則。
@@ -36,10 +36,10 @@ export const LIVE_REP_LIMITS = {
   concurrency: 4,
 } as const;
 
-/** 這個端點會回的錯誤（狀態碼 → 代碼）。每分鐘、每組、同時三個上限在 GC_API_OPEN=1 時照樣有效（擋費用）。 */
+/** 這個端點會回的錯誤（狀態碼 → 代碼）。每分鐘、每組、同時三個上限在 GC_API_OPEN=1、GC_API_NO_CODE=1 時照樣有效（擋費用）。 */
 export const LIVE_REP_ERRORS = [
   { status: 400, code: "bad_request", when: "part 名不對、重複、少 meta 或 bottom；meta 格式不對" },
-  { status: 401, code: "unauthorized", when: "守門開著時沒帶或帶錯示範碼" },
+  { status: 401, code: "unauthorized", when: "守門要碼時（沒設 GC_API_OPEN、GC_API_NO_CODE）沒帶或帶錯示範碼" },
   { status: 404, code: "not_found", when: "GC_LIVE_JUDGE 沒開" },
   { status: 413, code: "too_large", when: "整個請求超過 max_bytes" },
   { status: 415, code: "unsupported_media_type", when: "不是 multipart/form-data" },

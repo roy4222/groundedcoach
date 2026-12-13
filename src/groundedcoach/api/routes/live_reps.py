@@ -18,7 +18,7 @@
 守門與上限（錯誤一律 {error:{code,message}}）：
 | 項目 | 怎麼擋 | 回什麼 |
 |---|---|---|
-| 示範碼 | gc_auth = "code"（守門既有；GC_API_OPEN=1 時不查） | 401 unauthorized |
+| 示範碼 | gc_auth = "code"（守門既有；GC_API_OPEN=1 或 GC_API_NO_CODE=1 時不查） | 401 unauthorized |
 | 開關 | GC_LIVE_JUDGE 不是 on | 404 not_found |
 | 格式 | 不是 multipart | 415 unsupported_media_type |
 | 本體大小 | Content-Length 或邊讀邊數超過 GC_LIVE_REP_MAX_BYTES（預設 1,000,000） | 413 too_large |
@@ -29,7 +29,7 @@
 | 每分鐘 | 每個示範碼（沒帶碼時每個來源位址）GC_RATE_LIVE_REPS_PER_MIN 下（預設 40） | 429 rate_limited＋Retry-After |
 | 每組 | 同一個 set_key 最多 GC_LIVE_JUDGE_MAX_REPS 下（預設 30） | 429 set_cap |
 | 同時 | 整個程序 GC_LIVE_JUDGE_CONCURRENCY 下在問（預設 4），滿了不排隊 | 503 busy＋Retry-After: 1 |
-每分鐘、每組、同時三個上限是擋費用的，GC_API_OPEN=1 時照樣有效。計數存在記憶體，重啟歸零。
+每分鐘、每組、同時三個上限是擋費用的，GC_API_OPEN=1、GC_API_NO_CODE=1 時照樣有效。計數存在記憶體，重啟歸零。
 
 已知差異：這裡的規則結果是瀏覽器算的（rule_source: "browser"），報告用後端的規則，兩邊可能不一樣。
 瀏覽器的旗標和規則檔的門檻對不上時（例：值剛好等於門檻），這一列的 value 填 null，不讓檢查列自相矛盾。
@@ -154,7 +154,7 @@ def _runs_dir(app) -> Path:
 
 
 def _rate_key(scope) -> str:
-    """每個示範碼（key_id，守門填的）一個窗；沒帶碼（GC_API_OPEN=1）時每個來源位址一個。"""
+    """每個示範碼（key_id，守門填的）一個窗；沒帶碼（GC_API_OPEN=1、GC_API_NO_CODE=1）時每個來源位址一個。"""
     rec = scope.get(ACCESS_SCOPE_KEY)
     kid = rec.get("key_id") if isinstance(rec, dict) else None
     return f"key:{kid}" if kid else f"addr:{client_key(scope)}"
