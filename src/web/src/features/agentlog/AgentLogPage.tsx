@@ -10,7 +10,7 @@ import strings from './strings'
  * 所有數字都在這裡從 fixture 算，不寫死。Verifier 這一版是程式內查核，稽核檔裡 0 次 MCP，照實畫。
  */
 
-type Answer = { q: string; choice: string; p: number | null; judgeable?: boolean | null }
+type Answer = { q: string; choice: string | null; p: number | null; judgeable?: boolean | null }
 type Call = {
   t_start_s: number
   kind: string
@@ -312,7 +312,7 @@ function Timeline() {
     ),
     model: c.model,
     ms: c.ms,
-    result: c.answers ? <Answers answers={c.answers} ok={!failed(c)} okLabel={t.ok} failLabel={t.failed} /> : <OkMark ok={!failed(c)} label={failed(c) ? t.failed : t.ok} />,
+    result: c.answers ? <Answers answers={c.answers} ok={!failed(c)} okLabel={t.ok} failLabel={t.failed} naLabel={t.not_judgeable} /> : <OkMark ok={!failed(c)} label={failed(c) ? t.failed : t.ok} />,
     fail: failed(c),
   }))
   const L = fx.llm_call
@@ -417,13 +417,13 @@ function OkMark({ ok, label }: { ok: boolean; label: string }) {
   )
 }
 
-function Answers({ answers, ok, okLabel, failLabel }: { answers: Answer[]; ok: boolean; okLabel: string; failLabel: string }) {
+function Answers({ answers, ok, okLabel, failLabel, naLabel }: { answers: Answer[]; ok: boolean; okLabel: string; failLabel: string; naLabel: string }) {
   return (
     <div className="flex flex-wrap items-center gap-1">
       <OkMark ok={ok} label={ok ? okLabel : failLabel} />
       {answers.map((a) => (
         <span key={a.q} className="rounded bg-white/5 px-1.5 py-px font-mono text-[10.5px] text-(--gc-muted)">
-          {a.q}=<span className="text-(--gc-fg)">{a.choice}</span>
+          {a.q}=<span className={a.choice === null ? '' : 'text-(--gc-fg)'}>{a.choice ?? naLabel}</span>
           {a.p !== null && <span> {a.p.toFixed(2)}</span>}
         </span>
       ))}
