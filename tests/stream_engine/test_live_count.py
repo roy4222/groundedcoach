@@ -59,9 +59,10 @@ def runs(tmp_path_factory):
         c["ctx"] = await run_live(engine, steps)  # 也照 C1f 檢查整段事件
 
     async def all_fps():
-        # 30 fps 每幀只有 33ms 空檔：單獨跑，不和別的幀率搶事件迴圈（機器負載高時同時跑會丟幀）
-        await one(30)
-        await asyncio.gather(one(10), one(15))
+        # 每個幀率都單獨跑，不和別的幀率搶事件迴圈：CI 只有 2 核，10、15 fps 同時跑時
+        # 送幀落後到 0.17–0.20 s（門檻 0.1 s，次數都對），量到的是測試排程而不是引擎。
+        for fps in (30, 10, 15):
+            await one(fps)
 
     asyncio.run(all_fps())
     return cases
