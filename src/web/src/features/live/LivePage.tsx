@@ -10,14 +10,13 @@
  * - 開發模式（e2e 用）：`?pose=<骨架點夾具網址>&speed=<倍速>&idle=<秒>` 改用重播骨架點來源，不開鏡頭、不載 MediaPipe。
  */
 import { ChevronLeft, Pause, Play, Radio, RotateCcw, Settings2, Square, TriangleAlert } from 'lucide-react'
-import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import type { z } from 'zod'
 import type { Catalog } from '@contracts/catalog'
 import { PATHS, toPath } from '@/app/paths'
 import { useSetting } from '@/app/user'
 import { CoachG, type CoachGReaction, type LookAt } from '@/components/coach/CoachG'
-import { Figure as FigureCard } from '@/components/figure/Figure'
 import { ExercisePicker } from '@/components/figure/ExercisePicker'
 import { Stage } from '@/components/hud/Stage'
 import type { Bone, Marker } from '@/components/hud/skeleton'
@@ -36,6 +35,7 @@ import { LiveAudio, useSoundPref } from './audio'
 import { bubbleLine, clock } from './bubble'
 import { LivePanel } from './LivePanel'
 import { placeholderSegment, recordStream } from './recorder'
+import { FigureBox } from './FigureBox'
 import { RepPop } from './RepPop'
 import { LiveSession, type SessionSnapshot } from './session'
 import { isLowFps, statsText } from './stats'
@@ -60,7 +60,6 @@ const MODELS = String(import.meta.env.VITE_POSE_MODELS ?? '')
 const DEFAULT_MODEL: ModelSize = MODELS.includes('full') || MODELS.length === 0 ? 'full' : MODELS[0]
 const CHIP = 'rounded-md bg-(--gc-stage)/70 px-2 py-1 text-xs backdrop-blur'
 const NUM_CLASS = 'font-(family-name:--gc-font-num) font-bold leading-none tabular-nums'
-const Figure = memo(FigureCard)
 
 const isExercise = (id: string | undefined): id is ExerciseId => id !== undefined && Object.hasOwn(EXERCISES, id)
 
@@ -280,6 +279,7 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
     >
       <CoachG
         size={wide ? 92 : 52}
+        showName={wide}
         compact={!wide}
         mood={restRunning ? 'sleepy' : 'idle'}
         reaction={reaction}
@@ -426,10 +426,7 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
             )}
           </div>
         )}
-        <div className="absolute top-3 right-3 flex flex-col items-end gap-1">
-          <Figure exerciseId={exercise} size={wide ? 150 : 64} />
-          <span className={`${CHIP} py-0.5 text-[11px]`}>{t.figure}</span>
-        </div>
+        <FigureBox exerciseId={exercise} wide={wide} label={t.figure} labels={{ bigger: t.figureBigger, smaller: t.figureSmaller, resize: t.figureResize }} />
         <StageMessage t={t} session={session} snap={snap} exercise={exercise} />
         <RepPop event={repEvent} />
         {!wide && coachG}
@@ -481,7 +478,7 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
                 aria-pressed={paused}
                 aria-label={paused ? t.resume : t.pause}
                 title={paused ? t.resume : t.pause}
-                disabled={phase !== 'go'}
+                disabled={phase !== 'go' || lapDone}
                 onClick={() => setPaused(!paused)}
                 className="grid place-items-center border-l border-(--gc-stage)/20 px-2.5 py-2 disabled:opacity-40"
               >

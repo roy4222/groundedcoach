@@ -47,7 +47,7 @@ function Pop({ event }: { event: RepEvent }) {
       data-rep={say.n}
       data-tone={say.tone}
       aria-hidden
-      className="pointer-events-none absolute inset-0 z-[5] grid place-items-center overflow-hidden"
+      className="pointer-events-none absolute inset-0 z-[7] grid place-items-center overflow-hidden"
     >
       <div className="relative grid place-items-center">
         {say.tone === 'ok' && (
