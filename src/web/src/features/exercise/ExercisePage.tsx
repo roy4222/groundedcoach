@@ -4,7 +4,7 @@ import { Link, Navigate, useParams } from 'react-router'
 import type { z } from 'zod'
 import type { Catalog } from '@contracts/catalog'
 import type { Standards } from '@contracts/standards'
-import { PATHS } from '@/app/paths'
+import { PATHS, toPath } from '@/app/paths'
 import { PreviewSlot } from '@/components/PreviewSlot'
 import { Button } from '@/components/ui/button'
 import { useGet } from '@/lib/api/useGet'
@@ -142,7 +142,7 @@ function Available({ ex, t }: { ex: Exercise; t: T }) {
         <p className="text-(length:--gc-text-sm) text-(--gc-muted)">{t.chosen.replace('{name}', ex.name[lang])}</p>
         <div className="grid grid-cols-2 gap-(--gc-space-2)">
           <Button asChild variant="outline" size="lg" className="min-h-(--gc-tap)">
-            <Link to={PATHS.upload + query}>
+            <Link to={toPath(PATHS.upload, { exerciseId: ex.id })}>
               <Upload aria-hidden />
               {t.upload}
             </Link>
