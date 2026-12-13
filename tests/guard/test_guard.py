@@ -354,3 +354,18 @@ def test_no_code_mode_skips_code_but_keeps_rate_limits(serve, monkeypatch, tiny_
         assert got == [200, 200, 200, 429]  # 不帶碼也過；呼叫次數照樣限
         codes = [upload(srv.url, tiny_mp4).status_code for _ in range(6)]
         assert codes == [202] * 5 + [429]  # 第 6 次上傳照樣 429
+
+
+# ---- /api/health 的 auth（ROY-784）：前端靠它決定要不要顯示示範碼欄位 ----
+
+
+def test_health_reports_whether_a_code_is_needed(serve, monkeypatch):
+    with serve() as srv:
+        assert httpx.get(srv.url + "/api/health").json()["auth"] == "code"
+    monkeypatch.delenv("GC_API_KEYS")
+    monkeypatch.setenv("GC_API_NO_CODE", "1")
+    with serve() as srv:
+        assert httpx.get(srv.url + "/api/health").json()["auth"] == "none"
+    monkeypatch.delenv("GC_API_NO_CODE")
+    with serve(open=True) as srv:
+        assert httpx.get(srv.url + "/api/health").json()["auth"] == "none"

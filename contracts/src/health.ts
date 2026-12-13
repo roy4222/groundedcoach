@@ -15,6 +15,8 @@ export const Health = z.strictObject({
   runner: Id,
   /** 每個掛載的 MCP namespace 有幾個工具；主 MCP server 還沒起來時是 {}。 */
   namespaces: z.record(Slug, Count),
+  /** 要不要示範碼（ROY-784）：none＝GC_API_OPEN=1 或 GC_API_NO_CODE=1，前端就藏起示範碼欄位。舊後端沒有這欄。 */
+  auth: z.enum(["code", "none"]).optional(),
 });
 
 export const schemas = { Health };
