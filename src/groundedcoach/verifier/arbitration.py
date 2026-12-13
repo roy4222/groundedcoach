@@ -199,9 +199,7 @@ class ModelSide:
     state: str  # yes／no／uncertain／cannot_see／no_result
     question_id: str | None = None
     choice: Any = None
-    probability: float | None = (
-        None  # 比門檻的那一邊（有／沒有）的選項機率加總（模型回傳的選項機率）
-    )
+    probability: float | None = None  # 比門檻的那一邊（有／沒有）的選項機率加總
     threshold: float | None = None  # 那一邊要達到的機率
     probabilities: dict | None = None
     note: str = ""
