@@ -60,6 +60,18 @@ test('390 寬：導覽是底部一排 7 個圖示', async ({ page }) => {
   expect(new Set(tops).size, '7 項在同一排').toBe(1)
 })
 
+test('320 寬（英文字最長）：底部 7 項都在畫面裡，最後一項（設定）不被擠出去', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  await page.goto('/')
+  const links = page.getByRole('navigation', { name: 'Main' }).getByRole('link')
+  await expect(links).toHaveText(NAV.map((n) => n.name)) // 字只是藏起來給螢幕報讀，連結名稱照舊
+  const boxes = await links.evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ left: r.left, right: r.right, width: r.width })))
+  expect(boxes.at(-1)!.right, '設定的右邊在畫面裡').toBeLessThanOrEqual(320)
+  expect(Math.min(...boxes.map((b) => b.left))).toBeGreaterThanOrEqual(0)
+  for (const b of boxes) expect(b.width, '每一項至少 44 px 好點').toBeGreaterThanOrEqual(44)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth), '整頁不橫向捲').toBeLessThanOrEqual(320)
+})
+
 test('導覽列的「我的資料」進 /profile（ROY-783）；中文叫「我的資料」', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Profile' }).click()
