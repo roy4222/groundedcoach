@@ -22,8 +22,17 @@ const schemas = {
 export type Settings = { [K in keyof typeof schemas]: z.infer<(typeof schemas)[K]> }
 export type SettingKey = keyof Settings
 
+/**
+ * 沒設過時的資料來源。展示用的建置設 `VITE_GC_DEFAULT_MODE=live`（建置時寫進網站）就預設接真後端；
+ * 沒設或值不對維持 mock（e2e、本機開發都是這個）。使用者在設定頁切過的照他切的。
+ */
+export function defaultMode(env: unknown): Settings['mode'] {
+  const parsed = schemas.mode.safeParse(env)
+  return parsed.success ? parsed.data : 'mock'
+}
+
 export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
-  mode: 'mock',
+  mode: defaultMode(import.meta.env.VITE_GC_DEFAULT_MODE),
   apiBase: '',
   accessCode: '',
   lang: 'en',

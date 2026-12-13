@@ -1,13 +1,25 @@
+import { Dumbbell, History, LayoutDashboard, Radio, Settings, Upload, type LucideIcon } from 'lucide-react'
 import { Suspense, useEffect } from 'react'
 import { Link, Navigate, NavLink, Route, Routes } from 'react-router'
-import { PATHS } from '@/app/paths'
-import { globals, navEntries, routes } from '@/app/registry'
+import { PATHS, toPath } from '@/app/paths'
+import { globals, routes } from '@/app/registry'
 import { Status } from '@/app/Status'
 import shell from '@/app/strings'
 import { useSetting } from '@/app/user'
 import { HTML_LANG, useLang, useStrings } from '@/lib/i18n'
 
-const nav = navEntries(routes)
+/**
+ * 導覽固定 6 項（Spec「頁面與路由」），不吃 route.tsx 的 nav：即時、動作的頁之後才註冊（T4、T6a），
+ * 在那之前點了會到找不到頁（回首頁）。設定排最後，寬螢幕時貼在左側導覽的最下面。
+ */
+const NAV: { to: string; label: keyof (typeof shell)['en']; Icon: LucideIcon; end?: boolean }[] = [
+  { to: PATHS.home, label: 'nav_overview', Icon: LayoutDashboard, end: true },
+  { to: toPath(PATHS.live), label: 'nav_live', Icon: Radio },
+  { to: toPath(PATHS.upload), label: 'nav_upload', Icon: Upload },
+  { to: PATHS.history, label: 'nav_history', Icon: History },
+  { to: PATHS.exercises, label: 'nav_exercises', Icon: Dumbbell },
+  { to: PATHS.settings, label: 'nav_settings', Icon: Settings },
+]
 const hasHome = routes.some((r) => r.path === PATHS.home)
 const MODE_COLOR = { mock: 'bg-(--gc-mode-mock)', live: 'bg-(--gc-mode-live)', replay: 'bg-(--gc-mode-replay)' }
 
@@ -47,47 +59,60 @@ function Home() {
   )
 }
 
+/**
+ * 寬度 ≥ 1024：左側 68px 細導覽（圖示＋短字）；更窄：固定在畫面底部的一排圖示。
+ * 連結的名字就是字（螢幕報讀、e2e 都靠它找）；圖示只是裝飾。
+ */
+function MainNav() {
+  const t = useStrings(shell)
+  return (
+    <nav
+      aria-label={t.navLabel}
+      className="fixed inset-x-0 bottom-0 z-30 border-t border-(--gc-border) bg-(--gc-rail) lg:inset-y-0 lg:right-auto lg:flex lg:w-(--gc-rail-w) lg:flex-col lg:items-center lg:gap-(--gc-space-3) lg:border-t-0 lg:border-r lg:py-(--gc-space-3)"
+    >
+      <div
+        aria-hidden
+        className="hidden size-10 shrink-0 place-items-center rounded-lg bg-(--gc-accent) font-num text-(length:--gc-text-lg) font-bold text-(--gc-accent-fg) lg:grid"
+      >
+        GC
+      </div>
+      <ul className="flex h-(--gc-nav-height) items-stretch justify-around lg:h-auto lg:w-full lg:flex-1 lg:flex-col lg:items-center lg:justify-start lg:gap-(--gc-space-1)">
+        {NAV.map(({ to, label, Icon, end }) => (
+          <li key={to} className="flex flex-1 lg:w-14 lg:flex-none lg:last:mt-auto">
+            <NavLink
+              to={to}
+              end={end}
+              className={({ isActive }) =>
+                `flex min-h-(--gc-tap) min-w-(--gc-tap) flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-(--gc-space-1) py-(--gc-space-1) text-(length:--gc-text-2xs) font-medium ${isActive ? 'bg-(--gc-rail-active) text-(--gc-accent)' : 'text-(--gc-muted) hover:text-(--gc-fg)'}`
+              }
+            >
+              <Icon aria-hidden className="size-5" />
+              {t[label]}
+            </NavLink>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  )
+}
+
 export default function App() {
   const t = useStrings(shell)
   const lang = useLang()
-  const items = [
-    ...(hasHome ? [] : [{ path: PATHS.home, label: t.navHome }]),
-    ...nav.map((r) => ({ path: r.path, label: r.nav.label[lang] })),
-  ]
   useEffect(() => {
     document.documentElement.lang = HTML_LANG[lang]
     document.title = t.appName
   }, [lang, t])
 
   return (
-    <div className="min-h-dvh bg-(--gc-bg) pb-(--gc-nav-height) text-(--gc-fg) md:pb-0">
-      <header className="sticky top-0 z-10 border-b border-(--gc-border) bg-(--gc-surface)">
+    <div className="min-h-dvh bg-(--gc-page) pb-(--gc-nav-height) text-(--gc-fg) lg:pb-0 lg:pl-(--gc-rail-w)">
+      <MainNav />
+      <header className="sticky top-0 z-10 border-b border-(--gc-border) bg-(--gc-page)">
         <div className="mx-auto flex max-w-(--gc-content-max) items-center gap-(--gc-space-3) px-(--gc-space-4) py-(--gc-space-3)">
           <Link to={PATHS.home} className="flex flex-1 flex-col">
-            <span className="text-(length:--gc-text-lg) font-bold">{t.appName}</span>
+            <span className="font-num text-(length:--gc-text-xl) font-bold uppercase leading-none tracking-wide">{t.appName}</span>
             <span className="text-(length:--gc-text-xs) text-(--gc-muted)">{t.tagline}</span>
           </Link>
-          {/* 手機：固定在畫面底部；寬螢幕：放在頁首 */}
-          <nav
-            aria-label={t.navLabel}
-            className="fixed inset-x-0 bottom-0 z-10 border-t border-(--gc-border) bg-(--gc-surface) md:static md:border-0"
-          >
-            <ul className="flex h-(--gc-nav-height) items-stretch justify-around md:h-auto md:gap-(--gc-space-2)">
-              {items.map(({ path, label }) => (
-                <li key={path} className="flex">
-                  <NavLink
-                    to={path}
-                    end
-                    className={({ isActive }) =>
-                      `flex min-h-(--gc-tap) min-w-(--gc-tap) items-center px-(--gc-space-4) text-(length:--gc-text-sm) font-medium ${isActive ? 'font-semibold text-(--gc-accent) underline decoration-2 underline-offset-8' : 'text-(--gc-muted)'}`
-                    }
-                  >
-                    {label}
-                  </NavLink>
-                </li>
-              ))}
-            </ul>
-          </nav>
           <ModeBadge />
         </div>
       </header>

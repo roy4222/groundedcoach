@@ -95,7 +95,7 @@ function mmss(sec: number): string {
 const BUTTON =
   'inline-flex min-h-(--gc-tap) min-w-(--gc-tap) items-center justify-center rounded-(--gc-radius) border border-(--gc-border) bg-(--gc-surface) px-(--gc-space-3) text-(length:--gc-text-sm) font-semibold'
 const PANEL =
-  'fixed inset-x-(--gc-space-4) bottom-[calc(var(--gc-nav-height)+var(--gc-space-2))] z-20 mx-auto max-w-(--gc-content-max) rounded-(--gc-radius) border p-(--gc-space-3) shadow-lg md:bottom-(--gc-space-4)'
+  'fixed inset-x-(--gc-space-4) bottom-[calc(var(--gc-nav-height)+var(--gc-space-2))] z-20 mx-auto max-w-(--gc-content-max) rounded-(--gc-radius) border p-(--gc-space-3) shadow-lg lg:bottom-(--gc-space-4) lg:left-[calc(var(--gc-rail-w)+var(--gc-space-4))]'
 
 /**
  * 倒數面板浮在導覽列上方：頁面最後放一塊和面板一樣高（再加上面板離導覽列的距離）的空白，
@@ -116,7 +116,7 @@ function PanelSpace({ panel }: { panel: HTMLElement | null }) {
       aria-hidden
       data-testid="rest-panel-spacer"
       style={{ '--rest-panel-h': `${h}px` } as CSSProperties}
-      className="h-[calc(var(--rest-panel-h)+var(--gc-space-2))] md:h-[calc(var(--rest-panel-h)+var(--gc-space-4))]"
+      className="h-[calc(var(--rest-panel-h)+var(--gc-space-2))] lg:h-[calc(var(--rest-panel-h)+var(--gc-space-4))]"
     />
   )
 }
@@ -188,7 +188,7 @@ export default function RestTimer() {
         <div aria-hidden data-testid="rest-dock-spacer" className="h-(--gc-rest-dock)" />
         <div
           data-testid="rest-dock"
-          className="fixed inset-x-0 bottom-(--gc-nav-height) z-20 h-(--gc-rest-dock) border-t border-(--gc-border) bg-(--gc-surface) md:bottom-0"
+          className="fixed inset-x-0 bottom-(--gc-nav-height) z-20 h-(--gc-rest-dock) border-t border-(--gc-border) bg-(--gc-surface) lg:bottom-0 lg:left-(--gc-rail-w)"
         >
           <div className="mx-auto flex h-full max-w-(--gc-content-max) items-center justify-end gap-(--gc-space-3) px-(--gc-space-4)">
             <span className="text-(length:--gc-text-sm) text-(--gc-muted)">{t.startRestHint}</span>

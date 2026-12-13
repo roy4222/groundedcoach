@@ -43,6 +43,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
 
 /** 模擬別的分頁改了 localStorage（瀏覽器只在「別的」分頁觸發 storage 事件）。 */
@@ -135,5 +136,34 @@ describe('settings', () => {
     bare.setSetting('userId', 'demo_novice')
     expect(bare.getSetting('userId')).toBe('demo_novice')
     unsubscribe()
+  })
+})
+
+describe('展示用建置的預設資料來源（VITE_GC_DEFAULT_MODE）', () => {
+  /** 換一份全新的模組：DEFAULT_SETTINGS 在載入模組時讀環境變數。 */
+  async function loadWith(value: string | undefined): Promise<SettingsModule> {
+    vi.stubEnv('VITE_GC_DEFAULT_MODE', value)
+    vi.resetModules()
+    return import('./settings')
+  }
+
+  it('程式預設（沒設）是 mock', async () => {
+    const plain = await loadWith(undefined)
+    expect(import.meta.env.VITE_GC_DEFAULT_MODE).toBeUndefined()
+    expect(plain.DEFAULT_SETTINGS.mode).toBe('mock')
+    expect(plain.getSetting('mode')).toBe('mock')
+  })
+
+  it('設了 live：沒存過時預設接真後端；使用者切過的照他切的', async () => {
+    const demo = await loadWith('live')
+    expect(demo.DEFAULT_SETTINGS.mode).toBe('live')
+    expect(demo.getSetting('mode')).toBe('live')
+    demo.setSetting('mode', 'mock')
+    expect(demo.getSetting('mode')).toBe('mock')
+  })
+
+  it('值不對（打錯字、空字串）維持 mock', async () => {
+    expect((await loadWith('Live')).getSetting('mode')).toBe('mock')
+    expect((await loadWith('')).getSetting('mode')).toBe('mock')
   })
 })

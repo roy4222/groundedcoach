@@ -178,7 +178,9 @@ async function coveredByRest(page: Page): Promise<string[]> {
     )
     const out: string[] = []
     const bar = document.querySelector(REST)!.getBoundingClientRect()
-    for (const x of [2, window.innerWidth - 2])
+    // 內容區的左緣：寬螢幕時左邊是導覽（ROY-755），導覽不算內容
+    const left = parseFloat(getComputedStyle(document.querySelector('main')!.parentElement!).paddingLeft)
+    for (const x of [left + 2, window.innerWidth - 2])
       if (!document.elementFromPoint(x, bar.y + bar.height / 2)?.closest(REST)) out.push(`floats over content at x=${x}`)
     for (const el of items) {
       el.scrollIntoView({ block: 'center' })

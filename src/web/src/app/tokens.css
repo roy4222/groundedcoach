@@ -1,32 +1,52 @@
 /*
- * 設計變數：顏色、字級、間距。Carl 的原型到了只換這個檔的值，畫面不用改。
- * 用法：Tailwind 的變數簡寫，例如 `bg-(--gc-surface)`、`text-(length:--gc-text-lg)`、`p-(--gc-space-4)`。
+ * 設計變數：顏色、字級、間距。深色「轉播 HUD」風（Spec「外殼與設計變數」，ROY-755）；畫面元件不寫死顏色。
+ * 用法：Tailwind 的變數簡寫，例如 `bg-(--gc-panel)`、`text-(length:--gc-text-lg)`、`p-(--gc-space-4)`；數字字型用 `font-num`。
  * 狀態色（沒問題、要改、無法判斷）一定搭配圖示和文字（app/Status.tsx），不能只靠顏色。
  */
 :root {
-  /* 底色與文字 */
-  --gc-bg: oklch(0.985 0.004 95);
-  --gc-surface: oklch(1 0 0);
-  --gc-fg: oklch(0.22 0.02 260);
-  --gc-muted: oklch(0.5 0.02 260);
-  --gc-border: oklch(0.9 0.01 260);
-  --gc-accent: oklch(0.55 0.13 180);
-  --gc-accent-fg: oklch(0.99 0 0);
+  color-scheme: dark;
+
+  /* 轉播風（Spec 色碼表；共用 HUD 元件用這 15 個名字） */
+  --gc-stage: #000000; /* 影片舞台底 */
+  --gc-page: #141724; /* 一般頁面底 */
+  --gc-rail: #0d0f16; /* 左側導覽底 */
+  --gc-panel: #22263a; /* 面板、卡片（面板 95% 不透明＋模糊） */
+  --gc-accent: #38bdf8; /* 強調色（天空藍） */
+  --gc-ok: #a3e635; /* 通過 */
+  --gc-fix: #fb923c; /* 要改 */
+  --gc-unknown: #64748b; /* 看不到 */
+  --gc-wait: #334155; /* 等待 */
+  --gc-mark-1: #facc15; /* 骨架編號 ①（黃） */
+  --gc-mark-2: #c084fc; /* ②（紫） */
+  --gc-mark-3: #2dd4bf; /* ③（青） */
+  --gc-bone: #5eead4; /* 骨架線 */
+  --gc-bone-hi: #fb923c; /* 加粗的手臂 */
+  --gc-font-num: 'Barlow Condensed', 'Geist Variable', system-ui, sans-serif; /* 窄體大數字、頁面標題 */
+
+  /* 既有頁面用的名字，對到深色值 */
+  --gc-bg: var(--gc-page);
+  --gc-surface: var(--gc-panel);
+  --gc-fg: #f1f5f9;
+  --gc-muted: #a1a8bd;
+  --gc-border: rgb(255 255 255 / 0.12);
+  --gc-accent-fg: #0b1220;
+  --gc-rail-active: rgb(255 255 255 / 0.1);
 
   /* 三種判斷狀態：前景（文字、圖示）＋淡底 */
-  --gc-status-ok: oklch(0.5 0.13 150);
-  --gc-status-ok-bg: oklch(0.95 0.05 150);
-  --gc-status-fix: oklch(0.55 0.15 55);
-  --gc-status-fix-bg: oklch(0.95 0.06 75);
-  --gc-status-unknown: oklch(0.48 0.02 260);
-  --gc-status-unknown-bg: oklch(0.94 0.01 260);
+  --gc-status-ok: var(--gc-ok);
+  --gc-status-ok-bg: color-mix(in srgb, var(--gc-ok) 14%, var(--gc-panel));
+  --gc-status-fix: var(--gc-fix);
+  --gc-status-fix-bg: color-mix(in srgb, var(--gc-fix) 14%, var(--gc-panel));
+  --gc-status-unknown: #94a3b8; /* --gc-unknown 在深底上太暗，字用亮一階 */
+  --gc-status-unknown-bg: color-mix(in srgb, var(--gc-unknown) 22%, var(--gc-panel));
 
-  /* 資料來源模式（標在頁首，展示時一眼看出現在接哪裡） */
+  /* 資料來源模式（標在頁首，展示時一眼看出現在接哪裡；配白字） */
   --gc-mode-mock: oklch(0.55 0.15 55);
   --gc-mode-live: oklch(0.5 0.13 150);
   --gc-mode-replay: oklch(0.5 0.14 260);
 
   /* 字級：手機 390 寬為基準 */
+  --gc-text-2xs: 0.6875rem;
   --gc-text-xs: 0.75rem;
   --gc-text-sm: 0.875rem;
   --gc-text-base: 1rem;
@@ -44,6 +64,7 @@
   --gc-radius: 0.75rem;
   --gc-tap: 2.75rem; /* 最小可點面積 44px */
   --gc-content-max: 40rem;
-  --gc-nav-height: 3.5rem;
+  --gc-nav-height: 3.5rem; /* 寬度 < 1024：底部導覽列的高度 */
+  --gc-rail-w: 4.25rem; /* 寬度 ≥ 1024：左側導覽 68px */
   --gc-rest-dock: calc(var(--gc-tap) + 2 * var(--gc-space-1) + 1px); /* 「開始休息」那一條：按鈕＋上下留白＋上框線 */
 }

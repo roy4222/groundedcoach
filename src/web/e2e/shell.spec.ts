@@ -1,4 +1,71 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
+
+// 導覽 6 項（ROY-755）：照 Spec 的順序；即時、動作還沒有頁（T4、T6a 註冊），點了會被導回首頁。
+const NAV = [
+  { name: 'Overview', path: '/' },
+  { name: 'Live', path: '/live' },
+  { name: 'Upload', path: '/upload' },
+  { name: 'History', path: '/history' },
+  { name: 'Exercises', path: '/exercises' },
+  { name: 'Settings', path: '/settings' },
+]
+const REGISTERED = new Set(['/', '/upload', '/history', '/settings'])
+
+/** 記下主框架的每次網址變化（含 pushState）：還沒註冊的頁會馬上被導回首頁，只看有沒有轉到那個網址。 */
+function trackPaths(page: Page): string[] {
+  const paths: string[] = []
+  page.on('framenavigated', (f) => {
+    if (f === page.mainFrame()) paths.push(new URL(f.url()).pathname)
+  })
+  return paths
+}
+
+test.describe('導覽 1440×900', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  test('左側 68 px 細導覽 6 項依序、設定在最下面；點了到對的路徑；頁面底色是 --gc-page', async ({ page }, testInfo) => {
+    const paths = trackPaths(page)
+    await page.goto('/settings')
+    const nav = page.getByRole('navigation', { name: 'Main' })
+    const links = nav.getByRole('link')
+    await expect(links).toHaveText(NAV.map((n) => n.name))
+    await expect(nav.locator('a svg')).toHaveCount(NAV.length)
+    const box = (await nav.boundingBox())!
+    expect(box).toMatchObject({ x: 0, y: 0, width: 68, height: 900 })
+    const settings = (await links.last().boundingBox())!
+    expect(settings.y + settings.height, '設定在最下面').toBeGreaterThan(900 - 80)
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(20, 23, 36)')
+    await page.screenshot({ path: testInfo.outputPath('nav-1440.png') })
+
+    for (const { name, path } of NAV) {
+      const before = paths.length
+      await links.filter({ hasText: name }).click()
+      await expect.poll(() => paths.slice(before), `點「${name}」要轉到 ${path}`).toContain(path)
+      if (REGISTERED.has(path)) await expect(page).toHaveURL(new RegExp(`${path === '/' ? '' : path}/?$`))
+    }
+  })
+})
+
+test('390 寬：導覽是底部一排 6 個圖示', async ({ page }) => {
+  await page.goto('/')
+  const nav = page.getByRole('navigation', { name: 'Main' })
+  const links = nav.getByRole('link')
+  await expect(links).toHaveText(NAV.map((n) => n.name))
+  await expect(nav.locator('a svg')).toHaveCount(NAV.length)
+  const box = (await nav.boundingBox())!
+  expect(box.width).toBe(390)
+  expect(Math.round(box.y + box.height)).toBe(844)
+  const tops = await links.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)))
+  expect(new Set(tops).size, '6 項在同一排').toBe(1)
+})
+
+test('第一次進站不跳背景表單', async ({ page }) => {
+  await page.goto('/')
+  // 舊版是讀到背景（is_default）才跳：等網路靜下來再看
+  await page.waitForLoadState('networkidle')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+})
 
 // 外殼：手機（390×844）與桌機（1280×800）各跑一次。截圖存在 test-results/ 底下（PR 附圖用）。
 const SIZES = [
@@ -20,8 +87,6 @@ for (const viewport of SIZES) {
 
       // 首頁：英文、預設 mock，頁首看得到目前模式；三種狀態標籤都有圖示＋文字
       await page.goto('/')
-      // 首頁第一次進站會跳背景表單（ROY-631），先按「稍後再填」
-      await page.getByRole('dialog').getByRole('button', { name: 'Later' }).click()
       await expect(h1).toHaveText('Train with feedback you can check')
       await expect(badge).toBeVisible()
       await expect(badge).toHaveAttribute('data-mode', 'mock')
@@ -40,7 +105,7 @@ for (const viewport of SIZES) {
       await page.getByRole('radio', { name: '中文' }).check()
       await expect(h1).toHaveText('設定')
       const navZh = page.getByRole('navigation', { name: '主選單' })
-      await expect(navZh.getByRole('link', { name: '首頁' })).toBeVisible()
+      await expect(navZh.getByRole('link', { name: '總覽' })).toBeVisible()
       await expect(navZh.getByRole('link', { name: '設定' })).toBeVisible()
       await expect(badge).toContainText('假資料')
       await expect(page.getByText('有出處的 AI 動作教練')).toBeVisible()
@@ -61,7 +126,7 @@ for (const viewport of SIZES) {
 
       // 切回英文、回首頁：首頁標題也跟著換，模式仍是 live
       await page.getByRole('radio', { name: 'English' }).check()
-      await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Home' }).click()
+      await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Overview' }).click()
       await expect(h1).toHaveText('Train with feedback you can check')
       await expect(badge).toContainText('Live')
 
