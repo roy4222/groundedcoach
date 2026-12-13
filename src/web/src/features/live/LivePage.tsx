@@ -369,7 +369,7 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
       className="fixed inset-x-0 top-0 bottom-[var(--gc-rest-space,var(--gc-nav-height))] z-20 flex flex-col overflow-y-auto bg-(--gc-page) text-(--gc-fg) lg:bottom-[var(--gc-rest-space,0px)] lg:left-(--gc-rail-w) lg:flex-row lg:overflow-hidden"
     >
       <LiveStage session={session} exercise={exercise} side={snap.analysis?.side} mirror={kind === 'camera'} mediaSize={snap.size} wide={wide} videoRef={setVideo}>
-        <div className="absolute top-3 left-3 flex max-w-[calc(100%-6rem)] flex-wrap items-center gap-2 lg:max-w-[calc(100%-13rem)]">
+        <div className="absolute top-3 left-3 z-[8] flex max-w-[calc(100%-6rem)] flex-wrap items-center gap-2 lg:max-w-[calc(100%-13rem)]">
           <Link to={{ pathname: toPath(PATHS.live), search }} aria-label={t.changeExercise} className={`${CHIP} flex items-center gap-1 pl-1 text-sm hover:bg-(--gc-stage)`}>
             <ChevronLeft aria-hidden className="size-4" /> {name}
           </Link>

@@ -277,6 +277,10 @@ test('Start → 倒數 3、2、1、GO 才開始數；暫停時不數、計時停
   await expect(page.getByTestId('live-start-screen')).toBeVisible()
   await expect(page.getByTestId('live-coach')).toHaveAttribute('data-kind', 'ready')
   await expect(page.getByTestId('live-pause')).toBeDisabled()
+  // Start 遮罩不蓋住上排按鈕：還沒按 Start 也打得開齒輪選單（鏡頭開著時以前按不到「鏡頭／範例」和齒輪）
+  await page.getByRole('button', { name: '骨架模型設定' }).click()
+  await expect(page.getByTestId('live-gear')).toBeVisible()
+  await page.getByRole('button', { name: '骨架模型設定' }).click()
   await page.waitForTimeout(1500)
   await expect(page.getByTestId('live-elapsed')).toHaveText('00:00')
   // 倒數：記下每次出現的數字（0＝GO）
