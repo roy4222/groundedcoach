@@ -19,6 +19,8 @@
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "@mediapipe/tasks-vision": "^1.4.0",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "lucide-react": "^1.89.0",

@@ -1,0 +1,111 @@
+{
+ "$schema": "./motion.schema.json",
+ "id": "goblet_squat",
+ "name": {
+  "en": "Goblet squat",
+  "zh": "高腳杯深蹲"
+ },
+ "source": {
+  "url": "https://www.acefitness.org/resources/everyone/exercise-library/",
+  "read_at": "2026-12-13"
+ },
+ "loop_sec": 3.4,
+ "prop": {
+  "kind": "dumbbell",
+  "hands": "both",
+  "grip": "neutral"
+ },
+ "keyframes": [
+  {
+   "phase": 0,
+   "joints": {
+    "left_shoulder": [
+     -35,
+     0,
+     -12
+    ],
+    "right_shoulder": [
+     -35,
+     0,
+     12
+    ],
+    "left_elbow": [
+     -135,
+     0,
+     0
+    ],
+    "right_elbow": [
+     -135,
+     0,
+     0
+    ],
+    "spine": [
+     4,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "phase": 0.5,
+   "joints": {
+    "left_shoulder": [
+     -50,
+     0,
+     -12
+    ],
+    "right_shoulder": [
+     -50,
+     0,
+     12
+    ],
+    "left_elbow": [
+     -130,
+     0,
+     0
+    ],
+    "right_elbow": [
+     -130,
+     0,
+     0
+    ],
+    "spine": [
+     28,
+     0,
+     0
+    ],
+    "left_hip": [
+     -100,
+     0,
+     8
+    ],
+    "right_hip": [
+     -100,
+     0,
+     -8
+    ],
+    "left_knee": [
+     118,
+     0,
+     0
+    ],
+    "right_knee": [
+     118,
+     0,
+     0
+    ],
+    "left_ankle": [
+     -18,
+     0,
+     0
+    ],
+    "right_ankle": [
+     -18,
+     0,
+     0
+    ]
+   }
+  }
+ ],
+ "errors": []
+}

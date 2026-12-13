@@ -1,0 +1,141 @@
+{
+ "$schema": "./motion.schema.json",
+ "id": "bent_over_row",
+ "name": {
+  "en": "Dumbbell bent-over row",
+  "zh": "啞鈴划船"
+ },
+ "source": {
+  "url": "https://www.acefitness.org/resources/everyone/exercise-library/",
+  "read_at": "2026-12-13"
+ },
+ "loop_sec": 3,
+ "prop": {
+  "kind": "dumbbell",
+  "hands": "both",
+  "grip": "neutral"
+ },
+ "keyframes": [
+  {
+   "phase": 0,
+   "joints": {
+    "spine": [
+     45,
+     0,
+     0
+    ],
+    "left_hip": [
+     -15,
+     0,
+     0
+    ],
+    "right_hip": [
+     -15,
+     0,
+     0
+    ],
+    "left_knee": [
+     20,
+     0,
+     0
+    ],
+    "right_knee": [
+     20,
+     0,
+     0
+    ],
+    "left_ankle": [
+     -5,
+     0,
+     0
+    ],
+    "right_ankle": [
+     -5,
+     0,
+     0
+    ],
+    "left_shoulder": [
+     -45,
+     0,
+     0
+    ],
+    "right_shoulder": [
+     -45,
+     0,
+     0
+    ],
+    "left_elbow": [
+     -5,
+     0,
+     0
+    ],
+    "right_elbow": [
+     -5,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "phase": 0.5,
+   "joints": {
+    "spine": [
+     45,
+     0,
+     0
+    ],
+    "left_hip": [
+     -15,
+     0,
+     0
+    ],
+    "right_hip": [
+     -15,
+     0,
+     0
+    ],
+    "left_knee": [
+     20,
+     0,
+     0
+    ],
+    "right_knee": [
+     20,
+     0,
+     0
+    ],
+    "left_ankle": [
+     -5,
+     0,
+     0
+    ],
+    "right_ankle": [
+     -5,
+     0,
+     0
+    ],
+    "left_shoulder": [
+     25,
+     0,
+     0
+    ],
+    "right_shoulder": [
+     25,
+     0,
+     0
+    ],
+    "left_elbow": [
+     -100,
+     0,
+     0
+    ],
+    "right_elbow": [
+     -100,
+     0,
+     0
+    ]
+   }
+  }
+ ],
+ "errors": []
+}

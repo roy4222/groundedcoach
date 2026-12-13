@@ -12,5 +12,16 @@
     { "phase": 0, "joints": { "left_elbow": [-5, 0, 0], "right_elbow": [-5, 0, 0] } },
     { "phase": 0.5, "joints": { "left_elbow": [-140, 0, 0], "right_elbow": [-140, 0, 0] } }
   ],
-  "errors": []
+  "errors": [
+    {
+      "id": "upper_arm_swing",
+      "rule_id": "upper_arm_swing",
+      "name": { "en": "Upper arms swing", "zh": "上臂晃動" },
+      "highlight": ["left_shoulder", "right_shoulder"],
+      "overrides": [
+        { "phase": 0, "joints": { "left_shoulder": [12, 0, 0], "right_shoulder": [12, 0, 0] } },
+        { "phase": 0.5, "joints": { "left_shoulder": [-50, 0, 0], "right_shoulder": [-50, 0, 0] } }
+      ]
+    }
+  ]
 }

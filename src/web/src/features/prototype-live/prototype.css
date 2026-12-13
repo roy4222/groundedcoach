@@ -1,0 +1,8 @@
+/* PROTOTYPE：轉播風的窄體數字字型（參考圖那種） */
+@import '@fontsource/barlow-condensed/500.css';
+@import '@fontsource/barlow-condensed/600.css';
+@import '@fontsource/barlow-condensed/700.css';
+
+.font-cond {
+  font-family: 'Barlow Condensed', 'Geist Variable', system-ui, sans-serif;
+}
