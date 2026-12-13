@@ -53,6 +53,12 @@ export function judgeFor(data: Data): Map<number, JudgeCall> {
 /** 流程圖 Judge 格寫的模型：第一個有模型的紀錄。模型逾時、出錯那一下沒有模型（model 是 null，ROY-795）；都沒有是 null。 */
 export const judgeModel = (data: Data): string | null => data.judge.find((j) => j.model !== null)?.model ?? null
 
+/** 這一下問了模型、但沒拿到回應（逾時、出錯、回應不是物件）：寫入端記 model＝null，每題沒有選項、機率。
+ * 畫面不能寫「這個視角不問」或「N 題答案」（ROY-795）。整下都不適用這個視角（view_not_supported）也是 model＝null，
+ * 但那是真的沒問，不算。 */
+export const noReply = (j: JudgeCall): boolean =>
+  j.model === null && j.outcome !== 'ok' && j.outcome !== 'view_not_supported'
+
 /** Coach 取提示詞的列（prompt、namespace coach）→ 接著的語言模型呼叫（role coach）。照順序一對一，多出來的
  * （例：失敗後改用備援，多一列）都掛在最後一個取提示詞的列。key 是 call.seq。 */
 export function llmFor(data: Data): Map<number, LlmCall[]> {

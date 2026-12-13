@@ -376,13 +376,21 @@ test('即時那組沒有決策模型的紀錄：照舊不寫花費、Judge 的�
 const fixture = (f: string) =>
   JSON.parse(readFileSync(new URL(`../../../contracts/fixtures/mcp_calls/${f}`, import.meta.url), 'utf8'))
 
+/** 寫入端記逾時那一下的樣子：沒拿到模型回應，model、cost 是 null，每題沒有選項、機率（raw_confidence 是 null）。 */
+const timedOut = (j: { answers: Record<string, unknown>[] }) => ({
+  ...j,
+  model: null,
+  cost_usd: null,
+  outcome: 'timeout',
+  error_type: 'TimeoutError',
+  answers: j.answers.map((a) => ({ ...a, choice: null, probability: null, judgeable: false })),
+})
+
 test('一般工作：第 6 下模型逾時（沒有模型）：那一下的 Judge 列標失敗、失敗數 1，展開看得到 timeout', async ({ page }) => {
   const done = fixture('done.json')
   const json = {
     ...done,
-    judge: done.judge.map((j: Record<string, unknown>) =>
-      j.rep === 6 ? { ...j, model: null, cost_usd: null, outcome: 'timeout', error_type: 'TimeoutError' } : j,
-    ),
+    judge: done.judge.map((j: { rep: number; answers: Record<string, unknown>[] }) => (j.rep === 6 ? timedOut(j) : j)),
   }
   await page.route('**/api/jobs/*/mcp/calls', (route) => route.fulfill({ json }))
   await page.addInitScript(() => localStorage.setItem('gc.settings.lang', '"zh"'))
@@ -398,6 +406,13 @@ test('一般工作：第 6 下模型逾時（沒有模型）：那一下的 Judg
   const detail = page.locator(`tr[data-detail="${await rep6.getAttribute('data-row')}"]`)
   await expect(detail).toContainText('timeout · TimeoutError')
   await expect(detail).not.toContainText('google/gemini-decision-1')
+  // 題都問了、只是模型沒回：不寫「這個視角不問」，結果欄不寫「N 題答案」（ROY-795 第 1 輪 P1）
+  await expect(detail).not.toContainText('這個視角不問')
+  await expect(detail).not.toContainText('不適用')
+  await expect(detail.locator('[data-answer]')).toHaveCount(6)
+  await expect(detail.locator('[data-answer]', { hasText: '沒拿到模型回應' })).toHaveCount(6)
+  await expect(rep6).toContainText('timeout · 沒拿到模型回應')
+  await expect(rep6).not.toContainText('題答案')
 })
 
 test('即時那組：第 2 下模型逾時（合約範例 live_timeout.json）：那一下的 Judge 列標失敗、失敗數 1；說明寫時間可能比上一列小', async ({ page }, info) => {
@@ -414,6 +429,23 @@ test('即時那組：第 2 下模型逾時（合約範例 live_timeout.json）�
   await expect(page.getByTestId('summary-failed')).toContainText('1')
   await expect(page.getByTestId('timeline')).toContainText('稽核檔記下的結束先後')
   await expect(page.getByTestId('timeline')).toContainText('時間可能比上一列小')
+  // 逾時那一下（seq 3）：題都問了、只是模型沒回，不寫「這個視角不問」、不寫「3 題答案」（ROY-795 第 1 輪 P1）
+  const rep2 = page.locator('tr[data-row="3"]')
+  await expect(rep2).toContainText('timeout · 沒拿到模型回應')
+  await expect(rep2).not.toContainText('題答案')
+  await rep2.getByRole('button', { name: '展開細節' }).click()
+  const detail = page.locator('tr[data-detail="3"]')
+  await expect(detail).toContainText('timeout · TimeoutError')
+  await expect(detail).not.toContainText('這個視角不問')
+  await expect(detail).not.toContainText('不適用')
+  await expect(detail.locator('[data-answer]', { hasText: '沒拿到模型回應' })).toHaveCount(3)
+  // 有回應的第 1 下（seq 1）：這個視角真的沒問的 elbow_flare 照舊寫「這個視角不問」，結果欄照舊「3 題答案」
+  const rep1 = page.locator('tr[data-row="1"]')
+  await expect(rep1).toContainText('3 題答案')
+  await rep1.getByRole('button', { name: '展開細節' }).click()
+  const detail1 = page.locator('tr[data-detail="1"]')
+  await expect(detail1.locator('[data-answer="elbow_flare"]')).toContainText('這個視角不問')
+  await expect(detail1).not.toContainText('沒拿到模型回應')
   await page.screenshot({ path: info.outputPath('agent-log-live-timeout.png'), fullPage: true })
 })
 

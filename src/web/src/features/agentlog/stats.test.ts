@@ -24,6 +24,7 @@ import {
   llmFor,
   mean,
   median,
+  noReply,
   nsStats,
   summary,
   timeline,
@@ -339,6 +340,15 @@ describe('模型逾時的那一下（ROY-795）', () => {
     expect(judgeModel(fastLive([timedOut(judgeRow(1, null))]))).toBeNull()
     expect(judgeModel(fastLive())).toBeNull()
     expect(judgeModel(fixture)).toBe(fixture.judge[0]!.model)
+  })
+
+  it('沒拿到模型回應（noReply）：逾時、出錯是；有回應、整下不適用這個視角（view_not_supported）不是', () => {
+    const ok = judgeRow(1, 0.00012)
+    expect(noReply(timedOut(ok))).toBe(true)
+    expect(noReply({ ...timedOut(ok), outcome: 'provider_error', error_type: 'RuntimeError' })).toBe(true)
+    expect(noReply(ok)).toBe(false)
+    expect(noReply({ ...timedOut(ok), outcome: 'view_not_supported', error_type: null })).toBe(false)
+    expect(noReply({ ...ok, outcome: 'not_visible' })).toBe(false) // 模型有回，只是可見性題低於門檻
   })
 
   it('即時那組的說明寫明：照稽核檔記的結束先後排，時間可能比上一列小', () => {

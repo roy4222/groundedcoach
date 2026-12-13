@@ -18,6 +18,7 @@ import {
   llmFailed,
   llmFor,
   mean,
+  noReply,
   nsStats,
   stageMs,
   summary,
@@ -503,7 +504,8 @@ function Timeline({ data, t, failed, live, other = false }: { data: Data; t: T; 
                         ok={!bad}
                         label={[
                           !c.ok ? t.failed : judge && judge.outcome !== 'ok' ? judge.outcome : llmBad ? null : t.ok,
-                          judge ? fill(t.answers_n, { n: judge.answers.length }) : null,
+                          // 問了模型但沒拿到回應（逾時、出錯）：不寫「N 題答案」（ROY-795）
+                          judge ? (noReply(judge) ? t.no_reply : fill(t.answers_n, { n: judge.answers.length })) : null,
                           llmBad
                             ? llmBad.ok
                               ? fill(t.llm_fallback, { from: llmBad.fallback_from ?? '' })
@@ -578,7 +580,9 @@ function JudgeDetail({ call, judge, t }: { call: Call; judge: JudgeCall | undefi
             {judge.answers.map((a) => (
               <div key={a.question_id} data-answer={a.question_id} className="rounded-lg border border-(--gc-border) bg-(--gc-panel) px-3 py-2">
                 <p className="truncate font-mono text-[11px] text-(--gc-muted)">{a.question_id}</p>
-                <p className={`font-num text-xl font-bold leading-tight ${a.choice === null ? 'text-(--gc-muted)' : ''}`}>{a.choice ?? t.not_judgeable}</p>
+                <p className={`font-num text-xl font-bold leading-tight ${a.choice === null ? 'text-(--gc-muted)' : ''}`}>
+                  {a.choice ?? (noReply(judge) ? '—' : t.not_judgeable)}
+                </p>
                 {a.probability !== null ? (
                   <div className="mt-1 flex items-center gap-2">
                     <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
@@ -587,7 +591,8 @@ function JudgeDetail({ call, judge, t }: { call: Call; judge: JudgeCall | undefi
                     <span className="font-num text-sm tabular-nums">{a.probability.toFixed(2)}</span>
                   </div>
                 ) : (
-                  <p className="mt-1 text-[11px] text-(--gc-muted)">{t.d_not_asked}</p>
+                  // 沒有機率：模型逾時、出錯那一下是題都問了、只是沒回（ROY-795）；其他是這個視角不問這題
+                  <p className="mt-1 text-[11px] text-(--gc-muted)">{noReply(judge) ? t.no_reply : t.d_not_asked}</p>
                 )}
               </div>
             ))}
