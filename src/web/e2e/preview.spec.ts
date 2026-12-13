@@ -158,9 +158,39 @@ test.describe('示範頁 /preview', () => {
   test.describe('直向滑動', () => {
     test.use({ hasTouch: true, isMobile: true })
 
-    /** 用 Chromium 的觸控事件（跟手指一樣經過 touch-action 判斷），從畫布中間往上滑 250 px，回傳頁面捲了多少。 */
+    /**
+     * 等頁面停止捲動：scrollY 連續 15 個畫面沒變（最多等 3 秒）。
+     * 滑完會有慣性捲動，機器忙時要好幾百毫秒才停；scrollTo(0, 0) 也擋不住還在進行的慣性。
+     * 以前固定等 300 ms 就量、就歸零：第一次滑的慣性跑進第二次（touch-action:none）的量測，
+     * 對照組偶爾捲了 6–117 px 而失敗（CI 上 4 個分支各紅過一次）。
+     */
+    async function settleScroll(page: Page): Promise<void> {
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            const start = performance.now()
+            let last = Number.NaN
+            let still = 0
+            const tick = () => {
+              still = window.scrollY === last ? still + 1 : 0
+              last = window.scrollY
+              if (still >= 15 || performance.now() - start > 3000) resolve()
+              else requestAnimationFrame(tick)
+            }
+            requestAnimationFrame(tick)
+          }),
+      )
+    }
+
+    /**
+     * 用 Chromium 的觸控事件（跟手指一樣經過 touch-action 判斷），從畫布中間往上滑 250 px，回傳這一次滑動讓頁面捲了多少。
+     * 先等上一次的慣性停下、歸零、確定停在 0，滑完也等這一次的慣性停下才量。
+     */
     async function swipeUpOnCanvas(page: Page): Promise<number> {
+      await settleScroll(page)
       await page.evaluate(() => window.scrollTo(0, 0))
+      await settleScroll(page)
+      const before = await page.evaluate(() => window.scrollY)
       const box = await page.locator(`${READY} canvas`).boundingBox()
       if (!box) throw new Error('畫布沒有位置')
       const x = Math.round(box.x + box.width / 2)
@@ -172,8 +202,8 @@ test.describe('示範頁 /preview', () => {
       }
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
       await cdp.detach()
-      await page.waitForTimeout(300)
-      return page.evaluate(() => window.scrollY)
+      await settleScroll(page)
+      return (await page.evaluate(() => window.scrollY)) - before
     }
 
     test('在畫布上直向滑動仍能捲頁；對照：touch-action 改成 none 就捲不動（證明這條測得出來）', async ({ page }) => {
