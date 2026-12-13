@@ -21,6 +21,7 @@ export const PATHS = {
   weekly: '/weekly',
   /** 即時訓練（T4 註冊） */
   live: '/live/:exerciseId?',
+  stream: '/stream/:exerciseId?',
   /** 動作庫（T6a 註冊） */
   exercises: '/exercises',
   preview: '/preview',

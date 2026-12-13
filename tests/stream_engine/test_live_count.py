@@ -15,6 +15,7 @@ import json
 import cv2
 import pytest
 
+from groundedcoach import contracts
 from groundedcoach.analysis.frame_processor import (
     GATE_REGISTRY,
     AnalysisContext,
@@ -195,6 +196,8 @@ def test_saved_session_is_a_normal_session_without_images(runs, fps):
     assert session["source"]["path_or_url"] is None
     assert session["user_id"] == case["ctx"].user_id
     assert session["exercise"] == "bicep_curl"
+    # 報告頁照 Session 合約讀 GET /api/sessions/<id>：即時存的要和上傳的一樣完整（schema_version、created_at、media…）
+    assert contracts.validate("session", session) == []
     for kf in session.get("keyframes", []):  # D2a3 合併後才有：只有參照，檔案在 runs 底下
         assert not kf["ref"].startswith(("/", "~"))
         assert (case["runs_dir"] / kf["ref"]).is_file()
