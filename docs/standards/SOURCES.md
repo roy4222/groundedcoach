@@ -46,3 +46,9 @@ License as declared in this mirror's README: `license: other` / `infiniterep-res
 Files (test split, `data/test/<class>/<id>_img_labels.zip`): curl/000008.zip, curl/000015.zip, squat/000019.zip, squat/000034.zip, pushup/000002.zip, pushup/000035.zip (~6.6 MB total).
 
 Important: each zip contains ONLY per-frame segmentation-mask PNGs (`image.NNNNNN.cseg.png` class mask, `image.NNNNNN.iseg[.k].png` instance masks). No RGB frames, no mp4, no keypoint JSON (manifest `kp_coverage` = 0.0 for all rows; `video_path` points to the uploader's Google Drive, not hosted). So these cannot be run through MoveNet directly; the RGB videos + 2D/3D keypoint annotations are not in this mirror.
+
+## Live page background music (src/web/public/audio/bgm/, ROY-781)
+
+| File | Title | Author | Source URL | License | How the license was verified |
+|---|---|---|---|---|---|
+| juhani-junkala-level-1.mp3 | Level 1 (from "5 Chiptunes (Action)" / Retro Game Music Pack) | Juhani Junkala (OpenGameArt user SubspaceAudio) | https://opengameart.org/content/5-chiptunes-action | CC0 (public domain dedication) | 2026-12-13 on Mac mini: the OpenGameArt page lists "License(s): CC0"; the downloaded zip's INFO.txt says "released under CC0 creative commons license". Re-encoded from the WAV to mono 56 kbps MP3 (74.3 s, 520 KB). |

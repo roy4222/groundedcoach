@@ -9,6 +9,9 @@ export type Segment = {
   finish(): Promise<Blob>
   /** 停錄、丟掉，不交出任何東西 */
   discard(): void
+  /** 暫停、繼續錄（即時頁的「暫停」，ROY-781）；不支援的片段不給 */
+  pause?(): void
+  resume?(): void
 }
 
 /** WebM 優先（Chrome、Firefox），Safari 只錄得出 MP4；後端兩種都收。 */
@@ -48,6 +51,8 @@ export function recordStream(stream: MediaStream | null): Segment | null {
       if (rec.state !== 'inactive') rec.stop()
       chunks.length = 0
     },
+    pause: () => rec.state === 'recording' && rec.pause(),
+    resume: () => rec.state === 'paused' && rec.resume(),
   }
 }
 

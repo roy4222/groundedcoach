@@ -37,9 +37,9 @@ describe('即時面板：幀率太低時分數旁邊直接提示（不用打開�
     const html = render(snap(5))
     expect(html).toContain('data-testid="live-low-fps-note"')
     expect(html).toContain(LOW)
-    // 在分數區塊（live-score）裡、AI 教練之前
+    // 在分數區塊（live-score）裡、每下小卡之前（ROY-781：教練移到面板最上面，由頁面放）
     expect(html.indexOf(LOW)).toBeGreaterThan(html.indexOf('data-testid="live-score"'))
-    expect(html.indexOf(LOW)).toBeLessThan(html.indexOf('data-testid="live-coach"'))
+    expect(html.indexOf(LOW)).toBeLessThan(html.indexOf('data-testid="live-reps"'))
   })
 
   it('每秒 24 幀、或骨架模型還在載入 → 沒有提示', () => {
