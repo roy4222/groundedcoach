@@ -73,7 +73,7 @@ API 的規則（非同步、上傳限制、錯誤代碼、守門、mock 情境�
 
 ## 規則
 
-- **不適用填 null，不省略 key**（期中 `src/groundedcoach/schema/__init__.py:1` 的慣例）。例外只有合約明寫「選填」的鍵：stage 的 `name.zh`、session 的 `perf.pose_ms_total`、`perf.count_ms_total`，以及 series 的幾個選填鍵（見下面 Series）。
+- **不適用填 null，不省略 key**（期中 `src/groundedcoach/schema/__init__.py:1` 的慣例）。例外只有合約明寫「選填」的鍵：stage 的 `name.zh`、session 的 `perf.pose_ms_total`、`perf.count_ms_total`、series 的幾個選填鍵（見下面 Series），以及請求 body 裡的選填欄位（例：即時建場次 `LiveSessionCreate` 的 `lang`）。
 - **物件不收多餘的鍵**（匯出檔帶 `additionalProperties: false`）。「名稱→值」的表除外：`metrics`、`set_metrics`、決策模型的 `probabilities`、series 的 `angles`、standards 規則的 `extra`、選擇題的 `criteria`（選項→說明）、health 的 `namespaces`。每一下的數據列（`reps[]`）也例外：頂層可以多放規則條件用到的特徵值，名字＝特徵名、值只能是數字或 null（PM 12/11，ROY-687）。後端要多輸出一個鍵，先開「合約變更」。
 - **無影像**：所有字串超過 2000 字（報告的 `system1.text` 是 8000）、含 `base64,`、或以 `/9j/`、`iVBOR` 開頭就擋（照期中 `counting/session.py:82-99`）。影像只存相對路徑參照。
 - **單位**：只用 `common.ts` 的 `Unit`（`deg`、`sec`、`deg_per_sec`、`pct`、`pct_of_first_rep`、`torso_len`、`count`、`ratio`）。沒有公尺、公分、毫米。不給總分。

@@ -3,6 +3,13 @@ import type { Series } from './useAnalysisData'
 /** 骨架點的信心低於這個就不畫、也當作「看不到」。 */
 export const MIN_SCORE = 0.3
 
+/**
+ * session 的時間（每下起訖、關鍵幀）取到毫秒，series 的 t_sec 取到 0.1 毫秒：指的是同一幀，兩邊也可能差到半毫秒。
+ * 離某一幀不到這麼多秒就當作就是那一幀，不和隔壁那幀內插。即時引擎的第 1 下從第一個看得到人的幀開始，
+ * 報告一打開停在第 1 下開始（0.601），和前一幀（0.5001，沒抓到人）內插的話整副骨架都看不到（PM 第 3 輪第 3 項）。
+ */
+export const SAME_FRAME_SEC = 0.001
+
 type Frame = Series['frames'][number]
 type Point = Frame['kp'][number]
 
@@ -48,7 +55,8 @@ export function frameAt(series: Series, t: number): OverlayFrame | null {
   const b = frames[i + 1]
   const base = { angle_meta: series.angle_meta, keypoint_names: series.keypoint_names }
   const near = nearestFrame(series, t)!
-  if (!b || t <= a.t_sec) return { ...base, t_sec: t, kp: a.kp, angles: near.angles, in_frame: a.in_frame ?? null }
+  if (!b || t - a.t_sec <= SAME_FRAME_SEC) return { ...base, t_sec: t, kp: a.kp, angles: near.angles, in_frame: a.in_frame ?? null }
+  if (b.t_sec - t <= SAME_FRAME_SEC) return { ...base, t_sec: t, kp: b.kp, angles: near.angles, in_frame: b.in_frame ?? null }
   const w = Math.min(1, (t - a.t_sec) / (b.t_sec - a.t_sec))
   const kp = a.kp.map((p, k) => {
     const q = b.kp[k]!

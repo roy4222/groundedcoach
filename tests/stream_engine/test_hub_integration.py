@@ -50,13 +50,15 @@ def _reps(n: int, tail_sec: float = 0.3):
     return curl_frames(n, 30, rep_sec=1.0, lead_sec=0.5, tail_sec=tail_sec)
 
 
-async def _live(engine_factory, script, reports: FakeReports | None = None) -> list[dict]:
+async def _live(
+    engine_factory, script, reports: FakeReports | None = None, lang: str | None = None
+) -> list[dict]:
     hub = LiveHub(
         LiveSettings(stall_sec=5.0, idle_close_sec=30.0, resume_sec=10.0),
         transports={"ws": _Transport()},
         engine_factory=engine_factory,
     )
-    s = await hub.create("bicep_curl", "demo_live")
+    s = await hub.create("bicep_curl", "demo_live", lang=lang)
     h = await hub.attach(s.live_id, "ws")
     events: list[dict] = []
 
@@ -116,3 +118,21 @@ def test_stats_from_the_hub_report_dropped_frames_when_processing_is_slow(runs_d
     assert len(stats) >= 4 and stats[-1]["dropped"] > 0, stats
     reps = [e for e in events if e["type"] == "rep_counted"]
     assert reps and max(e["timing"]["t_emit"] - e["timing"]["t_recv"] for e in reps) < 0.6
+
+
+def test_the_report_is_written_in_the_language_the_phone_sent(runs_dir, monkeypatch):
+    """PM 第 3 輪第 1 項：建場次帶的 lang 一路交到固定流程；沒帶才用後端的 GC_LANG。"""
+    monkeypatch.setenv("GC_LANG", "en")
+
+    async def script(h, events):
+        await _push(h, _reps(2), 30)
+        h.control({"type": "end_set"})
+        await _until(events, "report_ready", 1, 3)
+
+    langs = {}
+    for sent in ("zh", "en", None):
+        reports = FakeReports()
+        engine_factory = lambda r=reports: make_engine(runs_dir, set_end_sec=60, reports=r)  # noqa: E731
+        asyncio.run(_live(engine_factory, script, reports, lang=sent))
+        langs[sent] = [c["lang"] for c in reports.calls]
+    assert langs == {"zh": ["zh"], "en": ["en"], None: ["en"]}

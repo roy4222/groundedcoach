@@ -220,6 +220,31 @@ describe('自查修正', () => {
     expect(jointVisible(frameAt(s, 0.5)!, 7)).toBe(true)
     expect(jointVisible(frameAt(s, 1)!, 8)).toBe(false)
   })
+  it('即時引擎：第 1 下的開始時間（取到毫秒）比第一個看得到人的幀早不到 1 毫秒，照樣畫得到（PM 第 3 輪第 3 項）', () => {
+    // 重現資料 live-20261213T114147-132a：0.5001 那幀沒抓到人，第一個看得到的是 0.6014，第 1 下記 0.601
+    const none = Array.from({ length: 17 }, () => [0, 0, 0] as [number, number, number])
+    const off = Array.from({ length: 17 }, () => false)
+    const on = Array.from({ length: 17 }, () => true)
+    const s = {
+      ...series,
+      frames: [
+        { t_sec: 0.5001, kp: none, angles: { a: null, b: null }, in_frame: off },
+        { t_sec: 0.6014, kp: kp(0.3, 0.5, 0.99), angles: { a: 90, b: 5 }, in_frame: on },
+        { t_sec: 0.7005, kp: kp(0.32, 0.5, 0.99), angles: { a: 80, b: 5 }, in_frame: on },
+        { t_sec: 0.8007, kp: none, angles: { a: null, b: null }, in_frame: off },
+      ],
+    } as unknown as Series
+    const start = frameAt(s, 0.601)!
+    expect(jointVisible(start, 8)).toBe(true)
+    expect(start.kp[8]).toEqual([0.3, 0.5, 0.99])
+    expect(start.t_sec).toBe(0.601)
+    // 反過來：最後一個看得到的幀（0.7005）記成 0.701，下一幀沒抓到人，也照樣畫得到
+    expect(jointVisible(frameAt(s, 0.701)!, 8)).toBe(true)
+    // 真的落在兩幀中間（不是捨入差）：照舊兩幀都看得到才算
+    expect(jointVisible(frameAt(s, 0.55)!, 8)).toBe(false)
+    expect(jointVisible(frameAt(s, 0.75)!, 8)).toBe(false)
+    expect(jointVisible(frameAt(s, 0.65)!, 8)).toBe(true)
+  })
   it('影片拔掉後不會卡在播放中，長度回到序列的長度，按播放就會走', () => {
     vi.stubGlobal('requestAnimationFrame', () => 1)
     vi.stubGlobal('cancelAnimationFrame', () => {})

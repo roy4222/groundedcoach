@@ -138,6 +138,12 @@ def test_delete_closes_with_reason_stopped_and_closed_or_unknown_ids_are_404():
         {"json": {"exercise": "bicep_curl", "user_id": "../etc"}},
         {"json": {"exercise": "bicep_curl", "user_id": "demo\n"}},
         {"json": {"exercise": "bicep_curl", "user_id": "demo", "extra": 1}},
+        # lang 選填，值和上傳的 lang 一樣只收 en｜zh（ROY-619 PM 第 3 輪）
+        {"json": {**BODY, "lang": "jp"}},
+        {"json": {**BODY, "lang": ""}},
+        {"json": {**BODY, "lang": None}},
+        {"json": {**BODY, "lang": "ZH"}},
+        {"json": {**BODY, "lang": ["zh"]}},
     ],
 )
 def test_bad_create_requests_are_400_and_create_nothing(kwargs):
@@ -197,3 +203,40 @@ def test_d1e_discovers_the_live_routes():
         ("/api/live/sessions/{live_id}", "GET"),
         ("/api/live/sessions/{live_id}", "DELETE"),
     } <= found
+
+
+class LangEngine:
+    """記下引擎拿到的 ctx.lang（報告用哪種語言寫，引擎照它交給固定流程）。"""
+
+    seen: list = []
+
+    async def run(self, ctx) -> None:
+        LangEngine.seen.append(getattr(ctx, "lang", "missing"))
+        while True:
+            await ctx.next_frame()
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ({**BODY, "lang": "zh"}, "zh"),
+        ({**BODY, "lang": "en"}, "en"),
+        (BODY, None),  # 沒帶：引擎退回後端預設 GC_LANG（和上傳一樣）
+    ],
+)
+def test_create_hands_the_ui_language_to_the_engine(body, expected):
+    """PM 第 3 輪第 1 項：中文介面串流出來的報告是英文。建場次帶 lang，引擎產報告用它。"""
+    LangEngine.seen = []
+
+    async def scenario(c, hub):
+        r = await c.post("/api/live/sessions", json=body)
+        for _ in range(50):  # 引擎在背景工作裡開始跑
+            if LangEngine.seen:
+                break
+            await asyncio.sleep(0.01)
+        return r
+
+    r = run(scenario, hub=make_hub(engine_factory=LangEngine))
+    assert r.status_code == 201, r.text
+    assert "lang" not in r.json()  # 回應照 C1f 的 LiveSession（strict），不多帶鍵
+    assert LangEngine.seen == [expected]
