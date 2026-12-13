@@ -190,7 +190,8 @@ def test_d1e_discovers_the_live_routes():
     app_mod = pytest.importorskip(
         "groundedcoach.api.app", reason="D1e（ROY-682）的路由自動註冊還沒合併到 main"
     )
-    found = {(r.path, m) for r in app_mod.discover_routes() for m in r.methods - {"HEAD"}}
+    routes = app_mod.discover_routes()  # WebSocketRoute（D7b3 的 /api/live/ws）沒有 methods
+    found = {(r.path, m) for r in routes for m in (getattr(r, "methods", None) or set()) - {"HEAD"}}
     assert {
         ("/api/live/sessions", "POST"),
         ("/api/live/sessions/{live_id}", "GET"),

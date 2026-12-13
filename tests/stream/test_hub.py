@@ -292,6 +292,24 @@ def test_ping_gets_pong_end_set_reaches_the_engine_and_bad_controls_get_bad_mess
     assert (public["set"], public["count"]) == (2, 0)  # 一組結束後 set 加 1、count 歸零
 
 
+def test_ping_with_a_huge_integer_t_client_gets_pong_not_a_crash():
+    """C1f 只要求 t_client 是 ≥ 0 的數字；轉不成 float 的大整數也照樣帶回（ROY-649 傳輸會交進來）。"""
+
+    async def go():
+        hub = LiveHub(settings(), transports={"ws": FakeTransport()})
+        s = await hub.create("bicep_curl", "demo")
+        h = await hub.attach(s.live_id, "ws")
+        h.control({"type": "ping", "t_client": 10**400})
+        h.control({"type": "ping", "t_client": -(10**400)})
+        evs = await collect(h, timeout=0.2)
+        await hub.aclose()
+        return [ev for _, ev in evs]
+
+    evs = asyncio.run(go())
+    assert [e["type"] for e in evs[:3]] == ["hello", "pong", "error"]
+    assert evs[1]["t_client"] == 10**400 and evs[2]["code"] == "bad_message"
+
+
 def test_stats_heartbeat_comes_from_the_hub(monkeypatch):
     monkeypatch.setattr(hub_mod, "STATS_EVERY_SEC", 0.25)
 

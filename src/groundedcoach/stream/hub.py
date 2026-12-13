@@ -126,7 +126,11 @@ class LiveHandle:
 
 
 def _is_seconds(v: object) -> bool:
-    return isinstance(v, int | float) and not isinstance(v, bool) and math.isfinite(v) and v >= 0
+    if isinstance(v, bool) or not isinstance(v, int | float):
+        return False
+    if isinstance(v, int):  # 很大的整數轉不成 float（isfinite 會丟 OverflowError）
+        return v >= 0
+    return math.isfinite(v) and v >= 0
 
 
 class LiveSession:
