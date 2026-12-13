@@ -11,9 +11,9 @@
     {"id": "not_applicable", "zh": "不適用", "how": "rule_checks 這條是 unobservable，或這一下的 view 不在規則的 required_view 裡"}
   ],
   "model_states": [
-    {"id": "yes", "zh": "有", "how": "選了「有」的選項，被選項目的機率 ≥ 高門檻"},
-    {"id": "no", "zh": "沒有", "how": "選了「沒有」的選項，被選項目的機率 ≥ 1 − 低門檻"},
-    {"id": "uncertain", "zh": "沒把握", "how": "被選項目的機率沒到上面兩條的門檻"},
+    {"id": "yes", "zh": "有", "how": "「有」的機率 ≥ 高門檻：是非題看 true；單選題把當成「有」的選項機率加總"},
+    {"id": "no", "zh": "沒有", "how": "「有」的機率 ≤ 低門檻；單選題還要當成「沒有」的選項機率加總 ≥ 1 − 低門檻（彎舉 none＋slight）"},
+    {"id": "uncertain", "zh": "沒把握", "how": "上面兩條都不成立：「有」落在兩個門檻中間，或「看不出來」佔太多、「沒有」的加總不到門檻；或選了剛好在門檻上的選項"},
     {"id": "cannot_see", "zh": "看不到", "how": "有對到的題目，但同一下的可見性題沒過、judgeable 是 false 且原因是看不到（見「不可判的原因」），或選了「看不出來」"},
     {"id": "no_result", "zh": "沒有結果", "how": "沒有對到這條規則的題目結果；逾時、出錯、回傳格式不對、這個角度沒問（見「不可判的原因」），或合約欄位 status 不是 ok；選項或機率讀不出來"}
   ],
@@ -36,7 +36,7 @@
   ],
   "reason_codes": {
     "rule_model_disagree": {"zh": "規則和決策模型對不上：一邊說有、一邊說沒有", "en": "The rule and the decision model disagree"},
-    "model_uncertain": {"zh": "模型回傳的選項機率落在低門檻和高門檻之間（模型沒把握）", "en": "The model-returned option probability is between the low and high thresholds"},
+    "model_uncertain": {"zh": "模型沒把握：「有」的機率落在低門檻和高門檻之間，或「沒有」的選項加總也不到門檻", "en": "The model was not sure: the yes probability is between the thresholds, or the no options together do not reach the threshold"},
     "model_cannot_see": {"zh": "可見性題沒過，或模型標這一下不可判、選了看不出來", "en": "The model could not see this rep (visibility failed or not judgeable)"},
     "rule_cannot_see": {"zh": "規則在這一下量不到（rule_checks 標 unobservable 或視角不合），只有模型一方的說法不講", "en": "The rule could not measure this rep, so only one side has an opinion"},
     "claim_against_sources": {"zh": "句子講的方向和根據相反：根據說有這個問題，句子放在做得好；或根據說沒有，句子放在要改的", "en": "The claim points the other way from what the rule and the model say"}

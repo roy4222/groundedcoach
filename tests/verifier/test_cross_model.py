@@ -125,9 +125,11 @@ MODEL = {  # 模型狀態 → 那一題的結果
         probabilities={"none": 0.05, "slight": 0.05, "large": 0.85, "cannot_tell": 0.05},
     ),
     "no": judge(),
+    # 「有」0.40 落在 0.3 和 0.7 中間（ROY-759 前這裡是 none 0.60、slight 0.30：none＋slight 0.90
+    # 照合約是沒有，只看被選項目才會是沒把握，就是 12/13 報告前後矛盾的那個情況）
     "uncertain": judge(
         choice="none",
-        probabilities={"none": 0.60, "slight": 0.30, "large": 0.05, "cannot_tell": 0.05},
+        probabilities={"none": 0.45, "slight": 0.10, "large": 0.40, "cannot_tell": 0.05},
     ),
     "cannot_see": judge(judgeable=False, verdict="not_visible"),
     "no_result": judge(**TIMEOUT),
@@ -228,7 +230,7 @@ def test_not_flagged_but_model_says_yes_is_disagree(session, rules):
 def test_probability_between_thresholds_is_uncertain(session, rules):
     v = verify_claim(CLAIM_1210, session, rules, judge_results=bundle(MODEL["uncertain"]))
     assert (v.verdict, v.check, v.reason_code) == ("unsupported", "cross_model", "model_uncertain")
-    assert "0.60" in v.detail
+    assert "P(yes) 0.40" in v.detail
 
 
 @pytest.mark.parametrize(
@@ -413,7 +415,7 @@ TORSO = {
     "large": {"none": 0.05, "slight": 0.05, "large": 0.85, "cannot_tell": 0.05},
     "none": {"none": 0.80, "slight": 0.10, "large": 0.05, "cannot_tell": 0.05},  # 12/10 的 0.80
     "slight": {"none": 0.10, "slight": 0.80, "large": 0.05, "cannot_tell": 0.05},
-    "between": {"none": 0.60, "slight": 0.30, "large": 0.05, "cannot_tell": 0.05},
+    "between": {"none": 0.45, "slight": 0.10, "large": 0.40, "cannot_tell": 0.05},  # 「有」0.40
     "cannot_tell": {"none": 0.10, "slight": 0.05, "large": 0.05, "cannot_tell": 0.80},
 }
 
@@ -511,6 +513,59 @@ def test_confidence_is_ignored(confidence, session, rules):
     r = judge(choice="none", probabilities={"none": 0.60, "large": 0.40}, confidence=confidence)
     cc = _cc(session, rules, bundle(r))
     assert (cc.model.state, cc.model.probability) == ("uncertain", 0.60)
+
+
+# 12/13 Kimmerle 側面彎舉第 4 下上臂晃動的原值：選 none，但 none 只有 0.52；slight 0.34 也算沒有（PM 12/11）
+QA_1213_REP4 = {
+    "none": 0.522948157360171,
+    "slight": 0.3444340868918931,
+    "large": 0.11763927575498029,
+    "cannot_tell": 0.014978479992955573,
+}
+
+
+def test_no_side_adds_up_every_no_option_like_the_contract(session, rules):
+    """ROY-759 P0-2：規則沒旗標、模型「有」0.12（≤ 低門檻 0.3）、「沒有」none＋slight 0.87（≥ 0.7）。
+
+    報告列上的 model.verdict 照合約（單選題看選項加總）是 no，C8 卻只看被選項目 none 0.52，
+    寫成模型沒把握 ⇒ 報告同一列「是」的機率 0.12、門檻 0.7／0.3，旁邊卻寫「模型不確定」。
+    裁定表把 slight 當成沒有，「沒有」的機率就是兩個沒有的選項加起來：兩邊都說沒有 ⇒ agree。
+    """
+    set_rule_state(session, "not_flagged")
+    cc = _cc(session, rules, bundle(judge(choice="none", probabilities=QA_1213_REP4)))
+    assert cc.model.state == "no", cc.detail
+    assert (cc.status, cc.reason_code, cc.can_say) == ("agree", None, True)
+    assert cc.model.probability == pytest.approx(0.867382, abs=1e-6)  # 「沒有」的選項加總
+    assert "P(yes) 0.12" in cc.detail and "threshold 0.70" in cc.detail
+
+
+@pytest.mark.parametrize(
+    ("probs", "want"),
+    [
+        (QA_1213_REP4, "no"),
+        ({"none": 0.40, "slight": 0.15, "large": 0.40, "cannot_tell": 0.05}, "uncertain"),
+        # 「有」只有 0.05，但看不出來 0.35 ⇒「沒有」只有 0.60，不能說沒有
+        ({"none": 0.50, "slight": 0.10, "large": 0.05, "cannot_tell": 0.35}, "uncertain"),
+        ({"none": 0.05, "slight": 0.05, "large": 0.85, "cannot_tell": 0.05}, "yes"),
+        ({"none": 0.10, "slight": 0.80, "large": 0.05, "cannot_tell": 0.05}, "no"),
+    ],
+)
+def test_c8_model_state_matches_the_report_row_verdict(probs, want, session, rules):
+    """同一下同一題：C8 的模型說法和報告列上的 model.verdict（rep_checks，照合約）要是同一個。"""
+    from groundedcoach.verifier.rep_checks import build_rep_checks
+
+    set_rule_state(session, "not_flagged")
+    choice = max((k for k in probs if k != "cannot_tell"), key=lambda k: probs[k])
+    results = bundle(judge(choice=choice, probabilities=probs))
+    assert _cc(session, rules, results).model.state == want
+    row = next(
+        c
+        for rep in build_rep_checks(session, rules, results)
+        for c in rep["checks"]
+        if c["check_id"] == "r1:trunk_swing"
+    )
+    assert row["model"]["verdict"] == want
+    assert (row["cross_check"]["reason_code"] == "model_uncertain") == (want == "uncertain")
 
 
 def test_noul_question_uses_chosen_option_probability(session, rules):
@@ -702,7 +757,9 @@ def test_thresholds_from_env(monkeypatch, session, rules):
     monkeypatch.setenv("GC_XCHECK_HIGH", "0.9")
     assert _cc(session, rules, bundle(MODEL["yes"])).model.state == "uncertain"  # 0.85 < 0.9
     monkeypatch.setenv("GC_XCHECK_LOW", "0.1")
-    cc = _cc(session, rules, bundle(MODEL["no"]))  # 選沒有要 ≥ 0.9，0.80 不夠
+    assert _cc(session, rules, bundle(MODEL["no"])).model.state == "no"  # none＋slight 0.90 ≥ 0.9
+    probs = {"none": 0.75, "slight": 0.10, "large": 0.10, "cannot_tell": 0.05}
+    cc = _cc(session, rules, bundle(judge(probabilities=probs)))  # 「沒有」要 ≥ 0.9，0.85 不夠
     assert (cc.model.state, cc.model.threshold) == ("uncertain", 0.9)
 
 
@@ -1024,6 +1081,14 @@ def claims_1210():
 
 
 # ---- 審查第 2 輪 必修 1：划船（bent_over_row）的選項 ----
+ROW_OPTIONS = {  # 划船題庫每題的選項（cannot_tell 另加）
+    "torso_upright": ["near_parallel", "about_45", "upright"],
+    "trunk_swing": ["still", "slight", "swings"],
+    "short_pull": ["above_back", "level_with_back", "below_back"],
+    "shrug": ["stays_down", "toward_ear"],
+}
+
+
 @pytest.mark.parametrize(
     "qid, choice, state",
     [
@@ -1057,7 +1122,9 @@ def test_bent_over_row_options(qid, choice, state, monkeypatch):
     bank = arbitration.question_bank(None, "bent_over_row")
     assert bank.maps[qid] == qid  # 划船每題對到同名規則
     r = {"rep": 1, "question_id": qid, "kind": "form", "choice": choice}
-    r["probabilities"] = {choice: 0.9, "cannot_tell": 0.1}
+    # Form Judge 每個選項都有機率（沒回的補 0）：被選的 0.9，其他選項分掉 0.1
+    others = [o for o in ROW_OPTIONS[qid] if o != choice] + ["cannot_tell"]
+    r["probabilities"] = {o: round(0.1 / len(others), 6) for o in others} | {choice: 0.9}
     r["judgeable"], r["reason"] = True, None
     m = arbitration.model_side(1, qid, [r], bank, load_xcheck_settings())
     print(qid, choice, "=>", m.state, m.note)

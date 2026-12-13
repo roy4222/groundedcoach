@@ -17,11 +17,11 @@ ROY-683（D6b4）。同一下、同一條規則：規則有沒有旗標，決策
 1. 找不到對到這條規則的題目結果（模型沒問這條，例「下放太快」）⇒ 沒有結果。
 2. 有對到的題目時，同一下的可見性題沒過 ⇒ 看不到。可見性題的認法和 Form Judge 一樣：是非題、不對到規則（或結果寫 `kind` 是 visibility）。Form Judge 的結果（帶 `kind`）不再自己判可見性：Form Judge 已照 `GC_JUDGE_VISIBLE_MIN` 把判斷題標成 `not_visible`，C8 只看判斷題自己的標記；只有 C1 合約範例的形狀（沒有 `kind`）才看可見性題選了什麼。
 3. 這題 `judgeable` 是 false：看 `reason`（表下「不可判的原因」）。看不到（`not_visible`）⇒ 看不到；逾時、出錯、回傳格式不對、這個角度沒問 ⇒ 沒有結果，只靠規則。合約範例的 `status` 不是 ok 也算沒有結果。
-4. 選了「看不出來」的選項 ⇒ 看不到；選項不在對照表裡、被選項目沒有機率 ⇒ 沒有結果。
-5. 只用**被選項目的機率**（`probabilities[choice]`），不用 `confidence` 欄。這是「模型回傳的選項機率」，不是校準過的機率。
-   - 選「有」的選項：機率 ≥ 高門檻 ⇒ 有。
-   - 選「沒有」的選項：機率 ≥ 1 − 低門檻 ⇒ 沒有（換成「有這個問題」的機率就是 ≤ 低門檻）。
-   - 其他 ⇒ 沒把握。預設兩個門檻下，被選項目的機率都要 ≥ 0.7。
+4. 選了「看不出來」的選項 ⇒ 看不到；選項不在對照表裡、被選項目沒有機率、機率裡沒有算「有」的選項 ⇒ 沒有結果。
+5. 有、沒有、沒把握照 `arbitration.model_verdict`，和報告每一列的 `model.verdict`、C1 合約（`contracts/src/report.ts` 的 CheckRow）同一條規則。只用**模型回傳的選項機率**，不用 `confidence` 欄，也不是校準過的機率。
+   - 是非題：`probabilities.true` ≥ 高門檻 ⇒ 有；≤ 低門檻 ⇒ 沒有；中間 ⇒ 沒把握。
+   - 單選題：「有」「沒有」各是表下對照當成那一邊的選項機率**加總**（彎舉：`large` 算有，`none`＋`slight` 算沒有）。「有」≥ 高門檻 ⇒ 有；「沒有」≥ 1 − 低門檻、而且「有」≤ 低門檻 ⇒ 沒有；其他 ⇒ 沒把握（例：`cannot_tell` 佔太多，「有」很低、「沒有」也不到 0.7）。
+   - ROY-759 前只看被選項目：12/13 彎舉選 `none` 0.52、`slight` 0.34、`large` 0.12，報告那一列寫「是」的機率 0.12、模型說沒有，查核卻是沒把握。現在 `none`＋`slight` 0.87 ⇒ 沒有。
 
 題目對到哪條規則：看題庫的 `maps_to_rule`。`judge_results` 可以是 `{"results": [...], "questions": [...]}`，直接帶題目清單；沒帶時用 D4 的 `load_standards` 讀 `<GC_EXERCISES_DIR>/<動作>/` 的題庫（不合格會報錯，和 Form Judge 一樣）；題庫沒列的題號，和規則 id 同名就算對到。一條規則對到多題時，取第一題讀得出說法的（沒有結果的往後找）。
 
@@ -38,8 +38,8 @@ ROY-683（D6b4）。同一下、同一條規則：規則有沒有旗標，決策
   - 沒有 section 的期中句子不看方向。
 - 不能講 ⇒ C8 回裁定、說明、原因代碼。說明裡有規則的值與模型的機率、門檻。
 - 模型逾時或沒有結果 ⇒ 只靠規則（狀態 `no_model_result`，根據 `rule`），報告要標明沒有模型根據；不會因為模型掛掉就全部變無法判斷。
-- 每一下的根據（`CrossCheck.basis()`）：`kind`（both／rule／none）、`rule`（rule_id、特徵、比較、門檻、值）、`model`（題號、選項、各選項機率、被選項目的機率 `chosen_probability`、門檻）。給報告每句的 basis 與 D6b5 的檢查清單用。
-- `basis()` 是 C8 內部的形狀，不是 C1 合約的 Sentence.basis 或 CheckRow：放進報告前要換算。合約的 `model.probability` 是「有這個問題」的機率（是非題就是 `probabilities.true`），不是 `chosen_probability`；選 `false` 0.8 時合約要 0.2。單選題怎麼換算照 C1 合約（單選題 verdict 的放寬另案定）。合約還要 `provider`、`question_text`、`confidence`、`triggered_by`、`value_status`、`source_url` 這些欄，`basis()` 沒有。
+- 每一下的根據（`CrossCheck.basis()`）：`kind`（both／rule／none）、`rule`（rule_id、特徵、比較、門檻、值）、`model`（題號、選項、各選項機率、被選項目的機率 `chosen_probability`、比門檻的那一邊 `side` 與它的加總 `side_probability`、「有」的機率 `p_yes`、門檻）。給報告每句的 basis 與 D6b5 的檢查清單用。
+- `basis()` 是 C8 內部的形狀，不是 C1 合約的 Sentence.basis 或 CheckRow：放進報告前要換算。合約的 `model.probability` 是「有這個問題」的機率（是非題就是 `probabilities.true`），就是 `p_yes`，不是 `chosen_probability`；選 `false` 0.8 時合約要 0.2。合約還要 `provider`、`question_text`、`confidence`、`triggered_by`、`value_status`、`source_url` 這些欄，`basis()` 沒有。
 
 ## 門檻
 
@@ -73,16 +73,16 @@ Form Judge 自己另有一組：`GC_JUDGE_YES_MIN`／`GC_JUDGE_NO_MAX`（它寫�
 | 規則有旗標（`flagged`） | rule_checks 這條是 flagged；沒有 rule_checks 時看 flags 有沒有這條規則 |
 | 規則沒旗標（`not_flagged`） | rule_checks 這條是 ok；沒有 rule_checks 時 flags 沒有這條規則 |
 | 規則不適用（`not_applicable`） | rule_checks 這條是 unobservable，或這一下的 view 不在規則的 required_view 裡 |
-| 模型有（`yes`） | 選了「有」的選項，被選項目的機率 ≥ 高門檻 |
-| 模型沒有（`no`） | 選了「沒有」的選項，被選項目的機率 ≥ 1 − 低門檻 |
-| 模型沒把握（`uncertain`） | 被選項目的機率沒到上面兩條的門檻 |
+| 模型有（`yes`） | 「有」的機率 ≥ 高門檻：是非題看 true；單選題把當成「有」的選項機率加總 |
+| 模型沒有（`no`） | 「有」的機率 ≤ 低門檻；單選題還要當成「沒有」的選項機率加總 ≥ 1 − 低門檻（彎舉 none＋slight） |
+| 模型沒把握（`uncertain`） | 上面兩條都不成立：「有」落在兩個門檻中間，或「看不出來」佔太多、「沒有」的加總不到門檻；或選了剛好在門檻上的選項 |
 | 模型看不到（`cannot_see`） | 有對到的題目，但同一下的可見性題沒過、judgeable 是 false 且原因是看不到（見「不可判的原因」），或選了「看不出來」 |
 | 模型沒有結果（`no_result`） | 沒有對到這條規則的題目結果；逾時、出錯、回傳格式不對、這個角度沒問（見「不可判的原因」），或合約欄位 status 不是 ok；選項或機率讀不出來 |
 
 | 原因代碼 | 說明 |
 | --- | --- |
 | `rule_model_disagree` | 規則和決策模型對不上：一邊說有、一邊說沒有 |
-| `model_uncertain` | 模型回傳的選項機率落在低門檻和高門檻之間（模型沒把握） |
+| `model_uncertain` | 模型沒把握：「有」的機率落在低門檻和高門檻之間，或「沒有」的選項加總也不到門檻 |
 | `model_cannot_see` | 可見性題沒過，或模型標這一下不可判、選了看不出來 |
 | `rule_cannot_see` | 規則在這一下量不到（rule_checks 標 unobservable 或視角不合），只有模型一方的說法不講 |
 | `claim_against_sources` | 句子講的方向和根據相反：根據說有這個問題，句子放在做得好；或根據說沒有，句子放在要改的 |

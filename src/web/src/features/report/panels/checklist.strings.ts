@@ -36,7 +36,8 @@ export default defineStrings({
     expand: 'Details',
     collapse: 'Hide details',
     reason_rule_model_disagree: "The rule flagged it but the model said no, so we can't tell.",
-    reason_model_uncertain: 'The model was unsure (its probability is between the two thresholds).',
+    // 沒把握＝「是」「否」都沒到門檻：「是」在兩個門檻中間，或「看不出來」佔太多、「否」的選項加起來不到 0.7（ROY-759）
+    reason_model_uncertain: 'The model was unsure: neither yes nor no reached its threshold.',
     reason_model_cannot_see: "The model couldn't see this in the frames.",
     reason_view_not_supported: "This camera angle can't show this.",
     reason_view_not_front: 'Needs a front view.',
@@ -84,7 +85,7 @@ export default defineStrings({
     expand: '展開',
     collapse: '收起',
     reason_rule_model_disagree: '規則說有、模型說沒有，無法判斷。',
-    reason_model_uncertain: '模型不確定（機率在兩個門檻之間）。',
+    reason_model_uncertain: '模型沒把握：「是」和「否」的機率都沒到門檻。',
     reason_model_cannot_see: '模型在畫面裡看不到這一項。',
     reason_view_not_supported: '這個拍攝角度看不到這一項。',
     reason_view_not_front: '要正面拍才看得到。',
