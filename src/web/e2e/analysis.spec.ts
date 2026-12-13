@@ -179,6 +179,36 @@ test('有影片時正常回放：影片來源是 session 的 video_url，按播�
   await expect.poll(async () => Math.abs((await playheadT(page)) - (await videoTime(page)))).toBeLessThan(0.1)
 })
 
+test('一打開停在第一個計入的下開始的時間（片頭常是全黑的 logo），不是 0 秒；拖曳條仍可拉回 0', async ({ page }, info) => {
+  const data = makeData()
+  // 第 1 下改成沒計入：要停在第 2 下開始，證明挑的是「計入的」那一下，不是第一下
+  for (const r of [...data.session.reps, ...data.series.reps]) if (r.rep === 1) r.counted = false
+  Object.assign(rep(data, 1), { reject_reason: 'outside_set', flags: ['outside_set'] })
+  data.session.summary.reps_counted -= 1
+  data.session.summary.reps_rejected += 1
+  const start = rep(data, 2).t_start
+  expect(start).toBeGreaterThan(1)
+  await mockApi(page, data, { video: true })
+  await openAnalysis(page)
+  await videoReady(page)
+  await expect.poll(async () => Math.abs((await videoTime(page)) - start)).toBeLessThan(0.1)
+  await expect.poll(async () => Math.abs((await playheadT(page)) - start)).toBeLessThan(0.1)
+  await expect(page.getByTestId('checklist')).toHaveAttribute('data-rep', '2')
+  await page.screenshot({ path: info.outputPath('start-at-first-counted-rep.png') })
+  // 使用者仍可拉回 0
+  await scrubTo(page, 0)
+  await expect.poll(() => videoTime(page)).toBeLessThan(0.05)
+  await expect.poll(() => playheadT(page)).toBeLessThan(0.05)
+})
+
+test('沒影片（骨架動畫）也從第一個計入的下開始', async ({ page }) => {
+  const data = makeData()
+  await mockApi(page, data, { video: false })
+  await openAnalysis(page)
+  await expect(page.getByTestId('video-stage')).toHaveAttribute('data-source', 'none')
+  await expect.poll(async () => Math.abs((await playheadT(page)) - rep(data, 1).t_start)).toBeLessThan(0.01)
+})
+
 test('加面板只加檔：多一個假面板檔，畫面多一塊', async ({ page }) => {
   const data = makeData()
   await mockApi(page, data)

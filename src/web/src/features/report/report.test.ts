@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DASH, formatValue } from './format'
-import { containRect, frameAt, jointVisible, nearestFrame, phaseAt, repAt } from './frames'
+import { containRect, firstRepStart, frameAt, jointVisible, nearestFrame, phaseAt, repAt } from './frames'
 import { collectLayers, layers, type LayerDef } from './layers'
 import { collectPanels, panels, type PanelDef } from './panels'
 import { countingAngle, linePath } from './panels/angle_chart'
@@ -127,6 +127,84 @@ describe('外掛點：只加檔就多一塊', () => {
     expect(layers.map((l) => [l.id, l.defaultOn])).toEqual([['skeleton', true], ['markers', true]])
     const bad = { id: 'x' } as unknown as LayerDef
     expect(() => collectLayers({ './x.ts': bad })).toThrow(/預設匯出/)
+  })
+})
+
+describe('一打開停在第一個計入的下（片頭常是全黑的 logo）', () => {
+  const reps = [
+    { rep: 1, t_start: 1.2, t_end: 4, counted: false },
+    { rep: 3, t_start: 7.24, t_end: 9.9, counted: true },
+    { rep: 2, t_start: 4.27, t_end: 7, counted: true },
+  ]
+  beforeEach(() => {
+    vi.stubGlobal('requestAnimationFrame', () => 1)
+    vi.stubGlobal('cancelAnimationFrame', () => {})
+  })
+  afterEach(() => vi.unstubAllGlobals())
+  const fakeVideo = (over: Record<string, unknown> = {}) =>
+    Object.assign(new EventTarget(), {
+      paused: true, ended: false, currentTime: 0, duration: 21, playbackRate: 1, readyState: 1, ...over,
+    }) as unknown as HTMLVideoElement
+
+  it('firstRepStart：最早開始的計入的那一下；都沒計入用最早的那一下；沒有下數是 0', () => {
+    expect(firstRepStart(reps)).toBe(4.27)
+    expect(firstRepStart(reps.map((r) => ({ ...r, counted: false })))).toBe(1.2)
+    expect(firstRepStart([])).toBe(0)
+  })
+  it('播放頭從 start 開始，第幾下跟著它', () => {
+    const store = createPlayhead({ duration: 21, reps, start: 4.27 })
+    expect(store.getSnapshot()).toMatchObject({ t: 4.27, rep: 2 })
+    store.dispose()
+  })
+  it('start 超過長度就停在最後', () => {
+    const store = createPlayhead({ duration: 3, reps, start: 4.27 })
+    expect(store.getSnapshot().t).toBe(3)
+    store.dispose()
+  })
+  it('接上影片：影片跳到播放頭的位置（不是 0）；之後照樣能拉回 0', () => {
+    const store = createPlayhead({ duration: 21, reps, start: 4.27 })
+    const el = fakeVideo()
+    store.attachVideo(el)
+    expect(el.currentTime).toBe(4.27)
+    expect(store.getSnapshot()).toMatchObject({ t: 4.27, rep: 2, duration: 21 })
+    store.seek(0)
+    expect(el.currentTime).toBe(0)
+    expect(store.getSnapshot().t).toBe(0)
+    store.dispose()
+  })
+  it('還沒有中繼資料時，影片的 0 不會蓋掉播放頭；中繼資料到了影片跳過來', () => {
+    const store = createPlayhead({ duration: 21, reps, start: 4.27 })
+    const el = fakeVideo({ readyState: 0 })
+    store.attachVideo(el)
+    el.dispatchEvent(new Event('timeupdate'))
+    expect(store.getSnapshot().t).toBe(4.27)
+    Object.assign(el, { readyState: 1 })
+    el.dispatchEvent(new Event('loadedmetadata'))
+    expect(el.currentTime).toBe(4.27)
+    store.dispose()
+  })
+  it('同一個影片元素換來源（瀏覽器裡那份播不出來，改播網址那份）：接著原本的位置，不跳回 0', () => {
+    const store = createPlayhead({ duration: 21, reps, start: 4.27 })
+    const el = fakeVideo()
+    store.attachVideo(el)
+    store.seek(7.5)
+    // 換 src 時瀏覽器把影片重設成 0、readyState 變 0，並發 emptied 和 timeupdate
+    Object.assign(el, { readyState: 0, currentTime: 0 })
+    el.dispatchEvent(new Event('emptied'))
+    el.dispatchEvent(new Event('timeupdate'))
+    expect(store.getSnapshot().t).toBe(7.5)
+    Object.assign(el, { readyState: 1 })
+    el.dispatchEvent(new Event('loadedmetadata'))
+    expect(el.currentTime).toBe(7.5)
+    expect(store.getSnapshot()).toMatchObject({ t: 7.5, rep: 3 })
+    store.dispose()
+  })
+  it('影片已經在播（使用者先按了播放）就不硬拉', () => {
+    const store = createPlayhead({ duration: 21, reps, start: 4.27 })
+    const el = fakeVideo({ paused: false, currentTime: 0.5, requestVideoFrameCallback: () => 1, cancelVideoFrameCallback: () => {} })
+    store.attachVideo(el)
+    expect(el.currentTime).toBe(0.5)
+    store.dispose()
   })
 })
 

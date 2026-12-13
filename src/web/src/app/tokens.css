@@ -45,4 +45,5 @@
   --gc-tap: 2.75rem; /* 最小可點面積 44px */
   --gc-content-max: 40rem;
   --gc-nav-height: 3.5rem;
+  --gc-rest-dock: calc(var(--gc-tap) + 2 * var(--gc-space-1) + 1px); /* 「開始休息」那一條：按鈕＋上下留白＋上框線 */
 }
