@@ -4,5 +4,6 @@
   "commit": "mock",
   "hostname": "mock",
   "runner": "mock",
-  "namespaces": {"coach": 0, "judge": 1, "profile": 3, "session": 7, "standards": 0, "verifier": 1, "vision": 2}
+  "namespaces": {"coach": 0, "judge": 1, "profile": 3, "session": 7, "standards": 0, "verifier": 1, "vision": 2},
+  "auth": "code"
 }
