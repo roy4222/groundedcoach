@@ -49,6 +49,7 @@ API 的規則（非同步、上傳限制、錯誤代碼、守門、mock 情境�
 | weekly_stats | `contracts/schema/weekly_stats.schema.json` | WeeklyStats |
 | rest_advice | `contracts/schema/rest_advice.schema.json` | RestAdvice |
 | mcp_usage | `contracts/schema/mcp_usage.schema.json` | McpUsage（`GET /api/jobs/{job_id}/mcp`，ROY-762） |
+| mcp_calls | `contracts/schema/mcp_calls.schema.json` | McpCalls（`GET /api/jobs/{job_id}/mcp/calls`，ROY-787） |
 | limits | `contracts/schema/limits.schema.json` | Limits |
 | health | `contracts/schema/health.schema.json` | Health |
 | live_event | `contracts/schema/live_event.schema.json` | LiveEvent（即時的一則事件；來源檔 `src/live.ts`，前端 import `@groundedcoach/contracts/live`；端點與流程見 `api.md`「即時」） |
