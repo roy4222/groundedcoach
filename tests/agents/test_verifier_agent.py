@@ -288,6 +288,9 @@ def job(tmp_path: Path, monkeypatch):
         job_id: str = "job-d6b3",
         session_delay_s: float = 0.0,
         exercise: str = "bicep_curl",
+        session_id: str = d6b3.SESSION_ID,
+        options: dict | None = None,
+        data: dict | None = None,
     ):
         if with_verify:
             (stations / "60_verify.py").write_text(VERIFY_STATION, encoding="utf-8")
@@ -297,10 +300,11 @@ def job(tmp_path: Path, monkeypatch):
                 ctx = JobContext(
                     job_id=job_id,
                     user_id="demo-user",
-                    session_id=d6b3.SESSION_ID,
+                    session_id=session_id,
                     exercise=exercise,
+                    options=options or {},
                     mcp=McpCaller(mcp, job_id=job_id),
-                    data={"llm_client": client},
+                    data={"llm_client": client, **(data or {})},
                 )
                 records = await run_stations(ctx, stations_dir=stations, mode="sequential")
                 return ctx, records
@@ -479,6 +483,72 @@ def test_check_tool_answer_without_a_verdict_fails_the_station(job, monkeypatch)
     verify = next(r for r in records if r.name == "verify")
     assert (verify.status, verify.error_code) == ("failed", "bad_verdict")
     assert job_state(records) == "failed"
+
+
+def _added_field(s: dict) -> None:
+    s["note"] = "added in ctx"
+
+
+def _rep4_unflagged(s: dict) -> None:
+    s["reps"][3]["flags"] = []
+
+
+@pytest.mark.parametrize("change", [_rep4_unflagged, _added_field], ids=["value", "extra_field"])
+def test_ctx_session_unlike_the_session_file_fails_the_station(job, tmp_path, change):
+    """ROY-790：裁定以 session 檔為準（verifier_check_claim 自己讀檔）。ctx 放了同代號、內容不同的
+    session（改一個值，或多一個欄位）⇒ 站失敗（session_mismatch），一句都不查，不出事實和裁定
+    來自兩份 session 的報告。"""
+    session = d6b3.session()
+    change(session)
+    ctx, records = job(with_verify=True, client=None, data={"session": session})
+    verify = next(r for r in records if r.name == "verify")
+    assert (verify.status, verify.error_code) == ("failed", "session_mismatch")
+    assert d6b3.SESSION_ID not in verify.error and "/" not in verify.error
+    assert [c for c in verify.tool_calls if c.name == "verifier_check_claim"] == []
+    assert ctx.report["meta"]["verified_by"] is None and job_state(records) == "failed"
+    assert not (tmp_path / "runs" / "verification_log.csv").exists()
+
+
+def test_ctx_rules_unlike_the_check_tools_rules_fail_the_station(job, tmp_path):
+    """ROY-790：ctx 放了 ExerciseRules，但和工具自己算的（rules_for_session）不同 ⇒ rules_mismatch。"""
+    import copy
+    import dataclasses
+
+    rules = d6b3.rules()
+    checks = copy.deepcopy(rules.form_checks)
+    checks[0]["value"] = checks[0]["value"] + 1
+    ctx, records = job(
+        with_verify=True,
+        client=None,
+        data={"rules": dataclasses.replace(rules, form_checks=checks)},
+    )
+    verify = next(r for r in records if r.name == "verify")
+    assert (verify.status, verify.error_code) == ("failed", "rules_mismatch")
+    assert [c for c in verify.tool_calls if c.name == "verifier_check_claim"] == []
+    assert job_state(records) == "failed"
+    assert not (tmp_path / "runs" / "verification_log.csv").exists()
+
+
+@pytest.mark.parametrize(
+    "kw",
+    [
+        {"data": {"session": d6b3.session(), "rules": d6b3.rules()}},
+        # 即時模式：session 是別的工作做的，這個工作自己的代號和 session 檔的代號不同，不算不一致
+        {"session_id": "s_live_job", "options": {"start_from_session": d6b3.SESSION_ID}},
+        {
+            "session_id": "s_live_job",
+            "options": {"start_from_session": d6b3.SESSION_ID},
+            "data": {"session": d6b3.session()},
+        },
+    ],
+    ids=["same_session_and_rules", "live_fetched", "live_in_ctx"],
+)
+def test_ctx_session_and_rules_same_as_the_file_pass(job, kw):
+    """ROY-790：ctx 的 session、規則和工具讀到的是同一份（含即時模式代號不同）⇒ 照常查完。"""
+    ctx, records = job(with_verify=True, client=None, **kw)
+    assert job_state(records) == "done", [r.error for r in records]
+    verify = next(r for r in records if r.name == "verify")
+    assert [c.name for c in verify.tool_calls].count("verifier_check_claim") > 0
 
 
 def test_verify_station_skips_when_there_is_no_report(job, tmp_path):

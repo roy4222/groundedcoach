@@ -9,6 +9,10 @@
   （session.session_id；即時模式和這個工作的代號不同）。裁定和程序內直接呼叫 check_claim 的一樣。
   MCP 呼叫失敗（逾時、工具錯誤、沒連上）⇒ 站失敗、工作失敗，和取 session 失敗一樣；不會有沒查過
   的句子出去。回來的裁定不是四值之一 ⇒ StationError(bad_verdict)。
+- 裁定以 session 檔為準（ROY-790）：工具自己讀 runs/sessions/<代號>.json、自己算規則，站內改寫的
+  事實、查核紀錄用上面那份 session、規則。查第一句前先比：整份 session 內容不同（同代號、值或欄位
+  不同也算）⇒ StationError(session_mismatch)；規則不同（例：ctx 放了別的 ExerciseRules、工作的動作
+  和 session 的不同）⇒ StationError(rules_mismatch)。讀不到檔交給工具報（tool_error）。
 - 改寫：提示詞經 ctx.mcp_readonly 取 `verifier_rewrite`；語言模型 client 用 ctx.data["llm_client"]
   （測試放假的；放 None＝沒有語言模型），沒放就建預設的（X16 的 achat_json，金鑰由程式自己載入）。
 - 輸出：ctx.report 換成查核後的報告（meta.verified_by＝verifier）；ctx.data["verifier_outcomes"]、
@@ -26,6 +30,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +46,7 @@ from groundedcoach.agents.verifier_agent import (
 from groundedcoach.config import load_settings
 from groundedcoach.counting.calibration import rules_for_session
 from groundedcoach.counting.rules import ExerciseRules, load_exercise
+from groundedcoach.counting.session import read_session
 from groundedcoach.errors import GCError
 from groundedcoach.verifier.grounding import grounding
 from groundedcoach.verifier.judge_results import judge_rows
@@ -54,6 +60,7 @@ logger = logging.getLogger(__name__)
 VLOG_NAME = "verification_log.csv"
 MCP_TIMEOUT_S = 10.0  # 唯讀 MCP 工具（session_get_session、verifier_check_claim）一次最多等幾秒
 CHECK_TOOL = "verifier_check_claim"
+_FILE_ID_RE = re.compile(r"^[A-Za-z0-9_\-]+$")  # 同 mcp/servers/verifier.py：工具只讀這種代號的檔
 
 
 def _structured(result: Any) -> Any:
@@ -95,6 +102,41 @@ def _rules(ctx: JobContext, session: dict) -> ExerciseRules:
         # 訊息帶規則資料夾的路徑：事件裡只放代碼與固定說明，細節進本機 log
         logger.warning("verify: %s", exc)
         raise StationError("unknown_exercise", "exercise rules could not be loaded") from exc
+
+
+def _same_as_check_tool(file_id: str, session: dict, rules: ExerciseRules) -> None:
+    """站內的 session、規則和 verifier_check_claim 讀到的不是同一份 ⇒ StationError（ROY-790）。
+
+    工具讀 <runs>/sessions/<file_id>.json、規則用 rules_for_session(load_exercise(檔裡的動作), 檔)；
+    這裡照同樣的路徑、同樣的函式算一次（agents 不能 import mcp.servers）。比整份 session（JSON 解析後
+    的值）而不只比代號：同代號、內容不同也擋。正常流程 ctx 那份就是 session 檔（30 站 vision_analyze_set
+    的回傳＝寫檔那份；即時模式 40 站經 session_get_session 讀檔），各站都不改它。
+    讀不到檔、算不出規則：不在這裡擋，第一次查核的工具呼叫會報 tool_error（和以前一樣）。
+    """
+    if not _FILE_ID_RE.match(file_id):
+        return
+    settings = load_settings()
+    try:
+        on_file = read_session(settings.runs_dir / "sessions" / f"{file_id}.json")
+    except (GCError, OSError, UnicodeDecodeError):
+        return
+    if not isinstance(on_file, dict) or "exercise" not in on_file:
+        return
+    if session != on_file:
+        keys = sorted(k for k in set(session) | set(on_file) if session.get(k) != on_file.get(k))
+        logger.warning("verify: ctx session differs from the session file in %s", keys)
+        raise StationError(
+            "session_mismatch", "the session in ctx is not the session file the check tool reads"
+        )
+    try:
+        exercises_dir = settings.exercises_dir
+        tool_rules = rules_for_session(
+            load_exercise(on_file["exercise"], exercises_dir), on_file, exercises_dir
+        )
+    except GCError:
+        return
+    if rules != tool_rules:
+        raise StationError("rules_mismatch", "the rules are not the ones the check tool uses")
 
 
 def _mcp_checker(mcp: ReadOnlyMcpCaller, session_id: str, judge_results: Any) -> CheckFn:
@@ -176,6 +218,7 @@ class VerifyStation(Station):
         file_id = session.get("session_id") or ctx.session_id
         if not isinstance(file_id, str) or not file_id:
             raise StationError("no_session", "session has no session_id to check against")
+        _same_as_check_tool(file_id, session, rules)
         checker = _mcp_checker(ctx.mcp_readonly, file_id, ctx.data.get("judge_results"))
         rewriter = None
         if settings.rewrite:
