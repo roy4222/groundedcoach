@@ -12,8 +12,12 @@
 - session 與規則在同一個程序裡用 Python 函式讀（GC_RUNS_DIR/sessions/<id>.json、
   GC_EXERCISES_DIR），不繞一圈 MCP。門檻依 session.model.pose 換成那個姿勢後端的
   （calibration.json 的 by_backend，ROY-714），和 60 Verify、計次的旗標同一組。
-- 決策模型的結果：這個工具沒有這一欄，session 也不帶，所以 C8 經 MCP 一律只靠規則
-  （docs/verifier/arbitration.md「還沒定的」）。
+- section、check_ids、judge_results（ROY-788）：上傳分析的 60 Verifier 經這個工具逐句查核，
+  帶這句的段落（C7、C8 看方向）、引用的檢查（can_say 守門，ROY-759）和決策模型的結果（C5 的
+  judge.<題號>、C8），裁定和程序內直接呼叫 rules_verifier.check_claim 的一樣。三個都不給時和
+  之前一樣：C8 只靠規則（docs/verifier/arbitration.md「還沒定的」）。
+- 稽核：工具 meta 帶 audit=redact_args，稽核只記參數鍵名（judge_results 是整組的模型結果，
+  10 下約 24 KB，原樣記就每一句都記一份；log 頁本來就只顯示鍵名）。
 
 check_rep（ROY-781）→ verifier_check_rep：即時每一下用，session 檔還不存在。收這一下的數據列和
 模型結果，回報告 reps[] 的一項（D6b5 的檢查清單，C8 的 cross_check 和報告同一條規則）。
@@ -38,7 +42,8 @@ from groundedcoach.errors import GCError
 from groundedcoach.verifier.checks import Check, CheckContext
 from groundedcoach.verifier.outcome import REASON_CODES, to_status
 from groundedcoach.verifier.rep_checks import build_one_rep
-from groundedcoach.verifier.rules_verifier import CHECKS, run_checks
+from groundedcoach.verifier.rules_verifier import CHECKS
+from groundedcoach.verifier.rules_verifier import check_claim as check_one
 
 NAMESPACE = "verifier"
 server = FastMCP("verifier")
@@ -51,6 +56,17 @@ _EVIDENCE_SCHEMA = {
     "default": None,
     "description": "這句引用的證據：[{rep, field, value}]",
 }
+_IDS_SCHEMA = {
+    "anyOf": [{"type": "array", "items": {"type": "string"}}, {"type": "null"}],
+    "default": None,
+    "description": "這句引用的檢查（r<第幾下>:<規則代號>）；有一條不能講（can_say=false）就不算過",
+}
+_JUDGE_SCHEMA = {
+    "anyOf": [{"type": "array", "items": {"type": "object"}}, {"type": "null"}],
+    "default": None,
+    "description": "決策模型的 judge_result[]（每列帶 rep）；不給＝只靠規則",
+}
+CHECK_META = {"audit": "redact_args"}  # 稽核只記參數鍵名（judge_results 很大）
 _VIEW_SCHEMA = {
     "anyOf": [{"type": "array", "items": {"type": "string"}}, {"type": "string"}, {"type": "null"}],
     "default": None,
@@ -116,7 +132,14 @@ def _checks() -> tuple[Check, ...]:
     return tuple(out)
 
 
-@server.tool(name="check_claim", annotations={"readOnlyHint": True})
+def _objects(name: str, value: Any) -> None:
+    if value is not None and not (
+        isinstance(value, list) and all(isinstance(e, dict) for e in value)
+    ):
+        raise ToolError(f"{name} must be a list of objects, got {type(value).__name__}")
+
+
+@server.tool(name="check_claim", annotations={"readOnlyHint": True}, meta=dict(CHECK_META))
 def check_claim(
     session_id: str,
     claim_text: str,
@@ -125,17 +148,25 @@ def check_claim(
     rule_id: str | None = None,
     joint: str | None = None,
     required_view: Annotated[Any, WithJsonSchema(_VIEW_SCHEMA)] = None,
+    section: str | None = None,
+    check_ids: Annotated[Any, WithJsonSchema(_IDS_SCHEMA)] = None,
+    judge_results: Annotated[Any, WithJsonSchema(_JUDGE_SCHEMA)] = None,
 ) -> dict:
     """Check one coach claim against a session with every rule-based check in verifier/checks
     (count, view, rule_exists, evidence, threshold, cross_model, ...). Read-only.
 
+    section, check_ids and judge_results are what the report's 60 Verifier sends: with them the
+    verdict is the same as calling rules_verifier.check_claim in process.
+
     Returns claim_id, verdict, check, detail, reason, checks (the midterm keys) plus
     reason_code and status (verified / needs_action).
     """
-    if evidence is not None and not (
-        isinstance(evidence, list) and all(isinstance(e, dict) for e in evidence)
+    _objects("evidence", evidence)
+    _objects("judge_results", judge_results)
+    if check_ids is not None and not (
+        isinstance(check_ids, list) and all(isinstance(c, str) for c in check_ids)
     ):
-        raise ToolError(f"evidence must be a list of objects, got {type(evidence).__name__}")
+        raise ToolError(f"check_ids must be a list of strings, got {type(check_ids).__name__}")
     views = _views(required_view)
     session = _load_session(session_id)
     exercises_dir = load_settings().exercises_dir
@@ -154,8 +185,10 @@ def check_claim(
         "rule_id": rule_id,
         "joint": joint,
         "required_view": views or None,
+        "section": section,
+        "check_ids": check_ids or [],
     }
-    v = run_checks(claim, CheckContext(session=session, rules=rules), _checks())
+    v = check_one(claim, session, rules, judge_results, checks=_checks())
     s = to_status(v)
     return {
         "claim_id": v.claim_id,

@@ -147,6 +147,45 @@ def test_put_contract_update_example_then_get(dirs):
     assert saved["user_id"] == "demo" and saved["is_default"] is False and saved["updated_at"]
 
 
+def _audit_rows(runs: Path) -> list[str]:
+    path = runs / "mcp_audit.jsonl"
+    return path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
+
+
+def test_put_saves_through_mcp_profile_save_and_audit_keeps_only_key_names(dirs):
+    """ROY-788：設定頁存 Profile 經 MCP 的 profile_save：稽核多一列，args 只有鍵名、job_id 是 null；
+    身高、體重、傷病的值都不進稽核。驗證不過的（400）不送 MCP，稽核不多列。"""
+    update = profile_example("update_example", dirs.contracts)  # 有傷病
+    api = _api(dirs).start()
+    try:
+        before = _audit_rows(dirs.runs)
+        put = httpx.put(api.url + URL.format("demo"), json=update, timeout=30)
+        after_put = _audit_rows(dirs.runs)
+        bad = httpx.put(api.url + URL.format("demo"), json={**update, "height_cm": -5}, timeout=10)
+        after_bad = _audit_rows(dirs.runs)
+    finally:
+        api.stop()
+    assert put.status_code == 200, put.text
+    assert put.json()["height_cm"] == update["height_cm"] and put.json()["is_default"] is False
+    new = after_put[len(before) :]
+    print("audit row:", new)
+    assert len(new) == 1
+    row = json.loads(new[0])
+    assert {k: row[k] for k in ("kind", "name", "namespace", "ok", "job_id")} == {
+        "kind": "tool",
+        "name": "profile_save",
+        "namespace": "profile",
+        "ok": True,
+        "job_id": None,
+    }
+    assert row["args"] == ["profile", "user_id"]  # 只有鍵名
+    rest = json.dumps({k: v for k, v in row.items() if k not in ("ts", "ms")}, ensure_ascii=False)
+    for value in ("175", "78", "shoulder", "右肩", "阿傑", "demo"):
+        assert value not in rest, value
+    assert bad.status_code == 400 and bad.json()["error"]["code"] == "bad_request"
+    assert after_bad == after_put
+
+
 def test_new_user_gets_the_default_with_is_default(dirs):
     api = _api(dirs).start()
     try:

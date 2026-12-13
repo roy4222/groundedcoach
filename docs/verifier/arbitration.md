@@ -144,4 +144,4 @@ Form Judge 自己另有一組：`GC_JUDGE_YES_MIN`／`GC_JUDGE_NO_MAX`（它寫�
 - 划船 `about_45`、`level_with_back`、`slight` 與深蹲 `level_with_knee`、`moderate` 怎麼算，等 PM 確認；要改只改表的 `choice_stance.by_question`。
 - 「報告標明沒有模型根據」還沒人接：C8 能講時回 None，`basis()` 的 `kind=rule` 與 `note` 目前只有測試在讀。要由 D6b5（檢查清單）、D6a（報告句子）接上，C8 這邊已備好。
 - 一條規則對到多題時取第一題讀得出說法的；兩題一個說有、一個說沒有，結果看排序。現在每條規則只對一題，有第二題時再定。
-- 經 MCP 的 `verifier_check_claim` 目前沒有決策模型結果可讀（工具參數沒有這一欄，session 也不帶），所以經 MCP 查核時 C8 一律只靠規則；PM 12/11 代 Boss 定：之後另開小票接上。
+- 經 MCP 的 `verifier_check_claim` 收選填的 `judge_results`（ROY-788）：上傳分析的 60 Verifier 逐句經它查核時帶決策模型的結果，C8 和程序內直接呼叫的一樣。別的呼叫端不給這一欄時，C8 一律只靠規則（session 不帶模型結果）。

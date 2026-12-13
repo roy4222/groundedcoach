@@ -5,7 +5,7 @@
     {
       "local_name": "check_claim",
       "mounted_name": "verifier_check_claim",
-      "description": "對照 session 查核一句教練說法。前四個參數沿用期中 mcp_server/server.py:70；期中把 rule_id、joint 寫死成 None，經 MCP 時 C3（視角）、C4（自編規則）不會觸發，所以改成參數。",
+      "description": "對照 session 查核一句教練說法。前四個參數沿用期中 mcp_server/server.py:70；期中把 rule_id、joint 寫死成 None，經 MCP 時 C3（視角）、C4（自編規則）不會觸發，所以改成參數。上傳分析的 60 Verifier 逐句經這個工具查（ROY-788），多帶 section、check_ids、judge_results，裁定和程序內直接呼叫的一樣。稽核只記參數鍵名（judge_results 很大）。",
       "params": [
         { "name": "session_id", "type": "string", "required": true, "description": "分析結果的代號" },
         { "name": "claim_text", "type": "string", "required": true, "description": "要查核的那一句" },
@@ -13,11 +13,15 @@
         { "name": "evidence", "type": "array", "items": "object", "required": false, "description": "這句引用的證據（rep、rule_id、數值）" },
         { "name": "rule_id", "type": "string", "required": false, "description": "這句對到的規則 id（standards 的 rule_id）。對得到規則檔時，視角以規則檔為準（C3）；對不到算自編規則（C4）" },
         { "name": "joint", "type": "string", "required": false, "description": "這句講到的部位或關節（例 right_elbow）；C2 拿它比規則檔的 unobservable 清單" },
-        { "name": "required_view", "type": "array", "items": "string", "required": false, "description": "沒有 rule_id 時，這句宣稱需要的視角（例 [\"front\"]）；有 rule_id 時不看" }
+        { "name": "required_view", "type": "array", "items": "string", "required": false, "description": "沒有 rule_id 時，這句宣稱需要的視角（例 [\"front\"]）；有 rule_id 時不看" },
+        { "name": "section", "type": "string", "required": false, "description": "這句在報告的哪一段（overview、did_well、to_fix、next_set）；C7、C8 拿它看方向" },
+        { "name": "check_ids", "type": "array", "items": "string", "required": false, "description": "這句引用的檢查（r<第幾下>:<規則代號>）；有一條不能講（can_say=false）就不算過" },
+        { "name": "judge_results", "type": "array", "items": "object", "required": false, "description": "決策模型的 judge_result[]（每列帶 rep）；C5 的 judge.<題號>、C8 用。不給＝只靠規則" }
       ],
       "returns": null,
       "read_only": true,
       "example": null,
+      "audit": "redact_args",
       "owner_ticket": "D6b4",
       "verified": false,
       "deferred": false
