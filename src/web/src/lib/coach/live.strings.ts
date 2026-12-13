@@ -9,7 +9,6 @@ import { defineStrings } from '@/lib/i18n'
  */
 export default defineStrings({
   en: {
-    coachName: 'GC Coach',
     praise_0: 'Nice',
     praise_1: 'Solid',
     praise_2: "That's it",
@@ -56,7 +55,6 @@ export default defineStrings({
     sumEmpty: 'No reps were counted in this set',
   },
   zh: {
-    coachName: 'GC 教練',
     praise_0: '漂亮',
     praise_1: '很穩',
     praise_2: '就是這樣',

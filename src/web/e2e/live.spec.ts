@@ -54,7 +54,7 @@ async function setup(page: Page, settings: Record<string, unknown>) {
   return { posts, heavy }
 }
 
-type Log = { repCounts: number[]; coachStates: string[]; countdowns: string[] }
+type Log = { repCounts: number[]; coachStates: string[]; countdowns: string[]; pops: string[]; kinds: string[] }
 
 /**
  * 在頁面裡記下每下小卡數量、AI 教練面板狀態、倒數秒數的每次變化。輪詢會漏掉很快的變化；
@@ -64,13 +64,17 @@ async function record(page: Page) {
   await page.getByTestId('live-reps').waitFor()
   await page.evaluate(() => {
     const w = window as unknown as { liveLog: Log }
-    const log: Log = (w.liveLog = { repCounts: [], coachStates: [], countdowns: [] })
+    const log: Log = (w.liveLog = { repCounts: [], coachStates: [], countdowns: [], pops: [], kinds: [] })
     const push = <T,>(xs: T[], x: T) => xs.at(-1) !== x && xs.push(x)
     const q = (id: string) => document.querySelector(`[data-testid="${id}"]`)!
     const note = () => {
       push(log.repCounts, q('live-reps').querySelectorAll('[data-rep]').length)
       push(log.coachStates, q('live-coach').getAttribute('data-state')!)
       push(log.countdowns, q('live-hint').getAttribute('data-countdown') ?? '-')
+      // ROY-781：中央跳出的次數（第幾下:顏色）、教練那一句的種類
+      const pop = document.querySelector('[data-testid="live-rep-pop"]')
+      if (pop) push(log.pops, `${pop.getAttribute('data-rep')}:${pop.getAttribute('data-tone')}`)
+      push(log.kinds, q('live-coach').getAttribute('data-kind')!)
     }
     note()
     new MutationObserver(note).observe(q('live-page'), { subtree: true, childList: true, attributes: true })
@@ -98,6 +102,9 @@ for (const { tag, viewport } of [
     // Pi 串流的入口（P1-6）：在來源切換那一列，連到 /stream/<動作>
     await expect(page.getByTestId('live-pi-link')).toHaveAttribute('href', '/stream/bicep_curl')
     await expect(page.getByTestId('live-rec')).toBeVisible()
+    // ROY-781：「結束並看總結」一開始就在，旁邊是這組的計時
+    await expect(page.getByTestId('live-end')).toBeVisible()
+    await expect(page.getByTestId('live-elapsed')).toContainText(/\d\d:\d\d/)
 
     await expect.poll(() => posts.length, { timeout: 60_000 }).toBe(1)
     const { repCounts, countdowns } = await log()
@@ -110,17 +117,22 @@ for (const { tag, viewport } of [
     expect(posts[0].body).toContain('name="exercise"\r\n\r\nbicep_curl')
     expect(posts[0].body).toContain('name="consent_cloud"\r\n\r\ntrue')
     expect(posts[0].body).toContain('name="lang"\r\n\r\nzh')
+    // ROY-781：每一下中央跳出次數（夾具前 3 下都做對＝綠），教練那一句是稱讚
+    const { pops, kinds } = await log()
+    expect(pops.slice(0, 3), '每一下跳出次數，做對是綠色').toEqual(['1:ok', '2:ok', '3:ok'])
+    expect(kinds, `教練先開場、每下稱讚（全部：${kinds.join(' ')}）`).toContain('praise')
+    expect(kinds[0]).toBe('idle')
 
-    // 查核前：分數和小卡都標明是前端規則的即時估計（P0-3）
+    // 查核前：分數是即時的平均；畫面上不寫「未查核」這類標籤（ROY-781，12/13 Boss 定案）
     await expect(page.getByTestId('live-score')).toHaveAttribute('data-source', 'local')
-    await expect(page.getByTestId('live-score')).toContainText('即時估計（未查核）')
-    await expect(page.getByTestId('live-reps')).toContainText('前端規則估計，未查核')
+    await expect(page.getByTestId('live-page')).not.toContainText('未查核')
     const coach = page.getByTestId('live-coach')
-    await expect(coach).toContainText('AI 教練查核中')
+    // 查核回來：教練只講一句總結，加「看完整總結」（完整清單只在報告頁）
     await expect(coach).toHaveAttribute('data-state', 'done', { timeout: 60_000 })
-    await expect(coach.locator('[data-verdict="verified"]').first()).toBeVisible()
-    await expect(coach).toContainText('後端已查核')
-    await expect(coach.getByRole('link', { name: '看這組完整報告' })).toHaveAttribute('href', /^\/report\/demo-bicep-0001$/)
+    await expect(coach).toHaveAttribute('data-kind', 'summary')
+    await expect(coach.getByTestId('coach-text')).toHaveText(/^計入 \d+ 下，/)
+    await expect(coach.getByRole('link', { name: '看完整總結' })).toHaveAttribute('href', /^\/report\/demo-bicep-0001$/)
+    await expect(page.getByTestId('live-page')).not.toContainText('未查核')
     // 查核後（這組還沒開始下一下）：分數換成報告的檢查通過率，小卡換成報告每一下的結果，寫明以 AI 教練查核為準（P0-3）
     const score = page.getByTestId('live-score')
     await expect(score).toHaveAttribute('data-source', 'verified')
@@ -146,8 +158,8 @@ for (const { tag, viewport } of [
       }
       const hint = (await page.getByTestId('live-hint').boundingBox())!
       expect(hint.y, '下面的提示列在影片畫面下方').toBeGreaterThanOrEqual(contentTop + contentH - 1)
-      // 手機第一個畫面：影片、分數標頭、第一句 AI 建議都在 844 高以內
-      for (const el of [page.locator('[data-testid="live-page"] video'), page.getByTestId('live-score'), coach.locator('li').first()]) {
+      // 手機第一個畫面：影片、分數標頭、Coach G 的那一句都在 844 高以內（ROY-781：手機版 Coach G 浮在影片左下角）
+      for (const el of [page.locator('[data-testid="live-page"] video'), page.getByTestId('live-score'), coach.getByTestId('coach-text')]) {
         const box = (await el.boundingBox())!
         expect(box.y + Math.min(box.height, 40), `${await el.evaluate((e) => e.tagName)} 要在第一個畫面`).toBeLessThan(844 - 56)
       }
@@ -208,7 +220,7 @@ test('換動作：錄到一半的片段不上傳', async ({ page }) => {
  * 1. 第二句整句在即時頁看得到的範圍裡，四個角和中心點上面就是它自己，不是別的東西；
  * 2. 休息倒數和即時頁不重疊（即時頁讓出倒數的位置），所以第三句以後捲上來也不會被蓋住。
  */
-test('390x844：一組結束跳出休息倒數，AI 教練第二句看得到、沒有被蓋住', async ({ page }, info) => {
+test('390x844：一組結束跳出休息倒數，Coach G 的總結看得到、沒有被蓋住', async ({ page }, info) => {
   test.setTimeout(150_000)
   await page.setViewportSize({ width: 390, height: 844 })
   await setup(page, { lang: 'zh', consentCloud: true })
@@ -217,7 +229,8 @@ test('390x844：一組結束跳出休息倒數，AI 教練第二句看得到、�
   await expect(coach).toHaveAttribute('data-state', 'done', { timeout: 90_000 })
   const rest = page.getByTestId('rest-timer')
   await expect(rest, '休息倒數照樣自動開始').toHaveAttribute('data-phase', 'running')
-  const second = coach.locator('li').nth(1)
+  // ROY-781：教練一次只講一句（以前是第二句），手機版浮在影片左下角
+  const second = coach.getByTestId('coach-text')
   await expect(second).toBeVisible()
   await page.screenshot({ path: info.outputPath('live-rest-390x844.png') })
 
@@ -239,17 +252,17 @@ test('390x844：一組結束跳出休息倒數，AI 教練第二句看得到、�
         return `${Math.round(x)},${Math.round(y)} → ${el?.closest('[data-testid]')?.getAttribute('data-testid') ?? el?.tagName}`
       })
   })
-  expect(covered, '第二句整句看得到、沒有被蓋住').toEqual([])
+  expect(covered, '那一句整句看得到、沒有被蓋住').toEqual([])
 
   const restBox = (await rest.boundingBox())!
   const liveBox = (await page.getByTestId('live-page').boundingBox())!
   expect(liveBox.y + liveBox.height, '即時頁的底在休息倒數上方（讓出位置）').toBeLessThanOrEqual(restBox.y + 0.5)
   // 面板裡最後的內容捲得到倒數上方
   await page.getByTestId('live-page').evaluate((el) => el.scrollTo(0, el.scrollHeight))
-  const lastLine = coach.locator('li').last()
+  const lastLine = page.locator('[data-testid="live-page"] details').last()
   await lastLine.scrollIntoViewIfNeeded()
   const lastBox = (await lastLine.boundingBox())!
-  expect(lastBox.y + lastBox.height, '最後一句捲得到倒數上方').toBeLessThanOrEqual(restBox.y)
+  expect(lastBox.y + lastBox.height, '面板最後的內容捲得到倒數上方').toBeLessThanOrEqual(restBox.y)
 })
 
 /**

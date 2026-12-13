@@ -1,19 +1,14 @@
 import { TriangleAlert } from 'lucide-react'
 import { useMemo, type ReactNode } from 'react'
-import { Link } from 'react-router'
-import { PATHS, toPath } from '@/app/paths'
-import { CoachBubble } from '@/components/coach/CoachBubble'
 import { AngleCurve, type CurveBand } from '@/components/hud/AngleCurve'
 import { BigAngle, CheckList, Details, LiveReadout, NUM, NumberGrid, Panel, Phases, SectionTitle } from '@/components/hud/blocks'
 import { RepStrip, type RepCard } from '@/components/hud/RepStrip'
 import { tempoOf } from '@/lib/coach/live'
-import liveCoachStrings from '@/lib/coach/live.strings'
 import { passRate, repVerdicts } from '@/lib/coach/lines'
 import { useLang, useStrings, type Lang } from '@/lib/i18n'
 import { EXERCISES } from '@/lib/live/exercises'
 import liveStrings from '@/lib/live/strings'
 import type { CheckResult, ExerciseId, Rep } from '@/lib/live/types'
-import type { BubbleLine } from './bubble'
 import { liveRepScore, liveSetScore } from './score'
 import type { SessionSnapshot } from './session'
 import { isLowFps } from './stats'
@@ -84,17 +79,17 @@ function localCards(reps: Rep[], tempoLabel: string, t: T): RepCard[] {
 }
 
 /**
- * 右側面板：分數 → 教練（一次一句的泡泡）→ 每下小卡 → 大角度與階段 → ①②③ → 曲線 → 細節。
+ * 右側面板：Coach G（寬螢幕放最上面；手機浮在影片左下角，由頁面放）→ 分數 → 每下小卡 → 細節（收合：大角度、階段、①②③、曲線、這一下）。
+ * 讓人一眼知道看哪裡：所有回饋只從 Coach G 的對話框講，其他的數字都收進「細節」。
  * - 做的時候：分數是到目前為止每一下的平均（每下 100、錯一項扣 5，看不清楚的那下不算，`./score`）；小卡是每一下的分數和速度條。
  *   畫面上不寫「未查核」這類標籤（12/13 Boss 定案）。
  * - 這組做完、AI 教練查核的報告回來（鏡頭：次數歸零；範例片：播完；按了結束）：分數換成報告的檢查通過率，
  *   小卡換成報告每一下的結果。教練泡泡只講一句總結，完整清單在報告頁。下一組開始動，就回到即時的分數和小卡。
  */
-export function LivePanel(props: { exercise: ExerciseId; name?: string; snap: SessionSnapshot; coach: CoachState; consent: ReactNode; setOver?: boolean; bubble: BubbleLine }) {
-  const { exercise, snap, coach, consent, bubble } = props
+export function LivePanel(props: { exercise: ExerciseId; name?: string; snap: SessionSnapshot; coach: CoachState; consent: ReactNode; setOver?: boolean; coachG?: ReactNode }) {
+  const { exercise, snap, coach, consent } = props
   const t = useStrings(strings)
   const tl = useStrings(liveStrings)
-  const tc = useStrings(liveCoachStrings)
   const lang = useLang()
   const cfg = EXERCISES[exercise]
   const a = snap.analysis
@@ -116,6 +111,7 @@ export function LivePanel(props: { exercise: ExerciseId; name?: string; snap: Se
 
   return (
     <Panel className="lg:h-full">
+      {props.coachG}
       {consent}
       <div data-testid="live-score" data-source={final ? 'verified' : 'local'}>
         {final ? (
@@ -136,13 +132,6 @@ export function LivePanel(props: { exercise: ExerciseId; name?: string; snap: Se
           </p>
         )}
       </div>
-      <CoachBubble data-testid="live-coach" data-state={coach.phase} data-kind={bubble.kind} name={tc.coachName} text={bubble.text} tone={bubble.tone} className="mt-4">
-        {bubble.sessionId && (
-          <Link to={toPath(PATHS.report, { sessionId: bubble.sessionId })} className="relative mt-1.5 inline-block text-sm font-semibold text-(--gc-accent) hover:underline">
-            {t.seeSummary}
-          </Link>
-        )}
-      </CoachBubble>
       <div data-testid="live-reps" data-source={final ? 'verified' : 'local'}>
         <SectionTitle right={final ? t.repsVerified : reps.length ? fill(t.tempoLegend, { tempo: tempoLabel }) : undefined}>{t.reps}</SectionTitle>
         {/* 兩種小卡用不同的 key：換成查核結果時重新掛一個列，從第 1 下開始看，不沿用即時列捲到最後的位置 */}
@@ -152,40 +141,42 @@ export function LivePanel(props: { exercise: ExerciseId; name?: string; snap: Se
           <RepStrip key="local" reps={localCards(reps, tempoLabel, t)} current={reps.length || undefined} />
         )}
       </div>
-      <BigAngle value={angleNow} label={t[`angle_${exercise}`]} phase={phase} />
-      <Phases names={cfg.phases.map((p) => tl[`phase_${p}`])} active={phase} />
-      <LiveReadout
-        items={[
-          { n: 1, label: t[`angle_${exercise}`], value: deg(angleNow) },
-          { n: 2, label: tl[`stability_${cfg.stability}`], value: deg(a?.stability.at(-1)) },
-          { n: 3, label: t.speed, value: a?.speed.at(-1) == null ? null : `${Math.round(a.speed.at(-1)!)}°/s` },
-        ]}
-      />
-      <SectionTitle right={t.last20}>{t.curve}</SectionTitle>
-      <AngleCurve points={points} bands={bands} t={snap.now} t0={t1 - 20} t1={t1} height={110} />
-      {last && (
-        <Details>
-          <SectionTitle>{fill(t.repTitle, { n: reps.length })}</SectionTitle>
-          <NumberGrid
-            items={[
-              { label: t.range, value: range.length ? `${Math.round(Math.min(...range))}°→${Math.round(Math.max(...range))}°` : '—' },
-              { label: cfg.eccFirst ? t.down : t.lift, value: `${(last.top - last.start).toFixed(1)} s` },
-              { label: cfg.eccFirst ? t.up : t.lower, value: `${(last.end - last.top).toFixed(1)} s` },
-            ]}
-          />
-          <div className="mt-3">
-            <CheckList
-              items={last.checks.map((c) => ({
-                key: c.id,
-                label: tl[`check_${c.id}`],
-                value: c.value == null ? undefined : checkValue(c, c.value),
-                status: c.outcome,
-                note: fill(t.limit, { op: c.op, limit: checkValue(c, c.limit) }),
-              }))}
+      <Details>
+        <BigAngle value={angleNow} label={t[`angle_${exercise}`]} phase={phase} />
+        <Phases names={cfg.phases.map((p) => tl[`phase_${p}`])} active={phase} />
+        <LiveReadout
+          items={[
+            { n: 1, label: t[`angle_${exercise}`], value: deg(angleNow) },
+            { n: 2, label: tl[`stability_${cfg.stability}`], value: deg(a?.stability.at(-1)) },
+            { n: 3, label: t.speed, value: a?.speed.at(-1) == null ? null : `${Math.round(a.speed.at(-1)!)}°/s` },
+          ]}
+        />
+        <SectionTitle right={t.last20}>{t.curve}</SectionTitle>
+        <AngleCurve points={points} bands={bands} t={snap.now} t0={t1 - 20} t1={t1} height={110} />
+        {last && (
+          <>
+            <SectionTitle>{fill(t.repTitle, { n: reps.length })}</SectionTitle>
+            <NumberGrid
+              items={[
+                { label: t.range, value: range.length ? `${Math.round(Math.min(...range))}°→${Math.round(Math.max(...range))}°` : '—' },
+                { label: cfg.eccFirst ? t.down : t.lift, value: `${(last.top - last.start).toFixed(1)} s` },
+                { label: cfg.eccFirst ? t.up : t.lower, value: `${(last.end - last.top).toFixed(1)} s` },
+              ]}
             />
-          </div>
-        </Details>
-      )}
+            <div className="mt-3">
+              <CheckList
+                items={last.checks.map((c) => ({
+                  key: c.id,
+                  label: tl[`check_${c.id}`],
+                  value: c.value == null ? undefined : checkValue(c, c.value),
+                  status: c.outcome,
+                  note: fill(t.limit, { op: c.op, limit: checkValue(c, c.limit) }),
+                }))}
+              />
+            </div>
+          </>
+        )}
+      </Details>
     </Panel>
   )
 }

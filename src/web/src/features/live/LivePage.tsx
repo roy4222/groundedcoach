@@ -14,6 +14,7 @@ import type { z } from 'zod'
 import type { Catalog } from '@contracts/catalog'
 import { PATHS, toPath } from '@/app/paths'
 import { useSetting } from '@/app/user'
+import { CoachG, type CoachGReaction, type LookAt } from '@/components/coach/CoachG'
 import { Figure as FigureCard } from '@/components/figure/Figure'
 import { ExercisePicker } from '@/components/figure/ExercisePicker'
 import { Stage } from '@/components/hud/Stage'
@@ -196,6 +197,52 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
   const onRep = useCallback((e: RepEvent) => void (e.say.praise && audio?.praise(e.say.praise)), [audio])
   const repEvent = useRepFeed(session, exercise, lang, onRep)
   const bubble = bubbleLine({ say: repEvent?.say ?? null, reps, setOver: lapDone || stopped !== 'no', stoppedEmpty: stopped === 'empty', coach, t, lang })
+  // Coach G：做對跳、做錯搖頭；眼睛跟著畫面裡的人（鼻子，看不到就兩肩中點）；休息倒數時半瞇眼
+  const reaction = useMemo<CoachGReaction | null>(
+    () => (repEvent && repEvent.say.tone !== 'unseen' ? { kind: repEvent.say.tone === 'ok' ? 'good' : 'bad', id: repEvent.settledAt } : null),
+    [repEvent],
+  )
+  const restRunning = useRestRunning()
+  const lookAt = useCallback((): LookAt | null => {
+    const f = session?.getFrame()
+    const size = session?.getSnapshot().size
+    if (!f?.p || !video || !size) return null
+    const seen = (i: number) => (f.p![i] && f.p![i][2] >= 0.5 ? f.p![i] : null)
+    const [nose, ls, rs] = [seen(0), seen(11), seen(12)]
+    const pt = nose ?? (ls && rs ? [(ls[0] + rs[0]) / 2, (ls[1] + rs[1]) / 2] : null)
+    if (!pt) return null
+    const r = video.getBoundingClientRect()
+    const scale = Math.min(r.width / size.w, r.height / size.h)
+    const [w, h] = [size.w * scale, size.h * scale]
+    const nx = kind === 'camera' ? 1 - pt[0] : pt[0]
+    return { x: r.left + (r.width - w) / 2 + nx * w, y: r.top + (r.height - h) / 2 + pt[1] * h }
+  }, [session, video, kind])
+  // 寬螢幕放右邊面板最上面；手機縮小、浮在影片左下角
+  const coachG = (
+    <div
+      data-testid="live-coach"
+      data-state={coach.phase}
+      data-kind={bubble.kind}
+      className={wide ? 'mb-1' : 'absolute bottom-[3.75rem] left-3 z-[6] w-[min(80%,22rem)]'}
+    >
+      <CoachG
+        size={wide ? 92 : 52}
+        compact={!wide}
+        mood={restRunning ? 'sleepy' : 'idle'}
+        reaction={reaction}
+        lookAt={lookAt}
+        say={bubble.text}
+        sayTone={bubble.tone}
+        sayExtra={
+          bubble.sessionId && (
+            <Link to={toPath(PATHS.report, { sessionId: bubble.sessionId })} className="relative mt-1.5 inline-block text-sm font-semibold text-(--gc-accent) hover:underline">
+              {t.seeSummary}
+            </Link>
+          )
+        }
+      />
+    </div>
+  )
 
   // 按了結束、查核回來：直接帶去這組的報告頁
   useEffect(() => {
@@ -301,6 +348,7 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
         </div>
         <StageMessage t={t} session={session} snap={snap} exercise={exercise} />
         <RepPop event={repEvent} />
+        {!wide && coachG}
         {/* 左下：結束並看總結＋這組的計時（錄影中是計時前面的紅點）、提示；範例片的版權字寬螢幕放同一列最右邊，手機放到影片下面 */}
         <div className="absolute inset-x-3 bottom-3 flex flex-wrap items-center gap-2">
           <div className="flex items-center rounded-full bg-(--gc-fg) text-sm font-semibold text-(--gc-stage)">
@@ -337,9 +385,19 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
           {t.sampleCredit}
         </p>
       )}
-      <LivePanel exercise={exercise} name={name} snap={snap} coach={coach} consent={consentBar} setOver={lapDone || stopped !== 'no'} bubble={bubble} />
+      <LivePanel exercise={exercise} name={name} snap={snap} coach={coach} consent={consentBar} setOver={lapDone || stopped !== 'no'} coachG={wide ? coachG : undefined} />
     </div>
   )
+}
+
+/** 休息倒數（全域浮層）正在跑：Coach G 半瞇眼。每 0.5 秒看一次畫面上的倒數。 */
+function useRestRunning() {
+  const [on, setOn] = useState(false)
+  useEffect(() => {
+    const id = setInterval(() => setOn(document.querySelector('[data-testid="rest-timer"][data-phase="running"]') !== null), 500)
+    return () => clearInterval(id)
+  }, [])
+  return on
 }
 
 const EMPTY: SessionSnapshot = { state: 'starting', error: null, analysis: null, times: [], now: 0, countdown: null, recording: false, stats: { fps: 0, msPerFrame: null }, size: null }

@@ -18,3 +18,20 @@
     animation: none;
   }
 }
+
+/* Coach G 做對時冒的煙火（CoachG.tsx 的 burst） */
+.gc-g-spark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  animation: gc-g-fly 0.9s ease-out forwards;
+}
+@keyframes gc-g-fly {
+  to {
+    transform: translate(var(--x), var(--y)) scale(0.3);
+    opacity: 0;
+  }
+}
