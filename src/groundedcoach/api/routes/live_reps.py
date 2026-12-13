@@ -25,8 +25,9 @@
 | part | 名字不對、重複、少 meta 或 bottom、壞的 multipart | 400 bad_request |
 | meta | 不是 JSON 物件、多欄位、set_key 不是 UUID、rep 不在 1–999、exercise 不在動作目錄、
          rule_id 不在規則檔、view 不認得 | 400 bad_request |
-| 圖 | 不是 JPEG／PNG（看檔頭）、檔頭讀不出寬高、單張 > 300,000 bytes、任一邊不在 256–1568 px
-       （先讀檔頭的寬高再解碼）、解不開 | 422 bad_image |
+| 圖 | 不是 JPEG／PNG（看檔頭）、檔頭讀不出寬高（JPEG 標記只認白名單）、單張 > 300,000 bytes、
+       任一邊不在 256–1568 px（先讀檔頭的寬高再解碼）、解不開（含超過 OpenCV 的 500 萬像素上限，
+       groundedcoach/__init__.py） | 422 bad_image |
 | 每分鐘 | 每個示範碼（沒帶碼時每個來源位址）GC_RATE_LIVE_REPS_PER_MIN 下（預設 40） | 429 rate_limited＋Retry-After |
 | 每組 | 同一個 set_key 最多 GC_LIVE_JUDGE_MAX_REPS 下（預設 30） | 429 set_cap |
 | 同時 | 整個程序 GC_LIVE_JUDGE_CONCURRENCY 下在問（預設 4），滿了不排隊 | 503 busy＋Retry-After: 1 |
@@ -360,14 +361,22 @@ def _check_meta(raw: bytes, exercises_dir: Path) -> dict:
     }
 
 
-# JPEG 的 SOF（Start Of Frame）標記：C0–CF，扣掉 C4（DHT）、C8（保留）、CC（DAC）
+# JPEG 標記白名單：只放行 libjpeg 在 SOF 之前認得的（ROY-781 review 第 2 輪 P1）。
+# SOF（Start Of Frame）：C0–CF，扣掉 C4（DHT）、C8（JPG，保留）、CC（DAC）
 _SOF = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
+# 有長度、照長度整段讀完：DHT、DAC、DQT、DRI、APP0–APP15、COM
+_SEGMENTS = frozenset({0xC4, 0xCC, 0xDB, 0xDD, *range(0xE0, 0xF0), 0xFE})
+# 沒有長度：TEM、RST0–RST7
+_NO_LENGTH = frozenset({0x01, *range(0xD0, 0xD8)})
 
 
 def image_size(raw: bytes) -> tuple[int, int] | None:
     """只讀檔頭拿寬高（PNG 的 IHDR、JPEG 的第一個 SOF），不解碼；讀不出來回 None。
 
     為什麼：16000×16000 的全黑 PNG 只有約 249 KB，過得了單張上限，cv2.imdecode 卻會先配置約 732 MB。
+    JPEG 只認白名單裡的標記，其他（FF 00、SOI、EOI、SOS、DNL、RESn、JPGn…）一律回 None：
+    libjpeg 把 FF 00 當雜訊丟掉、往下找下一個標記，照長度跳的話會落到一個假的 SOF，讀到的寬高和解碼器
+    不一樣。第二道防線是 groundedcoach/__init__.py 的 OPENCV_IO_MAX_IMAGE_PIXELS（500 萬像素）。
     """
     if raw.startswith(PNG_MAGIC):
         if len(raw) < 24 or raw[12:16] != b"IHDR":
@@ -384,10 +393,10 @@ def image_size(raw: bytes) -> tuple[int, int] | None:
         if marker == 0xFF:  # 填充位元組
             i += 1
             continue
-        if marker == 0x01 or 0xD0 <= marker <= 0xD7:  # 沒有長度的標記
+        if marker in _NO_LENGTH:
             i += 2
             continue
-        if marker in (0xD8, 0xD9, 0xDA):  # 又一個 SOI、EOI、SOS 出現在 SOF 之前
+        if marker not in _SOF and marker not in _SEGMENTS:
             return None
         (length,) = struct.unpack(">H", raw[i + 2 : i + 4])
         if length < 2:

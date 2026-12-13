@@ -10,6 +10,8 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
+import os
+import struct
 import uuid
 from pathlib import Path
 
@@ -403,17 +405,19 @@ def png_header_only(w: int, h: int, idat: bytes = b"\x78\x9c\x00") -> bytes:
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", idat) + chunk(b"IEND", b"")
 
 
-def jpeg_header_only(w: int, h: int) -> bytes:
-    """SOI＋APP0＋SOF0（寫 w×h）＋EOI：檔頭讀得到大小，沒有影像資料。"""
-    import struct
-
-    app0 = b"\xff\xe0" + struct.pack(">H", 16) + b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
-    sof0 = (
+def sof0(w: int, h: int) -> bytes:
+    """JPEG 的 SOF0 段（8 位元、3 個分量）：寫 w×h。"""
+    return (
         b"\xff\xc0"
         + struct.pack(">HBHHB", 17, 8, h, w, 3)
         + b"\x01\x11\x00\x02\x11\x01\x03\x11\x01"
     )
-    return b"\xff\xd8" + app0 + sof0 + b"\xff\xd9"
+
+
+def jpeg_header_only(w: int, h: int) -> bytes:
+    """SOI＋APP0＋SOF0（寫 w×h）＋EOI：檔頭讀得到大小，沒有影像資料。"""
+    app0 = b"\xff\xe0" + struct.pack(">H", 16) + b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+    return b"\xff\xd8" + app0 + sof0(w, h) + b"\xff\xd9"
 
 
 @pytest.fixture
@@ -477,6 +481,88 @@ def test_header_ok_but_broken_data_is_422_after_decoding(live, decode_calls):
         r = post(srv.url, meta(), files("bottom", data=data))
     assert_error(r, 422, "bad_image", "cannot be decoded")
     assert len(decode_calls) == 1
+
+
+# ---- 圖片炸彈（review 第 2 輪 P1）：檔頭白名單＋OpenCV 的像素上限 --------------------------------
+
+_imdecode = cv2.imdecode  # 測試檔載入時的真函式：decode_calls 換掉 cv2.imdecode 之後也能自己解
+
+
+def decoded_size(data: bytes) -> tuple[int, int] | None:
+    """OpenCV 實際解出來的（寬, 高）；解不開（含超過像素上限）回 None。"""
+    try:
+        img = _imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+    except cv2.error:
+        return None
+    return None if img is None else (img.shape[1], img.shape[0])
+
+
+def black(w: int, h: int, ext: str) -> bytes:
+    ok, buf = cv2.imencode(ext, np.zeros((h, w, 3), np.uint8))
+    assert ok  # imencode 不受像素上限影響
+    return buf.tobytes()
+
+
+def lying_jpeg(marker: int = 0x00) -> bytes:
+    """SOI＋FF <marker>＋長度＋真的 1600×1200 JPEG（去掉 SOI）＋假的 512×512 SOF＋EOI。
+
+    marker 是 0x00 時：照長度跳的解析器把整段真內容跳過、讀到假的 512×512；libjpeg 把 FF 00 當雜訊丟掉、
+    往下找到真的 SOF，解出 1600×1200（review 第 2 輪：真內容換成 16000×16000 的 SOF，3.4 KB 解碼配置約 1 GB）。
+    """
+    real = image(1600, 1200)[2:]
+    length = 2 + len(real)
+    assert length < 0xFF00  # 長度的高位元組不是 FF，libjpeg 才會把它當雜訊跳過
+    head = b"\xff\xd8" + bytes([0xFF, marker]) + struct.pack(">H", length)
+    return head + real + sof0(512, 512) + b"\xff\xd9"
+
+
+def test_opencv_refuses_to_decode_images_over_the_pixel_cap():
+    """T1：groundedcoach/__init__.py 設 OPENCV_IO_MAX_IMAGE_PIXELS＝500 萬；2600×2000（520 萬）解不開。"""
+    for ext in (".png", ".jpg"):
+        assert decoded_size(black(2600, 2000, ext)) is None, ext
+
+
+def test_lying_jpeg_header_is_rejected_before_decoding(live, decode_calls):
+    """T2：檔頭讀起來 512×512、libjpeg 解出 1600×1200 的 JPEG：檔頭就擋（FF 00 不在白名單），不解碼。"""
+    data = lying_jpeg()
+    assert decoded_size(data) == (1600, 1200)  # 前提：解碼器真的看到另一個大小
+    with live.serve() as srv:
+        r = post(srv.url, meta(), files("bottom", data=data))
+    assert_error(r, 422, "bad_image", "cannot read the image size")
+    assert decode_calls == []
+    assert live.audit() == []
+
+
+def test_pixel_cap_backs_up_a_header_check_that_is_fooled(live, decode_calls):
+    """T3：檔頭檢查萬一被騙（這裡直接換成固定回 768×432），解碼也不配置超過上限的記憶體，回解不開。"""
+    live.monkeypatch.setattr(live_reps, "image_size", lambda raw: (768, 432))
+    with live.serve() as srv:
+        r = post(srv.url, meta(), files("bottom", data=black(2600, 2000, ".png")))
+    assert_error(r, 422, "bad_image", "cannot be decoded")  # 不是「is 2600x2000」：沒解出來
+    assert len(decode_calls) == 1
+    assert live.audit() == []
+
+
+def test_image_size_never_disagrees_with_the_decoder():
+    """T4：分歧掃描。說謊 JPEG 的 marker 換成 0x00–0xFF：檔頭讀得出寬高、而且解得開時，兩邊一定一樣。"""
+    disagree = {}
+    for marker in range(0x100):
+        data = lying_jpeg(marker)
+        size, got = live_reps.image_size(data), decoded_size(data)
+        if size is not None and got is not None and size != got:
+            disagree[f"0x{marker:02X}"] = (size, got)
+    assert disagree == {}
+
+
+def test_pixel_cap_still_decodes_the_largest_allowed_image(live):
+    """T5：上限 ≥ 合約內最大的圖（每邊 1568 px）：1568×1568 一定解得開，端點也收。"""
+    cap = int(os.environ.get("OPENCV_IO_MAX_IMAGE_PIXELS", "0"))  # 先取出來：斷言失敗時不印整個環境
+    assert cap >= live_reps.MAX_SIDE**2
+    for ext in (".png", ".jpg"):
+        assert decoded_size(black(1568, 1568, ext)) == (1568, 1568), ext
+    with live.serve() as srv:
+        r = post(srv.url, meta(), files("bottom", "mid", "top", data=image(1568, 1568)))
+    assert r.status_code == 200, r.text
 
 
 def test_caps_are_checked_before_images_are_decoded(live, decode_calls):
