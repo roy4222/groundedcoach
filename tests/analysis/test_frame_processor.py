@@ -192,7 +192,7 @@ def _processor(settings, observers=(), rep_gates=(), fps: float = 30.0) -> Frame
 def _rep18(row) -> dict:
     """一下的期中 18 欄（基準檔只有這些）。D13 起接在後面的新欄（metrics）先確認位置再拿掉，另外測。"""
     d = row.to_dict() if hasattr(row, "to_dict") else dict(row)
-    assert list(d)[18:] == list(REP_ROW_FIELDS[18:])
+    assert list(d)[18 : len(REP_ROW_FIELDS)] == list(REP_ROW_FIELDS[18:])  # D2d 證據值接在後面
     return {k: d[k] for k in REP_ROW_FIELDS[:18]}
 
 
@@ -510,6 +510,10 @@ def test_analyze_video_uses_registered_plugins_by_default(
 # ---------------------------------------------------------------- 和 C1 合約（ROY-618）對一次
 
 CONTRACT_SESSION = REPO_ROOT / "contracts" / "schema" / "session.schema.json"
+# 合約版本照匯出檔的 const 讀，不寫死（合約變更會改版號，例 1.0 → 1.1）
+CONTRACT_SCHEMA_VERSION = json.loads(CONTRACT_SESSION.read_text(encoding="utf-8"))["$defs"][
+    "Session"
+]["properties"]["schema_version"]["const"]
 
 
 def _resolve(node: dict, root: dict) -> dict:
@@ -554,7 +558,7 @@ def test_plugins_come_from_settings_exercises_dir(video13, tmp_path, monkeypatch
 
 # 存檔那一站要補的（PM 12/11 回覆：分析核心不補）。值是合約允許的最小值，只為了驗核心自己產的部分
 PERSIST_FILLS = {
-    "schema_version": "1.0",
+    "schema_version": CONTRACT_SCHEMA_VERSION,
     "user_id": "u-test",
     "created_at": "2026-12-11T00:00:00Z",
     "keyframes": [],
@@ -565,12 +569,12 @@ PERSIST_FILLS = {
     "series_ref": None,
     "media": {"video_url": None, "expires_at": None},
 }
-REP_FILLS = {"metrics": {}, "rule_checks": []}  # 每下的指標（D13）與規則檢查（D2d 步驟 2）
+REP_FILLS = {"metrics": {}}  # 每下的指標（D13）；rule_checks 與頂層證據值 D2d 已經產了
 
 
 def test_core_output_fits_contract_once_persist_fills_the_rest(video13, fake_settings):
-    """核心產的部分（期中 10 鍵、perf 5 欄、source.type=upload、每下 18 欄）都合合約；
-    缺的只有存檔那一站補的頂層鍵與每下的 metrics／rule_checks。"""
+    """核心產的部分（期中 10 鍵、perf 5 欄、source.type=upload、每下 18 欄＋rule_checks＋頂層證據值）
+    都合合約；缺的只有存檔那一站補的頂層鍵與每下的 metrics。"""
     import jsonschema
 
     s = analyze_video(

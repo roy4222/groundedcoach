@@ -2,7 +2,8 @@
 
 - 輸入：ctx.report（50 Coach 寫的草稿，合約 C1 步驟 2 的 Report 形狀）；session 優先用
   ctx.data["session"]，沒有就經唯讀 MCP 呼叫 `session_get_session`；規則用 ctx.data["rules"]，
-  沒有就讀動作外掛資料夾的 rules.json（GC_EXERCISES_DIR）。決策模型結果放 ctx.data["judge_results"]。
+  沒有就讀動作外掛資料夾的 rules.json（GC_EXERCISES_DIR），門檻換成 session.model.pose 那個後端的
+  （calibration.json 的 by_backend，ROY-714）。決策模型結果放 ctx.data["judge_results"]。
 - 改寫：提示詞經 ctx.mcp_readonly 取 `verifier_rewrite`；語言模型 client 用 ctx.data["llm_client"]
   （測試放假的；放 None＝沒有語言模型），沒放就建預設的（X16 的 achat_json，金鑰由程式自己載入）。
 - 輸出：ctx.report 換成查核後的報告（meta.verified_by＝verifier）；ctx.data["verifier_outcomes"]、
@@ -31,6 +32,7 @@ from groundedcoach.agents.verifier_agent import (
     vlog_rows,
 )
 from groundedcoach.config import load_settings
+from groundedcoach.counting.calibration import rules_for_session
 from groundedcoach.counting.rules import ExerciseRules, load_exercise
 from groundedcoach.errors import GCError
 from groundedcoach.verifier.grounding import grounding
@@ -72,8 +74,12 @@ def _rules(ctx: JobContext, session: dict) -> ExerciseRules:
     exercise = ctx.exercise or session.get("exercise")
     if not exercise:
         raise StationError("no_exercise", "job has no exercise")
+    exercises_dir = load_settings().exercises_dir
     try:
-        return load_exercise(str(exercise), load_settings().exercises_dir)
+        # ROY-714：門檻換成這份 session 的姿勢後端那組（calibration.json 的 by_backend）
+        return rules_for_session(
+            load_exercise(str(exercise), exercises_dir), session, exercises_dir
+        )
     except GCError as exc:
         # 訊息帶規則資料夾的路徑：事件裡只放代碼與固定說明，細節進本機 log
         logger.warning("verify: %s", exc)

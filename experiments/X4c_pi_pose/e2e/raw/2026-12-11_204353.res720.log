@@ -1,0 +1,4 @@
+run: video=fixed_clip backend=mediapipe variant=full threads=4 e2e_fps=17.47 pose_ms_p50=41.607 pose_ms_p95=66.542 cpu_pct=150.0 rss_mb=442.9 temp_before=58.7 temp_after=54.9 throttled=0x0 reps=5
+run: video=fixed_clip_720p backend=mediapipe variant=full threads=4 e2e_fps=20.18 pose_ms_p50=41.328 pose_ms_p95=65.719 cpu_pct=128.9 rss_mb=391.9 temp_before=54.3 temp_after=56.0 throttled=0x0 reps=4
+res720: backend=mediapipe:full reps_orig=5 reps_720p=4 diff=-1 e2e_fps_orig=17.47 e2e_fps_720p=20.18 est_60s_720p_s=89.2 verdict=adopt_720p
+res720: done rc=0 raw=2026-12-11_204353.res720.*

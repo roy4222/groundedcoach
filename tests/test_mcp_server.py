@@ -79,7 +79,7 @@ def test_tools_return_fixture_and_survive_error(runs_dir):
     assert json.loads(_text(sess)) == expected
     rows = json.loads(_text(reps))
     assert len(rows) == 3
-    # 期中的範例檔：前 18 欄相同，D13 起新增的欄可以沒有
+    # 期中的範例檔：前 18 欄相同，D13、D2d 起新增的欄可以沒有
     assert all(tuple(r)[:18] == REP_ROW_FIELDS[:18] for r in rows)
     assert all(set(r) <= set(REP_ROW_FIELDS) for r in rows)
     c = json.loads(_text(claim))

@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { z } from "zod";
+import { ProgressEventList } from "../src/job.ts";
 import { RepRow, Session } from "../src/session.ts";
 import { buildSchemaFile, formatIssues, loadConcepts, parse } from "../scripts/lib.ts";
 
@@ -55,6 +56,30 @@ test("perf 的兩個新欄是選填：只有期中 3 欄、或填 null 都過；
 
 test("RepRow：期中 18 欄在最前面、順序不變，metrics、rule_checks 接在後面", () => {
   assert.deepEqual(Object.keys(RepRow.shape), [...MIDTERM_REP_ROW, "metrics", "rule_checks"]);
+});
+
+test("rule_checks 的「或」條件：feature、threshold、value 記觸發的那個條件（PM 12/11，ROY-687 驗收 5）", () => {
+  const rc = load("session/bicep_curl.json").reps[5].rule_checks.find((c: any) => c.rule_id === "trunk_swing");
+  assert.deepEqual(
+    [rc.status, rc.triggered_by, rc.feature, rc.op, rc.threshold, rc.value],
+    ["flagged", "or:shoulder_shift_norm", "shoulder_shift_norm", ">", 0.1, 0.12],
+  );
+});
+
+test("RepRow 頂層可以多放特徵值：數字或 null 過；字串、物件就擋（PM 12/11）", () => {
+  const s = load("session/bicep_curl.json");
+  Object.assign(s.reps[5], { shoulder_shift_norm: 0.12, upper_arm_range_deg: null });
+  assert.equal(parse(Session, s).success, true);
+  for (const bad of ["0.12", { v: 0.12 }, [0.12]]) {
+    const b = load("session/bicep_curl.json");
+    b.reps[5].shoulder_shift_norm = bad;
+    const r = parse(Session, b);
+    assert.equal(r.success, false, JSON.stringify(bad));
+    assert.ok(
+      formatIssues(r.error!).some((x) => x.startsWith("$.reps[5].shoulder_shift_norm")),
+      formatIssues(r.error!).join("\n"),
+    );
+  }
 });
 
 test("bicep_curl.json 過；刪掉任一下的 min_elbow 就擋，並指出路徑", () => {
@@ -138,12 +163,50 @@ test("事件清單：upload → 各站 start／end、有 mcp_call 與 progress �
   for (const e of skipped) assert.ok(!steps.has(e.step_id), `${e.step_id} 被跳過卻有 start`);
 });
 
-test("匯出的 JSON Schema：每個有 properties 的物件都 additionalProperties: false", async () => {
+// ROY-727：mcp_call 的 stub＝回應 meta 標了假站；其他 phase 填 null（和 kind、name、ok 同一條規則）
+test("事件的 stub：mcp_call 是布林（假站 true 也過），其他 phase 一定是 null", () => {
+  const ev = load("job/events.json");
+  for (const e of ev) assert.equal(e.stub, e.phase === "mcp_call" ? false : null, `seq ${e.seq}`);
+  const iCall = ev.findIndex((e: any) => e.phase === "mcp_call");
+  const iStart = ev.findIndex((e: any) => e.phase === "start");
+  const blockedAtStub = (list: unknown, i: number) => {
+    const res = parse(ProgressEventList, list);
+    return !res.success && res.error.issues.some((x) => x.path.join(".") === `${i}.stub`);
+  };
+
+  const fake = structuredClone(ev);
+  fake[iCall].stub = true;
+  const ok = parse(ProgressEventList, fake);
+  assert.equal(ok.success, true, ok.error?.issues.map((x) => x.message).join("\n"));
+
+  const noStub = structuredClone(ev);
+  noStub[iCall].stub = null;
+  assert.equal(blockedAtStub(noStub, iCall), true, "mcp_call 的 stub 是 null 要擋");
+
+  for (const v of [false, true]) {
+    const onStart = structuredClone(ev);
+    onStart[iStart].stub = v;
+    assert.equal(blockedAtStub(onStart, iStart), true, `start 事件帶 stub ${v} 要擋`);
+  }
+
+  const missing = structuredClone(ev);
+  delete missing[iStart].stub;
+  assert.equal(parse(ProgressEventList, missing).success, false, "不省略 key：少了 stub 要擋");
+});
+
+// 例外只有每一下的數據列：頂層多的欄位是規則條件用到的特徵值，只收數字或 null（PM 12/11，ROY-687）
+const OPEN_OBJECTS: Record<string, unknown> = {
+  "session #/$defs/rep_row": { type: ["number", "null"] },
+};
+
+test("匯出的 JSON Schema：每個有 properties 的物件都 additionalProperties: false（rep_row 例外）", async () => {
   for (const c of await loadConcepts()) {
     const doc = JSON.parse(buildSchemaFile(c));
     const walk = (n: any, at: string) => {
       if (!n || typeof n !== "object") return;
-      if (n.type === "object" && n.properties) assert.equal(n.additionalProperties, false, `${c.name} ${at}`);
+      const where = `${c.name} ${at}`;
+      if (n.type === "object" && n.properties)
+        assert.deepEqual(n.additionalProperties, where in OPEN_OBJECTS ? OPEN_OBJECTS[where] : false, where);
       for (const [k, v] of Object.entries(n)) walk(v, `${at}/${k}`);
     };
     walk(doc, "#");

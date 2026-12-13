@@ -1,0 +1,10 @@
+{
+  "exercise": "shoulder_press",
+  "rules_version": "0.2.0",
+  "rules": [
+    {"rule_id": "no_lockout", "proposed_value": 125, "calibrated": null},
+    {"rule_id": "uneven_arms", "proposed_value": 0.22, "calibrated": null},
+    {"rule_id": "lean_back", "proposed_value": 21, "calibrated": null},
+    {"rule_id": "drift_forward", "proposed_value": 15, "calibrated": null}
+  ]
+}

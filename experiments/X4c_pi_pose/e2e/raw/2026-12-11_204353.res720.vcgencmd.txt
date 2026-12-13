@@ -1,0 +1,10 @@
+== fixed_clip backend=mediapipe:full cores=4
+before measure_temp: temp=59.3'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=54.9'C
+after get_throttled: throttled=0x0
+== fixed_clip_720p backend=mediapipe:full cores=4
+before measure_temp: temp=54.9'C
+before get_throttled: throttled=0x0
+after measure_temp: temp=56.0'C
+after get_throttled: throttled=0x0

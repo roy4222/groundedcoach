@@ -10,7 +10,8 @@
 - required_view：給「沒有 rule_id、但宣稱需要某個視角」的句子用。rule_id 對得到規則檔時，
   以規則檔的 required_view 為準（C3），這個參數不看。
 - session 與規則在同一個程序裡用 Python 函式讀（GC_RUNS_DIR/sessions/<id>.json、
-  GC_EXERCISES_DIR），不繞一圈 MCP。
+  GC_EXERCISES_DIR），不繞一圈 MCP。門檻依 session.model.pose 換成那個姿勢後端的
+  （calibration.json 的 by_backend，ROY-714），和 60 Verify、計次的旗標同一組。
 - 決策模型的結果：這個工具沒有這一欄，session 也不帶，所以 C8 經 MCP 一律只靠規則
   （docs/verifier/arbitration.md「還沒定的」）。
 """
@@ -27,6 +28,7 @@ from fastmcp.exceptions import ToolError
 from pydantic import WithJsonSchema
 
 from groundedcoach.config import load_settings
+from groundedcoach.counting.calibration import rules_for_session
 from groundedcoach.counting.rules import load_exercise
 from groundedcoach.counting.session import assert_no_image
 from groundedcoach.errors import GCError
@@ -132,8 +134,12 @@ def check_claim(
         raise ToolError(f"evidence must be a list of objects, got {type(evidence).__name__}")
     views = _views(required_view)
     session = _load_session(session_id)
+    exercises_dir = load_settings().exercises_dir
     try:
-        rules = load_exercise(session["exercise"], load_settings().exercises_dir)
+        # ROY-714：門檻換成這份 session 的姿勢後端那組，和 60 Verify、計次的旗標同一組
+        rules = rules_for_session(
+            load_exercise(session["exercise"], exercises_dir), session, exercises_dir
+        )
     except GCError as e:
         raise ToolError(f"cannot load rules for session {session_id}: {e}") from None
     claim = {

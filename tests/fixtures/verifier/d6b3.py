@@ -153,7 +153,7 @@ def draft() -> dict[str, Any]:
         "cannot_judge": [{"topic": "grip_type", "reason": "The pose model has no finger points."}],
         "next_set_tip": "Keep your torso still.",
         "lang": "en",
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "session_id": SESSION_ID,
         "user_id": "demo-user",
         "exercise": "bicep_curl",
@@ -166,6 +166,7 @@ def draft() -> dict[str, Any]:
             "verified_by": None,
             "prompt_ref": "coach_report",
             "llm_fallback": False,
+            "model": "qwen/qwen4-35b-a3b",
         },
         "policy": {"level": "beginner", "max_to_fix": 2},
         "sections": {

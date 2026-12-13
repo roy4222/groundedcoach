@@ -23,13 +23,13 @@ GOLDEN = REPO_ROOT / "tests" / "fixtures" / "golden" / "fake_curl_session.json"
 
 def drop_new_fields(session: dict) -> None:
     """基準檔只有期中的鍵。期末新增的不比：session 頂層觀察者掛上去的鍵（ROY-684 驗收 2），
-    和每一下在期中 18 欄後面的新欄（D13 的 metrics，第 19 欄起另外測）。先確認位置，再拿掉。"""
+    和每一下在期中 18 欄後面的新欄（D13 的 metrics、D2d 的 rule_checks 與頂層證據值，另外測）。先確認位置，再拿掉。"""
     assert set(session) - set(SESSION_FIELDS) <= set(SESSION_EXTRA_FIELDS)
     for k in SESSION_EXTRA_FIELDS:
         session.pop(k, None)
     for rep in session["reps"]:
-        assert list(rep)[18:] == list(REP_ROW_FIELDS[18:])
-        for k in REP_ROW_FIELDS[18:]:
+        assert list(rep)[18 : len(REP_ROW_FIELDS)] == list(REP_ROW_FIELDS[18:])
+        for k in list(rep)[18:]:  # D2d 的頂層證據值接在 REP_ROW_FIELDS 後面
             del rep[k]
 
 

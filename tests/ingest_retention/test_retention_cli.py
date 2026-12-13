@@ -173,14 +173,20 @@ def test_retention_hours_env_changes_the_default(runs, cli):
         ((), {"GC_RETENTION_HOURS": "-3"}),
         ((), {"GC_RETENTION_HOURS": "nan"}),
         ((), {"GC_RETENTION_HOURS": "24h"}),
+        # 超大期限：timedelta 放不下，以前印 traceback、結束碼 1（第 1 輪審查的建議修）
+        (("--older-than", "99999999999d"), {}),
+        (("--older-than", "1" + "0" * 400 + "s"), {}),  # float 變 inf
+        ((), {"GC_RETENTION_HOURS": "1e300"}),
+        ((), {"GC_RETENTION_HOURS": "1e20"}),
     ],
 )
 def test_bad_retention_values_exit_2_and_delete_nothing(args, env, runs, cli):
     add_job(runs, "job-a", "sess-a", age_s=30 * HOUR)
     before = snapshot(runs)
     res = cli(*args, env=env)
-    assert res.rc == 2
+    assert res.rc == 2, res.stderr
     assert res.stdout == ""
+    assert "Traceback" not in res.stderr
     assert snapshot(runs) == before
 
 
