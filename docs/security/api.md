@@ -136,6 +136,14 @@ For tests, local development, and the Pi before the owner puts the real code in 
 environment file. The demo code and rate limits are **off**; a warning is printed
 once at startup. The size limit, CORS, the `/mcp` block and the access log stay on.
 
+## No-code mode (`GC_API_NO_CODE=1`)
+
+For a demo that only the tailnet can reach (ROY-784). The demo code is **off**, signed
+media links are not checked, and a warning is printed once at startup. The rate limits,
+the size limit, CORS, the `/mcp` block and the access log stay on. Behind Tailscale
+serve every request comes from 127.0.0.1, so all tailnet devices share one rate-limit
+budget. If `GC_API_OPEN=1` is also set, open mode wins.
+
 ## Known limits
 
 - One shared code: anyone who sees it at the demo can use the API until it is changed.

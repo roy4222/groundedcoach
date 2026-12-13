@@ -1,6 +1,6 @@
 """守門的設定（D7a1）：全部從環境變數讀，變數清單與說明見 env.d/D7a1.env。
 
-預設關門：沒設 GC_API_KEYS 又沒設 GC_API_OPEN=1 → GCError（程序拒絕啟動）。
+預設關門：沒設 GC_API_KEYS，GC_API_OPEN、GC_API_NO_CODE 也都沒設 1 → GCError（程序拒絕啟動）。
 示範碼本身絕不進錯誤訊息、紀錄或 repr；要辨認是哪一組碼只用 key_id（雜湊前 8 碼）。
 """
 
@@ -37,10 +37,14 @@ class GuardSettings:
     uploads_per_min: int = DEFAULT_UPLOADS_PER_MIN
     calls_per_min: int = DEFAULT_CALLS_PER_MIN
     open: bool = False  # GC_API_OPEN=1：不查示範碼、不限流（大小、來源、紀錄照常）
+    no_code: bool = False  # GC_API_NO_CODE=1：只不查示範碼，限流照常（tailnet demo，ROY-784）
 
     def __post_init__(self) -> None:
-        if not self.api_keys and not self.open:
-            raise GCError("refusing to start: GC_API_KEYS is not set and GC_API_OPEN is not 1")
+        if not self.api_keys and not self.open and not self.no_code:
+            raise GCError(
+                "refusing to start: GC_API_KEYS is not set and neither GC_API_OPEN "
+                "nor GC_API_NO_CODE is 1"
+            )
         for i, code in enumerate(self.api_keys, 1):
             # 只收可列印的 ASCII、不含空白：瀏覽器的 fetch 標頭只能放 latin-1，守門又用 latin-1
             # 解標頭再編 utf-8 比對，非 ASCII 的碼主機照樣起得來、卻永遠比對不到（每個請求都 401）
@@ -104,4 +108,5 @@ def load_guard_settings(
         uploads_per_min=_int(env, "GC_RATE_UPLOADS_PER_MIN", DEFAULT_UPLOADS_PER_MIN),
         calls_per_min=_int(env, "GC_RATE_CALLS_PER_MIN", DEFAULT_CALLS_PER_MIN),
         open=env.get("GC_API_OPEN") == "1" if open is None else open,
+        no_code=env.get("GC_API_NO_CODE") == "1",
     )

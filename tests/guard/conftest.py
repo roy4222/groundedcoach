@@ -32,6 +32,7 @@ ALLOWED_ORIGIN = "https://coach.example.test"
 OTHER_ORIGIN = "https://evil.example.test"
 GUARD_ENV = ("GC_API_KEYS", "GC_CORS_ORIGINS", "GC_UPLOAD_MAX_BYTES")
 GUARD_ENV += ("GC_RATE_UPLOADS_PER_MIN", "GC_RATE_CALLS_PER_MIN", "GC_API_OPEN")
+GUARD_ENV += ("GC_API_NO_CODE",)
 
 FAKE_MCP = """
 from starlette.responses import JSONResponse

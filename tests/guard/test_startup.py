@@ -66,6 +66,19 @@ def test_open_flag_starts_without_code_and_warns(tmp_path, monkeypatch):
     assert "demo code" in warnings[0]
 
 
+def test_no_code_flag_starts_without_code_and_warns_limits_stay(tmp_path, monkeypatch):
+    monkeypatch.delenv("GC_API_KEYS")
+    p = start_api(tmp_path, GC_API_NO_CODE="1").start()
+    try:
+        r = httpx.post(p.url + "/api/jobs", data={"exercise": "bicep_curl"})
+        assert r.status_code == 400  # 不查碼：直接到 D1e 的欄位檢查
+    finally:
+        p.stop()
+    warnings = [ln for ln in p.log().splitlines() if "WARNING" in ln and "GC_API_NO_CODE" in ln]
+    assert len(warnings) == 1, p.log()
+    assert "rate limits stay on" in warnings[0]
+
+
 # ---- 設定值不合法 → 拒絕啟動（訊息不印出示範碼）----
 
 
