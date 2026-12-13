@@ -25,11 +25,14 @@
 | part | 名字不對、重複、少 meta 或 bottom、壞的 multipart | 400 bad_request |
 | meta | 不是 JSON 物件、多欄位、set_key 不是 UUID、rep 不在 1–999、exercise 不在動作目錄、
          rule_id 不在規則檔、view 不認得 | 400 bad_request |
-| 圖 | 不是 JPEG／PNG（看檔頭）、解不開、單張 > 300,000 bytes、任一邊不在 256–1568 px | 422 bad_image |
+| 圖 | 不是 JPEG／PNG（看檔頭）、檔頭讀不出寬高、單張 > 300,000 bytes、任一邊不在 256–1568 px
+       （先讀檔頭的寬高再解碼）、解不開 | 422 bad_image |
 | 每分鐘 | 每個示範碼（沒帶碼時每個來源位址）GC_RATE_LIVE_REPS_PER_MIN 下（預設 40） | 429 rate_limited＋Retry-After |
 | 每組 | 同一個 set_key 最多 GC_LIVE_JUDGE_MAX_REPS 下（預設 30） | 429 set_cap |
 | 同時 | 整個程序 GC_LIVE_JUDGE_CONCURRENCY 下在問（預設 4），滿了不排隊 | 503 busy＋Retry-After: 1 |
 每分鐘、每組、同時三個上限是擋費用的，GC_API_OPEN=1、GC_API_NO_CODE=1 時照樣有效。計數存在記憶體，重啟歸零。
+順序：格式、meta 驗完 → 三個上限只查不記 → 驗圖（解碼）→ 再查一次並同步記數 → 寫圖 → 經 MCP 問。
+寫圖失敗回 500（訊息叫人看後端紀錄），每分鐘、每組的數退回去。
 
 已知差異：這裡的規則結果是瀏覽器算的（rule_source: "browser"），報告用後端的規則，兩邊可能不一樣。
 瀏覽器的旗標和規則檔的門檻對不上時（例：值剛好等於門檻），這一列的 value 填 null，不讓檢查列自相矛盾。
@@ -42,11 +45,12 @@ import asyncio
 import json
 import math
 import os
+import struct
 import sys
 import tempfile
 import time
 import uuid
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from pathlib import Path
 from typing import Any
 
@@ -58,7 +62,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from groundedcoach.api.app import error_response
-from groundedcoach.api.guard import ACCESS_SCOPE_KEY, SlidingWindow, client_key
+from groundedcoach.api.guard import ACCESS_SCOPE_KEY, client_key
 from groundedcoach.config import load_settings
 from groundedcoach.counting.rules import ExerciseRules, list_exercises, load_exercise
 from groundedcoach.errors import GCError
@@ -110,6 +114,47 @@ def _env_int(name: str, default: int, cap: int) -> int:
     return int(raw)
 
 
+class _Window:
+    """每個鍵 window 秒內最多 limit 次（和 guard.SlidingWindow 同一種算法），多一個 undo：
+    這一下記了數、後來寫檔失敗時退回去，不吃掉額度。存在記憶體，重啟歸零。"""
+
+    def __init__(self, limit: int, window: float = 60.0, clock=time.monotonic):
+        self.limit, self.window, self.clock = limit, window, clock
+        self._hits: dict[str, deque[float]] = {}
+
+    def _live(self, key: str) -> deque[float] | None:
+        q = self._hits.get(key)
+        if q is None:
+            return None
+        cutoff = self.clock() - self.window
+        while q and q[0] <= cutoff:
+            q.popleft()
+        if not q:
+            del self._hits[key]
+            return None
+        return q
+
+    def retry_after(self, key: str) -> int:
+        """0＝還沒到上限；否則要等幾秒（至少 1）。"""
+        q = self._live(key)
+        if q is None or len(q) < self.limit:
+            return 0
+        return max(1, math.ceil(q[0] + self.window - self.clock()))
+
+    def record(self, key: str) -> float:
+        if len(self._hits) >= MAX_SET_KEYS:  # 來源太多時順手清掉過期的
+            for k in list(self._hits):
+                self._live(k)
+        t = self.clock()
+        self._hits.setdefault(key, deque()).append(t)
+        return t
+
+    def undo(self, key: str, t: float) -> None:
+        q = self._hits.get(key)
+        if q is not None and t in q:
+            q.remove(t)
+
+
 class _State:
     """一個 app 一份：設定（第一次用到時讀）、每分鐘的窗、每組下數、正在問的下數。
 
@@ -118,18 +163,48 @@ class _State:
 
     def __init__(self, s: LiveJudgeSettings, max_bytes: int, per_min_limit: int):
         self.s, self.max_bytes, self.per_min_limit = s, max_bytes, per_min_limit
-        self.per_min = SlidingWindow(per_min_limit)
+        self.per_min = _Window(per_min_limit)
         self.per_set: OrderedDict[str, int] = OrderedDict()
         self.inflight = 0
 
     def set_count(self, set_key: str) -> int:
         return self.per_set.get(set_key, 0)
 
-    def count_rep(self, set_key: str) -> None:
+    def check(self, key: str, set_key: str) -> None:
+        """三個上限只查不記：滿了丟 _Reject（429 rate_limited、429 set_cap、503 busy）。"""
+        wait = self.per_min.retry_after(key)
+        if wait:
+            raise _Reject(
+                429,
+                "rate_limited",
+                f"too many reps: limit is {self.per_min_limit} per minute; retry in {wait} s",
+                {"Retry-After": str(wait)},
+            )
+        if self.set_count(set_key) >= self.s.max_reps:
+            raise _Reject(429, "set_cap", f"this set already asked {self.s.max_reps} reps")
+        if self.inflight >= self.s.concurrency:
+            raise _Reject(
+                503,
+                "busy",
+                "the model is busy with other reps; skip this one",
+                {"Retry-After": "1"},
+            )
+
+    def reserve(self, key: str, set_key: str) -> float:
+        """再查一次三個上限，過了就同步記數、佔一個同時名額（中間沒有 await，不會兩個請求一起過）。"""
+        self.check(key, set_key)
+        self.inflight += 1
         self.per_set[set_key] = self.per_set.get(set_key, 0) + 1
         self.per_set.move_to_end(set_key)
         while len(self.per_set) > MAX_SET_KEYS:
             self.per_set.popitem(last=False)
+        return self.per_min.record(key)
+
+    def refund(self, key: str, set_key: str, t: float) -> None:
+        """這一下沒問到模型（寫檔失敗）：每分鐘、每組的數退回去。同時名額由呼叫端在 finally 放掉。"""
+        self.per_min.undo(key, t)
+        if self.per_set.get(set_key, 0) > 0:
+            self.per_set[set_key] -= 1
 
 
 def _state(app) -> _State:
@@ -285,8 +360,59 @@ def _check_meta(raw: bytes, exercises_dir: Path) -> dict:
     }
 
 
+# JPEG 的 SOF（Start Of Frame）標記：C0–CF，扣掉 C4（DHT）、C8（保留）、CC（DAC）
+_SOF = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
+
+
+def image_size(raw: bytes) -> tuple[int, int] | None:
+    """只讀檔頭拿寬高（PNG 的 IHDR、JPEG 的第一個 SOF），不解碼；讀不出來回 None。
+
+    為什麼：16000×16000 的全黑 PNG 只有約 249 KB，過得了單張上限，cv2.imdecode 卻會先配置約 732 MB。
+    """
+    if raw.startswith(PNG_MAGIC):
+        if len(raw) < 24 or raw[12:16] != b"IHDR":
+            return None
+        w, h = struct.unpack(">II", raw[16:24])
+        return (w, h) if w and h else None
+    if not raw.startswith(b"\xff\xd8"):
+        return None
+    i, n = 2, len(raw)
+    while i + 4 <= n:
+        if raw[i] != 0xFF:
+            return None
+        marker = raw[i + 1]
+        if marker == 0xFF:  # 填充位元組
+            i += 1
+            continue
+        if marker == 0x01 or 0xD0 <= marker <= 0xD7:  # 沒有長度的標記
+            i += 2
+            continue
+        if marker in (0xD8, 0xD9, 0xDA):  # 又一個 SOI、EOI、SOS 出現在 SOF 之前
+            return None
+        (length,) = struct.unpack(">H", raw[i + 2 : i + 4])
+        if length < 2:
+            return None
+        if marker in _SOF:
+            if length < 7 or i + 9 > n:
+                return None
+            h, w = struct.unpack(">HH", raw[i + 5 : i + 9])
+            return (w, h) if w and h else None
+        i += 2 + length
+    return None
+
+
+def _check_size(role: str, w: int, h: int) -> None:
+    if min(w, h) < MIN_SIDE or max(w, h) > MAX_SIDE:
+        raise _Reject(
+            422, "bad_image", f"{role}: is {w}x{h}; each side must be {MIN_SIDE}-{MAX_SIDE} px"
+        )
+
+
 def _check_images(images: dict[str, bytes]) -> dict[str, bytes]:
-    """每張：看檔頭只收 JPEG、PNG，解得開，≤ 300 KB，每邊 256–1568 px。PNG 轉成 JPEG 存。"""
+    """每張：看檔頭只收 JPEG、PNG，≤ 300 KB，檔頭的每邊 256–1568 px（先擋，才解碼），解得開。
+
+    PNG 轉成 JPEG 存（關鍵幀端點照 image/jpeg 回）。
+    """
     out: dict[str, bytes] = {}
     for role, raw in images.items():
         if len(raw) > IMAGE_MAX_BYTES:
@@ -294,6 +420,10 @@ def _check_images(images: dict[str, bytes]) -> dict[str, bytes]:
         is_png = raw.startswith(PNG_MAGIC)
         if not (raw.startswith(JPEG_MAGIC) or is_png):
             raise _Reject(422, "bad_image", f"{role}: must be a JPEG or PNG image")
+        size = image_size(raw)
+        if size is None:
+            raise _Reject(422, "bad_image", f"{role}: cannot read the image size from its header")
+        _check_size(role, *size)
         try:
             img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
         except cv2.error:
@@ -301,12 +431,7 @@ def _check_images(images: dict[str, bytes]) -> dict[str, bytes]:
         if img is None:
             raise _Reject(422, "bad_image", f"{role}: cannot be decoded")
         h, w = img.shape[:2]
-        if min(w, h) < MIN_SIDE or max(w, h) > MAX_SIDE:
-            raise _Reject(
-                422,
-                "bad_image",
-                f"{role}: is {w}x{h}; each side must be {MIN_SIDE}-{MAX_SIDE} px",
-            )
+        _check_size(role, w, h)  # 解出來的（EXIF 轉正後）也照樣查
         if is_png:
             ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, PNG_TO_JPEG_QUALITY])
             if not ok or len(buf) > IMAGE_MAX_BYTES:
@@ -498,33 +623,21 @@ async def post_rep(request: Request) -> Response:
         request._body = await _read_body(request, st.max_bytes)  # form() 讀這份，不再讀串流
         meta_raw, images = await _parts(request)
         meta = _check_meta(meta_raw, _exercises_dir(request.app))
+        key, set_key = _rate_key(request.scope), meta["set_key"]
+        st.check(key, set_key)  # 三個上限在解碼之前（只查不記），滿了就不花 CPU 解圖
         images = await asyncio.to_thread(_check_images, images)
-
-        key = _rate_key(request.scope)
-        wait = st.per_min.retry_after(key)
-        if wait:
-            raise _Reject(
-                429,
-                "rate_limited",
-                f"too many reps: limit is {st.per_min_limit} per minute; retry in {wait} s",
-                {"Retry-After": str(wait)},
-            )
-        if st.set_count(meta["set_key"]) >= st.s.max_reps:
-            raise _Reject(429, "set_cap", f"this set already asked {st.s.max_reps} reps")
-        if st.inflight >= st.s.concurrency:
-            raise _Reject(
-                503,
-                "busy",
-                "the model is busy with other reps; skip this one",
-                {"Retry-After": "1"},
-            )
-        st.inflight += 1
+        t_count = st.reserve(key, set_key)  # 解碼時可能有別的請求進來：再查一次，同步記數
         try:
-            st.per_min.record(key)
-            st.count_rep(meta["set_key"])
-            session_id = f"web-{meta['set_key']}"
+            session_id = f"web-{set_key}"
             runs_dir = _runs_dir(request.app)
-            await asyncio.to_thread(_write_frames, runs_dir, session_id, meta["rep"], images)
+            try:
+                await asyncio.to_thread(_write_frames, runs_dir, session_id, meta["rep"], images)
+            except (GCError, OSError) as e:  # 沒問到模型：額度退回去
+                st.refund(key, set_key, t_count)
+                print(f"[live_reps] keyframes not stored: {type(e).__name__}: {e}", file=sys.stderr)
+                raise _Reject(
+                    500, "internal", "could not store the keyframes; see server log"
+                ) from None
             roles = [r for r in ROLES if r in images][: st.s.frames]
             keyframe_ids = [f"rep{meta['rep']}_{r}" for r in roles]
             out = await _ask(st, meta, keyframe_ids, rep_row(meta, meta["_rules"]))

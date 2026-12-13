@@ -36,17 +36,17 @@ export const LIVE_REP_LIMITS = {
   concurrency: 4,
 } as const;
 
-/** 這個端點會回的錯誤（狀態碼 → 代碼）。每分鐘、每組、同時三個上限在 GC_API_OPEN=1、GC_API_NO_CODE=1 時照樣有效（擋費用）。 */
+/** 這個端點會回的錯誤（狀態碼 → 代碼）。三個上限在驗圖之前先查（滿了不解碼）。每分鐘、每組、同時三個上限在 GC_API_OPEN=1、GC_API_NO_CODE=1 時照樣有效（擋費用）。 */
 export const LIVE_REP_ERRORS = [
   { status: 400, code: "bad_request", when: "part 名不對、重複、少 meta 或 bottom；meta 格式不對" },
   { status: 401, code: "unauthorized", when: "守門要碼時（沒設 GC_API_OPEN、GC_API_NO_CODE）沒帶或帶錯示範碼" },
   { status: 404, code: "not_found", when: "GC_LIVE_JUDGE 沒開" },
   { status: 413, code: "too_large", when: "整個請求超過 max_bytes" },
   { status: 415, code: "unsupported_media_type", when: "不是 multipart/form-data" },
-  { status: 422, code: "bad_image", when: "不是 JPEG／PNG、解不開、單張太大、任一邊不在 256–1568 px" },
+  { status: 422, code: "bad_image", when: "不是 JPEG／PNG、檔頭讀不出寬高、單張太大、任一邊不在 256–1568 px（解碼前先看檔頭）、解不開" },
   { status: 429, code: "rate_limited", when: "每分鐘超過 per_min；附 Retry-After" },
   { status: 429, code: "set_cap", when: "同一個 set_key 超過 per_set" },
-  { status: 500, code: "internal", when: "後端設定壞了，或 verifier 出錯" },
+  { status: 500, code: "internal", when: "後端設定壞了、關鍵幀寫不進去（不扣額度），或 verifier 出錯" },
   { status: 503, code: "busy", when: "同時在問的下數滿了，這一下略過；附 Retry-After: 1" },
 ] as const satisfies readonly { status: number; code: ErrorCode; when: string }[];
 

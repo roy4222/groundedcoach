@@ -369,7 +369,7 @@ def test_bad_meta_is_400(live, case):
 
 BAD_IMAGES = {
     "gif": (b"GIF89a" + b"\x00" * 100, "must be a JPEG or PNG"),
-    "broken_jpeg": (b"\xff\xd8\xff\xe0" + b"\x00" * 100, "cannot be decoded"),
+    "broken_jpeg": (b"\xff\xd8\xff\xe0" + b"\x00" * 100, "cannot read the image size"),
     "too_small": (image(200, 200), "each side must be 256-1568 px"),
     "too_wide": (image(1600, 900), "each side must be 256-1568 px"),
     "too_heavy": (image(900, 600, noise=True), "must be ≤ 300000 bytes"),
@@ -388,6 +388,140 @@ def test_bad_images_are_422(live, case):
         r = post(srv.url, meta(), [*files("bottom"), ("mid", ("m.jpg", data, "image/jpeg"))])
     assert_error(r, 422, "bad_image", needle)
     assert live.audit() == []
+
+
+def png_header_only(w: int, h: int, idat: bytes = b"\x78\x9c\x00") -> bytes:
+    """只有檔頭像樣的 PNG：IHDR 寫 w×h（8 位元 RGB），IDAT 是壞的。檔案很小，不會真的配置 w×h 的記憶體。"""
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(kind + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", idat) + chunk(b"IEND", b"")
+
+
+def jpeg_header_only(w: int, h: int) -> bytes:
+    """SOI＋APP0＋SOF0（寫 w×h）＋EOI：檔頭讀得到大小，沒有影像資料。"""
+    import struct
+
+    app0 = b"\xff\xe0" + struct.pack(">H", 16) + b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+    sof0 = (
+        b"\xff\xc0"
+        + struct.pack(">HBHHB", 17, 8, h, w, 3)
+        + b"\x01\x11\x00\x02\x11\x01\x03\x11\x01"
+    )
+    return b"\xff\xd8" + app0 + sof0 + b"\xff\xd9"
+
+
+@pytest.fixture
+def decode_calls(monkeypatch):
+    """記下 cv2.imdecode 被叫了幾次（照常解碼）：檔頭就該擋的圖，不能走到解碼。"""
+    calls: list[int] = []
+    real = cv2.imdecode
+
+    def spy(buf, flags):
+        calls.append(len(buf))
+        return real(buf, flags)
+
+    monkeypatch.setattr(live_reps.cv2, "imdecode", spy)
+    return calls
+
+
+HUGE_HEADERS = {
+    "png_16000": (png_header_only(16000, 16000), "is 16000x16000"),
+    "jpeg_16000": (jpeg_header_only(16000, 16000), "is 16000x16000"),
+    "png_tiny": (png_header_only(100, 4000), "is 100x4000"),
+    "jpeg_no_sof": (
+        b"\xff\xd8\xff\xe0\x00\x10" + b"JFIF" + b"\x00" * 10 + b"\xff\xd9",
+        "cannot read the image size",
+    ),  # fmt: skip
+    "png_no_ihdr": (b"\x89PNG\r\n\x1a\n" + b"\x00" * 30, "cannot read the image size"),
+}
+
+
+@pytest.mark.parametrize("case", list(HUGE_HEADERS))
+def test_image_size_is_checked_from_the_header_before_decoding(live, decode_calls, case):
+    """P1（review 第 1 輪）：16000×16000 的全黑 PNG 只有約 249 KB，解碼要約 732 MB；要在檔頭就擋。"""
+    data, needle = HUGE_HEADERS[case]
+    assert len(data) < 1000
+    with live.serve() as srv:
+        r = post(srv.url, meta(), files("bottom", data=data))
+    assert_error(r, 422, "bad_image", needle)
+    assert decode_calls == []  # 沒有解碼
+    assert live.audit() == []
+
+
+@pytest.mark.parametrize(
+    "w, h, ext, params",
+    [
+        (768, 432, ".jpg", []),
+        (432, 768, ".jpg", [cv2.IMWRITE_JPEG_PROGRESSIVE, 1]),
+        (1568, 256, ".png", []),
+        (300, 1000, ".png", [cv2.IMWRITE_PNG_COMPRESSION, 9]),
+    ],
+)
+def test_image_size_reads_the_same_size_the_decoder_gets(w, h, ext, params):
+    img = np.full((h, w, 3), 90, np.uint8)
+    data = cv2.imencode(ext, img, params)[1].tobytes()
+    assert live_reps.image_size(data) == (w, h)
+    decoded = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+    assert decoded.shape[:2] == (h, w)
+
+
+def test_header_ok_but_broken_data_is_422_after_decoding(live, decode_calls):
+    data = png_header_only(768, 432, idat=b"not zlib at all")
+    with live.serve() as srv:
+        r = post(srv.url, meta(), files("bottom", data=data))
+    assert_error(r, 422, "bad_image", "cannot be decoded")
+    assert len(decode_calls) == 1
+
+
+def test_caps_are_checked_before_images_are_decoded(live, decode_calls):
+    """P1：每分鐘額度用完之後，壞圖也要回 429（不是 422），好圖也不解碼。"""
+    live.monkeypatch.setenv("GC_RATE_LIVE_REPS_PER_MIN", "1")
+    with live.serve() as srv:
+        first = post(srv.url, meta())
+        n = len(decode_calls)
+        bad = post(srv.url, meta(), files("bottom", data=image(200, 200)))
+        good = post(srv.url, meta())
+    assert first.status_code == 200, first.text
+    assert n == 3  # 第一下的三張
+    assert_error(bad, 429, "rate_limited")
+    assert_error(good, 429, "rate_limited")
+    assert len(decode_calls) == n  # 被擋的兩個請求沒有解碼
+
+
+def test_set_cap_and_busy_are_checked_before_decoding(live, decode_calls):
+    live.monkeypatch.setenv("GC_LIVE_JUDGE_MAX_REPS", "1")
+    m = meta()
+    with live.serve() as srv:
+        assert post(srv.url, m).status_code == 200
+        n = len(decode_calls)
+        r = post(srv.url, meta(set_key=m["set_key"], rep=4), files("bottom", data=image(200, 200)))
+    assert_error(r, 429, "set_cap")
+    assert len(decode_calls) == n
+
+
+def test_keyframe_write_failure_is_500_and_does_not_use_up_the_quota(live, tmp_path, capfd):
+    """P2-4：寫檔失敗（關鍵幀資料夾是 symlink）回 500、訊息叫人看紀錄；每分鐘、每組的額度不扣。"""
+    live.monkeypatch.setenv("GC_RATE_LIVE_REPS_PER_MIN", "1")
+    live.monkeypatch.setenv("GC_LIVE_JUDGE_MAX_REPS", "1")
+    m = meta()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (live.runs / "keyframes").mkdir(parents=True)
+    (live.runs / "keyframes" / f"web-{m['set_key']}").symlink_to(elsewhere)
+    with live.serve() as srv:
+        failed = post(srv.url, m)
+        (live.runs / "keyframes" / f"web-{m['set_key']}").unlink()
+        again = post(srv.url, m)  # 同一組、同一分鐘：額度沒被吃掉
+    assert_error(failed, 500, "internal", "see server log")
+    assert "symlink" in capfd.readouterr().err
+    assert list(elsewhere.iterdir()) == []  # 沒有寫到 symlink 指的地方
+    assert again.status_code == 200, again.text
 
 
 # ---- 上限 ---------------------------------------------------------------------------------
