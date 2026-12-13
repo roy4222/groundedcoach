@@ -47,7 +47,7 @@ describe('即時面板：幀率太低時分數旁邊直接提示（不用打開�
     expect(render(snap(5, 'starting'))).not.toContain(LOW)
   })
 
-  it('查核結果回來、分數換成檢查通過率 → 不再提示（畫面上已經不是即時次數）', () => {
+  it('查核結果回來、分數換成查核後的分數 → 不再提示（畫面上已經不是即時次數）', () => {
     const report = ReportSchema.parse(structuredClone(allVerified))
     const html = render(snap(5), { phase: 'done', reps: 3, sessionId: 's1', report, problem: null })
     expect(html).toContain('data-source="verified"')

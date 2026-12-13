@@ -2,7 +2,7 @@
  * 畫面中央跳出的次數（ROY-781）：每結算一下彈出大大的 1、2、3，約 0.8 秒後淡出。
  * 綠＝判得出的規則都通過（加一圈光圈和煙火）、紅＝至少一條要改、灰＝每條都看不到。
  * 只用 CSS 動畫（live.css），不加套件、不用 canvas，不拖慢骨架推論。
- * 量延遲：掛上去之後的下一個畫面（requestAnimationFrame）記下時間，減掉規則結算的時間，寫進 data-latency-ms 和 recordLatency。
+ * 量延遲：掛上去（React 提交）和之後的下一個畫面（requestAnimationFrame）各記一次時間，減掉規則結算的時間，寫進 data-latency-ms 和 recordLatency。
  */
 import { useLayoutEffect, useRef } from 'react'
 import { NUM } from '@/components/hud/blocks'
@@ -31,10 +31,12 @@ function Pop({ event }: { event: RepEvent }) {
   const ref = useRef<HTMLDivElement>(null)
   const { say, settledAt, repEndToSettleSec } = event
   useLayoutEffect(() => {
+    // 掛進畫面（React 提交）的時間：之後瀏覽器下一個畫面就畫出來
+    const commitMs = performance.now() - settledAt
     const id = requestAnimationFrame(() => {
       const ms = performance.now() - settledAt
       ref.current?.setAttribute('data-latency-ms', ms.toFixed(1))
-      recordLatency({ n: say.n, tone: say.tone, settleToPaintMs: ms, repEndToSettleSec })
+      recordLatency({ n: say.n, tone: say.tone, settleToCommitMs: commitMs, settleToPaintMs: ms, repEndToSettleSec })
     })
     return () => cancelAnimationFrame(id)
   }, [say.n, say.tone, settledAt, repEndToSettleSec])

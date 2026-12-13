@@ -4,7 +4,8 @@ import { AngleCurve, type CurveBand } from '@/components/hud/AngleCurve'
 import { BigAngle, CheckList, Details, LiveReadout, NUM, NumberGrid, Panel, Phases, SectionTitle } from '@/components/hud/blocks'
 import { RepStrip, type RepCard } from '@/components/hud/RepStrip'
 import { tempoOf } from '@/lib/coach/live'
-import { passRate, repVerdicts } from '@/lib/coach/lines'
+import { repVerdicts } from '@/lib/coach/lines'
+import { reportScore } from '@/lib/coach/summary'
 import { useLang, useStrings, type Lang } from '@/lib/i18n'
 import { EXERCISES } from '@/lib/live/exercises'
 import liveStrings from '@/lib/live/strings'
@@ -23,7 +24,7 @@ const checkValue = (c: Pick<CheckResult, 'metric'>, v: number) => (c.metric === 
 /**
  * 即時頁的分數標頭（驗收第 5 項：手機和查核後的寬螢幕，「啞鈴二頭彎舉」被右邊的分數擠成「啞鈴二頭彎／舉」）。
  * 和共用的 ScoreHeader 一樣是左邊動作名、右邊 56 px 分數，差在：
- * - 分數下面的說明（例：「檢查通過率（AI 教練查核）」，比分數寬很多）移到第二列和「這組 N 下」同一列，不再佔標題那一列的寬度。
+ * - 分數下面的說明（例：「這組分數（AI 教練查核後）」，比分數寬很多）移到第二列和「這組 N 下」同一列，不再佔標題那一列的寬度。
  * - 動作名不在字中間斷行（keep-all）；和分數放不下同一列時，分數換到下一列。英文名照空白換行。
  *   名稱長到自己一列都放不下（很窄的螢幕）才在字中間斷，不超出面板。
  * - 動作名 40 px，螢幕窄於 400 px 時跟著縮（最小 30 px），常見的手機寬度六個字和分數放得下同一列。
@@ -83,7 +84,7 @@ function localCards(reps: Rep[], tempoLabel: string, t: T): RepCard[] {
  * 讓人一眼知道看哪裡：所有回饋只從 Coach G 的對話框講，其他的數字都收進「細節」。
  * - 做的時候：分數是到目前為止每一下的平均（每下 100、錯一項扣 5，看不清楚的那下不算，`./score`）；小卡是每一下的分數和速度條。
  *   畫面上不寫「未查核」這類標籤（12/13 Boss 定案）。
- * - 這組做完、AI 教練查核的報告回來（鏡頭：次數歸零；範例片：播完；按了結束）：分數換成報告的檢查通過率，
+ * - 這組做完、AI 教練查核的報告回來（鏡頭：次數歸零；範例片：播完；按了結束）：分數換成查核後的分數（和總結頁同一個函式），
  *   小卡換成報告每一下的結果。教練泡泡只講一句總結，完整清單在報告頁。下一組開始動，就回到即時的分數和小卡。
  */
 export function LivePanel(props: { exercise: ExerciseId; name?: string; snap: SessionSnapshot; coach: CoachState; consent: ReactNode; setOver?: boolean; coachG?: ReactNode }) {
@@ -100,7 +101,8 @@ export function LivePanel(props: { exercise: ExerciseId; name?: string; snap: Se
   const score = liveSetScore(reps) ?? '—'
   const report = coach.phase === 'done' ? coach.report : null
   const final = report && (reps.length === 0 || props.setOver) ? report : null
-  const rate = final ? passRate(final) : null
+  // 查核後的分數：和總結頁同一個函式（lib/coach/summary 的 reportScore），兩頁的大數字一樣
+  const verifiedScore = final ? reportScore(final) : null
   const tempoLabel = cfg.eccFirst ? t.tempoDown : t.tempo
 
   // AngleCurve 照陣列本身快取：每次重算都給新陣列
@@ -113,13 +115,13 @@ export function LivePanel(props: { exercise: ExerciseId; name?: string; snap: Se
     <Panel className="lg:h-full">
       {props.coachG}
       {consent}
-      <div data-testid="live-score" data-source={final ? 'verified' : 'local'}>
+      <div data-testid="live-score" data-source={final ? 'verified' : 'local'} data-score={final ? (verifiedScore ?? '') : (liveSetScore(reps) ?? '')}>
         {final ? (
           <LiveScoreHeader
             title={props.name ?? t[`ex_${exercise}`]}
             sub={fill(t.subVerified, { n: final.sections.overview.reps_counted })}
-            score={rate === null ? '—' : Math.round(rate * 100)}
-            unit={rate === null ? undefined : '%'}
+            score={verifiedScore ?? '—'}
+            unit={verifiedScore === null ? undefined : t.scoreUnit}
             label={t.scoreVerified}
           />
         ) : (

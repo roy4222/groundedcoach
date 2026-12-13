@@ -21,15 +21,18 @@ export type RepEvent = {
   model: ModelRep | null
 }
 
-/** 每一下量到的延遲；開發模式另外掛在 window.__gcRepLatency。 */
-export type RepLatency = { n: number; tone: CoachSay['tone']; settleToPaintMs: number; repEndToSettleSec: number }
+/**
+ * 每一下量到的延遲；開發模式另外掛在 window.__gcRepLatency。
+ * settleToCommitMs：規則結算到次數掛進畫面（React 提交，下一個畫面就畫出來）；settleToPaintMs：到下一個畫面真的來（看機器的畫面節奏）。
+ */
+export type RepLatency = { n: number; tone: CoachSay['tone']; settleToCommitMs: number; settleToPaintMs: number; repEndToSettleSec: number }
 export const repLatencies: RepLatency[] = []
 
 export function recordLatency(x: RepLatency) {
   repLatencies.push(x)
   if (import.meta.env.DEV) {
     ;(globalThis as unknown as { __gcRepLatency?: RepLatency[] }).__gcRepLatency = repLatencies
-    console.debug(`[live] rep ${x.n} ${x.tone}: settle→paint ${x.settleToPaintMs.toFixed(1)} ms, rep end→settle ${x.repEndToSettleSec.toFixed(2)} s`)
+    console.debug(`[live] rep ${x.n} ${x.tone}: settle→commit ${x.settleToCommitMs.toFixed(1)} ms, settle→paint ${x.settleToPaintMs.toFixed(1)} ms, rep end→settle ${x.repEndToSettleSec.toFixed(2)} s`)
   }
 }
 

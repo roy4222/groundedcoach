@@ -29,7 +29,56 @@ function threeRepsFixture() {
   return { w: KIMMERLE.w, h: KIMMERLE.h, fps: FPS, frames: [...lead, ...body, ...tail] }
 }
 
+/** 整支 Kimmerle（10 下）前面墊 1.5 秒站著：Start 倒數吃掉開頭、暫停又吃掉一段之後，後面還有下可以數。 */
+function fullFixture() {
+  const lead = Array.from({ length: Math.round(LEAD_SEC * FPS) }, (_, i) => ({ t: i / FPS, p: KIMMERLE.frames[0].p }))
+  return { w: KIMMERLE.w, h: KIMMERLE.h, fps: FPS, frames: [...lead, ...KIMMERLE.frames.map((f) => ({ ...f, t: f.t + LEAD_SEC }))] }
+}
+
+/**
+ * 整支 Kimmerle 補成每秒 30 幀（相鄰兩幀的點線性內插）。真的鏡頭和範例片是每秒 24–30 幀；夾具只有 12 幀，
+ * 規則引擎平滑要等後面 2 幀才結算，12 幀時這 2 幀就佔 0.17 秒，量到的是夾具的幀率不是即時頁的延遲。
+ */
+function kimmerle30fps() {
+  const src = KIMMERLE.frames as { t: number; p: number[][] | null }[]
+  const frames: { t: number; p: number[][] | null }[] = []
+  let j = 0
+  for (let k = 0; k / 30 <= src.at(-1)!.t; k++) {
+    const t = k / 30
+    while (j < src.length - 2 && src[j + 1].t <= t) j++
+    const [a, b] = [src[j], src[j + 1]]
+    const w = Math.min(1, Math.max(0, (t - a.t) / (b.t - a.t)))
+    frames.push({ t, p: a.p && b.p ? a.p.map((q, i) => q.map((v, m) => v + (b.p![i][m] - v) * w)) : w < 0.5 ? a.p : b.p })
+  }
+  return { w: KIMMERLE.w, h: KIMMERLE.h, fps: 30, frames }
+}
+
+/** Kimmerle 每一下放到底的時間（秒）：規則引擎對這支夾具算出的每一下結束點（Rep.end）。 */
+const KIMMERLE_REP_ENDS = [3.84, 7.59, 11.09, 14.68, 18.1, 21.44, 24.52, 27.61, 30.7, 34.12]
+
+/**
+ * 每一下放到底後停 1 秒（30 幀的 Kimmerle，在每一下放到底的那一幀把姿勢定住 1 秒）。
+ * 停在底部時規則引擎要等滿 0.5 秒才結算（不是下一下一開始舉就結算），是最慢的情況，10 下都這樣量。
+ */
+function kimmerlePaused30() {
+  const fx = kimmerle30fps()
+  const frames: { t: number; p: number[][] | null }[] = []
+  let shift = 0
+  let next = 0
+  for (const f of fx.frames) {
+    frames.push({ ...f, t: f.t + shift })
+    if (next < KIMMERLE_REP_ENDS.length && f.t >= KIMMERLE_REP_ENDS[next]) {
+      for (let k = 1; k <= 30; k++) frames.push({ t: f.t + shift + k / 30, p: f.p })
+      shift += 1
+      next++
+    }
+  }
+  return { ...fx, frames }
+}
+
 const POSE_URL = '/__e2e__/pose-3reps.json'
+const FULL_URL = '/__e2e__/pose-full.json'
+const FAST_URL = '/__e2e__/pose-kimmerle30-paused.json'
 const LIVE = `/live/bicep_curl?pose=${encodeURIComponent(POSE_URL)}&speed=2`
 
 /** 真後端的目錄（同 figure.spec.ts）：mock 的範例目錄只有彎舉可用，換動作要有第二個動作。 */
@@ -48,6 +97,8 @@ async function setup(page: Page, settings: Record<string, unknown>) {
     if (/\.(task|wasm)$/.test(url.pathname) || url.pathname.includes('tasks-vision')) heavy.push(url.pathname)
   })
   await page.route(`**${POSE_URL}`, (route) => route.fulfill({ json: threeRepsFixture() }))
+  await page.route(`**${FULL_URL}`, (route) => route.fulfill({ json: fullFixture() }))
+  await page.route(`**${FAST_URL}`, (route) => route.fulfill({ json: kimmerlePaused30() }))
   await page.addInitScript((s) => {
     for (const [k, v] of Object.entries(s)) localStorage.setItem(`gc.settings.${k}`, JSON.stringify(v))
   }, settings)
@@ -133,11 +184,14 @@ for (const { tag, viewport } of [
     await expect(coach.getByTestId('coach-text')).toHaveText(/^計入 \d+ 下，/)
     await expect(coach.getByRole('link', { name: '看完整總結' })).toHaveAttribute('href', /^\/report\/demo-bicep-0001$/)
     await expect(page.getByTestId('live-page')).not.toContainText('未查核')
-    // 查核後（這組還沒開始下一下）：分數換成報告的檢查通過率，小卡換成報告每一下的結果，寫明以 AI 教練查核為準（P0-3）
+    // 查核後（這組還沒開始下一下）：分數換成查核後的分數（和總結頁同一個算法，最後去總結頁核對），
+    // 小卡換成報告每一下的結果，寫明以 AI 教練查核為準（P0-3）
     const score = page.getByTestId('live-score')
     await expect(score).toHaveAttribute('data-source', 'verified')
-    await expect(score).toContainText('檢查通過率（AI 教練查核）')
-    await expect(score).toContainText('%')
+    await expect(score).toContainText('這組分數（AI 教練查核後）')
+    await expect(score).not.toContainText('%')
+    const liveScore = await score.getAttribute('data-score')
+    expect(liveScore).toMatch(/^\d+$/)
     const cards = page.getByTestId('live-reps')
     await expect(cards).toHaveAttribute('data-source', 'verified')
     await expect(cards).toContainText('以 AI 教練查核為準')
@@ -171,6 +225,11 @@ for (const { tag, viewport } of [
     await page.waitForTimeout(500)
     expect(posts).toHaveLength(1)
     expect(heavy).toEqual([])
+
+    // 點「看完整總結」：總結頁的大數字和即時頁查核後的一樣（ROY-781 reviewer P2-2：以前一邊是通過率 %、一邊是分數）
+    await page.getByTestId('live-coach').getByRole('link', { name: '看完整總結' }).click()
+    await expect(page).toHaveURL(/\/report\/demo-bicep-0001$/)
+    await expect(page.getByTestId('score')).toHaveAttribute('data-score', liveScore!)
   })
 }
 
@@ -273,7 +332,7 @@ test('Start → 倒數 3、2、1、GO 才開始數；暫停時不數、計時停
   test.setTimeout(120_000)
   await page.setViewportSize({ width: 1440, height: 900 })
   await setup(page, { lang: 'zh' })
-  await page.goto(`/live/bicep_curl?pose=${encodeURIComponent(POSE_URL)}&speed=1&gate=1`)
+  await page.goto(`/live/bicep_curl?pose=${encodeURIComponent(FULL_URL)}&speed=1&gate=1`)
   await expect(page.getByTestId('live-start-screen')).toBeVisible()
   await expect(page.getByTestId('live-coach')).toHaveAttribute('data-kind', 'ready')
   await expect(page.getByTestId('live-pause')).toBeDisabled()
@@ -309,6 +368,37 @@ test('Start → 倒數 3、2、1、GO 才開始數；暫停時不數、計時停
   expect(await cards.count()).toBe(n)
   await page.getByTestId('live-pause').click()
   await expect(page.getByTestId('live-paused')).toHaveCount(0)
+  // 繼續後接著數：計時從暫停時的值往上走、後面的下照樣計入（小卡變多）
+  const clock = (s: string) => s.match(/(\d\d):(\d\d)/)!.slice(1).reduce((m, x) => m * 60 + Number(x), 0)
+  await expect.poll(async () => clock(await page.getByTestId('live-elapsed').innerText()), { timeout: 10_000 }).toBeGreaterThan(clock(elapsed))
+  await expect.poll(() => cards.count(), { timeout: 30_000 }).toBeGreaterThan(n)
+})
+
+/**
+ * ROY-781 驗收 1：每一下做完 0.7 秒內跳出次數。量的是整段：這一下的結束點到規則結算（影片時間）＋結算到次數畫出來。
+ * Kimmerle 整支 1 倍速重播、補成每秒 30 幀，每下放到底停 1 秒（kimmerlePaused30：最慢的結算方式）。
+ * 結算到畫出來＝結算到次數掛進畫面（React 提交，頁面記在 window.__gcRepLatency，開發模式）＋一個 60 Hz 的畫面（17 毫秒）。
+ * 不直接拿「下一個畫面」的時間：那段看跑測試的機器，Mac mini 的無頭 Chromium 連空白頁每秒都只畫 14–17 張（一張常隔 67–133 毫秒），
+ * 量到的是機器、不是頁面；固定加滿一個 60 Hz 畫面比真的手機（下一個畫面最多等 17 毫秒）還保守。下一個畫面的時間照樣印出來。
+ */
+const FRAME_MS = 1000 / 60
+
+test('每一下做完 0.7 秒內跳出次數（結束點→結算＋結算→掛進畫面＋一個畫面；每下停在底部 1 秒）', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setup(page, { lang: 'zh' })
+  await page.goto(`/live/bicep_curl?pose=${encodeURIComponent(FAST_URL)}&speed=1`)
+  type Lat = { n: number; settleToCommitMs: number; settleToPaintMs: number; repEndToSettleSec: number }
+  const read = () => page.evaluate(() => ((window as unknown as { __gcRepLatency?: Lat[] }).__gcRepLatency ?? []).map((x) => ({ ...x })))
+  await expect.poll(async () => (await read()).length, { timeout: 90_000 }).toBeGreaterThanOrEqual(10)
+  const lats = await read()
+  const ms = (x: number) => Math.round(x)
+  const totals = lats.map((x) => ms(x.repEndToSettleSec * 1000 + x.settleToCommitMs + FRAME_MS))
+  console.log(`[latency] 每一下（毫秒）：${totals.join(', ')}`)
+  console.log(`[latency] 拆開（結束點→結算＋結算→掛進畫面＋17）：${lats.map((x) => `${ms(x.repEndToSettleSec * 1000)}+${ms(x.settleToCommitMs)}+17`).join(', ')}`)
+  console.log(`[latency] 參考：結算→下一個畫面真的來（看機器）：${lats.map((x) => ms(x.settleToPaintMs)).join(', ')}`)
+  expect(totals, '10 下都要量到').toHaveLength(10)
+  expect(Math.max(...totals), `每一下（毫秒）：${totals.join(', ')}`).toBeLessThanOrEqual(700)
 })
 
 test('3D 小人小視窗：按 ＋／− 改大小、有上下限，重新整理後記得', async ({ page }) => {
