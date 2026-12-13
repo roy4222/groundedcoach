@@ -146,6 +146,29 @@ def test_old_case_values():
     assert bad["reason"] == bad["detail"] and bad["checks"] == ["count"]
 
 
+# ---- ROY-791：證據型別錯（flags 是清單、引用數字）經 MCP 判 contradicted，不是工具出錯 ----
+@pytest.mark.parametrize(
+    ("rep", "field", "value"),
+    [(2, "flags", 3.0), (2, "min_elbow", [58]), ([2], "flags", 3.0)],
+    ids=["flags_number", "angle_list", "rep_list"],
+)
+def test_wrong_evidence_type_is_contradicted_through_mcp(rep, field, value):
+    out = _new(
+        {
+            "session_id": CURL_ID,
+            "claim_text": "Rep 2 had a flag",
+            "claim_type": "form",
+            "evidence": [{"rep": rep, "field": field, "value": value}],
+        }
+    )
+    _show(f"verifier_check_claim({field}={value!r})", out)
+    assert (out["verdict"], out["check"], out["status"]) == (
+        "contradicted",
+        "evidence",
+        "needs_action",
+    )
+
+
 # ---- 驗收 10：唯讀、不是假站、命名表 MATCH ----
 def test_components_are_real_and_read_only(monkeypatch):
     monkeypatch.setenv("GC_MCP_STUBS", "on")
