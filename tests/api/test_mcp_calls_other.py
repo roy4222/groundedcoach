@@ -202,3 +202,68 @@ def test_real_profile_save_shows_up_without_values(mcp_env, contracts_dir, tmp_p
     for value in (str(update["height_cm"]), str(update["weight_kg"])):
         assert value not in rest, value
     assert zod_errors("McpCalls", body, tmp_path / "zod") == []
+
+
+# ---- f. resource 的 URI 帶著識別碼（user://profile/<user_id>）：換回模板，回應裡找不到 id（PR #128 審查 P1） ----
+
+USER_ID = "u_secret789"
+
+
+def test_resource_uris_show_templates_not_ids(api_settings):
+    """遠端 MCP（例：Inspector）讀 user://profile/<user_id> 時，稽核的 name 是完整 URI、job_id 是 null。
+    other 頁照主 server 掛的名字（命名表 mounted_uri）換回模板；對不上的只留 scheme 和 namespace。"""
+    _write(api_settings.runs_dir, [
+        _row("2026-12-14T08:00:01", f"user://profile/{USER_ID}", "profile", {}, kind="resource"),
+        _row("2026-12-14T08:00:02", "gc://standards/rules/bicep_curl", "standards", {}, kind="resource"),
+        _row("2026-12-14T08:00:03", f"user://profile/{USER_ID}/extra", "profile", {}, kind="resource"),
+        _row("2026-12-14T08:00:04", f"remote://{USER_ID}/notes?x={USER_ID}", None, {},
+             kind="resource"),  # namespace 對不到（稽核寫 null）
+        _row("2026-12-14T08:00:05", f"user://profile/{USER_ID}", "profile", {}, kind="resource",
+             job=JOB),  # 工作的列：不在這一頁
+    ])  # fmt: skip
+    r = _get(create_app(api_settings))
+    assert r.status_code == 200, r.text
+    calls = r.json()["calls"]
+    assert [(c["kind"], c["name"], c["namespace"]) for c in calls] == [
+        ("resource", "remote://{?}", "unknown"),
+        ("resource", "user://profile/{?}", "profile"),
+        ("resource", "gc://standards/rules/{exercise}", "standards"),
+        ("resource", "user://profile/{user_id}", "profile"),
+    ]
+    assert USER_ID not in r.text
+    assert contract_errors("mcp_calls", r.json()) == []
+
+
+def test_job_pages_keep_the_full_resource_uri(api_settings):
+    """只改 other 頁：即時那組（web-…）照舊回稽核記的 URI（跟改之前一樣）。"""
+    _write(api_settings.runs_dir, [
+        _row("2026-12-14T08:00:01", "gc://standards/rules/bicep_curl", "standards", {}, kind="resource",
+             job=LIVE),
+    ])  # fmt: skip
+    calls = _get(create_app(api_settings), job=LIVE).json()["calls"]
+    assert [c["name"] for c in calls] == ["gc://standards/rules/bicep_curl"]
+
+
+@needs_zod
+def test_real_resource_read_does_not_leak_the_user_id(mcp_env, tmp_path):
+    """真的經主 server 讀一次 user://profile/<id>（沒帶 job_id），再打 other：看得到那列，看不到 id。"""
+    import anyio
+    from fastmcp import Client
+
+    from groundedcoach.agents.runner import main_server
+
+    async def read():
+        async with Client(main_server()) as c:
+            return await c.read_resource(f"user://profile/{USER_ID}")
+
+    assert anyio.run(read)  # 沒填過背景的使用者回預設
+    with LiveServer(create_app(mcp_env)) as srv:
+        got = httpx.get(f"{srv.url}/api/jobs/{OTHER}/mcp/calls", timeout=5)
+    assert got.status_code == 200, got.text
+    print("GET mcp/calls (other) =", got.text[:600])
+    rows = [(c["kind"], c["name"], c["namespace"], c["ok"]) for c in got.json()["calls"]]
+    assert rows == [("resource", "user://profile/{user_id}", "profile", True)]
+    assert USER_ID not in got.text
+    raw = (mcp_env.runs_dir / audit.AUDIT_FILE).read_text(encoding="utf-8")
+    assert USER_ID in raw  # 稽核檔格式不變：原本就記完整 URI
+    assert zod_errors("McpCalls", got.json(), tmp_path / "zod") == []

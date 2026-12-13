@@ -9,6 +9,7 @@
 
 不屬於任何工作的呼叫（ROY-789）：job_id 是保留字 other 時不查 job store，回稽核檔裡 job_id 是 null 的
 最近幾列、最新的在前（agent_log.build_other）。沒有這種列也是 200（calls 空陣列），不是 404。
+resource 的 URI 照命名表（settings.contracts_dir）換回模板，不回 URI 裡的識別碼。
 """
 
 from __future__ import annotations
@@ -31,7 +32,10 @@ def _not_found():
 async def get_mcp_calls(request: Request):
     store, job_id = request.app.state.jobs, request.path_params["job_id"]
     if job_id == agent_log.OTHER_ID:
-        body = await run_in_threadpool(agent_log.build_other, store.runs_dir)
+        contracts = request.app.state.settings.contracts_dir
+        body = await run_in_threadpool(
+            agent_log.build_other, store.runs_dir, contracts_dir=contracts
+        )
         # 每存一次 Profile 就多一列：不給瀏覽器快取
         return JSONResponse(body, headers=NO_STORE)
     live = agent_log.live_set_id(job_id)

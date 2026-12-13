@@ -121,7 +121,8 @@ _NULL_JOB = re.compile(r'"job_id"\s*:\s*null')
 def _job_rows(path: Path, job_id: str | None):
     """稽核檔裡這個 job 的列（照檔案順序）。檔案不存在＝沒有；讀不出來的行（寫到一半、壞掉）跳過。
 
-    job_id 是 None：不屬於任何工作的列（job_id 是 null；沒有這一欄的舊列也算）。
+    job_id 是 None：不屬於任何工作的列（job_id 是 null）。沒有這一欄的舊列只在整行都沒有 "job_id" 字樣時才算
+    （預篩看字串：參數裡帶了非 null 的 "job_id" 鍵的舊列會被篩掉；現有工具沒有這個參數）。
     """
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
