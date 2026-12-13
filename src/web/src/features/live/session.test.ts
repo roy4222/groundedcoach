@@ -187,6 +187,38 @@ describe('LiveSession', () => {
     expect(s.sets).toEqual([{ reason: 'manual', reps: 3, clip: null }])
   })
 
+  it('暫停（Start 之前、倒數中也是）：暫停時的幀不算進這組，錄影也暫停', async () => {
+    const s = setup()
+    s.session.pause()
+    await s.session.start()
+    s.feed(threeReps(0.6))
+    s.tick()
+    expect(s.session.getSnapshot().analysis).toBeNull()
+    expect(s.session.getFrame(), '骨架照樣畫').not.toBeNull()
+    s.session.resume()
+    s.feed(threeReps(2).map((f) => ({ ...f, t: f.t + 20 })))
+    s.tick()
+    expect(s.session.getSnapshot().analysis?.reps).toHaveLength(3)
+  })
+
+  it('暫停的那段時間不算：繼續後接著暫停前的時間（不會一繼續就被 55 秒上限結束）', async () => {
+    const s = setup()
+    await s.session.start()
+    const frames = threeReps(5)
+    s.feed(frames.filter((f) => f.t <= 12))
+    s.tick()
+    expect(s.session.getSnapshot().analysis?.reps).toHaveLength(3)
+    s.session.pause()
+    s.feed(frames.filter((f) => f.t > 12 && f.t <= 13).map((f) => ({ ...f, t: f.t + 50 })))
+    s.tick()
+    expect(s.sets).toEqual([])
+    s.session.resume()
+    s.feed(frames.filter((f) => f.t > 13).map((f) => ({ ...f, t: f.t + 50 })))
+    s.tick()
+    // 沒扣掉暫停的 50 秒的話，這段已經 63 秒，會被 55 秒上限（cap）結束
+    expect(s.sets.map(({ reason, reps }) => ({ reason, reps }))).toEqual([{ reason: 'idle', reps: 3 }])
+  })
+
   it('55 秒沒有數到 1 下：丟掉重錄，不送', async () => {
     const s = setup()
     await s.session.start()

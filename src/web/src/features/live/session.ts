@@ -9,6 +9,9 @@
  * - 範例影片：沒有 4 秒規則和 55 秒上限，頁面看到「播完一輪」才呼叫 endSet('lap')。
  * 結束一組：交出片段（有同意才有）、次數歸零、累積的骨架清空，馬上開始錄下一段。
  * 「結束並看總結」（stop，ROY-781）：整段停下來，不再開下一段；有數到才交出，畫面停在最後的次數。
+ * 暫停（pause／resume，ROY-781）：暫停時新來的幀只拿來畫骨架，不算進這組（不計次、不計時、不倒數），錄影也暫停。
+ *   繼續之後幀的時間扣掉暫停的那段（鏡頭的時間是經過的秒數），這組的計時、4 秒規則、55 秒上限都接著暫停前算。
+ *   Start 之前和 3、2、1 倒數時也是暫停狀態（頁面一建好 session 就先 pause）。
  */
 import { EXERCISES } from '@/lib/live/exercises'
 import { analyze } from '@/lib/live/engine'
@@ -92,6 +95,13 @@ export class LiveSession {
   private disposed = false
   /** 按過「結束並看總結」：不再重算、不再交出任何一組 */
   private stopped = false
+  private paused = false
+  /** 繼續後第一幀要把暫停的那段時間扣掉 */
+  private gapPending = false
+  /** 幀時間要扣掉的秒數（暫停累積的） */
+  private offset = 0
+  /** 上一個算進這組的幀，原本的時間 */
+  private lastRaw: number | null = null
   private snap: SessionSnapshot = { state: 'starting', error: null, analysis: null, times: [], now: 0, countdown: null, recording: false, stats: { fps: 0, msPerFrame: null }, size: null }
   private readonly listeners = new Set<() => void>()
   private readonly frameListeners = new Set<() => void>()
@@ -151,6 +161,25 @@ export class LiveSession {
     return reps
   }
 
+  /** 暫停：之後的幀不算進這組，錄影也暫停。 */
+  pause() {
+    if (this.paused || this.disposed || this.stopped) return
+    this.paused = true
+    this.segment?.pause?.()
+  }
+
+  /** 繼續：接著暫停前的時間算。 */
+  resume() {
+    if (!this.paused || this.disposed || this.stopped) return
+    this.paused = false
+    this.gapPending = true
+    this.segment?.resume?.()
+  }
+
+  get isPaused() {
+    return this.paused
+  }
+
   /** 結束這組：使用者按（manual，至少 1 下）或範例影片播完一輪（lap）。 */
   endSet(reason: 'manual' | 'lap') {
     const reps = Math.max(this.snap.analysis?.reps.length ?? 0, reason === 'lap' ? this.lapReps : 0)
@@ -182,9 +211,19 @@ export class LiveSession {
 
   private onFrame(f: PoseFrame) {
     if (this.disposed || this.stopped) return
-    this.frames.push(f)
     this.latest = f
-    this.segStart ??= f.t
+    if (!this.paused) {
+      if (this.gapPending && this.lastRaw !== null) {
+        const prev = this.frames.at(-1)
+        const step = prev && this.frames.length > 1 ? prev.t - this.frames.at(-2)!.t : 1 / 30
+        this.offset += Math.max(0, f.t - this.lastRaw - step)
+      }
+      this.gapPending = false
+      this.lastRaw = f.t
+      const g = this.offset ? { ...f, t: f.t - this.offset } : f
+      this.frames.push(g)
+      this.segStart ??= g.t
+    }
     for (const fn of [...this.frameListeners]) fn()
   }
 
@@ -213,6 +252,7 @@ export class LiveSession {
 
   /** final：來源已經結束，最後一次重算（見 onEnd）。 */
   private tick(final = false) {
+    if (this.paused && !final) return
     const size = this.o.source.size()
     const frames = this.frames
     const now = frames.at(-1)?.t ?? this.snap.now
@@ -242,6 +282,10 @@ export class LiveSession {
     this.segment = this.wantRecording && this.o.record ? this.o.record() : null
     this.frames = []
     this.segStart = null
+    this.offset = 0
+    this.lastRaw = null
+    this.gapPending = false
+    if (this.paused) this.segment?.pause?.()
     this.update({ analysis: null, times: [], countdown: null, recording: this.segment !== null })
   }
 

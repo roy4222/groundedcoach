@@ -3,6 +3,7 @@
  * - 稱讚詞（Good、Nice、Great、Perfect）是預先生成的小 mp3（scripts/gen-praise-voice.ts），頁面打開就下載並解碼好，
  *   做對當下直接播，不在頁面上呼叫 TTS。數字、短提示、長句都不念；做錯不出聲。
  * - 背景音樂（CC0，docs/standards/SOURCES.md）循環播放，音量比稱讚詞小；稱讚詞響的時候音樂再壓低一點。
+ * - Start 之後的 3、2、1、GO 每一拍一聲嗶（beep），用振盪器現場產生，不用音檔；跟著「語音」開關。
  * - 用 Web Audio：解碼好的聲音一叫就響（HTMLAudioElement 每次播都有幾十到幾百毫秒的延遲）。
  * - 瀏覽器擋自動播放時 AudioContext 停在 suspended：頁面在第一次互動（點、按鍵）時呼叫 unlock，之後才會響。
  * - 齒輪選單的「語音」「背景音樂」兩個開關記在這個瀏覽器（localStorage），預設都開。
@@ -19,7 +20,7 @@ const BGM_GAIN = 0.16
 /** 稱讚詞響的時候音樂壓到這麼小 */
 const BGM_DUCK = 0.06
 
-export type AudioEvent = { at: number; what: 'voice' | 'voice-skip' | 'bgm-start' | 'bgm-stop' | 'unlock'; name?: string; state: string }
+export type AudioEvent = { at: number; what: 'voice' | 'voice-skip' | 'beep' | 'bgm-start' | 'bgm-stop' | 'unlock'; name?: string; state: string }
 
 type Ctor = typeof AudioContext
 
@@ -91,6 +92,27 @@ export class LiveAudio {
     }
     this.note('voice', word)
     return true
+  }
+
+  /** 倒數的嗶聲：3、2、1 是短的低音，GO 是長一點的高音（像賽車遊戲起跑）。瀏覽器還沒放行時排著，放行就響。 */
+  beep(kind: 'tick' | 'go') {
+    const ctx = this.ctx
+    if (!ctx || !this.master || this.disposed || !this.voiceOn) return
+    const t = ctx.currentTime
+    const dur = kind === 'go' ? 0.45 : 0.16
+    const osc = ctx.createOscillator()
+    const env = ctx.createGain()
+    osc.type = 'square'
+    osc.frequency.value = kind === 'go' ? 1046.5 : 523.25
+    env.gain.setValueAtTime(0, t)
+    env.gain.linearRampToValueAtTime(0.18, t + 0.01)
+    env.gain.setValueAtTime(0.18, t + dur - 0.05)
+    env.gain.linearRampToValueAtTime(0, t + dur)
+    osc.connect(env)
+    env.connect(this.master)
+    osc.start(t)
+    osc.stop(t + dur + 0.02)
+    this.note('beep', kind)
   }
 
   /** 開發用：把實際輸出的聲音接一份到 MediaStream（e2e 用 MediaRecorder 錄下來，證明真的有響）。 */

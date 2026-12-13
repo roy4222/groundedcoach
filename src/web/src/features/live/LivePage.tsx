@@ -3,11 +3,13 @@
  * 查核回來只在教練泡泡講一句總結。版面照原型 LivePage：右上角小人、齒輪選單（模型、平滑、fps、聲音）、左下「結束並看總結」與計時。
  * ROY-781（邊做邊給回饋 prototype 第 1 階段）：每結算一下，畫面中央跳出次數（綠＋煙火／紅／灰），教練泡泡換成這一下的那一句，
  * 做對播英文稱讚詞；做的時候循環播背景音樂。「結束並看總結」鏡頭和範例片都有：有數到就送分析、查核回來直接帶去報告頁，0 下就直接停。
+ * 進來先顯示大的 Start：按下去倒數 3、2、1、GO（每拍一聲嗶）才開始計次、計時、播音樂；範例片 GO 之後才開始播。
+ * 做的時候可以暫停（影片、計時、計次、音樂都停）。重播骨架點（開發、e2e）不用按 Start。
  * - `/live` 沒帶動作：顯示選動作卡片。`/live/:exerciseId`：直播。換動作＝整個重掛（錄到一半的片段丟掉）。
  * - 來源：鏡頭（預設）、範例影片（只有授權的 Kimmerle 彎舉側面片，`scripts/pose-assets.ts --sample` 放進 public/pose/samples）。
  * - 開發模式（e2e 用）：`?pose=<骨架點夾具網址>&speed=<倍速>&idle=<秒>` 改用重播骨架點來源，不開鏡頭、不載 MediaPipe。
  */
-import { ChevronLeft, Radio, RotateCcw, Settings2, Square, TriangleAlert } from 'lucide-react'
+import { ChevronLeft, Pause, Play, Radio, RotateCcw, Settings2, Square, TriangleAlert } from 'lucide-react'
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import type { z } from 'zod'
@@ -57,6 +59,7 @@ const MODELS = String(import.meta.env.VITE_POSE_MODELS ?? '')
   .filter((m): m is ModelSize => m === 'lite' || m === 'full' || m === 'heavy')
 const DEFAULT_MODEL: ModelSize = MODELS.includes('full') || MODELS.length === 0 ? 'full' : MODELS[0]
 const CHIP = 'rounded-md bg-(--gc-stage)/70 px-2 py-1 text-xs backdrop-blur'
+const NUM_CLASS = 'font-(family-name:--gc-font-num) font-bold leading-none tabular-nums'
 const Figure = memo(FigureCard)
 
 const isExercise = (id: string | undefined): id is ExerciseId => id !== undefined && Object.hasOwn(EXERCISES, id)
@@ -121,6 +124,14 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
   const consentRef = useRef(consent)
   const sampleSent = useRef(false)
   const [sentOnce, setSentOnce] = useState(false)
+  // Start → 3、2、1、GO → 開始做；暫停。重播骨架點（e2e）直接開始
+  const gated = kind !== 'replay'
+  const [phase, setPhase] = useState<'ready' | 'count' | 'go'>(gated ? 'ready' : 'go')
+  const [count, setCount] = useState<number | null>(null)
+  const [paused, setPaused] = useState(false)
+  const phaseRef = useRef(phase)
+  const pausedRef = useRef(paused)
+  const countTimers = useRef<ReturnType<typeof setTimeout>[]>([])
   const { state: coach, submit } = useCoach(exercise)
   // 「結束並看總結」：no 還在做；sent 有東西在分析（或已經分析好），查核回來就帶去報告頁；empty 0 下、什麼都沒送
   const [stopped, setStopped] = useState<'no' | 'sent' | 'empty'>('no')
@@ -160,6 +171,7 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
       },
     })
     s.setRecording(consentRef.current)
+    if (phaseRef.current !== 'go' || pausedRef.current) s.pause()
     setSession(s)
     void s.start()
     // 範例影片只播一輪：播完由來源的 onEnd 交出這一組（session.onEnd），畫面停在這組的次數。
@@ -177,6 +189,37 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
   const lowFps = isLowFps(snap)
   const lapDone = kind === 'sample' && sentOnce
 
+  // Start、暫停 → session 和範例片：Start 之前、倒數中、暫停時，幀不算進這組；範例片先停在開頭
+  const heldPlay = useRef(false)
+  useEffect(() => {
+    phaseRef.current = phase
+    pausedRef.current = paused
+    if (!session) return
+    if (phase === 'go' && !paused) session.resume()
+    else session.pause()
+    if (kind !== 'sample' || !video) return
+    if (phase === 'go' && !paused && heldPlay.current) {
+      heldPlay.current = false
+      void video.play().catch(() => {})
+    }
+    if (paused && !video.paused) {
+      video.pause()
+      heldPlay.current = true
+    }
+  }, [session, phase, paused, kind, video])
+  // 範例片的來源載好模型就自己開始播：還沒 GO（或暫停中）就先按住
+  useEffect(() => {
+    if (kind !== 'sample' || !video) return
+    const hold = () => {
+      if (phaseRef.current === 'go' && !pausedRef.current) return
+      video.pause()
+      heldPlay.current = true
+    }
+    video.addEventListener('play', hold)
+    return () => video.removeEventListener('play', hold)
+  }, [kind, video])
+  useEffect(() => () => countTimers.current.forEach(clearTimeout), [])
+
   // 聲音：頁面打開就建好、先下載解碼；瀏覽器擋自動播放時，第一次點或按鍵才放行
   useEffect(() => {
     const a = new LiveAudio({ voice: true, music: true })
@@ -190,13 +233,23 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
     }
   }, [])
   useEffect(() => audio?.setPrefs({ voice: voiceOn, music: musicOn }), [audio, voiceOn, musicOn])
-  // 背景音樂：正在做（來源開著、還沒按結束、範例片還沒播完）才播
-  useEffect(() => audio?.setActive(snap.state === 'live' && stopped === 'no' && !lapDone), [audio, snap.state, stopped, lapDone])
+  // 背景音樂：正在做（GO 之後、沒暫停、還沒按結束、範例片還沒播完）才播
+  useEffect(() => audio?.setActive(snap.state === 'live' && phase === 'go' && !paused && stopped === 'no' && !lapDone), [audio, snap.state, phase, paused, stopped, lapDone])
 
   // 每結算一下：教練那一句、中央的次數、做對時的稱讚語音
   const onRep = useCallback((e: RepEvent) => void (e.say.praise && audio?.praise(e.say.praise)), [audio])
   const repEvent = useRepFeed(session, exercise, lang, onRep)
-  const bubble = bubbleLine({ say: repEvent?.say ?? null, reps, setOver: lapDone || stopped !== 'no', stoppedEmpty: stopped === 'empty', coach, t, lang })
+  const bubble = bubbleLine({
+    say: repEvent?.say ?? null,
+    reps,
+    setOver: lapDone || stopped !== 'no',
+    stoppedEmpty: stopped === 'empty',
+    ready: phase !== 'go' && stopped === 'no',
+    paused: paused && stopped === 'no',
+    coach,
+    t,
+    lang,
+  })
   // Coach G：做對跳、做錯搖頭；眼睛跟著畫面裡的人（鼻子，看不到就兩肩中點）；休息倒數時半瞇眼
   const reaction = useMemo<CoachGReaction | null>(
     () => (repEvent && repEvent.say.tone !== 'unseen' ? { kind: repEvent.say.tone === 'ok' ? 'good' : 'bad', id: repEvent.settledAt } : null),
@@ -249,6 +302,33 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
     if (stopped === 'sent' && coach.phase === 'done') navigate(toPath(PATHS.report, { sessionId: coach.sessionId }))
   }, [stopped, coach, navigate])
 
+  // Start：3、2、1、GO 每拍一秒、一聲嗶；GO 那一拍就開始算
+  const startCountdown = () => {
+    countTimers.current.forEach(clearTimeout)
+    setPhase('count')
+    const steps: [number, number][] = [
+      [0, 3],
+      [1000, 2],
+      [2000, 1],
+      [3000, 0],
+    ]
+    countTimers.current = steps.map(([ms, n]) =>
+      setTimeout(() => {
+        setCount(n)
+        audio?.beep(n ? 'tick' : 'go')
+        if (!n) setPhase('go')
+      }, ms),
+    )
+    countTimers.current.push(setTimeout(() => setCount(null), 3800))
+  }
+  const switchKind = (k: SourceKind) => {
+    countTimers.current.forEach(clearTimeout)
+    setCount(null)
+    setKind(k)
+    setPhase('ready')
+    setPaused(false)
+    setStopped('no')
+  }
   const endAndReport = () => {
     if (!session) return
     const n = session.stop()
@@ -258,6 +338,8 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
   }
   const restart = () => {
     setStopped('no')
+    setPaused(false)
+    setPhase(gated ? 'ready' : 'go')
     setRun((r) => r + 1)
   }
   const elapsed = snap.times.length ? snap.now - snap.times[0] : 0
@@ -272,7 +354,9 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
           : t.hintSampleShort
       : snap.countdown !== null
         ? fill(t.hintCountdown, { sec: snap.countdown })
-        : t.hintStart
+        : wide
+          ? t.hintStart
+          : t.hintStartShort
   const consentBar = <ConsentBar t={t} consent={consent} declined={declined} onDecline={() => setDeclined(true)} />
 
   // 一組結束時全域的休息倒數浮在底部：它設 `--gc-rest-space`（面板頂端離畫面底的距離），這頁的底收到它上方，
@@ -292,7 +376,7 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
           {kind !== 'replay' && sample && (
             <div role="group" aria-label={t.sourceLabel} className="inline-flex rounded-lg bg-(--gc-stage)/70 p-0.5 text-xs backdrop-blur">
               {(['camera', 'sample'] as const).map((k) => (
-                <button key={k} type="button" aria-pressed={k === kind} onClick={() => setKind(k)} className={`rounded-md px-2.5 py-1 ${k === kind ? 'bg-(--gc-fg) text-(--gc-stage)' : 'opacity-70'}`}>
+                <button key={k} type="button" aria-pressed={k === kind} onClick={() => switchKind(k)} className={`rounded-md px-2.5 py-1 ${k === kind ? 'bg-(--gc-fg) text-(--gc-stage)' : 'opacity-70'}`}>
                   {t[`src_${k}`]}
                 </button>
               ))}
@@ -349,8 +433,37 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
         <StageMessage t={t} session={session} snap={snap} exercise={exercise} />
         <RepPop event={repEvent} />
         {!wide && coachG}
+        {phase === 'ready' && stopped === 'no' && snap.state !== 'error' && (
+          <div data-testid="live-start-screen" className="absolute inset-0 z-[7] flex flex-col items-center justify-center gap-3 bg-black/50">
+            <button
+              type="button"
+              data-testid="live-start"
+              onClick={startCountdown}
+              className="rounded-full bg-[#22c55e] px-14 py-5 font-num text-[44px] leading-none font-bold tracking-[0.15em] text-black uppercase shadow-[0_8px_30px_rgb(34_197_94/0.45)] transition-transform hover:scale-105 active:scale-95"
+            >
+              {t.start}
+            </button>
+            <p className="text-sm opacity-80">{t.startHint}</p>
+          </div>
+        )}
+        {count !== null && (
+          <div aria-live="assertive" data-testid="live-countdown" data-count={count} className="pointer-events-none absolute inset-0 z-[9] grid place-items-center">
+            <span
+              key={count}
+              className={`gc-rep-pop ${NUM_CLASS} text-[clamp(110px,20vw,240px)]`}
+              style={{ color: count === 0 ? '#22c55e' : count === 1 ? '#facc15' : count === 2 ? '#fb923c' : '#ef4444', textShadow: '0 6px 30px rgb(0 0 0 / 0.6)' }}
+            >
+              {count === 0 ? t.go : count}
+            </span>
+          </div>
+        )}
+        {paused && stopped === 'no' && (
+          <div data-testid="live-paused" className="absolute inset-0 z-[7] grid place-items-center bg-black/55">
+            <span className={`${NUM_CLASS} text-[clamp(44px,8vw,88px)] tracking-[0.2em] uppercase`}>{t.pausedTitle}</span>
+          </div>
+        )}
         {/* 左下：結束並看總結＋這組的計時（錄影中是計時前面的紅點）、提示；範例片的版權字寬螢幕放同一列最右邊，手機放到影片下面 */}
-        <div className="absolute inset-x-3 bottom-3 flex flex-wrap items-center gap-2">
+        <div className="absolute inset-x-3 bottom-3 z-[8] flex flex-wrap items-center gap-2">
           <div className="flex items-center rounded-full bg-(--gc-fg) text-sm font-semibold text-(--gc-stage)">
             {stopped === 'no' ? (
               <button type="button" data-testid="live-end" disabled={!session} onClick={endAndReport} className="flex items-center gap-1.5 rounded-l-full py-2 pr-2.5 pl-3 disabled:opacity-40">
@@ -359,6 +472,20 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
             ) : (
               <button type="button" data-testid="live-restart" onClick={restart} className="flex items-center gap-1.5 rounded-l-full py-2 pr-2.5 pl-3">
                 <RotateCcw aria-hidden className="size-3.5" /> {t.restart}
+              </button>
+            )}
+            {stopped === 'no' && (
+              <button
+                type="button"
+                data-testid="live-pause"
+                aria-pressed={paused}
+                aria-label={paused ? t.resume : t.pause}
+                title={paused ? t.resume : t.pause}
+                disabled={phase !== 'go'}
+                onClick={() => setPaused(!paused)}
+                className="grid place-items-center border-l border-(--gc-stage)/20 px-2.5 py-2 disabled:opacity-40"
+              >
+                {paused ? <Play aria-hidden className="size-4 fill-current" /> : <Pause aria-hidden className="size-4 fill-current" />}
               </button>
             )}
             <span data-testid="live-elapsed" aria-label={t.elapsed} className="flex items-center gap-1.5 border-l border-(--gc-stage)/20 py-2 pr-3 pl-2.5 font-num tabular-nums">
