@@ -147,8 +147,8 @@ async function fixtureResponse(ctx: Ctx, patch?: (body: any) => void): Promise<R
   const file = pickFixture(ctx);
   if (file === null) return errorResponse("not_found", `not found: ${ctx.url.pathname}`);
   const body: any = structuredClone(await ctx.host.loadFixture(ctx.route.concept, file));
-  // 範例檔裡的 user_id、session_id 換成路徑上的，回應才前後一致
-  for (const k of ["user_id", "session_id"] as const)
+  // 範例檔裡的 user_id、session_id、job_id 換成路徑上的，回應才前後一致
+  for (const k of ["user_id", "session_id", "job_id"] as const)
     if (ctx.params[k] !== undefined && body && typeof body === "object" && k in body) body[k] = ctx.params[k];
   patch?.(body);
   return json(body, ep.status);

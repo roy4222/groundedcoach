@@ -26,8 +26,10 @@ for (const { tag, viewport } of VIEWPORTS) {
         await expect(panels.locator(`[data-panel="${id}"]`), `分析畫面少了 ${id} 面板`).toBeVisible()
       await expect(page.getByTestId('coach').locator('li').first()).toBeVisible()
       await page.getByTestId('details').locator('summary').click()
-      for (const id of ['rep_numbers', 'frame_values', 'checklist', 'not_visible', 'models'])
+      for (const id of ['rep_numbers', 'frame_values', 'checklist', 'not_visible', 'models', 'mcp'])
         await expect(panels.locator(`[data-panel="${id}"]`), `細節裡少了 ${id} 面板`).toBeVisible()
+      // mock 的 GET /api/jobs/{job_id}/mcp：7 個 namespace 都列（ROY-762）
+      await expect(page.getByTestId('mcp').locator('[data-mcp-ns]')).toHaveCount(7)
       await expect(page.getByTestId('checklist').locator('[data-check-id]').first()).toBeVisible()
       await checkpoint(page, info, '6-analysis', tag)
     })

@@ -9,6 +9,7 @@ Cloudflare 代理層單一請求上限 100 MB、回應逾時 125 秒（<https://
 1. `POST /api/jobs`（multipart，欄位見 `src/job.ts` 的 `UPLOAD_FIELDS`）→ 收完檔就回 **202** `{job_id}`，不等分析。
 2. 輪詢 `GET /api/jobs/{job_id}`（建議每 1 秒）看 `state` 與每一站；或用 `GET /api/jobs/{job_id}/events?after=<上次最後的 seq>` 只拿新事件。
 3. `state` 是 done 時用 `session_id` 拿 `GET /api/sessions/{session_id}`；failed 時看 `error.code`。
+4. 要看這個工作用到哪些 MCP namespace：`GET /api/jobs/{job_id}/mcp`（`src/mcp_usage.ts` 的 `McpUsage`，ROY-762）。後端讀稽核檔 `runs/mcp_audit.jsonl`，依 namespace 分組回呼叫次數、失敗次數、總毫秒；主 MCP server 掛的 namespace 全列（目前 7 個：vision、standards、judge、verifier、profile、session、coach），沒用到的列 0。沒有這個工作回 404 `not_found`。只加端點，`JobStatus` 不變。
 
 工作結束時各站怎麼記（`src/job.ts` 的 `JobStatus` 會擋）：
 

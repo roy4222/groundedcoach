@@ -229,6 +229,12 @@ for (const viewport of [
       await page.getByTestId('details').locator('summary').click()
       await expect(page.getByTestId('checklist')).toBeVisible()
       await expect(page.getByTestId('models')).toContainText(data.report.meta.model)
+      // 這次用到的 MCP（ROY-762）：7 個 namespace 各一列，名稱照原樣，中文表頭
+      const mcp = page.getByTestId('mcp')
+      await expect(mcp.locator('[data-mcp-ns]')).toHaveCount(7)
+      await expect(mcp.locator('th')).toHaveText(['MCP 服務', '呼叫次數', '失敗'])
+      for (const ns of data.mcp.namespaces)
+        await expect(mcp.locator(`[data-mcp-ns="${ns.namespace}"] [data-mcp-calls]`)).toHaveText(String(ns.calls))
       await page.getByTestId('details').locator('summary').scrollIntoViewIfNeeded()
       await page.screenshot({ path: info.outputPath(`report-hud-details-${tag}.png`) })
       expect(errors).toEqual([])

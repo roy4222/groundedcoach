@@ -5,12 +5,15 @@
   args：影像（data:image/…、base64）整個換成 <redacted:image>；
         工具 meta 帶 audit=redact_args 時只留參數鍵名。
   job_id：呼叫端用 call_tool(..., meta={"job_id": …}) 帶；沒帶就是 null。
+
+job_usage（ROY-762）：讀回同一個檔，給 GET /api/jobs/{job_id}/mcp 依 namespace 分組。
 """
 
 from __future__ import annotations
 
 import json
 import time
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -24,6 +27,10 @@ FIELDS = ("ts", "kind", "name", "args", "ok", "ms", "namespace", "job_id")
 AUDIT_FILE = "mcp_audit.jsonl"
 REDACTED_IMAGE = "<redacted:image>"
 _IMAGE_PREFIXES = ("data:image/", "/9j/", "iVBOR")  # data URI、JPEG／PNG 的 base64 開頭
+# 主 server 掛的 7 個 namespace（mcp/servers/*.py 的 NAMESPACE），照分析流程的順序排。
+# tests/api/test_mcp_usage.py 對照 build_main() 真的掛上去的清單：加 server 時這裡一起改。
+NAMESPACES = ("vision", "standards", "judge", "verifier", "profile", "session", "coach")
+UNKNOWN_NAMESPACE = "unknown"  # 名字對不到掛載（稽核寫 null）的呼叫
 
 
 def _has_image(obj: Any) -> bool:
@@ -100,3 +107,37 @@ class AuditMiddleware(Middleware):
 
 def install(main: FastMCP, state: MainState) -> None:
     main.add_middleware(AuditMiddleware(main, state, state.settings.runs_dir / AUDIT_FILE))
+
+
+def job_usage(path: Path, job_id: str, namespaces: Sequence[str] = NAMESPACES) -> list[dict]:
+    """這個 job 的 MCP 呼叫，依 namespace 分組：[{namespace, calls, failed, ms}]（合約 McpUsage）。
+
+    namespaces 照給的順序全列，沒用到的是 0；稽核裡出現、不在清單的 namespace 照出現順序接在後面，
+    namespace 是 null 的記在 unknown。別的 job、沒帶 job_id 的列不算。檔案不存在＝全 0；
+    讀不出來的行（寫到一半、壞掉）跳過，不讓整個端點失敗。ms＝這組呼叫的毫秒加總。
+    """
+    out = {ns: {"namespace": ns, "calls": 0, "failed": 0, "ms": 0.0} for ns in namespaces}
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        lines = []
+    for line in lines:
+        if job_id not in line:  # 先用字串篩，檔案累積很多工作時不用每行都解析
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(row, dict) or row.get("job_id") != job_id:
+            continue
+        ns = row.get("namespace")
+        ns = ns if isinstance(ns, str) and ns else UNKNOWN_NAMESPACE
+        agg = out.setdefault(ns, {"namespace": ns, "calls": 0, "failed": 0, "ms": 0.0})
+        agg["calls"] += 1
+        agg["failed"] += int(row.get("ok") is not True)
+        ms = row.get("ms")
+        if isinstance(ms, int | float) and not isinstance(ms, bool) and ms >= 0:
+            agg["ms"] += ms
+    for agg in out.values():
+        agg["ms"] = round(agg["ms"], 2)
+    return list(out.values())

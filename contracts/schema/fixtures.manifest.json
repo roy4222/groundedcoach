@@ -400,6 +400,28 @@
       "json_schema_blocks": true
     },
     {
+      "fixture": "fixtures/mcp_usage/done.json",
+      "schema_file": "schema/mcp_usage.schema.json",
+      "def": "McpUsage",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/mcp_usage/invalid/failed_more_than_calls.json",
+      "schema_file": "schema/mcp_usage.schema.json",
+      "def": "McpUsage",
+      "valid": false,
+      "expect": "failed 不能大於 calls",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/mcp_usage/invalid/duplicate_namespace.json",
+      "schema_file": "schema/mcp_usage.schema.json",
+      "def": "McpUsage",
+      "valid": false,
+      "expect": "namespace judge 重複",
+      "json_schema_blocks": false
+    },
+    {
       "fixture": "fixtures/policy/demo_novice.json",
       "schema_file": "schema/policy.schema.json",
       "def": "Policy",

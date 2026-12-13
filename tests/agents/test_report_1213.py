@@ -2,7 +2,9 @@
 中文報告混英文）。
 
 夾具 tests/fixtures/coach/side_curl_1213.json 是那一場的事實：session（側面片、10 下）、決策模型
-逐下的答案（upper_arm_swing 每下都沒把握 → can_say=false）、休息建議、當時 Coach 語言模型的原始輸出。
+逐下的答案、休息建議、當時 Coach 語言模型的原始輸出。upper_arm_swing 每下選 none（或 slight）、
+large 0.10–0.20：當時 C8 只看被選項目，寫成沒把握（can_say=false）；ROY-759 P0-2 改成和合約一樣
+看選項加總後是「沒有」，規則也沒旗標 ⇒ 一致、能說。
 報告走真的 50 Coach → 60 Verify → 62 逐下檢查三站（流程總管＋記憶體內的 MCP），語言模型是
 X16 的 FakeClient，照當時的輸出回答。合約用 contracts/scripts/validate.ts（Zod，和前端驗的同一份）。
 """
@@ -208,6 +210,36 @@ def test_1213_verified_sentences_cite_only_checks_that_can_be_said(report_zh):
     assert cited_cannot_say(report_zh) == []
 
 
+def test_1213_upper_arm_rule_ok_and_model_says_no_is_not_uncertain(report_zh):
+    """ROY-759 P0-2：12/13 驗收報告的上臂晃動寫「無法判斷：模型不確定（機率在兩個門檻之間）」，
+    但同一列「是」的機率 0.12、門檻 0.7／0.3，規則也說沒問題。
+
+    模型每下選 none（或 slight），large 0.10–0.20，none＋slight 0.78–0.88。裁定表把 slight 當成
+    沒有（PM 12/11），合約的單選題 verdict 看選項加總：「有」≤ 0.3、「沒有」≥ 0.7 ⇒ 沒有。
+    規則沒旗標＋模型沒有 ⇒ 裁定表那一列是 agree、能說、outcome ok。
+    """
+    rows = [c for r in report_zh["reps"] for c in r["checks"] if c["rule_id"] == "upper_arm_swing"]
+    assert len(rows) == 10
+    for c in rows:
+        m = c["model"]
+        assert (c["rule"]["flagged"], m["verdict"]) == (False, "no"), c["check_id"]
+        assert m["probability"] <= m["threshold_no"], c["check_id"]
+        assert c["cross_check"] == {"status": "agree", "reason_code": None, "can_say": True}, c
+        assert c["outcome"] == "ok", c["check_id"]
+
+
+def test_1213_no_row_says_uncertain_when_the_model_verdict_is_not(report_zh):
+    """每一列：模型的 verdict 是 yes／no 時，查核不能寫 model_uncertain（同一列前後要一致）。"""
+    bad = [
+        (c["check_id"], c["model"]["verdict"], c["model"]["probability"])
+        for r in report_zh["reps"]
+        for c in r["checks"]
+        if c["cross_check"]["reason_code"] == "model_uncertain"
+        and (c["model"] or {}).get("verdict") != "uncertain"
+    ]
+    assert bad == []
+
+
 # ---- 2. 「做得好」不含任何要改的規則訊息 ------------------------------------------------------
 
 
@@ -257,10 +289,27 @@ def test_did_well_from_a_passing_rule_passes_the_contract(tmp_path, monkeypatch)
 # ---- 3. 引用 can_say=false 檢查的句子不會是 verified ------------------------------------------
 
 
+def _uncertain_upper_arm(f: dict) -> dict:
+    """同一場，但決策模型每下都真的沒把握：上臂晃動「有」0.40，落在 0.3 和 0.7 中間。"""
+    f = copy.deepcopy(f)
+    for rows in f["judge_results"].values():
+        for r in rows:
+            if r["question_id"] == "upper_arm_swing":
+                r["choice"] = "none"
+                r["probabilities"] = {
+                    "none": 0.45,
+                    "slight": 0.10,
+                    "large": 0.40,
+                    "cannot_tell": 0.05,
+                }
+                r["confidence"] = 0.45
+    return f
+
+
 def test_sentence_citing_a_cannot_say_check_is_not_verified():
-    """12/13 的「做得好」：只看規則挑出上臂晃動（每下都沒觸發），但決策模型每下都沒把握
-    （can_say=false）。直接交給查核：不能標 verified。"""
-    f = fx()
+    """「做得好」只看規則挑出上臂晃動（每下都沒觸發），但決策模型每下都沒把握（can_say=false）。
+    直接交給查核：不能標 verified。12/13 的原值照合約其實是「沒有」（見 P0-2 那條），這裡換成真的沒把握。"""
+    f = _uncertain_upper_arm(fx())
     draft = build_candidates(
         f["session"], load(RULES), judge_by_rep(f), f["policy"], f["rest_advice"], lang="zh"
     )
