@@ -132,7 +132,10 @@ test.describe('1440×900', () => {
     await page.getByRole('button', { name: '下一下' }).click()
     await expect.poll(() => page.getByTestId('keyframes').getByRole('img').evaluateAll((imgs) => imgs.map((i) => i.getAttribute('alt')))).toHaveLength(3)
     await expect.poll(() => keyframesLoaded(page)).toEqual([true, true, true])
-    expect(new Set(seen.keyframes.map((k) => k.path.split('/').pop()!.split('_')[0]))).toEqual(new Set(['rep1', 'rep2']))
+    // 舞台取了第 1、2 下的關鍵幀；總結頁的「做得好／要改」卡片（ROY-782）也取它們那一下的圖，一樣每張都帶示範碼
+    const reps = new Set(seen.keyframes.map((k) => k.path.split('/').pop()!.split('_')[0]))
+    expect(reps.has('rep1') && reps.has('rep2'), [...reps].join(',')).toBe(true)
+    for (const k of seen.keyframes) expect(k.auth, `${k.path} 要帶示範碼`).toBe(`Bearer ${CODE}`)
     expect(seen.unauthorized).toEqual([])
     expect(errors).toEqual([])
   })

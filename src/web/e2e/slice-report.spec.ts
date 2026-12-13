@@ -20,14 +20,15 @@ for (const { tag, viewport } of VIEWPORTS) {
       const video = page.getByTestId('video')
       await expect(video).toBeVisible()
       await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState)).toBeGreaterThanOrEqual(1)
-      // 轉播 HUD 版面（ROY-762）：分數 → AI 教練 → 每一下 → 大角度與階段 → 曲線；數字、這一幀、檢查、看不到的、模型與耗時收在「細節」
+      // 總結頁版面（ROY-782）：分數＋總結 → 做得好／要改 → 每一下；其他（AI 原句與查核、每下小卡、檢查、MCP、角度與曲線、數字、模型與耗時）收在「進階」
       const panels = page.getByTestId('panels')
-      for (const id of ['header', 'coach', 'rep_chips', 'phase', 'angle_chart'])
+      for (const id of ['header', 'points', 'rep_list'])
         await expect(panels.locator(`[data-panel="${id}"]`), `分析畫面少了 ${id} 面板`).toBeVisible()
-      await expect(page.getByTestId('coach').locator('li').first()).toBeVisible()
+      await expect(page.getByTestId('summary')).toBeVisible()
       await page.getByTestId('details').locator('summary').click()
-      for (const id of ['rep_numbers', 'frame_values', 'checklist', 'not_visible', 'models', 'mcp'])
-        await expect(panels.locator(`[data-panel="${id}"]`), `細節裡少了 ${id} 面板`).toBeVisible()
+      await expect(page.getByTestId('coach').locator('li').first()).toBeVisible()
+      for (const id of ['pass_rate', 'coach', 'rep_chips', 'phase', 'angle_chart', 'rep_numbers', 'frame_values', 'checklist', 'not_visible', 'models', 'mcp'])
+        await expect(panels.locator(`[data-panel="${id}"]`), `進階裡少了 ${id} 面板`).toBeVisible()
       // mock 的 GET /api/jobs/{job_id}/mcp：7 個 namespace 都列（ROY-762）
       await expect(page.getByTestId('mcp').locator('[data-mcp-ns]')).toHaveCount(7)
       await expect(page.getByTestId('checklist').locator('[data-check-id]').first()).toBeVisible()

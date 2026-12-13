@@ -70,9 +70,11 @@ function AngleChart({ ctx }: PanelProps) {
   )
 }
 
+/** ROY-782：原始數字（角度曲線）搬進「進階」。 */
 export default {
   id: 'angle_chart',
-  order: 50,
+  order: 160,
+  zone: 'details',
   when: (ctx) => (ctx.series?.angle_meta.length ?? 0) > 0,
   Component: AngleChart,
 } satisfies PanelDef
