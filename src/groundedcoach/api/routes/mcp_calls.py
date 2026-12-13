@@ -4,7 +4,8 @@
 組法在 api/agent_log.py。Agent 流程紀錄頁（/agent-log/:jobId）用。要示範碼（預設守門）。
 
 即時那組（ROY-781）：job_id 是 web-<set_key>（set_key 是 UUID，大小寫都收）時不查 job store，
-只用稽核檔裡這組的列（agent_log.build_live）；稽核裡沒有這組的列也是 404。web- 開頭、後面不是 UUID 的
+用稽核檔裡這組的列，加上 judge_calls.jsonl 裡這組的決策模型紀錄（agent_log.build_live，ROY-792）；
+稽核裡沒有這組的列也是 404。web- 開頭、後面不是 UUID 的
 直接 404，不碰任何檔案（工作的 id 是 job_…，不會是 web- 開頭）。
 
 不屬於任何工作的呼叫（ROY-789）：job_id 是保留字 other 時不查 job store，回稽核檔裡 job_id 是 null 的

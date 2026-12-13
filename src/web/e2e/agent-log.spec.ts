@@ -69,14 +69,16 @@ test('流程圖、時間軸、展開一列（mock）', async ({ page }, info) =>
   expect(errors).toEqual([])
 })
 
-test('報告頁「細節」的 MCP 小表連到流程紀錄（mock）', async ({ page }) => {
+test('報告頁不展開任何區塊就看得到、點得到流程紀錄的連結（mock，ROY-792）', async ({ page }, info) => {
   const clip = await testVideo(page, series.duration_sec)
   await serveVideo(page, clip)
   await page.goto(`/report/${SESSION_ID}`)
   await expect(page.getByTestId('analysis')).toBeVisible()
-  await page.getByTestId('details').locator('summary').click()
   const link = page.getByTestId('agent-log-link')
   await expect(link).toBeVisible()
+  // 「進階」照舊收著：連結不在折疊裡
+  expect(await page.getByTestId('details').locator('details').evaluate((d) => (d as HTMLDetailsElement).open)).toBe(false)
+  await page.screenshot({ path: info.outputPath('report-agent-log-link.png') })
   await link.click()
   await expect(page).toHaveURL(/\/agent-log\/[^/]+$/)
   await expect(page.getByTestId('agent-log')).toHaveAttribute('data-state', 'ready')
@@ -195,6 +197,178 @@ test('一般工作（job_…）不自動更新、沒有自動更新的開關', a
   await page.waitForTimeout(2500)
   expect(urls.length).toBe(ready)
   await expect(page.getByTestId('auto-refresh')).toHaveCount(0)
+})
+
+// ---- ROY-792：即時那組的小修（時間軸照 seq、404 也重讀、Judge 列可以展開） ------------------------------
+
+/** 票上的例子：下一下來得快（judge1 0–1.45 秒、verifier1 1.45 秒、judge2 1.50–2.95 秒、verifier2 2.95 秒），
+ * 稽核只記到秒（:01 :01 :02 :02），後端 build_live 推出的 t_ms 是 0、1447、1000、2447（seq 順序）。 */
+function fastLive(judge: unknown[] = []) {
+  const rows = [
+    ['judge_ask_live_rep', 'judge', 1, 0, '2026-12-14T08:00:01Z', 1450],
+    ['verifier_check_rep', 'verifier', 1, 1447, '2026-12-14T08:00:01Z', 3],
+    ['judge_ask_live_rep', 'judge', 2, 1000, '2026-12-14T08:00:02Z', 1450],
+    ['verifier_check_rep', 'verifier', 2, 2447, '2026-12-14T08:00:02Z', 3],
+  ] as const
+  return {
+    ...liveCalls(0),
+    started_at: '2026-12-14T07:59:59.550Z',
+    calls: rows.map(([name, namespace, rep, t_ms, ts, ms], i) => ({
+      seq: i + 1, ts, t_ms, kind: 'tool', name, namespace, ok: true, ms, arg_keys: [], rep, step_id: 'live_rep',
+    })),
+    judge,
+  }
+}
+
+/** judge_calls.jsonl 裡這組的列（後端 judge_calls() 回的樣子）。 */
+const liveJudge = (rep: number, cost_usd: number | null) => ({
+  ts: `2026-12-14T08:00:0${rep}Z`, rep, model: 'google/gemini-decision-1-20261111', latency_ms: 1432.5, cost_usd,
+  outcome: 'ok', error_type: null,
+  answers: [
+    { question_id: 'torso_swing', choice: 'none', probability: 0.91, judgeable: true },
+    { question_id: 'elbow_drift', choice: null, probability: null, judgeable: false },
+  ],
+})
+
+test('即時那組：下一下來得快時，時間軸照呼叫先後排（judge1、verifier1、judge2、verifier2），時間標約略值', async ({ page }) => {
+  await page.route(`**/api/jobs/${SET}/mcp/calls`, (route) => route.fulfill({ json: fastLive() }))
+  await page.addInitScript(() => localStorage.setItem('gc.settings.lang', '"zh"'))
+  await page.goto(`/agent-log/${SET}`)
+  await expect(page.getByTestId('agent-log')).toHaveAttribute('data-state', 'ready')
+  const rows = page.locator('tr[data-row]')
+  await expect(rows).toHaveCount(4)
+  expect(await rows.evaluateAll((els) => els.map((e) => `${e.getAttribute('data-ns')}#${e.getAttribute('data-row')}`))).toEqual([
+    'judge#1',
+    'verifier#2',
+    'judge#3',
+    'verifier#4',
+  ])
+  await expect(rows.nth(0)).toContainText('第 1 下')
+  await expect(rows.nth(1)).toContainText('第 1 下')
+  await expect(rows.nth(2)).toContainText('第 2 下')
+  // 時間欄是從只記到秒的稽核推的：前面加 ≈，說明也寫清楚
+  await expect(rows.nth(1).locator('td').first()).toHaveText('≈ +1.4 s')
+  await expect(rows.nth(2).locator('td').first()).toHaveText('≈ +1.0 s')
+  await expect(page.getByTestId('timeline')).toContainText('約略值')
+})
+
+test('一般工作的時間軸照舊照開始時間排、時間不加 ≈', async ({ page }) => {
+  const job = { ...fastLive(), job_id: JOB, session_id: 's_20261213134027_0e1e44f3' }
+  await page.route('**/api/jobs/*/mcp/calls', (route) => route.fulfill({ json: job }))
+  await page.addInitScript(() => localStorage.setItem('gc.settings.lang', '"zh"'))
+  await page.goto(`/agent-log/${JOB}`)
+  await expect(page.getByTestId('agent-log')).toHaveAttribute('data-state', 'ready')
+  const rows = page.locator('tr[data-row]')
+  expect(await rows.evaluateAll((els) => els.map((e) => e.getAttribute('data-row')))).toEqual(['1', '3', '2', '4'])
+  await expect(rows.nth(1).locator('td').first()).toHaveText('+1.0 s')
+})
+
+test('即時那組剛開（後端還沒有這組的列，回 404）：每 2 秒重讀，下一次讀到就出現呼叫（3 秒內）', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(String(e)))
+  // 用時間不用次數（開發模式的 StrictMode 一開頁會連讀兩次）：第一次讀起 1 秒內回 404，之後回一下（2 列）
+  const seen = { n: 0, firstAt: 0 }
+  await page.route(`**/api/jobs/${SET}/mcp/calls`, (route) => {
+    seen.n += 1
+    seen.firstAt ||= Date.now()
+    if (Date.now() - seen.firstAt < 1000)
+      return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'job not found' } } })
+    return route.fulfill({ json: liveCalls(1) })
+  })
+  await page.addInitScript(() => localStorage.setItem('gc.settings.lang', '"zh"'))
+  await page.goto(`/agent-log/${SET}`)
+  const log = page.getByTestId('agent-log')
+  await expect(log).toContainText('這一組還沒有經 MCP 的呼叫')
+  // 3 秒內畫面出現呼叫（不用按「再試一次」）
+  await expect(page.locator('tr[data-row]')).toHaveCount(2, { timeout: 3000 })
+  await expect(log).toHaveAttribute('data-state', 'ready')
+  await expect(page.getByTestId('summary-mcp')).toContainText('2')
+  await expect(log).not.toContainText('這一組還沒有經 MCP 的呼叫')
+  await expect(page.getByTestId('auto-refresh')).toContainText('每 2 秒自動更新') // 讀到之後照舊每 2 秒更新
+  expect(errors).toEqual([])
+})
+
+test('即時那組一直是 404：畫面寫明每 2 秒重讀；30 秒沒有新的就停，按「再試一次」再讀', async ({ page }) => {
+  await page.clock.install()
+  const seen = { n: 0 }
+  await page.route(`**/api/jobs/${SET}/mcp/calls`, (route) => {
+    seen.n += 1
+    return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'job not found' } } })
+  })
+  await page.addInitScript(() => localStorage.setItem('gc.settings.lang', '"zh"'))
+  await page.goto(`/agent-log/${SET}`)
+  await expect(page.getByTestId('agent-log')).toContainText('這一組還沒有經 MCP 的呼叫')
+  await expect(page.getByTestId('auto-refresh')).toContainText('每 2 秒自動更新')
+  // 每 2 秒讀一次（假時鐘往前撥）
+  const before = seen.n
+  await page.clock.runFor(2100)
+  await expect.poll(() => seen.n).toBeGreaterThan(before)
+  // 30 秒都沒有新的：停止自動更新，之後不再讀
+  for (let i = 0; i < 16 && (await page.getByTestId('auto-refresh').getAttribute('data-refresh')) === 'on'; i++) {
+    const n = seen.n
+    await page.clock.runFor(2100)
+    await expect.poll(() => seen.n).toBeGreaterThan(n)
+  }
+  await expect(page.getByTestId('auto-refresh')).toHaveAttribute('data-refresh', 'idle')
+  await expect(page.getByTestId('auto-refresh')).toContainText('30 秒沒有新的呼叫，已停止自動更新')
+  const stopped = seen.n
+  await page.clock.runFor(6000)
+  expect(seen.n).toBe(stopped)
+  // 「再試一次」：重讀，自動更新重新開始
+  await page.getByRole('button', { name: '再試一次' }).click()
+  await expect.poll(() => seen.n).toBeGreaterThan(stopped)
+  await expect(page.getByTestId('auto-refresh')).toHaveAttribute('data-refresh', 'on')
+})
+
+test('一般工作的 404 照舊：顯示找不到，不自動重讀', async ({ page }) => {
+  const seen = { n: 0 }
+  await page.route('**/api/jobs/*/mcp/calls', (route) => {
+    seen.n += 1
+    return route.fulfill({ status: 404, json: { error: { code: 'not_found', message: 'job not found' } } })
+  })
+  await page.addInitScript(() => localStorage.setItem('gc.settings.lang', '"zh"'))
+  await page.goto('/agent-log/job_20261214080000_aaaaaaaa')
+  await expect(page.getByTestId('agent-log')).toContainText('找不到這個工作。')
+  const ready = seen.n
+  await page.waitForTimeout(2500)
+  expect(seen.n).toBe(ready)
+  await expect(page.getByTestId('auto-refresh')).toHaveCount(0)
+})
+
+test('即時那組有決策模型的紀錄：Judge 的列可以展開看每題回答，花費照實顯示', async ({ page }, info) => {
+  const judge = [liveJudge(1, 0.00012), liveJudge(2, 0.00024)]
+  await page.route(`**/api/jobs/${SET}/mcp/calls`, (route) => route.fulfill({ json: fastLive(judge) }))
+  await page.addInitScript(() => localStorage.setItem('gc.settings.lang', '"zh"'))
+  await page.goto(`/agent-log/${SET}`)
+  await expect(page.getByTestId('agent-log')).toHaveAttribute('data-state', 'ready')
+  const rows = page.locator('tr[data-row]')
+  const judge2 = rows.filter({ hasText: 'judge_ask_live_rep' }).filter({ hasText: '第 2 下' })
+  await expect(judge2).toContainText('google/gemini-decision-1') // 模型欄
+  await expect(judge2).toContainText('2 題答案')
+  await judge2.getByRole('button', { name: '展開細節' }).click()
+  const detail = page.locator(`tr[data-detail="${await judge2.getAttribute('data-row')}"]`)
+  await expect(detail).toBeVisible()
+  await expect(detail.locator('[data-answer]')).toHaveCount(2)
+  await expect(detail.locator('[data-answer="torso_swing"]')).toContainText('none')
+  await expect(detail.locator('[data-answer="torso_swing"]')).toContainText('0.91')
+  await expect(detail).toContainText('google/gemini-decision-1-20261111')
+  await expect(detail).toContainText('$0.00024')
+  // Verifier 的列沒有決策模型的紀錄：不能展開
+  await expect(rows.filter({ hasText: 'verifier_check_rep' }).getByRole('button', { name: '展開細節' })).toHaveCount(0)
+  // 有花費的紀錄：摘要寫真實花費（兩下加起來）
+  await expect(page.getByTestId('agent-log-summary')).toContainText('模型花費')
+  await expect(page.getByTestId('agent-log-summary')).toContainText('$0.0004')
+  await page.screenshot({ path: info.outputPath('agent-log-live-judge.png'), fullPage: true })
+})
+
+test('即時那組沒有決策模型的紀錄：照舊不寫花費、Judge 的列不能展開', async ({ page }) => {
+  await page.route(`**/api/jobs/${SET}/mcp/calls`, (route) => route.fulfill({ json: fastLive() }))
+  await page.addInitScript(() => localStorage.setItem('gc.settings.lang', '"zh"'))
+  await page.goto(`/agent-log/${SET}`)
+  await expect(page.getByTestId('agent-log')).toHaveAttribute('data-state', 'ready')
+  await expect(page.locator('tr[data-row]')).toHaveCount(4)
+  await expect(page.getByTestId('agent-log-summary')).not.toContainText('模型花費')
+  await expect(page.getByRole('button', { name: '展開細節' })).toHaveCount(0)
 })
 
 // ---- 不屬於任何工作的呼叫（ROY-789）：/agent-log/other，稽核 job_id 是 null 的最近幾列 ------------------

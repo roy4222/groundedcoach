@@ -8,9 +8,10 @@
 - Verifier：報告的 claims（放行）與 removed（擋下）；經 MCP 的次數照稽核算（ROY-788 前是 0）。
 不回 user_id；讀不出來的行跳過，不讓整個端點失敗。
 
-即時那組（ROY-781，build_live）：job_id 是 web-<set_key>，不是工作（job store 裡沒有），只有稽核檔的列：
+即時那組（ROY-781，build_live）：job_id 是 web-<set_key>，不是工作（job store 裡沒有），用稽核檔的列：
 每一下兩列（judge_ask_live_rep、verifier_check_rep），全部算一個步驟 live_rep（即時每一下），
-時間從這組第一次呼叫開始算。沒有報告、進度事件；決策模型與語言模型的紀錄不讀（judge、llm 是空的）。
+時間從這組第一次呼叫開始算（稽核只到秒，t_ms 是約略值）。沒有報告、進度事件；決策模型的紀錄讀
+judge_calls.jsonl 裡 session_id＝web-<set_key> 的列（ROY-792）；語言模型的紀錄不讀（llm 是空的）。
 
 不屬於任何工作的呼叫（ROY-789，build_other）：job_id 是保留字 other（工作是 job_…、即時那組是 web-<uuid>，
 不會撞），只有稽核檔裡 job_id 是 null 的列（例：設定頁存 Profile 的 profile_save），最近 OTHER_LIMIT 列、
@@ -334,9 +335,12 @@ def live_set_id(job_id: str) -> str | None:
 
 
 def build_live(runs_dir: Path, job_id: str) -> dict | None:
-    """即時那組的 McpCalls：只用稽核檔裡 job_id 是這組的列。job_id 要先過 live_set_id；沒有列回 None（404）。
+    """即時那組的 McpCalls：稽核檔裡 job_id 是這組的列，加上 judge_calls.jsonl 裡 session_id 是這組的列
+    （ROY-792，跟一般工作同一套 judge_calls()）。job_id 要先過 live_set_id；稽核裡沒有列回 None（404）。
 
     稽核檔只讀一次（同 job_calls）。開始時間＝最早一列的結束時間減它的耗時（稽核只到秒，誤差在 1 秒內）。
+    t_ms 因此只是約略值：下一下來得快時，第 2 下的 Judge 可能算得比第 1 下的 Verifier 早。calls 的順序
+    （稽核檔順序＝結束先後）才是對的，畫面照 seq 排（ROY-792）。
     """
     calls = job_calls(runs_dir / AUDIT_FILE, job_id)
     starts = [
@@ -360,7 +364,8 @@ def build_live(runs_dir: Path, job_id: str) -> dict | None:
         "namespaces": list(NAMESPACES),
         "stages": [],
         "calls": calls,
-        "judge": [],
+        # judge_ask_live_rep 寫的決策模型紀錄（模型、耗時、花費、每題回答；不回關鍵幀代號與圖）
+        "judge": judge_calls(runs_dir / JUDGE_FILE, job_id),
         "llm": [],
         "verifier": None,  # 沒有報告；每一下的查核次數看 calls 裡 namespace 是 verifier 的列
     }

@@ -109,7 +109,8 @@ describe('單位守門：dropUnknownUnits', () => {
 
 describe('外掛點：只加檔就多一塊', () => {
   it('面板照 order 排（ROY-782：分數＋總結 → 做得好／要改 → 每一下，其餘收在進階）；多一個檔就多一塊；id 重複直接丟錯', () => {
-    expect(panels.filter((p) => p.zone !== 'details').map((p) => p.id)).toEqual(['header', 'points', 'rep_list'])
+    // agent_log：完整流程紀錄的連結（ROY-792），一行小字，放在分數＋總結下面，不收在進階
+    expect(panels.filter((p) => p.zone !== 'details').map((p) => p.id)).toEqual(['header', 'agent_log', 'points', 'rep_list'])
     // 進階：通過率 → AI 原句與查核 → 每下小卡 → 檢查清單 → 看不到的 → MCP → 角度與曲線 → 數字 → 模型與耗時
     expect(panels.filter((p) => p.zone === 'details').map((p) => p.id)).toEqual([
       'pass_rate',

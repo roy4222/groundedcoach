@@ -92,9 +92,11 @@ export default defineStrings({
     subtitle_live: 'Every MCP call of each rep in a live set (Judge, Verifier) · set',
     not_found_live: 'No MCP calls for this live set yet.',
     box_camera_live_sub: 'Pose and reps run in the browser',
-    log_note_live: 'Time is from the first call of this set (the audit log keeps whole seconds). "Took" is what the MCP server recorded.',
+    log_note_live:
+      'Rows are in call order. Time is from the first call of this set and is approximate (≈): the audit log keeps whole seconds. "Took" is what the MCP server recorded. Click a Judge row with ▸ for the decision model answers.',
     v_live: 'A live set has no report. Each rep is checked through MCP (verifier_check_rep); the Verifier box above has the count.',
-    footer_live: "Read from this set's lines in the MCP audit log (two per rep: Judge, Verifier). No user id, keys, prompts or images are shown.",
+    footer_live:
+      "Read from this set's lines in the MCP audit log (two per rep: Judge, Verifier) and the decision model log. No user id, keys, prompts or images are shown.",
     refresh_on: 'Auto-refresh every 2 s',
     refresh_paused: 'Auto-refresh paused',
     refresh_idle: 'No new calls for 30 s; auto-refresh stopped',
@@ -201,9 +203,10 @@ export default defineStrings({
     subtitle_live: '即時訓練每一下經 MCP 的呼叫（Judge、Verifier）· 組',
     not_found_live: '這一組還沒有經 MCP 的呼叫。',
     box_camera_live_sub: '骨架和計次在瀏覽器裡算',
-    log_note_live: '時間從這組第一次呼叫開始算（稽核檔只記到秒）。「花多久」是 MCP server 記下的耗時。',
+    log_note_live:
+      '照呼叫的先後排。時間從這組第一次呼叫開始算，是約略值（≈）：稽核檔只記到秒。「花多久」是 MCP server 記下的耗時。有 ▸ 的 Judge 列點一下看決策模型的回答。',
     v_live: '即時這組沒有報告。每一下都經 MCP 查核（verifier_check_rep），次數看上面的 Verifier 格。',
-    footer_live: '從 MCP 稽核檔裡這一組的列讀出（每一下兩列：Judge、Verifier）。不顯示使用者代號、金鑰、提示詞、圖。',
+    footer_live: '從 MCP 稽核檔裡這一組的列（每一下兩列：Judge、Verifier）和決策模型的紀錄讀出。不顯示使用者代號、金鑰、提示詞、圖。',
     refresh_on: '每 2 秒自動更新',
     refresh_paused: '已暫停自動更新',
     refresh_idle: '30 秒沒有新的呼叫，已停止自動更新',
