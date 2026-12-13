@@ -37,7 +37,7 @@ const coachLines = (page: Page) =>
 const sectionsOf = (tags: string[]) => tags.filter((t, i) => t !== tags[i - 1])
 
 /** 要改的是空的（那幾句拿掉），omitted 換成「下放太快」這條小問題（新手模式藏起來的）。PM 在 12/13 看到的情況。 */
-function minorOnly(): { data: Data; n: number } {
+function minorOnly(): { data: Data; n: number; total: number } {
   const data = withReport('all_verified')
   const r = data.report
   const dropped = new Set(r.sections.to_fix)
@@ -46,7 +46,7 @@ function minorOnly(): { data: Data; n: number } {
   const ids = r.reps.flatMap((x: any) => x.checks).filter((c: any) => c.rule_id === 'eccentric_fast' && c.outcome === 'fix').map((c: any) => c.check_id)
   expect(ids.length).toBeGreaterThan(0)
   r.omitted = [{ rule_id: 'eccentric_fast', check_ids: ids, reason: 'below_min_severity' }]
-  return { data, n: new Set(ids.map((id: string) => id.split(':')[0])).size }
+  return { data, n: new Set(ids.map((id: string) => id.split(':')[0])).size, total: r.sections.overview.reps_counted }
 }
 
 /** 每一條檢查都判不出（outcome＝undecidable）的報告：通過率的分母是 0。照合約仍是一份有效的報告。 */
@@ -83,13 +83,15 @@ test.describe('AI 教練（中文）', () => {
     expect(errors).toEqual([])
   })
 
-  test('小提醒：新手模式藏起來的「下放太快」顯示成「小提醒：下放太快，N 下都有」', async ({ page }, info) => {
-    const { data, n } = minorOnly()
+  test('小提醒：新手模式藏起來的「下放太快」顯示成「小提醒：下放太快，計入 N 下裡有幾下」', async ({ page }, info) => {
+    const { data, n, total } = minorOnly()
+    // 範例檔計入 6 下、下放太快 1 下：分母是計入的下數，不寫成「1 下都有」（PM 第 3 輪）
+    expect(n).toBeLessThan(total)
     await mockApi(page, data)
     await openAnalysis(page)
     const lines = await coachLines(page)
     const minor = lines.filter((l) => l.tag === '小提醒')
-    expect(minor.map((l) => `${l.tag}：${l.text}`)).toEqual([`小提醒：下放太快，${n} 下都有`])
+    expect(minor.map((l) => `${l.tag}：${l.text}`)).toEqual([`小提醒：下放太快，${total} 下裡有 ${n} 下`])
     // 要改是空的：小提醒排第一個，沒有查核標記（不是 AI 說出口的句子）
     expect(lines[0]).toMatchObject({ tag: '小提醒', verdict: 'none' })
     await expect(page.getByTestId('coach').locator('li').first()).toContainText('模式不列為要改')

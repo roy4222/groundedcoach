@@ -124,7 +124,7 @@ describe('coachLines：順序', () => {
     const lines = coachLines(parse(allVerified), 'en')
     expect(lines.map((l) => l.tag)).toEqual(['To fix', 'To fix', 'Heads-up', 'This set', 'Done well', 'Next set', 'Next set'])
     expect(line(lines, 'omitted:upper_arm_swing:0')).toMatchObject({
-      text: 'Upper arm swing: seen on 1 rep(s)',
+      text: 'Upper arm swing: seen on 1 of 6 reps',
       basis: 'The fix list is full (max 2), so not listed as a fix',
     })
     // 英文介面也不露代號（P2-11）：特徵名照英文對照表
@@ -157,9 +157,29 @@ describe('coachLines：小提醒（omitted）', () => {
     r.omitted = [{ rule_id: 'elbow_flare', check_ids: ['r2:elbow_flare'], reason: 'below_min_severity' }, ...r.omitted]
     const omitted = coachLines(r, 'zh').filter((l) => l.tag === '小提醒')
     expect(omitted.map((l) => [l.text, l.basis])).toEqual([
-      ['上臂晃動，1 下都有', '要改的名額滿了（最多 2 項），沒列進要改'],
-      ['手肘外飄，1 下都有', '新手模式不列為要改'],
+      ['上臂晃動，6 下裡有 1 下', '要改的名額滿了（最多 2 項），沒列進要改'],
+      ['手肘外飄，6 下裡有 1 下', '新手模式不列為要改'],
     ])
+  })
+
+  it('PM 第 3 輪：計入 12 下、10 下有 →「下放太快，12 下裡有 10 下」，不寫成「10 下都有」', () => {
+    // live-20261213T114147-132a：下放太快在第 6 下沒有、第 11 下判斷不了，其他 10 下都有
+    const r = real1213()
+    r.sections.overview = { ...r.sections.overview, reps_counted: 12 }
+    r.omitted = [
+      {
+        rule_id: 'eccentric_fast',
+        check_ids: [1, 2, 3, 4, 5, 7, 8, 9, 10, 12].map((n) => `r${n}:eccentric_fast`),
+        reason: 'below_min_severity',
+      },
+    ]
+    expect(line(coachLines(r, 'zh'), 'omitted:eccentric_fast:0').text).toBe('下放太快，12 下裡有 10 下')
+    expect(line(coachLines(r, 'en'), 'omitted:eccentric_fast:0').text).toMatch(/: seen on 10 of 12 reps$/)
+  })
+
+  it('每一下都有才寫「都有」：中文「N 下都有」、英文「all N reps」', () => {
+    const l = line(coachLines(real1213(), 'en'), 'omitted:eccentric_fast:0')
+    expect(l.text).toMatch(/: seen on all 10 reps$/)
   })
 
   it('不認得的原因寫出代號，不丟掉', () => {

@@ -388,6 +388,43 @@ def test_velocity_loss_too_few_reps(curl_rules):
     assert reasons["velocity_loss_pct"] == "too_few_reps"
 
 
+def test_velocity_loss_uses_fastest_rep_when_first_is_slow(curl_rules):
+    """第一下不是最快（暖身、起手慢）：基準是最快那一下，不是第一下 → 不會是負的。
+
+    定義照合約範例 metrics_meta 的說明「Drop in peak speed from the fastest rep to the last rep」
+    （contracts/fixtures/session/bicep_curl.json）。100 → 80 掉 20%。"""
+    rows = _rows(_speed_reps([70, 100, 90, 80]), curl_rules)
+    out, _ = _observe(rows, curl_rules)
+    print("fastest peak_velocity_deg_s per rep:", [r.metrics["peak_velocity_deg_s"] for r in rows])
+    print(f"fastest velocity_loss_pct={out['set_metrics']['velocity_loss_pct']}")
+    assert abs(out["set_metrics"]["velocity_loss_pct"] - 20) <= 3
+
+
+def test_velocity_loss_live_1213_is_not_negative():
+    """PM 第 3 輪：/stream 那組 12 下，第一下 316、最後一下 1017 度每秒 → 舊算法 -221.6%。
+
+    每下峰值速度照 live-20261213T114147-132a 的 session 原值；最快是第 2 下（1134.613）。"""
+    from groundedcoach.counting.set_metrics.fatigue import velocity_loss
+
+    peaks = [316.242, 1134.613, 245.075, 510.331, 245.417, 613.125,
+             330.082, 167.304, 238.709, 337.016, 398.178, 1017.172]  # fmt: skip
+    rows = [{"counted": True, "metrics": {"peak_velocity_deg_s": v}} for v in peaks]
+    got = velocity_loss(rows, None)
+    print(f"live 1213 velocity_loss_pct={got}")
+    assert got == pytest.approx((1134.613 - 1017.172) / 1134.613 * 100)
+    assert 0 <= got <= 100
+
+
+def test_velocity_loss_last_rep_not_moving_up_is_low_confidence():
+    """最後一下收縮段的峰值速度不是正的（沒看到往收縮方向動）：量不準，回 null，不出超過 100% 的數。"""
+    from groundedcoach.counting.set_metrics.fatigue import velocity_loss
+
+    rows = [{"counted": True, "metrics": {"peak_velocity_deg_s": v}} for v in (100.0, 90.0, -5.0)]
+    got = velocity_loss(rows, None)
+    print(f"last rep -5 deg/s velocity_loss_pct={got}")
+    assert got == (None, "low_confidence")
+
+
 # ---- 驗收 12：和第一下比 ----
 
 

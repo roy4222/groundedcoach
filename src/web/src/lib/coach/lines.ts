@@ -74,6 +74,8 @@ export function repVerdicts(report: Pick<Report, 'reps'>, lang: Lang): RepVerdic
  * - 查核狀態：verified、rewritten 照用；undecidable 和被移到 removed 的句子是 blocked（畫面劃掉），移到同一段最後。
  * - 小提醒：檢查清單標了要改、但沒寫進「要改」的規則（新手模式不列、或名額滿了），判斷規則不動，只改顯示；
  *   名額滿了的排在前面（和 #80「其他也要改的」「其他小問題」同一個分法）。
+ *   下數寫「計入 N 下裡有幾下」，和這組的計入下數（overview.reps_counted）同一個分母；每一下都有才寫「N 下都有」
+ *   （PM 第 3 輪：計入 12 下、10 下有，舊寫法「10 下都有」讀起來像這組只有 10 下）。
  * - 依據一行：規則量到的值和門檻（暫定門檻標「暫定」）、決策模型的選項；沒查核過的句子先寫原因。
  */
 export function coachLines(report: Report, lang: Lang): CoachLine[] {
@@ -108,11 +110,16 @@ export function coachLines(report: Report, lang: Lang): CoachLine[] {
         ? fill(t.omit_over_quota, { max: report.policy.max_to_fix })
         : fill(t.omit_generic, { code })
   const minor = (o: Report['omitted'][number]) => o.reason === 'below_min_severity'
+  const omittedText = (o: Report['omitted'][number]) => {
+    const n = repCount(o.check_ids)
+    const total = Math.max(s.overview.reps_counted, n)
+    return fill(n === total ? t.omittedTextAll : t.omittedText, { rule: ruleName(o.rule_id), n, total })
+  }
   const omitted: CoachLine[] = [...report.omitted.filter((o) => !minor(o)), ...report.omitted.filter(minor)].map((o, i) => ({
     key: `omitted:${o.rule_id}:${i}`,
     tone: 'fix',
     tag: t.tag_omitted,
-    text: fill(t.omittedText, { rule: ruleName(o.rule_id), n: repCount(o.check_ids) }),
+    text: omittedText(o),
     basis: omitReason(o.reason),
   }))
 

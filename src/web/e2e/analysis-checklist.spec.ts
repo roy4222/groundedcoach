@@ -179,7 +179,7 @@ test('小提醒：名額滿了（over_quota）和新手模式不列的（below_m
   await openAnalysis(page)
   const minor = coach(page).locator('li').filter({ hasText: '小提醒' })
   await expect(minor).toHaveCount(2)
-  await expect(minor.nth(0)).toContainText('上臂晃動，1 下都有')
+  await expect(minor.nth(0)).toContainText(`上臂晃動，${r.sections.overview.reps_counted} 下裡有 1 下`)
   await expect(minor.nth(0)).toContainText(`要改的名額滿了（最多 ${r.policy.max_to_fix} 項），沒列進要改`)
   await expect(minor.nth(1)).toContainText('下放太快')
   await expect(minor.nth(1)).toContainText('新手模式不列為要改')
