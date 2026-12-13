@@ -105,7 +105,8 @@ export function VideoStage({
     >
       <div
         ref={boxRef}
-        className="relative h-[calc(45dvh-5.75rem)] min-h-40 overflow-hidden rounded-(--gc-radius) bg-neutral-900 min-[900px]:landscape:h-[calc(100dvh-13rem)]"
+        // 寬螢幕橫向時影片黏在上方、控制列在畫面底部：扣掉「開始休息」那一條的高度，控制列換行時也不會被它蓋住
+        className="relative h-[calc(45dvh-5.75rem)] min-h-40 overflow-hidden rounded-(--gc-radius) bg-neutral-900 min-[900px]:landscape:h-[calc(100dvh-13rem-var(--gc-rest-dock))]"
       >
         {video.kind !== 'none' && (
           <video

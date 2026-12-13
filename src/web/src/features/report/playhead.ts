@@ -27,11 +27,16 @@ export const RATES = [0.25, 0.5, 1] as const
 
 type Rep = { rep: number; t_start: number; t_end: number }
 
+/** 影片和播放頭差這麼多（秒）以內就當作同一個位置，不再跳。 */
+const SYNC_EPS = 0.01
+
 export type PlayheadStore = ReturnType<typeof createPlayhead>
 
-export function createPlayhead(opts: { duration: number; reps: readonly Rep[] }) {
+/** start：一打開停的秒數（分析畫面給第一個計入的下開始的時間）；沒給是 0。 */
+export function createPlayhead(opts: { duration: number; reps: readonly Rep[]; start?: number }) {
   const listeners = new Set<() => void>()
-  let state: PlayheadState = { t: 0, duration: opts.duration, playing: false, rate: 1, rep: repAt(opts.reps, 0)?.rep ?? null }
+  const t0 = Math.min(Math.max(0, opts.start ?? 0), opts.duration)
+  let state: PlayheadState = { t: t0, duration: opts.duration, playing: false, rate: 1, rep: repAt(opts.reps, t0)?.rep ?? null }
   let video: HTMLVideoElement | null = null
   let frameHandle = 0
   let rafHandle = 0
@@ -53,6 +58,9 @@ export function createPlayhead(opts: { duration: number; reps: readonly Rep[] })
   /** 影片的時間：暫停時用 currentTime（就是拖到的位置）；播放時用這一幀真正顯示的時間。 */
   const syncFromVideo = (mediaTime?: number) => {
     if (!video) return
+    // 還沒有中繼資料（剛接上，或換了來源被瀏覽器重設成 0 並發 timeupdate）：影片的時間還不算數，
+    // 播放頭留在原位，等 loadedmetadata 再把影片對過來
+    if (video.readyState === 0) return
     const t = !video.paused && mediaTime !== undefined ? mediaTime : video.currentTime
     set({ t, playing: !video.paused && !video.ended, rate: video.playbackRate })
   }
@@ -87,6 +95,9 @@ export function createPlayhead(opts: { duration: number; reps: readonly Rep[] })
       el.playbackRate = state.rate
       const onMeta = () => {
         if (Number.isFinite(el.duration) && el.duration > 0) set({ duration: el.duration })
+        // 時間以播放頭為準：新接上（或換了來源）的影片跳到播放頭的位置，不從 0 開始。
+        // 一打開就是第一個計入的下；換來源時接著原本的位置。已經在播的不硬拉。
+        if (el.paused && Math.abs(el.currentTime - state.t) > SYNC_EPS) el.currentTime = clamp(state.t)
         syncFromVideo()
       }
       const onEvent = () => {

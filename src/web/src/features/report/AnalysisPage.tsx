@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router'
 import { currentSource } from '@/lib/api/source'
 import { useStrings } from '@/lib/i18n'
+import { firstRepStart } from './frames'
 import { panels } from './panels'
 import { createPlayhead, PlayheadContext, usePlayhead, type PlayheadStore } from './playhead'
 import strings from './strings'
@@ -75,7 +76,13 @@ function Panels({ data, sessionId }: { data: AnalysisData; sessionId: string }) 
 
 function Ready({ data, sessionId }: { data: AnalysisData; sessionId: string }) {
   const store: PlayheadStore = useMemo(
-    () => createPlayhead({ duration: data.series?.duration_sec ?? data.session.summary.duration_sec, reps: data.session.reps }),
+    () =>
+      createPlayhead({
+        duration: data.series?.duration_sec ?? data.session.summary.duration_sec,
+        reps: data.session.reps,
+        // 一打開停在第一個計入的下開始（片頭常是全黑的 logo）；拖曳條仍可拉回 0
+        start: firstRepStart(data.session.reps),
+      }),
     [data],
   )
   useEffect(() => () => store.dispose(), [store])
