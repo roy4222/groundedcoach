@@ -146,11 +146,13 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
   const reps = snap.analysis?.reps.length ?? 0
   const consentBar = <ConsentBar t={t} consent={consent} declined={declined} onDecline={() => setDeclined(true)} />
 
+  // 一組結束時全域的休息倒數浮在底部：它設 `--gc-rest-space`（面板頂端離畫面底的距離），這頁的底收到它上方，
+  // 不讓倒數蓋住面板的建議（倒數關掉就回到導覽列上方）。
   return (
     <div
       data-testid="live-page"
       data-now={snap.now.toFixed(1)}
-      className="fixed inset-x-0 top-0 bottom-(--gc-nav-height) z-20 flex flex-col overflow-y-auto bg-(--gc-page) text-(--gc-fg) lg:bottom-0 lg:left-(--gc-rail-w) lg:flex-row lg:overflow-hidden"
+      className="fixed inset-x-0 top-0 bottom-[var(--gc-rest-space,var(--gc-nav-height))] z-20 flex flex-col overflow-y-auto bg-(--gc-page) text-(--gc-fg) lg:bottom-[var(--gc-rest-space,0px)] lg:left-(--gc-rail-w) lg:flex-row lg:overflow-hidden"
     >
       <LiveStage session={session} exercise={exercise} side={snap.analysis?.side} mirror={kind === 'camera'} mediaSize={snap.size} videoRef={setVideo}>
         <div className="absolute top-3 left-3 flex max-w-[calc(100%-6rem)] flex-wrap items-center gap-2 lg:max-w-[calc(100%-13rem)]">
