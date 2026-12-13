@@ -116,3 +116,28 @@ export function containRect(boxW: number, boxH: number, mediaW: number, mediaH: 
   const h = mediaH * scale
   return { x: (boxW - w) / 2, y: (boxH - h) / 2, w, h }
 }
+
+type Pt = { x: number; y: number }
+type Box = { x: number; y: number; w: number; h: number }
+
+/** 人四周留白（佔人的高或寬的比例）。 */
+const PAD = 0.14
+
+/**
+ * 卡片裡的正方形要框哪一塊（圖的像素座標）：看得到的骨架點圍起來、四周留白、補成正方形，盡量不超出圖。
+ * 橫拍時人只佔畫面中間一小塊，不裁的話圈起來的關節太小。看得到的點不到 2 個時框整張圖。
+ */
+export function cropBox(pts: readonly (Pt | null)[], W: number, H: number): Box {
+  const seen = pts.filter((p): p is Pt => p !== null)
+  if (seen.length < 2) {
+    const s = Math.max(W, H)
+    return { x: (W - s) / 2, y: (H - s) / 2, w: s, h: s }
+  }
+  const xs = seen.map((p) => p.x)
+  const ys = seen.map((p) => p.y)
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+  // 人很小（離鏡頭很遠）時不放大到糊掉：至少框圖短邊的三成
+  const s = Math.max(Math.max(x1 - x0, y1 - y0) * (1 + 2 * PAD), 0.3 * Math.min(W, H))
+  const fit = (c: number, len: number) => (s >= len ? (len - s) / 2 : Math.min(Math.max(c - s / 2, 0), len - s))
+  return { x: fit((x0 + x1) / 2, W), y: fit((y0 + y1) / 2, H), w: s, h: s }
+}

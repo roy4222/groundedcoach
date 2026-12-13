@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { collectErrors, deg, makeData, mockApi, openAnalysis, rep, seekVideo, videoReady, videoTime } from './analysis.fixtures.ts'
 
 // ROY-676 步驟 2，ROY-762 改成 HUD：分數標頭、每下小卡、大角度與階段、這一下的數字（收在細節）。兩個尺寸各跑一次。
+// ROY-782（總結頁 prototype）：每下小卡、大角度與階段、曲線都收進「進階」（testid 還是 details），要用時先打開。
 const SIZES = [
   { width: 1280, height: 800 },
   { width: 390, height: 844 },
@@ -11,7 +12,7 @@ const SIZES = [
 const zh = (page: Page) => page.addInitScript(() => localStorage.setItem('gc.settings.lang', JSON.stringify('zh')))
 const card = (page: Page, n: number) => page.getByTestId('rep-strip').locator(`[data-rep="${n}"]`)
 const metric = (page: Page, key: string) => page.locator(`[data-panel="rep_numbers"] [data-metric="${key}"]`)
-/** 數字收在「細節」裡：沒打開就打開。 */
+/** 數字、每下小卡收在「進階」裡：沒打開就打開。 */
 async function openDetails(page: Page) {
   const details = page.getByTestId('details').locator('details')
   if (!(await details.evaluate((d) => (d as HTMLDetailsElement).open))) await details.locator('summary').click()
@@ -29,6 +30,7 @@ for (const viewport of SIZES) {
       await mockApi(page, data, { video: true })
       await openAnalysis(page)
       await videoReady(page)
+      await openDetails(page)
       await expect(page.getByTestId('rep-strip').locator('[data-rep]')).toHaveCount(data.session.reps.length)
       // 報告的狀態：第 4、5 下要改，其餘沒問題；第 7 下沒計入並寫原因
       const r5 = data.report.reps.find((r: { rep: number }) => r.rep === 5)
@@ -154,16 +156,16 @@ for (const viewport of SIZES) {
       await expect(metric(page, 'rom_deg').locator('[data-value]')).toHaveText(deg(rep(data, 1).metrics.rom_deg))
     })
 
-    test('分數標頭只有檢查通過率（沒有總分）；390 寬不橫向溢出；取景不合格時有提醒', async ({ page }, info) => {
+    test('分數標頭是這組分數（ROY-782）；390 寬不橫向溢出；取景不合格時有提醒', async ({ page }, info) => {
       const data = makeData()
       data.session.framing = { ...data.session.framing, ok: false, hint_code: 'move_camera_back' }
       await mockApi(page, data, { video: true })
       await openAnalysis(page)
-      await expect(page.getByTestId('rep-strip').locator('[data-rep]')).toHaveCount(data.session.reps.length)
+      await expect(page.getByTestId('rep-list').locator('[data-rep-row]')).toHaveCount(data.session.reps.length)
       await expect(page.getByTestId('framing-hint')).toHaveText(/farther|遠一點/i)
-      await expect(page.getByTestId('score')).toContainText(/check pass rate|檢查通過率/i)
-      const text = await page.locator('body').innerText()
-      expect(text).not.toMatch(/score|分數|總分|\/\s*100/i)
+      await expect(page.getByTestId('score')).toContainText('Score')
+      await expect(page.getByTestId('score')).toHaveAttribute('data-score', /^\d+$/)
+      await openDetails(page)
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
       expect(overflow).toBeLessThanOrEqual(0)
       await page.screenshot({ path: info.outputPath(`no-overflow-${tag}.png`), fullPage: true })
@@ -176,11 +178,14 @@ test('報告還沒到：小卡是等待色、寫「檢查中」，分數是「�
   data.report = null
   await mockApi(page, data)
   await openAnalysis(page)
+  await expect(page.getByTestId('score')).toHaveAttribute('data-score', '')
+  // 報告還在準備的提示在最上面（ROY-782：AI 教練收進進階，提示不能跟著藏起來）；逐下列表寫「檢查中」
+  await expect(page.locator('[data-panel="header"]')).toContainText(/still being prepared/i)
+  await expect(page.locator('[data-rep-row="1"]')).toContainText(/checking/i)
+  await openDetails(page)
   await expect(card(page, 1).locator('[data-status]')).toHaveAttribute('data-status', 'wait')
   await expect(card(page, 1)).toContainText(/checking/i)
-  await expect(page.getByTestId('score')).toHaveAttribute('data-score', '')
   await expect(page.getByTestId('coach')).toHaveAttribute('data-report', 'missing')
-  await expect(page.getByTestId('coach')).toContainText(/still being prepared/i)
   await expect(page.locator('[data-panel="angle_chart"]')).toBeVisible()
   await expect(page.locator('[data-panel="phase"]')).toBeVisible()
 })

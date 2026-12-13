@@ -65,8 +65,8 @@ function PanelSlot({ def, ctx }: { def: PanelDef; ctx: PanelCtx }) {
 }
 
 /**
- * 右側（手機是影片下面）HUD 面板：main 的面板照 order 排（分數標頭 → AI 教練 → 每一下 → 大角度與階段 → 曲線），
- * details 的面板收在最後的「細節」裡（這一下的數字、游標那一幀、這一下的檢查、模型與耗時）。
+ * 右側（手機是影片下面）HUD 面板（ROY-782 總結頁）：main 的面板照 order 排（分數＋一段總結 → 做得好／要改 → 每一下），
+ * details 的面板收在最後的「進階」裡，預設收起來（通過率、AI 原句與查核、每下小卡、檢查清單、看不到的、MCP、角度與曲線、數字、模型與耗時）。
  */
 function Panels({ data, sessionId }: { data: AnalysisData; sessionId: string }) {
   const t = useStrings(strings)

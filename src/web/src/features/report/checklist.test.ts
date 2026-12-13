@@ -37,15 +37,14 @@ describe('orTriggerOf：被「或」條件觸發的列', () => {
 })
 
 describe('外掛點', () => {
-  it('面板：AI 教練排在分數標頭後面、每一下前面；檢查清單、看不到的項目收在細節，排在數字之後', () => {
+  it('面板（ROY-782）：AI 原句、每下小卡、檢查清單、看不到的項目都收在進階；每下小卡緊接在 AI 原句後面、檢查清單前面', () => {
     const ids = panels.map((p) => p.id)
     const at = (id: string) => ids.indexOf(id)
-    expect(at('coach')).toBe(at('header') + 1)
     expect(at('rep_chips')).toBe(at('coach') + 1)
-    expect(at('checklist')).toBeGreaterThan(at('rep_numbers'))
-    expect(at('not_visible')).toBeGreaterThan(at('checklist'))
+    expect(at('checklist')).toBe(at('rep_chips') + 1)
+    expect(at('not_visible')).toBe(at('checklist') + 1)
     const zone = (id: string) => panels.find((p) => p.id === id)?.zone ?? 'main'
-    expect(['rep_numbers', 'frame_values', 'checklist', 'not_visible', 'models'].map(zone)).toEqual(Array(5).fill('details'))
+    expect(['coach', 'rep_chips', 'rep_numbers', 'frame_values', 'checklist', 'not_visible', 'models'].map(zone)).toEqual(Array(7).fill('details'))
   })
   it('展開區：照 order 排、id 重複或格式不對會丟錯；target 分開', () => {
     const C = () => null

@@ -1,0 +1,88 @@
+/**
+ * 教練口吻的提示（ROY-781／782，12/13 Boss 定案）：一條規則一句「要改時怎麼講」和一句「做到時怎麼誇」。
+ * - 用健身教練的話、字要簡單，不放秒數和角度（數字只留在「進階」）。
+ * - 同一份表給即時頁（前端規則的代號，例如 slow_lower）和總結頁（後端規則的代號，例如 eccentric_fast）用。
+ * - 依動作分開，因為同一個代號在不同動作講法不同（例如 trunk_swing 在彎舉和划船）。
+ * - 中文改寫自各動作 rules.json 的中文訊息（出處見 docs/standards/form_standards.md）；英文用最簡單的字。
+ * prototype 用；正式版之前 Boss 會再看一次用詞。
+ */
+export type Lang = 'zh' | 'en'
+export type Cue = { fix: Record<Lang, string>; good: Record<Lang, string> }
+
+const c = (fixZh: string, fixEn: string, goodZh: string, goodEn: string): Cue => ({
+  fix: { zh: fixZh, en: fixEn },
+  good: { zh: goodZh, en: goodEn },
+})
+
+const slowLower = c('放下時慢一點，控制住', 'Lower it slowly', '放下的速度控制得很好', 'Nice slow lowering')
+
+export const CUES: Record<string, Record<string, Cue>> = {
+  bicep_curl: {
+    upper_arm_swing: c('手肘貼緊身體，不要往前甩', 'Keep your elbows at your sides', '上臂很穩', 'Arms stayed steady'),
+    trunk_swing: c('身體站穩，只動手肘', 'Keep your body still', '身體很穩', 'Body stayed still'),
+    elbow_flare: c('手肘夾緊，不要往外開', 'Keep your elbows in', '手肘夾得很緊', 'Elbows stayed in'),
+    eccentric_fast: slowLower,
+    // 前端即時規則
+    reach_top: c('再往上彎一點，彎到底', 'Curl all the way up', '每下都彎到頂', 'Full curl every time'),
+    reach_bottom: c('放到底，手臂伸直', 'Lower all the way down', '每下都放到底', 'Full range every time'),
+    upper_arm_still: c('手肘貼緊身體，不要往前甩', 'Keep your elbows at your sides', '上臂很穩', 'Arms stayed steady'),
+    body_still: c('身體站穩，只動手肘', 'Keep your body still', '身體很穩', 'Body stayed still'),
+    slow_lower: slowLower,
+  },
+  shoulder_press: {
+    no_lockout: c('推到頭頂，手臂伸直', 'Push all the way up', '每下都推到頂', 'Full push every time'),
+    uneven_arms: c('兩手一起推，高度一樣', 'Push both arms evenly', '兩手推得很平均', 'Both arms even'),
+    lean_back: c('收緊肚子，身體不要往後仰', "Tight core, don't lean back", '身體站得很直', 'Stood tall'),
+    drift_forward: c('啞鈴推到肩膀正上方', 'Press straight up', '推的方向很正', 'Straight press'),
+    lockout: c('推到頭頂，手臂伸直', 'Push all the way up', '每下都推到頂', 'Full push every time'),
+    reach_shoulder: c('放回肩膀的高度', 'Lower to your shoulders', '每下都放回肩膀', 'Full range every time'),
+    no_lean_back: c('收緊肚子，身體不要往後仰', "Tight core, don't lean back", '身體站得很直', 'Stood tall'),
+    slow_lower: slowLower,
+  },
+  lateral_raise: {
+    raise_too_high: c('舉到肩膀高就好', 'Stop at shoulder height', '高度剛剛好', 'Just the right height'),
+    shrug: c('肩膀放鬆往下，不要聳肩', 'Relax your shoulders down', '肩膀很放鬆', 'Shoulders relaxed'),
+    momentum: c('身體不要晃，慢慢舉', 'No swinging, lift slowly', '動作很穩，沒有借力', 'Smooth, no swinging'),
+    elbow_bend_changes: c('手肘保持一點點彎，不要邊舉邊彎', 'Keep the same small bend', '手肘角度很固定', 'Steady elbows'),
+    shoulder_height: c('再舉高一點，舉到肩膀高', 'Lift to shoulder height', '每下都舉到肩膀高', 'Good height every time'),
+    not_too_high: c('舉到肩膀高就好', 'Stop at shoulder height', '高度剛剛好', 'Just the right height'),
+    no_momentum: c('身體不要晃，慢慢舉', 'No swinging, lift slowly', '動作很穩，沒有借力', 'Smooth, no swinging'),
+    slow_lower: slowLower,
+  },
+  goblet_squat: {
+    depth_shallow: c('再蹲深一點，大腿蹲到跟地面差不多平', 'Squat a bit deeper', '蹲得很深', 'Good depth'),
+    trunk_lean: c('挺胸，啞鈴貼在胸前', 'Chest up, keep the weight close', '胸口挺得很好', 'Chest stayed up'),
+    hip_rise_first: c('起身時屁股和胸口一起上來', 'Hips and chest up together', '起身很順', 'Smooth stand-up'),
+    depth: c('再蹲深一點，大腿蹲到跟地面差不多平', 'Squat a bit deeper', '蹲得很深', 'Good depth'),
+    chest_up: c('挺胸，啞鈴貼在胸前', 'Chest up, keep the weight close', '胸口挺得很好', 'Chest stayed up'),
+    slow_descent: c('蹲下時慢一點，控制住', 'Squat down slowly', '蹲下的速度控制得很好', 'Nice slow squat'),
+  },
+  bent_over_row: {
+    torso_upright: c('上身再往前彎一點', 'Lean forward a bit more', '上身角度很好', 'Good body angle'),
+    trunk_swing: c('上身固定，只動手臂', 'Keep your body still, move your arms', '上身很穩', 'Body stayed still'),
+    short_pull: c('手肘再拉高一點，啞鈴靠到肋骨', 'Pull your elbows higher', '每下都拉到位', 'Full pull every time'),
+    shrug: c('肩膀往下，不要聳肩', "Shoulders down, don't shrug", '肩膀很放鬆', 'Shoulders relaxed'),
+    full_pull: c('手肘再拉高一點，啞鈴靠到肋骨', 'Pull your elbows higher', '每下都拉到位', 'Full pull every time'),
+    torso_stable: c('上身固定，只動手臂', 'Keep your body still, move your arms', '上身很穩', 'Body stayed still'),
+    slow_lower: slowLower,
+  },
+}
+
+/** 找不到對照時回 null，呼叫端自己決定怎麼退（不要露出代號）。 */
+export function cueFor(exercise: string, ruleId: string): Cue | null {
+  return CUES[exercise]?.[ruleId] ?? null
+}
+
+/** 連續做對越多下，稱讚越強（ROY-781：英文、最簡單的字）。streak 從 1 起算。 */
+export const PRAISE_TIERS = [
+  { from: 8, word: 'Perfect' },
+  { from: 5, word: 'Great' },
+  { from: 3, word: 'Nice' },
+  { from: 1, word: 'Good' },
+] as const
+export type PraiseWord = (typeof PRAISE_TIERS)[number]['word']
+
+export function praiseFor(streak: number): PraiseWord | null {
+  if (streak < 1) return null
+  return PRAISE_TIERS.find((t) => streak >= t.from)?.word ?? null
+}

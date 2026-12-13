@@ -55,4 +55,5 @@ function RepChips({ ctx }: PanelProps) {
   )
 }
 
-export default { id: 'rep_chips', order: 30, Component: RepChips } satisfies PanelDef
+/** ROY-782：主畫面改成逐下列表（rep_list.tsx），每下小卡搬進「進階」，放在檢查清單前面（點小卡換「這一下的檢查」）。 */
+export default { id: 'rep_chips', order: 120, zone: 'details', Component: RepChips } satisfies PanelDef

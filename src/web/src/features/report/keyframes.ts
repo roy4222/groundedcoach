@@ -1,5 +1,8 @@
 import { getBlob } from '@/lib/api/client'
 import { currentSource, type Source } from '@/lib/api/source'
+import type { Role } from '@/lib/coach/joints'
+import type { Check } from '@/lib/coach/summary'
+import type { Session } from './useAnalysisData'
 
 /**
  * 「這一下的關鍵幀」的圖（沒有影片時顯示在舞台右下）。
@@ -57,4 +60,14 @@ export function createKeyframeLoader(
       for (const url of r.made) URL.revokeObjectURL(url)
     },
   }
+}
+
+type Keyframe = Session['keyframes'][number]
+
+/** 這一點配哪一張關鍵幀：那一列檢查的關鍵幀裡挑規則指定的那一刻（joints.ts 的 role），沒有就拿那一下的其他張。 */
+export function keyframeFor(keyframes: readonly Keyframe[], check: Pick<Check, 'rep' | 'keyframes'>, role: Role): Keyframe | null {
+  const ids = new Set(check.keyframes)
+  const mine = keyframes.filter((k) => (ids.size ? ids.has(k.id) : k.rep === check.rep))
+  const pool = mine.length ? mine : keyframes.filter((k) => k.rep === check.rep)
+  return pool.find((k) => k.role === role) ?? pool.find((k) => k.role === 'mid') ?? pool[0] ?? null
 }

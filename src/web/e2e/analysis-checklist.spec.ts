@@ -5,6 +5,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { collectErrors, makeData, mockApi, openAnalysis, type Data } from './analysis.fixtures.ts'
 
 // ROY-638 步驟 1，ROY-762 改成 HUD：這一下的檢查清單、看不到的項目（都收在「細節」裡）、AI 教練每句的查核結果。
+// ROY-782（總結頁 prototype）：AI 教練的原句、每下小卡也收進「進階」（testid 還是 details）；主畫面的總結不標查核。
 // 五種報告情境＝C1 的五份報告範例檔，原樣給畫面；斷言都拿範例檔逐句、逐列比，不照順序硬配。
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- 範例檔是任意 JSON */
@@ -29,7 +30,7 @@ const card = (page: Page, n: number) => page.getByTestId('rep-strip').locator(`[
 const zh = (page: Page) => page.addInitScript(() => localStorage.setItem('gc.settings.lang', JSON.stringify('zh')))
 const row = (page: Page, checkId: string) => page.locator(`[data-check-row][data-check-id="${checkId}"]`)
 
-/** 檢查清單收在「細節」裡：打開。 */
+/** 檢查清單、AI 教練的原句、每下小卡收在「進階」裡：打開。 */
 async function openDetails(page: Page) {
   await page.getByTestId('details').locator('summary').click()
   await expect(page.getByTestId('checklist')).toBeVisible()
@@ -85,8 +86,8 @@ for (const viewport of SIZES) {
         const errors = collectErrors(page)
         await mockApi(page, data)
         await openAnalysis(page)
-        await expect(coach(page).locator('li').first()).toBeVisible()
         await openDetails(page)
+        await expect(coach(page).locator('li').first()).toBeVisible()
 
         // ---- 檢查清單：每一下的列數＝範例檔那一下的 checks，每列內容對到那一列 ----
         for (const r of report.reps) {
@@ -141,8 +142,9 @@ for (const viewport of SIZES) {
           await expect(r1.locator('[data-cross-label]')).toHaveText(/disagree|不一致/i)
         }
 
-        // 畫面沒有總分（只有檢查通過率）
-        expect(await page.locator('body').innerText()).not.toMatch(/score|分數|總分|\/\s*100\b/i)
+        // 主畫面（分數、總結、做得好／要改、每一下）不標查核（ROY-782）：查核結果只在進階
+        for (const id of ['score', 'summary', 'points', 'rep-list'])
+          expect(await page.getByTestId(id).innerText(), id).not.toMatch(/verified|blocked|rewritten|check|查核|攔下/i)
         await card(page, report.reps[report.reps.length - 2].rep).click()
         await page.screenshot({ path: info.outputPath(`checklist-${name}-${tag}.png`), fullPage: true })
         expect(errors).toEqual([])
@@ -177,6 +179,7 @@ test('小提醒：名額滿了（over_quota）和新手模式不列的（below_m
   ]
   await mockApi(page, data)
   await openAnalysis(page)
+  await openDetails(page)
   const minor = coach(page).locator('li').filter({ hasText: '小提醒' })
   await expect(minor).toHaveCount(2)
   await expect(minor.nth(0)).toContainText(`上臂晃動，${r.sections.overview.reps_counted} 下裡有 1 下`)
@@ -193,6 +196,7 @@ test('沒有 omitted 時沒有小提醒', async ({ page }) => {
   data.report.omitted = []
   await mockApi(page, data)
   await openAnalysis(page)
+  await openDetails(page)
   await expect(coach(page).locator('li').first()).toBeVisible()
   await expect(coach(page).locator('li').filter({ hasText: /heads-up|小提醒/i })).toHaveCount(0)
 })
