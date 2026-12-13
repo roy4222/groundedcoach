@@ -10,6 +10,8 @@ import {
   POLL_MS,
   SIDE,
   clock,
+  costKnown,
+  elapsed,
   failures,
   flowCounts,
   hasNewRows,
@@ -227,5 +229,76 @@ describe('不屬於任何工作的呼叫（ROY-789）', () => {
   it('這一頁的標題（中英）', () => {
     expect(strings.zh.title_other).toBe('其他 MCP 呼叫（不屬於任何分析）')
     expect(strings.en.title_other).toBe('Other MCP calls (not part of an analysis)')
+  })
+})
+
+// ---- ROY-792：即時那組的小修 ------------------------------------------------------------------------
+
+/** 下一下來得快的那組（票上的例子）：judge1 0–1.45 秒、verifier1 1.45 秒、judge2 1.50–2.95 秒、verifier2 2.95 秒，
+ * 稽核只記到秒（:01 :01 :02 :02）。後端 build_live 算出來的 t_ms 是 0、1447、1000、2447（seq 順序），
+ * 照 t_ms 排就會變成 judge1、judge2、verifier1、verifier2。 */
+function fastLive(judge: Data['judge'] = []): Data {
+  const rows = [
+    ['judge_ask_live_rep', 'judge', 1, 0, '2026-12-14T08:00:01Z', 1450],
+    ['verifier_check_rep', 'verifier', 1, 1447, '2026-12-14T08:00:01Z', 3],
+    ['judge_ask_live_rep', 'judge', 2, 1000, '2026-12-14T08:00:02Z', 1450],
+    ['verifier_check_rep', 'verifier', 2, 2447, '2026-12-14T08:00:02Z', 3],
+  ] as const
+  return McpCalls.parse({
+    ...liveData(0),
+    started_at: '2026-12-14T07:59:59.550Z',
+    calls: rows.map(([name, namespace, rep, t_ms, ts, ms], i) => ({
+      seq: i + 1, ts, t_ms, kind: 'tool', name, namespace, ok: true, ms, arg_keys: [], rep, step_id: 'live_rep',
+    })),
+    judge,
+  })
+}
+
+const judgeRow = (rep: number, cost_usd: number | null): Data['judge'][number] => ({
+  ts: '2026-12-14T08:00:01Z',
+  rep,
+  model: 'fake-judge-1',
+  latency_ms: 1432.5,
+  cost_usd,
+  outcome: 'ok',
+  error_type: null,
+  answers: [{ question_id: 'torso_swing', choice: 'none', probability: 0.91, judgeable: true }],
+})
+
+describe('即時那組的小修（ROY-792）', () => {
+  it('即時那組的時間軸照 seq（呼叫的先後）排，不照從秒數推的 t_ms：judge1、verifier1、judge2、verifier2', () => {
+    const rows = timeline(fastLive())
+    expect(rows.map((c) => `${c.namespace}${c.rep}`)).toEqual(['judge1', 'verifier1', 'judge2', 'verifier2'])
+    expect(rows.map((c) => c.seq)).toEqual([1, 2, 3, 4])
+  })
+
+  it('一般工作的時間軸照舊照 t_ms 排（同樣的列換成 job_… 就照開始時間）', () => {
+    const job = { ...fastLive(), job_id: 'job_20261213134027_0e1e44f3', session_id: 's_20261213134027_0e1e44f3' }
+    expect(timeline(job).map((c) => `${c.namespace}${c.rep}`)).toEqual(['judge1', 'judge2', 'verifier1', 'verifier2'])
+  })
+
+  it('時間欄：即時那組前面加 ≈（約略值）；一般工作照舊；算不出來是 —', () => {
+    expect(elapsed(1447, true)).toBe('≈ +1.4 s')
+    expect(elapsed(1447, false)).toBe('+1.4 s')
+    expect(elapsed(0, true)).toBe('≈ +0.0 s')
+    expect(elapsed(null, true)).toBe('—')
+  })
+
+  it('花費：有決策模型或語言模型的花費紀錄才算得出來；即時那組沒有紀錄時不寫 $0', () => {
+    expect(costKnown(fastLive())).toBe(false)
+    expect(costKnown(fastLive([judgeRow(1, null)]))).toBe(false)
+    const withCost = fastLive([judgeRow(1, 0.00012), judgeRow(2, 0.00034)])
+    expect(costKnown(withCost)).toBe(true)
+    expect(summary(withCost).costUsd).toBeCloseTo(0.00046, 8)
+    expect(costKnown(fixture)).toBe(true)
+  })
+
+  it('即時那組有決策模型的紀錄：Judge 的列對到同一下（展開看每題回答）', () => {
+    const data = fastLive([judgeRow(1, 0.00012), judgeRow(2, 0.00034)])
+    const map = judgeFor(data)
+    expect([...map.entries()].map(([seq, j]) => [seq, j.rep])).toEqual([
+      [1, 1],
+      [3, 2],
+    ])
   })
 })

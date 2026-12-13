@@ -4,6 +4,9 @@
 runs/mcp_audit.jsonl 每一下多兩列，job_id 是 web-<set_key>（set_key 是 UUID）。這種 id 不是工作（job store
 裡沒有），只用稽核檔裡這個 job_id 的列組出合約 McpCalls：一個步驟「live_rep」（即時每一下），
 每一列帶第幾下（Verifier 的列從參數 rep_row.rep 取）。稽核裡沒有這組的列＝404，跟不存在的工作一樣。
+
+ROY-792：judge 欄位讀 runs/judge_calls.jsonl 裡 session_id＝web-<set_key> 的列（跟一般工作同一套
+agent_log.judge_calls），流程紀錄頁的 Judge 列才能展開看每題回答、算花費。
 """
 
 from __future__ import annotations
@@ -126,7 +129,7 @@ def test_live_set_lists_each_rep_judge_then_verifier(api_settings, audit_reads):
     assert calls[0]["t_ms"] == 0
     assert calls[2]["t_ms"] == pytest.approx(3000.0, abs=1)
     assert [c["t_ms"] for c in calls] == sorted(c["t_ms"] for c in calls)
-    # 只有稽核：沒有工作的站、報告、決策模型與語言模型的紀錄
+    # 沒有工作的站、報告、語言模型的紀錄；這裡也沒有 judge_calls.jsonl，judge 是空的（有的情況見 ROY-792 那段）
     assert body["stages"] == [] and body["judge"] == [] and body["llm"] == []
     assert body["verifier"] is None and body["reps_counted"] is None and body["total_ms"] is None
     assert body["namespaces"] == list(audit.NAMESPACES)
@@ -268,4 +271,97 @@ def test_two_real_reps_show_four_calls(live_env):
         ("judge_ask_live_rep", "judge", 2, True),
         ("verifier_check_rep", "verifier", 2, True),
     ]
+    # ROY-792：judge_calls.jsonl 裡這組（session_id＝web-<set_key>）的兩列：每一下的模型、花費、每題回答
+    assert [(j["rep"], j["outcome"]) for j in body["judge"]] == [(1, "ok"), (2, "ok")]
+    assert all(j["model"] and j["answers"] and j["cost_usd"] == 0.0 for j in body["judge"])
     assert contract_errors("mcp_calls", body) == []
+
+
+# ---- ROY-792：即時那組的決策模型紀錄（runs/judge_calls.jsonl 裡 session_id＝web-<set_key> 的列）----------
+
+
+def _judge_call(session, rep, ts, model="fake-judge-1", outcome="ok", cost=0.00012):
+    """judge/call_log.py 寫的一列（欄位照 CALL_FIELDS）。keyframe_ids 是參數的值，不能出現在回應裡。"""
+    return {
+        "ts": ts, "provider": "fake", "model": model, "upstream": None, "session_id": session,
+        "exercise": "bicep_curl", "rep": rep, "question_ids": ["torso_swing", "elbow_drift"],
+        "keyframe_ids": [f"rep{rep}_bottom", f"rep{rep}_mid"], "latency_ms": 1432.5,
+        "cost_usd": cost, "outcome": outcome, "error_type": None if outcome == "ok" else "TimeoutError",
+        "results": [
+            {"question_id": "torso_swing", "choice": "none", "probabilities": {"none": 0.91},
+             "raw_confidence": 0.91, "verdict": "pass", "judgeable": True},
+            {"question_id": "elbow_drift", "choice": None, "probabilities": None,
+             "raw_confidence": None, "verdict": None, "judgeable": False},
+        ],
+    }  # fmt: skip
+
+
+def _write_judge(runs, rows):
+    runs.mkdir(parents=True, exist_ok=True)
+    (runs / "judge_calls.jsonl").write_text(
+        "".join(
+            (r if isinstance(r, str) else json.dumps(r, ensure_ascii=False)) + "\n" for r in rows
+        ),
+        encoding="utf-8",
+    )
+
+
+def _setup_judge(runs):
+    """這組兩下，中間夾別的組、一般工作的 session、壞掉的行、session_id 只是前綴相同的列。"""
+    _write_judge(runs, [
+        _judge_call(LIVE, 1, "2026-12-14T08:00:03Z"),
+        _judge_call(f"web-{OTHER_SET}", 1, "2026-12-14T08:00:04Z", cost=0.5),
+        _judge_call("s_20261214080000_aaaaaaaa", 9, "2026-12-14T08:00:04Z", cost=0.7),
+        "{broken " + LIVE,
+        _judge_call(f"{LIVE}x", 4, "2026-12-14T08:00:05Z", cost=0.9),
+        _judge_call(LIVE, 2, "2026-12-14T08:00:06Z", outcome="timeout", cost=0.00034),
+    ])  # fmt: skip
+
+
+def test_live_set_judge_comes_from_judge_calls_log(api_settings):
+    app = create_app(api_settings)
+    _setup(api_settings.runs_dir)
+    _setup_judge(api_settings.runs_dir)
+    r = _get(app)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    # 只有這組的兩列，照檔案順序；格式跟一般工作同一套（agent_log.judge_calls）
+    assert body["judge"] == [
+        {"ts": "2026-12-14T08:00:03Z", "rep": 1, "model": "fake-judge-1", "latency_ms": 1432.5,
+         "cost_usd": 0.00012, "outcome": "ok", "error_type": None,
+         "answers": [
+             {"question_id": "torso_swing", "choice": "none", "probability": 0.91, "judgeable": True},
+             {"question_id": "elbow_drift", "choice": None, "probability": None, "judgeable": False},
+         ]},
+        {"ts": "2026-12-14T08:00:06Z", "rep": 2, "model": "fake-judge-1", "latency_ms": 1432.5,
+         "cost_usd": 0.00034, "outcome": "timeout", "error_type": "TimeoutError",
+         "answers": [
+             {"question_id": "torso_swing", "choice": "none", "probability": 0.91, "judgeable": True},
+             {"question_id": "elbow_drift", "choice": None, "probability": None, "judgeable": False},
+         ]},
+    ]  # fmt: skip
+    assert body["llm"] == []  # 語言模型的紀錄照舊不讀
+    assert len(body["calls"]) == 4  # 稽核的列不受影響
+    # 別的組只拿到自己的那一列
+    other = _get(app, job=f"web-{OTHER_SET}").json()
+    assert [(j["rep"], j["cost_usd"]) for j in other["judge"]] == [(1, 0.5)]
+    assert contract_errors("mcp_calls", body) == []
+    raw = r.text
+    assert "rep1_bottom" not in raw and "rep2_mid" not in raw  # 關鍵幀代號是參數的值，不回
+    assert "base64" not in raw and "data:image" not in raw and "/9j/" not in raw
+
+
+def test_live_set_with_judge_rows_but_no_audit_rows_is_still_404(api_settings):
+    _setup_judge(api_settings.runs_dir)
+    r = _get(create_app(api_settings))
+    assert r.status_code == 404, r.text  # 有沒有這組照稽核判斷（ROY-781 的規則不變）
+
+
+@needs_zod
+def test_live_set_with_judge_passes_the_zod_contract(api_settings, tmp_path):
+    app = create_app(api_settings)
+    _setup(api_settings.runs_dir)
+    _setup_judge(api_settings.runs_dir)
+    body = _get(app).json()
+    assert len(body["judge"]) == 2
+    assert zod_errors("McpCalls", body, tmp_path / "zod") == []

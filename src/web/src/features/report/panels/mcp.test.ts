@@ -22,6 +22,14 @@ describe('細節的 MCP 小表（ROY-762）', () => {
     expect(usage.namespaces.find((n) => n.namespace === 'verifier')?.calls).toBe(0)
     expect(totalCalls(usage)).toBe(21)
   })
+  it('完整流程紀錄的連結在主畫面、緊接在最上面那塊後面（不收在進階，ROY-792）；沒有 job_id 不顯示', () => {
+    const link = panels.find((p) => p.id === 'agent_log')!
+    expect(link.zone ?? 'main').toBe('main')
+    const main = panels.filter((p) => (p.zone ?? 'main') === 'main').map((p) => p.id)
+    expect(main.indexOf('agent_log')).toBe(main.indexOf('header') + 1)
+    expect(link.when?.({ report: null } as never)).toBe(false)
+    expect(link.when?.({ report: { trace: { job_id: 'job-demo-0001' } } } as never)).toBe(true)
+  })
   it('中英字串齊全', () => {
     expect(findMissing(strings)).toEqual([])
     expect(strings.zh.mcpCalls).toBe('呼叫次數')

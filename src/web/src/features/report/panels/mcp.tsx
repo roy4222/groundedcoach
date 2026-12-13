@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router'
 import type { z } from 'zod'
 import type { McpUsage as McpUsageSchema } from '@contracts/mcp_usage'
-import { PATHS, toPath } from '@/app/paths'
 import { SectionTitle } from '@/components/hud/blocks'
 import { api } from '@/lib/api/client'
 import { useStrings } from '@/lib/i18n'
@@ -62,12 +60,7 @@ function Mcp({ ctx }: PanelProps) {
           </tbody>
         </table>
       )}
-      {/* ROY-787：每一次呼叫照時間列出的完整流程紀錄 */}
-      {jobId && (
-        <Link to={toPath(PATHS.agentLog, { jobId })} data-testid="agent-log-link" className="mt-2 inline-block text-[13px] text-(--gc-accent) underline-offset-2 hover:underline">
-          {t.mcpLog} →
-        </Link>
-      )}
+      {/* 完整流程紀錄（ROY-787）的連結不在這裡（收在「進階」裡點不到）：放在主畫面最上面，見 agent_log.tsx（ROY-792） */}
     </section>
   )
 }

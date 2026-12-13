@@ -9,6 +9,8 @@ import {
   type JudgeCall,
   OTHER_MAX,
   clock,
+  costKnown,
+  elapsed,
   failures,
   flowCounts,
   judgeFor,
@@ -27,8 +29,9 @@ import { type Refresh, useAgentLog } from './useAgentLog'
  * Agent 流程紀錄（ROY-787）：一個工作從鏡頭／影片 → Vision → Judge agent → Coach agent → Verifier，
  * 每一次 MCP 呼叫都列出來。資料是 `GET /api/jobs/{job_id}/mcp/calls`（mock 模式讀合約範例，12/13 真跑的一組）。
  * 照實畫：Verifier 經 MCP 的次數是幾次就寫幾次（ROY-788 前是 0，旁邊標「程式內查核」）。
- * 即時那組（/agent-log/web-<set_key>，ROY-781）：只有稽核的列（每一下 Judge、Verifier 各一列），標題寫即時，
- * 每 2 秒自動更新（useAgentLog）；一般工作讀一次，行為不變。
+ * 即時那組（/agent-log/web-<set_key>，ROY-781）：稽核的列（每一下 Judge、Verifier 各一列），標題寫即時，
+ * 每 2 秒自動更新（useAgentLog）；一般工作讀一次，行為不變。ROY-792：時間軸照 seq 排、時間標約略值（≈）；
+ * 剛開還是 404 時也每 2 秒重讀；有決策模型的紀錄（judge_calls.jsonl）時 Judge 的列能展開、花費照實寫。
  * 不屬於任何工作的呼叫（/agent-log/other，ROY-789）：稽核 job_id 是 null 的最近幾列（例：存背景的 profile_save），
  * 只有標題、次數與時間軸（時間是本地時間、多一欄參數鍵名）；沒有流程圖、花費、幾下、全程，不自動更新。
  */
@@ -93,6 +96,8 @@ export default function AgentLogPage() {
       {error && (
         <div className="flex flex-col items-start gap-3">
           <p>{error instanceof ApiError && error.status === 404 ? (live ? t.not_found_live : t.not_found) : t.unavailable}</p>
+          {/* 即時那組剛開（404）也每 2 秒重讀（ROY-792）：寫明在等、可以暫停；停了按「再試一次」 */}
+          <AutoRefresh state={refresh} onPause={pause} onResume={resume} t={t} />
           <button type="button" onClick={reload} className="rounded-md border border-(--gc-border) px-3 py-1.5 text-sm">
             {t.retry}
           </button>
@@ -126,8 +131,8 @@ function Log({ data, t, live, refresh }: { data: Data; t: T; live: boolean; refr
           {s.totalMs !== null && <Stat value={`${(s.totalMs / 1000).toFixed(1)} s`} label={t.s_total} />}
           <Stat value={String(s.mcp)} label={t.s_mcp} accent testId="summary-mcp" />
           <Stat value={String(s.failed)} label={t.s_failed} tone={s.failed ? 'fail' : 'ok'} testId="summary-failed" />
-          {/* 即時那組不讀決策模型的紀錄（只有稽核），花費算不出來：不寫 $0 */}
-          {!live && <Stat value={`$${s.costUsd.toFixed(4)}`} label={t.s_cost} />}
+          {/* 即時那組沒有決策模型的花費紀錄時算不出來：不寫 $0；有紀錄（judge_calls.jsonl）就照實寫（ROY-792） */}
+          {(!live || costKnown(data)) && <Stat value={`$${s.costUsd.toFixed(4)}`} label={t.s_cost} />}
         </dl>
       </header>
       <Flow data={data} t={t} live={live} />
@@ -176,7 +181,8 @@ function Stat({ value, label, accent, tone, testId }: { value: string; label: st
   )
 }
 
-/** 即時那組的自動更新：每 2 秒（綠點）、暫停或 30 秒沒有新列停了（灰點），一個按鈕切換。一般工作不顯示。 */
+/** 即時那組的自動更新：每 2 秒（綠點）、暫停或 30 秒沒有新列停了（灰點），一個按鈕切換。一般工作不顯示。
+ * 即時那組還是 404（剛開）時也顯示在「還沒有呼叫」下面（ROY-792）。 */
 function AutoRefresh({ state, onPause, onResume, t }: { state: Refresh; onPause: () => void; onResume: () => void; t: T }) {
   if (state === 'off') return null
   const on = state === 'on'
@@ -420,7 +426,7 @@ function Timeline({ data, t, failed, live, other = false }: { data: Data; t: T; 
               const judge = judges.get(c.seq)
               const llm = llms.get(c.seq) ?? []
               const llmBad = llm.find(llmFailed)
-              // 即時那組、不屬於任何工作的列沒有決策模型的紀錄：Judge 的列不給展開（不寫「這一下沒有紀錄」誤導）
+              // 即時那組這一下沒有決策模型的紀錄、不屬於任何工作的列：Judge 的列不給展開（不寫「這一下沒有紀錄」誤導）
               const detail =
                 c.namespace === 'judge' && c.rep !== null && (judge || (!live && !other)) ? (
                   <JudgeDetail call={c} judge={judge} t={t} />
@@ -464,10 +470,9 @@ function Timeline({ data, t, failed, live, other = false }: { data: Data; t: T; 
                           <time dateTime={c.ts} title={new Date(c.ts).toLocaleString()}>
                             {clock(c.ts)}
                           </time>
-                        ) : c.t_ms === null ? (
-                          '—'
                         ) : (
-                          `+${(c.t_ms / 1000).toFixed(1)} s`
+                          // 即時那組的時間是從只記到秒的稽核推的：前面加 ≈（ROY-792）
+                          elapsed(c.t_ms, live)
                         )}
                       </span>
                     </td>

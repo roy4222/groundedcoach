@@ -87,9 +87,23 @@ export function nsStats(data: Data, ns: string) {
   return { n: calls.length, failed: calls.filter((c) => bad.has(c.seq)).length, mean: mean(ms), median: median(ms) }
 }
 
-/** 時間軸：一列一次呼叫，照開始時間排；同時開始的照稽核順序（結束先後）。算不出時間的排最後。 */
-export function timeline(data: Data): Call[] {
+/** 時間軸：一列一次呼叫，照開始時間排；同時開始的照稽核順序（結束先後）。算不出時間的排最後。
+ * 即時那組（ROY-792）照 seq（稽核順序＝呼叫的先後）排：它的 t_ms 是從只記到秒的稽核時間推的，下一下來得快時
+ * 第 2 下的 Judge 會算得比第 1 下的 Verifier 早，照 t_ms 排順序就錯了。 */
+export function timeline(data: Data, bySeq = isLiveSet(data.job_id)): Call[] {
+  if (bySeq) return [...data.calls].sort((a, b) => a.seq - b.seq)
   return [...data.calls].sort((a, b) => (a.t_ms ?? Infinity) - (b.t_ms ?? Infinity) || a.seq - b.seq)
+}
+
+/** 時間欄：距開始幾秒（+1.4 s）；approx（即時那組，ROY-792）前面加 ≈，因為是從只記到秒的稽核推的。算不出來是 —。 */
+export function elapsed(tMs: number | null, approx: boolean): string {
+  if (tMs === null) return '—'
+  return `${approx ? '≈ ' : ''}+${(tMs / 1000).toFixed(1)} s`
+}
+
+/** 花費算得出來：決策模型或語言模型的紀錄裡有花費。即時那組沒有這些紀錄時不寫 $0（ROY-792）。 */
+export function costKnown(data: Data): boolean {
+  return data.judge.some((j) => j.cost_usd !== null) || data.llm.some((l) => l.cost_usd !== null)
 }
 
 export function stageMs(data: Data, id: string): number | null {
