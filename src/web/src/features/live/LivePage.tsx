@@ -109,7 +109,7 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
     if (kind !== 'replay' && !video) return
     const media = { video: video ?? undefined, model, smoothing }
     const camera = kind === 'camera' ? createCameraSource(media) : null
-    const source = camera ?? (kind === 'replay' ? createReplaySource({ fixture: replay!, speed }) : createVideoSource({ ...media, src: sample, loop: true }))
+    const source = camera ?? (kind === 'replay' ? createReplaySource({ fixture: replay!, speed }) : createVideoSource({ ...media, src: sample, loop: false }))
     const record = camera ? () => recordStream(camera.stream) : kind === 'replay' ? placeholderSegment : null
     const s = new LiveSession({
       exercise,
@@ -132,18 +132,9 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
     s.setRecording(consentRef.current)
     setSession(s)
     void s.start()
-    // 範例影片「播完一輪」：時間從接近片尾跳回開頭（不用骨架的重置判斷：換來源時也會重置）
-    let prev = 0
-    const onTime = () => {
-      const v = video!
-      if (prev > (v.duration || Infinity) - 1.5 && v.currentTime + 1 < prev) s.endSet('lap')
-      prev = v.currentTime
-    }
-    if (kind === 'sample') video?.addEventListener('timeupdate', onTime)
-    return () => {
-      video?.removeEventListener('timeupdate', onTime)
-      s.dispose()
-    }
+    // 範例影片只播一輪：播完由來源的 onEnd 交出這一組（session.onEnd），畫面停在這組的次數。
+    // 以前循環播放，倒回開頭就歸零重數，右邊卻還是上一輪的報告，看起來像次數對不上。
+    return () => s.dispose()
   }, [exercise, kind, model, smoothing, video, replay, speed, idleSec, sample, submit])
 
   useEffect(() => {

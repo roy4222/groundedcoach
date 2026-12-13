@@ -100,7 +100,11 @@ export class LiveSession {
 
   async start(): Promise<void> {
     try {
-      await this.o.source.start((f) => this.onFrame(f), { onReset: () => this.onReset(), onError: (e) => this.fail(e) })
+      await this.o.source.start((f) => this.onFrame(f), {
+        onReset: () => this.onReset(),
+        onEnd: () => this.onEnd(),
+        onError: (e) => this.fail(e),
+      })
     } catch (e) {
       return this.fail(e)
     }
@@ -157,6 +161,22 @@ export class LiveSession {
   private onReset() {
     this.lapReps = this.snap.analysis?.reps.length ?? 0
     this.newSet()
+  }
+
+  /**
+   * 範例影片播完（只播一輪）：用全部的幀算最後一次、停止重算，交出這一組。
+   * 畫面停在這組的次數，和右邊這組的 AI 教練結果對得上；不像循環播放那樣歸零重數。
+   * 鏡頭斷線（idle 規則）不在這裡處理。
+   */
+  private onEnd() {
+    if (this.disposed || this.o.rule !== 'lap') return
+    this.tick()
+    clearInterval(this.timer)
+    const reps = this.snap.analysis?.reps.length ?? 0
+    const clip = this.segment?.finish() ?? null
+    this.segment = null
+    this.update({ recording: false })
+    this.o.onSet({ reason: 'lap', reps, clip })
   }
 
   private tick() {

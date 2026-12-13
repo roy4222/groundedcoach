@@ -47,10 +47,12 @@ describe('judgeSet：這組什麼時候結束', () => {
 function manualSource() {
   let push: ((f: PoseFrame) => void) | null = null
   let reset: (() => void) | undefined
+  let end: (() => void) | undefined
   const source: PoseSource = {
     start: async (onFrame, events) => {
       push = onFrame
       reset = events?.onReset
+      end = events?.onEnd
     },
     stop: vi.fn(() => {
       push = null
@@ -58,7 +60,7 @@ function manualSource() {
     stats: () => ({ fps: 0, msPerFrame: null }),
     size: () => ({ w: fixture.w, h: fixture.h }),
   }
-  return { source, feed: (frames: PoseFrame[]) => frames.forEach((f) => push?.(f)), reset: () => reset?.() }
+  return { source, feed: (frames: PoseFrame[]) => frames.forEach((f) => push?.(f)), reset: () => reset?.(), end: () => end?.() }
 }
 
 function setup(opts: { recording?: boolean; rule?: 'idle' | 'lap' } = {}) {
@@ -163,5 +165,15 @@ describe('LiveSession', () => {
     s.reset()
     s.session.endSet('lap')
     expect(s.sets).toEqual([{ reason: 'lap', reps: 3, clip: null }])
+  })
+
+  it('範例影片播完（onEnd）：交出這一組，畫面停在這組的次數，不歸零重數', async () => {
+    const s = setup({ rule: 'lap', recording: false })
+    await s.session.start()
+    s.feed(threeReps(6))
+    s.end()
+    expect(s.sets).toEqual([{ reason: 'lap', reps: 3, clip: null }])
+    s.tick()
+    expect(s.session.getSnapshot().analysis?.reps).toHaveLength(3)
   })
 })
