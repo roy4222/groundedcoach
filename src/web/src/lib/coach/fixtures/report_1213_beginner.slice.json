@@ -1,0 +1,534 @@
+{
+  "summary": "這組從斜側面拍攝，計入 10 下，沒有被拒絕的次數。",
+  "claims": [
+    {
+      "id": "s1",
+      "text": "這組從斜側面拍攝，計入 10 下，沒有被拒絕的次數。",
+      "type": "count",
+      "evidence": [],
+      "rule_id": null,
+      "joint": null,
+      "required_view": null,
+      "section": "overview",
+      "check_ids": [],
+      "basis": {
+        "kind": "count",
+        "rule": null,
+        "model": null
+      },
+      "keyframes": [],
+      "certainty": "firm",
+      "rank_reason": null,
+      "verifier": {
+        "status": "verified",
+        "inner_verdict": "supported",
+        "check": "all",
+        "reason": null,
+        "reason_code": null,
+        "original_text": null
+      }
+    },
+    {
+      "id": "s3",
+      "text": "10 下都做到：上臂晃動過大，手肘貼緊身體。",
+      "type": "encouragement",
+      "evidence": [
+        {
+          "rep": 1,
+          "field": "upper_arm_range_deg",
+          "value": 10.61
+        },
+        {
+          "rep": 2,
+          "field": "upper_arm_range_deg",
+          "value": 10.994
+        },
+        {
+          "rep": 3,
+          "field": "upper_arm_range_deg",
+          "value": 13.507
+        },
+        {
+          "rep": 4,
+          "field": "upper_arm_range_deg",
+          "value": 14.519
+        },
+        {
+          "rep": 5,
+          "field": "upper_arm_range_deg",
+          "value": 13.046
+        },
+        {
+          "rep": 6,
+          "field": "upper_arm_range_deg",
+          "value": 10.512
+        },
+        {
+          "rep": 7,
+          "field": "upper_arm_range_deg",
+          "value": 9.308
+        },
+        {
+          "rep": 8,
+          "field": "upper_arm_range_deg",
+          "value": 10.609
+        },
+        {
+          "rep": 9,
+          "field": "upper_arm_range_deg",
+          "value": 11.143
+        },
+        {
+          "rep": 10,
+          "field": "upper_arm_range_deg",
+          "value": 10.255
+        }
+      ],
+      "rule_id": "upper_arm_swing",
+      "joint": "shoulder",
+      "required_view": [
+        "side",
+        "34"
+      ],
+      "section": "did_well",
+      "check_ids": [
+        "r1:upper_arm_swing",
+        "r2:upper_arm_swing",
+        "r3:upper_arm_swing",
+        "r4:upper_arm_swing",
+        "r5:upper_arm_swing",
+        "r6:upper_arm_swing",
+        "r7:upper_arm_swing",
+        "r8:upper_arm_swing",
+        "r9:upper_arm_swing",
+        "r10:upper_arm_swing"
+      ],
+      "basis": {
+        "kind": "rule",
+        "rule": {
+          "rule_id": "upper_arm_swing",
+          "feature": "upper_arm_range_deg",
+          "op": ">",
+          "threshold": 35,
+          "value": 14.519,
+          "triggered_by": null,
+          "value_status": "source",
+          "source_url": "https://arxiv.org/abs/2006.11718"
+        },
+        "model": null
+      },
+      "keyframes": [],
+      "certainty": "firm",
+      "rank_reason": null,
+      "verifier": {
+        "status": "verified",
+        "inner_verdict": "supported",
+        "check": "all",
+        "reason": null,
+        "reason_code": null,
+        "original_text": null
+      }
+    }
+  ],
+  "cannot_judge": [
+    {
+      "topic": "elbow_flare",
+      "reason": "Elbow flare要正面視角，這支影片是斜側面。"
+    },
+    {
+      "topic": "wrist_flexion",
+      "reason": "Wrist flexion：骨架點量不到。"
+    },
+    {
+      "topic": "grip_type",
+      "reason": "Grip type：骨架點量不到。"
+    },
+    {
+      "topic": "scapular_elevation_detail",
+      "reason": "Scapular elevation detail：骨架點量不到。"
+    },
+    {
+      "topic": "load_kg",
+      "reason": "Load kg：骨架點量不到。"
+    },
+    {
+      "topic": "trunk_swing",
+      "reason": "I can't judge trunk swing: the rule and the decision model disagree."
+    }
+  ],
+  "next_set_tip": "I can't judge trunk swing: the rule and the decision model disagree.",
+  "lang": "zh",
+  "schema_version": "1.1",
+  "session_id": "s_slice_1213",
+  "user_id": "slice_user",
+  "exercise": "bicep_curl",
+  "trace": {
+    "job_id": "job_slice_1213",
+    "total_ms": 0,
+    "stages": []
+  },
+  "system1": null,
+  "removed": [
+    {
+      "id": "s2",
+      "text": "第 4、9 下Try to keep the body still and move only the elbows.",
+      "type": "form",
+      "evidence": [
+        {
+          "rep": 4,
+          "field": "shoulder_shift_norm",
+          "value": 0.102
+        },
+        {
+          "rep": 9,
+          "field": "shoulder_shift_norm",
+          "value": 0.109
+        }
+      ],
+      "rule_id": "trunk_swing",
+      "joint": "shoulder",
+      "required_view": [
+        "side",
+        "34"
+      ],
+      "section": "to_fix",
+      "check_ids": [
+        "r4:trunk_swing",
+        "r9:trunk_swing"
+      ],
+      "basis": {
+        "kind": "both",
+        "rule": {
+          "rule_id": "trunk_swing",
+          "feature": "trunk_swing_deg",
+          "op": ">",
+          "threshold": 10,
+          "value": 3.365,
+          "triggered_by": "or:shoulder_shift_norm",
+          "value_status": "proposed",
+          "source_url": "https://arxiv.org/abs/2006.11718"
+        },
+        "model": {
+          "provider": "unknown",
+          "model": "google/gemini-decision-1-20261111",
+          "question_id": "torso_swing",
+          "question_text": "torso_swing",
+          "choice": "none",
+          "probabilities": {
+            "none": 0.7716040907389747,
+            "slight": 0.1629778591953374,
+            "large": 0.05192984184880676,
+            "cannot_tell": 0.013488208216881048
+          },
+          "confidence": 0.7716040907389747,
+          "threshold": 0.7
+        }
+      },
+      "keyframes": [
+        "rep4_mid",
+        "rep9_mid"
+      ],
+      "certainty": "suggestion",
+      "rank_reason": {
+        "severity": "medium",
+        "n_reps": 2,
+        "priority_joint": false
+      },
+      "verifier": {
+        "status": "undecidable",
+        "inner_verdict": "unsupported",
+        "check": "cross_model",
+        "reason": "rep 4: disagree (rule_model_disagree); rule trunk_swing flagged (shoulder_shift_norm=0.102; rule_checks flagged); model no: torso_swing chose 'none', model-returned option probability 0.77 (threshold 0.70); rewrite failed: not_fixable_by_text",
+        "reason_code": "rule_model_disagree",
+        "original_text": null
+      }
+    },
+    {
+      "id": "s4",
+      "text": "下一組：Try to keep the body still and move only the elbows. Rest for 125 seconds first.",
+      "type": "form",
+      "evidence": [
+        {
+          "rep": 4,
+          "field": "shoulder_shift_norm",
+          "value": 0.102
+        },
+        {
+          "rep": 9,
+          "field": "shoulder_shift_norm",
+          "value": 0.109
+        }
+      ],
+      "rule_id": "trunk_swing",
+      "joint": "shoulder",
+      "required_view": [
+        "side",
+        "34"
+      ],
+      "section": "next_set",
+      "check_ids": [],
+      "basis": {
+        "kind": "rule",
+        "rule": {
+          "rule_id": "trunk_swing",
+          "feature": "trunk_swing_deg",
+          "op": ">",
+          "threshold": 10,
+          "value": 3.365,
+          "triggered_by": "or:shoulder_shift_norm",
+          "value_status": "proposed",
+          "source_url": "https://arxiv.org/abs/2006.11718"
+        },
+        "model": null
+      },
+      "keyframes": [],
+      "certainty": "suggestion",
+      "rank_reason": null,
+      "verifier": {
+        "status": "undecidable",
+        "inner_verdict": "unsupported",
+        "check": "cross_model",
+        "reason": "rep 4: disagree (rule_model_disagree); rule trunk_swing flagged (shoulder_shift_norm=0.102; rule_checks flagged); model no: torso_swing chose 'none', model-returned option probability 0.77 (threshold 0.70); rewrite failed: not_fixable_by_text",
+        "reason_code": "rule_model_disagree",
+        "original_text": null
+      }
+    }
+  ],
+  "omitted": [
+    {
+      "rule_id": "eccentric_fast",
+      "check_ids": [
+        "r1:eccentric_fast",
+        "r2:eccentric_fast",
+        "r3:eccentric_fast",
+        "r4:eccentric_fast",
+        "r5:eccentric_fast",
+        "r6:eccentric_fast",
+        "r7:eccentric_fast",
+        "r8:eccentric_fast",
+        "r9:eccentric_fast",
+        "r10:eccentric_fast"
+      ],
+      "reason": "below_min_severity"
+    }
+  ],
+  "errors": [],
+  "meta": {
+    "source": "coach",
+    "verified_by": "verifier",
+    "prompt_ref": "coach_report_v1",
+    "llm_fallback": false,
+    "model": "qwen/qwen4-35b-a3b"
+  },
+  "policy": {
+    "level": "beginner",
+    "max_to_fix": 2
+  },
+  "sections": {
+    "overview": {
+      "sentence_id": "s1",
+      "reps_counted": 10,
+      "reps_rejected": 0,
+      "view": "34",
+      "duration_sec": 35.077,
+      "framing_ok": true
+    },
+    "to_fix": [],
+    "did_well": "s3",
+    "next_set": {
+      "sentence_id": null,
+      "focus_rule_id": null,
+      "rest_sec": 125,
+      "rest_basis": "建議休息 125 秒。這個動作的基本休息 75 秒（指引範圍 60–120 秒）。這組速度掉了 39.3%，多休息 30 秒。依你的程度（新手）乘 1.2。"
+    }
+  },
+  "reps": [
+    {
+      "rep": 4,
+      "status": "fix",
+      "n_issues": 1,
+      "checks": [
+        {
+          "check_id": "r4:upper_arm_swing",
+          "rep": 4,
+          "rule_id": "upper_arm_swing",
+          "label": "Upper arm swing",
+          "rule": {
+            "feature": "upper_arm_range_deg",
+            "op": ">",
+            "threshold": 35.0,
+            "value": 14.519,
+            "unit": "deg",
+            "value_status": "source",
+            "flagged": false,
+            "triggered_by": null,
+            "null_reason": null
+          },
+          "model": {
+            "provider": "unknown",
+            "model": "google/gemini-decision-1-20261111",
+            "question_id": "upper_arm_swing",
+            "question_text": "Watch the upper arm (shoulder to elbow) of the lifting arm across the frames. Does the elbow move away from the side of the torso (forward, up or back) during the rep?",
+            "choice": "none",
+            "probabilities": {
+              "none": 0.522948157360171,
+              "slight": 0.3444340868918931,
+              "large": 0.11763927575498029,
+              "cannot_tell": 0.014978479992955573
+            },
+            "probability": 0.11763927575498029,
+            "threshold_yes": 0.7,
+            "threshold_no": 0.3,
+            "verdict": "no",
+            "judgeable": true,
+            "used_frames": [
+              "rep4_bottom",
+              "rep4_mid",
+              "rep4_top"
+            ]
+          },
+          "cross_check": {
+            "status": "rule_only",
+            "reason_code": "model_uncertain",
+            "can_say": false
+          },
+          "outcome": "undecidable",
+          "source": {
+            "title": "https://arxiv.org/abs/2006.11718",
+            "url": "https://arxiv.org/abs/2006.11718",
+            "accessed": "2026-10-29"
+          },
+          "keyframes": [
+            "rep4_bottom",
+            "rep4_mid",
+            "rep4_top"
+          ]
+        },
+        {
+          "check_id": "r4:trunk_swing",
+          "rep": 4,
+          "rule_id": "trunk_swing",
+          "label": "Trunk swing",
+          "rule": {
+            "feature": "shoulder_shift_norm",
+            "op": ">",
+            "threshold": 0.1,
+            "value": 0.102,
+            "unit": "torso_len",
+            "value_status": "proposed",
+            "flagged": true,
+            "triggered_by": "or:shoulder_shift_norm",
+            "null_reason": null
+          },
+          "model": {
+            "provider": "unknown",
+            "model": "google/gemini-decision-1-20261111",
+            "question_id": "torso_swing",
+            "question_text": "Watch the torso (shoulders to hips) across the frames. Does the person lean back or rock the body to help lift the weight?",
+            "choice": "none",
+            "probabilities": {
+              "none": 0.7716040907389747,
+              "slight": 0.1629778591953374,
+              "large": 0.05192984184880676,
+              "cannot_tell": 0.013488208216881048
+            },
+            "probability": 0.05192984184880676,
+            "threshold_yes": 0.7,
+            "threshold_no": 0.3,
+            "verdict": "no",
+            "judgeable": true,
+            "used_frames": [
+              "rep4_bottom",
+              "rep4_mid",
+              "rep4_top"
+            ]
+          },
+          "cross_check": {
+            "status": "disagree",
+            "reason_code": "rule_model_disagree",
+            "can_say": false
+          },
+          "outcome": "undecidable",
+          "source": {
+            "title": "https://arxiv.org/abs/2006.11718",
+            "url": "https://arxiv.org/abs/2006.11718",
+            "accessed": "2026-10-29"
+          },
+          "keyframes": [
+            "rep4_bottom",
+            "rep4_mid",
+            "rep4_top"
+          ]
+        },
+        {
+          "check_id": "r4:elbow_flare",
+          "rep": 4,
+          "rule_id": "elbow_flare",
+          "label": "Elbow flare",
+          "rule": {
+            "feature": "elbow_hip_dx_norm_max",
+            "op": ">",
+            "threshold": 0.35,
+            "value": null,
+            "unit": "torso_len",
+            "value_status": "proposed",
+            "flagged": null,
+            "triggered_by": null,
+            "null_reason": "view_not_supported"
+          },
+          "model": null,
+          "cross_check": {
+            "status": "not_visible",
+            "reason_code": "rule_cannot_see",
+            "can_say": false
+          },
+          "outcome": "undecidable",
+          "source": {
+            "title": "https://arxiv.org/abs/2006.11718",
+            "url": "https://arxiv.org/abs/2006.11718",
+            "accessed": "2026-10-29"
+          },
+          "keyframes": [
+            "rep4_bottom",
+            "rep4_mid",
+            "rep4_top"
+          ]
+        },
+        {
+          "check_id": "r4:eccentric_fast",
+          "rep": 4,
+          "rule_id": "eccentric_fast",
+          "label": "Eccentric fast",
+          "rule": {
+            "feature": "eccentric_sec",
+            "op": "<",
+            "threshold": 0.8,
+            "value": 0.751,
+            "unit": "sec",
+            "value_status": "proposed",
+            "flagged": true,
+            "triggered_by": "primary",
+            "null_reason": null
+          },
+          "model": null,
+          "cross_check": {
+            "status": "no_model_result",
+            "reason_code": null,
+            "can_say": true
+          },
+          "outcome": "fix",
+          "source": {
+            "title": "https://arxiv.org/abs/2006.11718",
+            "url": "https://arxiv.org/abs/2006.11718",
+            "accessed": "2026-10-29"
+          },
+          "keyframes": [
+            "rep4_bottom",
+            "rep4_mid",
+            "rep4_top"
+          ]
+        }
+      ]
+    }
+  ]
+}
