@@ -123,8 +123,9 @@ class FakeLiveContext:
     def of_type(self, kind: str) -> list[dict]:
         return [e for e in self.events if e.get("type") == kind]
 
-    def types(self) -> list[str]:
-        return [e.get("type") for e in self.events]
+    def types(self, *, keypoints: bool = False) -> list[str]:
+        """事件型別的順序。keypoints（每幀的骨架，最多每秒 10 則）預設不列：看計次與一組的流程用。"""
+        return [e.get("type") for e in self.events if keypoints or e.get("type") != "keypoints"]
 
 
 async def stop(ctx: FakeLiveContext, task: asyncio.Task, reason: str = "stopped") -> None:

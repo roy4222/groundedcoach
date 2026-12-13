@@ -9,6 +9,9 @@
 與個人化設定交給提示插槽；一組結束後的報告由固定流程自己經 MCP 呼叫各站（finalize.py）。
 
 下行事件（一則一個 dict，格式照 C1f 的 LiveEvent：contracts/src/live.ts；seq、t 由總機蓋）：
+  keypoints     kp（17 點 COCO，每點 [y, x, score]，夾到 0–1）、timing；給畫面疊骨架，前端不靠它計次。
+                相鄰兩則至少隔 1/KEYPOINTS_MAX_HZ 秒（每秒最多 10 則）；看不到人（17 點沒有一點的
+                score 到後端的 conf_min）就不送。
   rep_counted   set、count（這一組第幾下）、timing
   cue           提示插槽回的每一則，加上 set、timing
   set_end       set、count、session_id、reason（idle｜end_set｜closed）、cues_suppressed（插槽的 on_set_end()）
@@ -51,6 +54,8 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
+
 from groundedcoach import contracts
 from groundedcoach.config import Settings, load_settings
 from groundedcoach.counting.rules import ExerciseRules, load_exercise
@@ -78,19 +83,42 @@ CUE_POLICY_MODULE = "groundedcoach.stream.engine.cue_policy"
 POLL_SEC = 0.25  # 沒有新的一幀時，最多等多久就回頭看控制訊息與計時
 CONTEXT_TIMEOUT_SEC = 10.0
 CANCEL_FINISH_SEC = 1.5  # 被取消時最多花幾秒收尾（D7b1 總機最多等 2 秒就送 closed）
+KEYPOINTS_MAX_HZ = 10  # keypoints 事件每秒最多幾則（相鄰兩則至少隔 1/KEYPOINTS_MAX_HZ 秒）
+KP_NDIGITS = 4  # kp 的值取到小數幾位（17×3 個數字，一則約 0.6 KB）
 # 產報告的背景工作。不隨引擎取消（做完一組馬上按停止，報告照樣做完）；放在模組層級留住參照，
 # 引擎物件不在了，工作也不會被回收。
 _REPORT_TASKS: set[asyncio.Task] = set()
 
 __all__ = [
     "CUE_POLICY_MODULE",
+    "KEYPOINTS_MAX_HZ",
     "CueContext",
     "LiveCountEngine",
     "NullCuePolicy",
+    "keypoints_payload",
     "load_cue_policy",
     "make_engine",
     "mcp_set_context",
 ]
+
+
+def keypoints_payload(keypoints, conf_min: float) -> list[list[float]] | None:
+    """FramePose.keypoints（17×3，[y, x, score]）→ C1f keypoints 事件的 kp；看不到人回 None。
+
+    看不到人＝17 點沒有一點的 score ≥ conf_min（MediaPipe 沒抓到人時 17 點全 0）。
+    C1f 要三個值都在 0–1：關節出畫面時模型給的略小於 0 或大於 1 的值夾到 0–1，NaN 當 0。
+    形狀不是 17×3 也回 None（不送壞的事件）。
+    """
+    if keypoints is None:
+        return None
+    a = np.asarray(keypoints, dtype=np.float64)
+    if a.shape != (17, 3):
+        return None
+    a = np.nan_to_num(a, nan=0.0, posinf=1.0, neginf=0.0)
+    if not bool((a[:, 2] >= conf_min).any()):
+        return None
+    a = np.clip(a, 0.0, 1.0)
+    return [[round(float(v), KP_NDIGITS) for v in row] for row in a]
 
 
 # ---------------------------------------------------------------- 提示插槽
@@ -212,6 +240,8 @@ class _LiveRun:
         t0 = getattr(ctx, "t0", None)  # D7b1：建立場次的 monotonic 時間，事件的 t 從這裡起算
         self.t0 = self.clock() if t0 is None else float(t0)
         self.backend = None
+        self.kp_conf_min = 0.0  # 「看得到」的門檻（後端的 conf_min；建好後端才知道）
+        self.kp_last: float | None = None  # 上一則 keypoints 的送出時間（clock）
         self.cur: LiveSet | None = None
         self.n_done = 0  # 已經結束（存了或丟了）的組數
         self.set_context: dict = {}  # 一組開始時經 MCP 取的標準與個人化設定（整場共用）
@@ -234,6 +264,11 @@ class _LiveRun:
         except BaseException:
             context_task.cancel()
             raise
+        # 和 FrameProcessor 同一個門檻：後端自己的 conf_min，沒有才用規則檔的
+        conf_min = getattr(self.backend, "conf_min", None)
+        self.kp_conf_min = float(
+            conf_min if conf_min is not None else self.rules.counter["conf_min"]
+        )
         try:
             self.set_context = await context_task
             self.cur = self._new_set(opened=True)
@@ -264,6 +299,7 @@ class _LiveRun:
             if frame is not None:
                 out = await asyncio.to_thread(self.cur.push, frame)
                 t_done = self.clock()
+                self._maybe_keypoints(out.pose, frame.t_recv, t_done)
                 if out.rep is not None and out.rep.counted:
                     self._on_rep(out.rep, frame.t_recv, t_done)
                 now = frame.t_recv
@@ -293,6 +329,21 @@ class _LiveRun:
             if kind == END_CONTROL:
                 await self._end_set(END_CONTROL)
             # 其他訊息（ping 等）是總機或傳輸的事
+
+    # ---- 每一幀 ----
+    def _maybe_keypoints(self, pose, t_recv: float, t_done: float) -> None:
+        """這一幀的骨架給畫面疊圖：看不到人、或離上一則不到 1/KEYPOINTS_MAX_HZ 秒就不送。
+
+        節流看的是送出那一刻的時鐘（緊接著交給總機），不是姿勢做完的時間。
+        """
+        kp = keypoints_payload(getattr(pose, "keypoints", None), self.kp_conf_min)
+        if kp is None:
+            return
+        now = self.clock()
+        if self.kp_last is not None and now - self.kp_last < 1.0 / KEYPOINTS_MAX_HZ:
+            return
+        self.kp_last = now
+        self._emit({"type": "keypoints", "kp": kp, "timing": self._timing(t_recv, t_done)})
 
     # ---- 每一下 ----
     def _on_rep(self, row, t_recv: float, t_done: float) -> None:

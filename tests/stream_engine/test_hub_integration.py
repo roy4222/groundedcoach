@@ -97,6 +97,9 @@ def test_three_set_endings_on_the_real_hub_follow_c1f(runs_dir):
     assert ends == [(1, 2, "idle"), (2, 2, "end_set"), (3, 1, "closed")]
     assert [e["type"] for e in events][-2:] == ["set_end", "closed"]
     assert len(reports.finished) == 3  # 第 3 組的報告在 closed 之後照樣做完
+    # keypoints 經真總機蓋章（seq、t）送出：相鄰至少 0.1 秒（扣 t 的毫秒捨入與 5 毫秒排程誤差）
+    kp_t = [e["t"] for e in events if e["type"] == "keypoints"]
+    assert len(kp_t) >= 20 and all(b - a >= 0.094 for a, b in zip(kp_t, kp_t[1:], strict=False))
 
 
 def test_stats_from_the_hub_report_dropped_frames_when_processing_is_slow(runs_dir, monkeypatch):
