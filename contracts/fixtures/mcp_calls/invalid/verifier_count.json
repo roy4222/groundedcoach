@@ -1,0 +1,858 @@
+{
+  "job_id": "job_20261213134027_0e1e44f3",
+  "session_id": "s_20261213134027_0e1e44f3",
+  "exercise": "bicep_curl",
+  "started_at": "2026-12-13T13:40:27.707Z",
+  "total_ms": 30290.0,
+  "reps_counted": 8,
+  "namespaces": [
+    "vision",
+    "standards",
+    "judge",
+    "verifier",
+    "profile",
+    "session",
+    "coach"
+  ],
+  "stages": [
+    {
+      "id": "upload",
+      "state": "done",
+      "ms": 107.0
+    },
+    {
+      "id": "ingest",
+      "state": "done",
+      "ms": 4380.0
+    },
+    {
+      "id": "profile",
+      "state": "done",
+      "ms": 157.0
+    },
+    {
+      "id": "standards",
+      "state": "done",
+      "ms": 161.0
+    },
+    {
+      "id": "vision",
+      "state": "done",
+      "ms": 10058.0
+    },
+    {
+      "id": "pose",
+      "state": "done",
+      "ms": 4926.0
+    },
+    {
+      "id": "count",
+      "state": "done",
+      "ms": 120.0
+    },
+    {
+      "id": "judge",
+      "state": "done",
+      "ms": 3740.0
+    },
+    {
+      "id": "rest",
+      "state": "done",
+      "ms": 21.0
+    },
+    {
+      "id": "coach",
+      "state": "done",
+      "ms": 4901.0
+    },
+    {
+      "id": "verify",
+      "state": "done",
+      "ms": 87.0
+    },
+    {
+      "id": "rep_checks",
+      "state": "done",
+      "ms": 2.0
+    },
+    {
+      "id": "report_fallback",
+      "state": "skipped",
+      "ms": 0.0
+    },
+    {
+      "id": "persist",
+      "state": "done",
+      "ms": 226.0
+    },
+    {
+      "id": "system1_compare",
+      "state": "skipped",
+      "ms": 0.0
+    },
+    {
+      "id": "retention",
+      "state": "done",
+      "ms": 3247.0
+    }
+  ],
+  "calls": [
+    {
+      "seq": 1,
+      "ts": "2026-12-13T13:40:35Z",
+      "kind": "tool",
+      "name": "profile_get",
+      "namespace": "profile",
+      "ok": true,
+      "ms": 45.79,
+      "arg_keys": [
+        "user_id"
+      ],
+      "rep": null,
+      "t_ms": 7517.0,
+      "step_id": "profile"
+    },
+    {
+      "seq": 2,
+      "ts": "2026-12-13T13:40:35Z",
+      "kind": "resource",
+      "name": "gc://standards/rules/bicep_curl",
+      "namespace": "standards",
+      "ok": true,
+      "ms": 40.82,
+      "arg_keys": [],
+      "rep": null,
+      "t_ms": 7605.0,
+      "step_id": "standards"
+    },
+    {
+      "seq": 3,
+      "ts": "2026-12-13T13:40:35Z",
+      "kind": "tool",
+      "name": "profile_get_policy",
+      "namespace": "profile",
+      "ok": true,
+      "ms": 16.98,
+      "arg_keys": [
+        "user_id",
+        "exercise"
+      ],
+      "rep": null,
+      "t_ms": 7648.0,
+      "step_id": "profile"
+    },
+    {
+      "seq": 4,
+      "ts": "2026-12-13T13:40:35Z",
+      "kind": "resource",
+      "name": "gc://standards/questions/bicep_curl",
+      "namespace": "standards",
+      "ok": true,
+      "ms": 7.06,
+      "arg_keys": [],
+      "rep": null,
+      "t_ms": 7666.0,
+      "step_id": "standards"
+    },
+    {
+      "seq": 5,
+      "ts": "2026-12-13T13:40:45Z",
+      "kind": "tool",
+      "name": "vision_analyze_set",
+      "namespace": "vision",
+      "ok": true,
+      "ms": 10037.11,
+      "arg_keys": [
+        "video_ref",
+        "exercise",
+        "user_id",
+        "session_id"
+      ],
+      "rep": null,
+      "t_ms": 7682.0,
+      "step_id": "pose"
+    },
+    {
+      "seq": 6,
+      "ts": "2026-12-13T13:40:46Z",
+      "kind": "tool",
+      "name": "judge_ask_rep",
+      "namespace": "judge",
+      "ok": true,
+      "ms": 1443.26,
+      "arg_keys": [
+        "session_id",
+        "exercise",
+        "rep",
+        "keyframe_ids"
+      ],
+      "rep": 2,
+      "t_ms": 17745.0,
+      "step_id": "judge"
+    },
+    {
+      "seq": 7,
+      "ts": "2026-12-13T13:40:48Z",
+      "kind": "tool",
+      "name": "judge_ask_rep",
+      "namespace": "judge",
+      "ok": true,
+      "ms": 2599.6,
+      "arg_keys": [
+        "session_id",
+        "exercise",
+        "rep",
+        "keyframe_ids"
+      ],
+      "rep": 5,
+      "t_ms": 17744.0,
+      "step_id": "judge"
+    },
+    {
+      "seq": 8,
+      "ts": "2026-12-13T13:40:48Z",
+      "kind": "tool",
+      "name": "judge_ask_rep",
+      "namespace": "judge",
+      "ok": true,
+      "ms": 2672.25,
+      "arg_keys": [
+        "session_id",
+        "exercise",
+        "rep",
+        "keyframe_ids"
+      ],
+      "rep": 3,
+      "t_ms": 17744.0,
+      "step_id": "judge"
+    },
+    {
+      "seq": 9,
+      "ts": "2026-12-13T13:40:48Z",
+      "kind": "tool",
+      "name": "judge_ask_rep",
+      "namespace": "judge",
+      "ok": true,
+      "ms": 2907.88,
+      "arg_keys": [
+        "session_id",
+        "exercise",
+        "rep",
+        "keyframe_ids"
+      ],
+      "rep": 1,
+      "t_ms": 17745.0,
+      "step_id": "judge"
+    },
+    {
+      "seq": 10,
+      "ts": "2026-12-13T13:40:48Z",
+      "kind": "tool",
+      "name": "judge_ask_rep",
+      "namespace": "judge",
+      "ok": true,
+      "ms": 2907.89,
+      "arg_keys": [
+        "session_id",
+        "exercise",
+        "rep",
+        "keyframe_ids"
+      ],
+      "rep": 4,
+      "t_ms": 17744.0,
+      "step_id": "judge"
+    },
+    {
+      "seq": 11,
+      "ts": "2026-12-13T13:40:48Z",
+      "kind": "tool",
+      "name": "judge_ask_rep",
+      "namespace": "judge",
+      "ok": true,
+      "ms": 3181.87,
+      "arg_keys": [
+        "session_id",
+        "exercise",
+        "rep",
+        "keyframe_ids"
+      ],
+      "rep": 6,
+      "t_ms": 17744.0,
+      "step_id": "judge"
+    },
+    {
+      "seq": 12,
+      "ts": "2026-12-13T13:40:49Z",
+      "kind": "tool",
+      "name": "judge_ask_rep",
+      "namespace": "judge",
+      "ok": true,
+      "ms": 3653.32,
+      "arg_keys": [
+        "session_id",
+        "exercise",
+        "rep",
+        "keyframe_ids"
+      ],
+      "rep": 7,
+      "t_ms": 17745.0,
+      "step_id": "judge"
+    },
+    {
+      "seq": 13,
+      "ts": "2026-12-13T13:40:49Z",
+      "kind": "tool",
+      "name": "judge_ask_rep",
+      "namespace": "judge",
+      "ok": true,
+      "ms": 3716.01,
+      "arg_keys": [
+        "session_id",
+        "exercise",
+        "rep",
+        "keyframe_ids"
+      ],
+      "rep": 8,
+      "t_ms": 17745.0,
+      "step_id": "judge"
+    },
+    {
+      "seq": 14,
+      "ts": "2026-12-13T13:40:49Z",
+      "kind": "tool",
+      "name": "session_rest_advice",
+      "namespace": "session",
+      "ok": true,
+      "ms": 10.03,
+      "arg_keys": [
+        "session_id",
+        "user_id"
+      ],
+      "rep": null,
+      "t_ms": 21491.0,
+      "step_id": "rest"
+    },
+    {
+      "seq": 15,
+      "ts": "2026-12-13T13:40:49Z",
+      "kind": "tool",
+      "name": "session_get_session",
+      "namespace": "session",
+      "ok": true,
+      "ms": 2.47,
+      "arg_keys": [
+        "session_id"
+      ],
+      "rep": null,
+      "t_ms": 22112.0,
+      "step_id": "coach"
+    },
+    {
+      "seq": 16,
+      "ts": "2026-12-13T13:40:49Z",
+      "kind": "tool",
+      "name": "profile_get_policy",
+      "namespace": "profile",
+      "ok": true,
+      "ms": 21.27,
+      "arg_keys": [
+        "user_id",
+        "exercise",
+        "lang"
+      ],
+      "rep": null,
+      "t_ms": 22142.0,
+      "step_id": "coach"
+    },
+    {
+      "seq": 17,
+      "ts": "2026-12-13T13:40:49Z",
+      "kind": "resource",
+      "name": "gc://standards/rules/bicep_curl",
+      "namespace": "standards",
+      "ok": true,
+      "ms": 1.19,
+      "arg_keys": [],
+      "rep": null,
+      "t_ms": 22169.0,
+      "step_id": "coach"
+    },
+    {
+      "seq": 18,
+      "ts": "2026-12-13T13:40:49Z",
+      "kind": "prompt",
+      "name": "coach_report",
+      "namespace": "coach",
+      "ok": true,
+      "ms": 1.13,
+      "arg_keys": [
+        "session_id",
+        "user_id",
+        "lang"
+      ],
+      "rep": null,
+      "t_ms": 22213.0,
+      "step_id": "coach"
+    },
+    {
+      "seq": 19,
+      "ts": "2026-12-13T13:40:54Z",
+      "kind": "tool",
+      "name": "session_save_report",
+      "namespace": "session",
+      "ok": true,
+      "ms": 112.42,
+      "arg_keys": [
+        "user_id",
+        "session_id",
+        "report"
+      ],
+      "rep": null,
+      "t_ms": 26677.0,
+      "step_id": "persist"
+    }
+  ],
+  "judge": [
+    {
+      "ts": "2026-12-13T13:40:46Z",
+      "rep": 2,
+      "model": "google/gemini-decision-1-20261111",
+      "latency_ms": 1396.0,
+      "cost_usd": 0.0004024,
+      "outcome": "ok",
+      "error_type": null,
+      "answers": [
+        {
+          "question_id": "arm_visible",
+          "choice": "true",
+          "probability": 0.8040583352133971,
+          "judgeable": true
+        },
+        {
+          "question_id": "whole_body_in_frame",
+          "choice": "in_frame",
+          "probability": 0.9257026583432171,
+          "judgeable": true
+        },
+        {
+          "question_id": "upper_arm_swing",
+          "choice": "none",
+          "probability": 0.4628436539295284,
+          "judgeable": true
+        },
+        {
+          "question_id": "torso_swing",
+          "choice": "none",
+          "probability": 0.7206231059572584,
+          "judgeable": true
+        },
+        {
+          "question_id": "top_range",
+          "choice": "full",
+          "probability": 0.49741308418022023,
+          "judgeable": true
+        },
+        {
+          "question_id": "elbow_flare",
+          "choice": null,
+          "probability": null,
+          "judgeable": false
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-13T13:40:48Z",
+      "rep": 5,
+      "model": "google/gemini-decision-1-20261111",
+      "latency_ms": 2579.8,
+      "cost_usd": 0.0004024,
+      "outcome": "ok",
+      "error_type": null,
+      "answers": [
+        {
+          "question_id": "arm_visible",
+          "choice": "true",
+          "probability": 0.8289323022192815,
+          "judgeable": true
+        },
+        {
+          "question_id": "whole_body_in_frame",
+          "choice": "in_frame",
+          "probability": 0.9108494425687791,
+          "judgeable": true
+        },
+        {
+          "question_id": "upper_arm_swing",
+          "choice": "none",
+          "probability": 0.4259332633963968,
+          "judgeable": true
+        },
+        {
+          "question_id": "torso_swing",
+          "choice": "none",
+          "probability": 0.7042530136291972,
+          "judgeable": true
+        },
+        {
+          "question_id": "top_range",
+          "choice": "partial",
+          "probability": 0.545888076901992,
+          "judgeable": true
+        },
+        {
+          "question_id": "elbow_flare",
+          "choice": null,
+          "probability": null,
+          "judgeable": false
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-13T13:40:48Z",
+      "rep": 3,
+      "model": "google/gemini-decision-1-20261111",
+      "latency_ms": 2654.6,
+      "cost_usd": 0.0004024,
+      "outcome": "ok",
+      "error_type": null,
+      "answers": [
+        {
+          "question_id": "arm_visible",
+          "choice": "true",
+          "probability": 0.789773714300667,
+          "judgeable": true
+        },
+        {
+          "question_id": "whole_body_in_frame",
+          "choice": "in_frame",
+          "probability": 0.886661856099924,
+          "judgeable": true
+        },
+        {
+          "question_id": "upper_arm_swing",
+          "choice": "none",
+          "probability": 0.6310017033990982,
+          "judgeable": true
+        },
+        {
+          "question_id": "torso_swing",
+          "choice": "none",
+          "probability": 0.8133380230535355,
+          "judgeable": true
+        },
+        {
+          "question_id": "top_range",
+          "choice": "partial",
+          "probability": 0.6462188798490771,
+          "judgeable": true
+        },
+        {
+          "question_id": "elbow_flare",
+          "choice": null,
+          "probability": null,
+          "judgeable": false
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-13T13:40:48Z",
+      "rep": 1,
+      "model": "google/gemini-decision-1-20261111",
+      "latency_ms": 2890.6,
+      "cost_usd": 0.0004024,
+      "outcome": "ok",
+      "error_type": null,
+      "answers": [
+        {
+          "question_id": "arm_visible",
+          "choice": "true",
+          "probability": 0.8372764479449202,
+          "judgeable": true
+        },
+        {
+          "question_id": "whole_body_in_frame",
+          "choice": "in_frame",
+          "probability": 0.928855516451238,
+          "judgeable": true
+        },
+        {
+          "question_id": "upper_arm_swing",
+          "choice": "none",
+          "probability": 0.6691669182644219,
+          "judgeable": true
+        },
+        {
+          "question_id": "torso_swing",
+          "choice": "none",
+          "probability": 0.8235269221583861,
+          "judgeable": true
+        },
+        {
+          "question_id": "top_range",
+          "choice": "partial",
+          "probability": 0.527256725846152,
+          "judgeable": true
+        },
+        {
+          "question_id": "elbow_flare",
+          "choice": null,
+          "probability": null,
+          "judgeable": false
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-13T13:40:48Z",
+      "rep": 4,
+      "model": "google/gemini-decision-1-20261111",
+      "latency_ms": 2887.6,
+      "cost_usd": 0.0004024,
+      "outcome": "ok",
+      "error_type": null,
+      "answers": [
+        {
+          "question_id": "arm_visible",
+          "choice": "true",
+          "probability": 0.8310646185775916,
+          "judgeable": true
+        },
+        {
+          "question_id": "whole_body_in_frame",
+          "choice": "in_frame",
+          "probability": 0.9101349402479304,
+          "judgeable": true
+        },
+        {
+          "question_id": "upper_arm_swing",
+          "choice": "none",
+          "probability": 0.5579246170617002,
+          "judgeable": true
+        },
+        {
+          "question_id": "torso_swing",
+          "choice": "none",
+          "probability": 0.783527198759145,
+          "judgeable": true
+        },
+        {
+          "question_id": "top_range",
+          "choice": "partial",
+          "probability": 0.5149524183907855,
+          "judgeable": true
+        },
+        {
+          "question_id": "elbow_flare",
+          "choice": null,
+          "probability": null,
+          "judgeable": false
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-13T13:40:48Z",
+      "rep": 6,
+      "model": "google/gemini-decision-1-20261111",
+      "latency_ms": 3174.3,
+      "cost_usd": 0.0004024,
+      "outcome": "ok",
+      "error_type": null,
+      "answers": [
+        {
+          "question_id": "arm_visible",
+          "choice": "true",
+          "probability": 0.8003623141599945,
+          "judgeable": true
+        },
+        {
+          "question_id": "whole_body_in_frame",
+          "choice": "in_frame",
+          "probability": 0.9236342135933323,
+          "judgeable": true
+        },
+        {
+          "question_id": "upper_arm_swing",
+          "choice": "none",
+          "probability": 0.5331160418807277,
+          "judgeable": true
+        },
+        {
+          "question_id": "torso_swing",
+          "choice": "none",
+          "probability": 0.7250494129596343,
+          "judgeable": true
+        },
+        {
+          "question_id": "top_range",
+          "choice": "full",
+          "probability": 0.548246945925507,
+          "judgeable": true
+        },
+        {
+          "question_id": "elbow_flare",
+          "choice": null,
+          "probability": null,
+          "judgeable": false
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-13T13:40:49Z",
+      "rep": 7,
+      "model": "google/gemini-decision-1-20261111",
+      "latency_ms": 3645.3,
+      "cost_usd": 0.0004024,
+      "outcome": "ok",
+      "error_type": null,
+      "answers": [
+        {
+          "question_id": "arm_visible",
+          "choice": "true",
+          "probability": 0.7846037561733026,
+          "judgeable": true
+        },
+        {
+          "question_id": "whole_body_in_frame",
+          "choice": "in_frame",
+          "probability": 0.93368319576498,
+          "judgeable": true
+        },
+        {
+          "question_id": "upper_arm_swing",
+          "choice": "none",
+          "probability": 0.5113407809515504,
+          "judgeable": true
+        },
+        {
+          "question_id": "torso_swing",
+          "choice": "none",
+          "probability": 0.7382257794419111,
+          "judgeable": true
+        },
+        {
+          "question_id": "top_range",
+          "choice": "full",
+          "probability": 0.5488840992191673,
+          "judgeable": true
+        },
+        {
+          "question_id": "elbow_flare",
+          "choice": null,
+          "probability": null,
+          "judgeable": false
+        }
+      ]
+    },
+    {
+      "ts": "2026-12-13T13:40:49Z",
+      "rep": 8,
+      "model": "google/gemini-decision-1-20261111",
+      "latency_ms": 3709.1,
+      "cost_usd": 0.0004024,
+      "outcome": "ok",
+      "error_type": null,
+      "answers": [
+        {
+          "question_id": "arm_visible",
+          "choice": "true",
+          "probability": 0.7911724192493679,
+          "judgeable": true
+        },
+        {
+          "question_id": "whole_body_in_frame",
+          "choice": "in_frame",
+          "probability": 0.9096595436076299,
+          "judgeable": true
+        },
+        {
+          "question_id": "upper_arm_swing",
+          "choice": "slight",
+          "probability": 0.43556748348052304,
+          "judgeable": true
+        },
+        {
+          "question_id": "torso_swing",
+          "choice": "none",
+          "probability": 0.6596865298999935,
+          "judgeable": true
+        },
+        {
+          "question_id": "top_range",
+          "choice": "partial",
+          "probability": 0.5766534774792395,
+          "judgeable": true
+        },
+        {
+          "question_id": "elbow_flare",
+          "choice": null,
+          "probability": null,
+          "judgeable": false
+        }
+      ]
+    }
+  ],
+  "llm": [
+    {
+      "ts": "2026-12-13T13:40:54Z",
+      "role": "coach",
+      "model": "qwen/qwen4-35b-a3b",
+      "latency_ms": 4101.478,
+      "prompt_tokens": 1500,
+      "completion_tokens": 228,
+      "cost_usd": 0.0003618,
+      "finish_reason": "stop",
+      "schema_ok": true,
+      "ok": true,
+      "fallback_from": null
+    }
+  ],
+  "verifier": {
+    "mcp_calls": 1,
+    "ms": 87.0,
+    "passed": 2,
+    "blocked": 2,
+    "reasons": [
+      {
+        "reason_code": "rule_model_disagree",
+        "count": 2
+      }
+    ],
+    "sentences": [
+      {
+        "id": "s1",
+        "text": "這組從斜側面檢視，計入 8 下，沒有被剔除的次數。",
+        "status": "verified",
+        "check": "all",
+        "reason_code": null,
+        "rule_id": null,
+        "blocked": false
+      },
+      {
+        "id": "s3",
+        "text": "8 下都通過「上臂穩定」這項檢查。",
+        "status": "verified",
+        "check": "all",
+        "reason_code": null,
+        "rule_id": "upper_arm_swing",
+        "blocked": false
+      },
+      {
+        "id": "s2",
+        "text": "第 6 下可以試著讓身體不要擺動，只動手肘。",
+        "status": "undecidable",
+        "check": "cross_model",
+        "reason_code": "rule_model_disagree",
+        "rule_id": "trunk_swing",
+        "blocked": true
+      },
+      {
+        "id": "s4",
+        "text": "下一組：身體不要擺，只動手肘。先休息 145 秒。",
+        "status": "undecidable",
+        "check": "cross_model",
+        "reason_code": "rule_model_disagree",
+        "rule_id": "trunk_swing",
+        "blocked": true
+      }
+    ]
+  }
+}

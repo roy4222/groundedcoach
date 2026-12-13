@@ -10,6 +10,7 @@ export default defineStrings({
     mcpFailed: 'Failed',
     mcpLoading: 'Loading MCP calls…',
     mcpUnavailable: "Couldn't load this job's MCP calls.",
+    mcpLog: 'See the full pipeline log',
   },
   zh: {
     mcpTitle: '這次用到的 MCP',
@@ -19,5 +20,6 @@ export default defineStrings({
     mcpFailed: '失敗',
     mcpLoading: '讀取 MCP 呼叫中…',
     mcpUnavailable: '讀不到這次的 MCP 呼叫紀錄。',
+    mcpLog: '看完整流程紀錄',
   },
 })
