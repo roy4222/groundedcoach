@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { McpCalls } from '@contracts/mcp_calls'
 import { findMissing } from '@/lib/i18n'
 import strings from './strings'
-import { FLOW, SIDE, flowCounts, isFailed, judgeFor, median, nsStats, summary, timeline, type Data } from './stats'
+import { FLOW, SIDE, failures, flowCounts, isFailed, judgeFor, llmFor, mean, median, nsStats, summary, timeline, type Data } from './stats'
 
 /** 合約範例＝12/13 21:40 真後端跑的一組（19 次 MCP、8 次 Judge、0 次失敗）。 */
 const fixture: Data = McpCalls.parse(
@@ -43,6 +43,28 @@ describe('Agent 流程紀錄的統計（ROY-787）', () => {
     expect(judge.n).toBe(8)
     expect(judge.failed).toBe(0)
     expect(judge.median).toBeCloseTo((2907.88 + 2907.89) / 2, 2)
+  })
+
+  it('每一格的平均耗時（票：經 MCP 呼叫幾次、平均花多久）', () => {
+    expect(mean([])).toBe(0)
+    expect(mean([1, 2, 3, 6])).toBe(3)
+    const judgeMs = fixture.calls.filter((c) => c.namespace === 'judge').map((c) => c.ms)
+    expect(nsStats(fixture, 'judge').mean).toBeCloseTo(judgeMs.reduce((a, b) => a + b, 0) / 8, 6)
+    expect(nsStats(fixture, 'vision').mean).toBeCloseTo(10037.11, 2)
+    expect(nsStats(fixture, 'coach').mean).toBeCloseTo(1.13, 2) // Coach 經 MCP（取提示詞）的平均，不是語言模型
+    expect(nsStats(fixture, 'verifier')).toMatchObject({ n: 0, mean: 0 })
+  })
+
+  it('Coach 取提示詞的列對到語言模型；語言模型失敗或改用備援，這一列算失敗', () => {
+    const prompt = fixture.calls.find((c) => c.kind === 'prompt' && c.namespace === 'coach')!
+    expect(llmFor(fixture).get(prompt.seq)?.map((l) => l.model)).toEqual(['qwen/qwen4-35b-a3b'])
+    expect(failures(fixture).size).toBe(0)
+    const llmDown = { ...fixture, llm: fixture.llm.map((l) => ({ ...l, ok: false })) }
+    expect([...failures(llmDown)]).toEqual([prompt.seq])
+    expect(summary(llmDown).failed).toBe(1)
+    expect(nsStats(llmDown, 'coach').failed).toBe(1)
+    const fellBack = { ...fixture, llm: fixture.llm.map((l) => ({ ...l, fallback_from: 'qwen/qwen4-35b-a3b' })) }
+    expect([...failures(fellBack)]).toEqual([prompt.seq])
   })
 
   it('Judge 的列對到同一下的決策模型呼叫', () => {

@@ -8,10 +8,12 @@ import {
   type Call,
   type Data,
   type JudgeCall,
+  failures,
   flowCounts,
-  isFailed,
   judgeFor,
-  median,
+  llmFailed,
+  llmFor,
+  mean,
   nsStats,
   stageMs,
   summary,
@@ -137,6 +139,8 @@ function Flow({ data, t }: { data: Data; t: T }) {
   const counts = flowCounts(data)
   const vis = nsStats(data, 'vision')
   const jd = nsStats(data, 'judge')
+  const co = nsStats(data, 'coach')
+  const vf = nsStats(data, 'verifier')
   const coachLlm = data.llm.filter((l) => l.role === 'coach')
   const v = data.verifier
   const camera = [stageMs(data, 'upload'), stageMs(data, 'ingest')].filter((x): x is number => x !== null)
@@ -148,11 +152,11 @@ function Flow({ data, t }: { data: Data; t: T }) {
         </Box>
         <Arrow />
         <Box ns="vision" count={counts.vision} title={t.box_vision} sub={t.box_vision_sub} mcp>
-          <Metric big={String(counts.vision)} unit={t.calls} small={`${t.median} ${dur(vis.median)}`} />
+          <Metric big={String(counts.vision)} unit={t.calls} small={`${t.mean} ${dur(vis.mean)}`} />
         </Box>
         <Arrow />
         <Box ns="judge" count={counts.judge} title={t.box_judge} sub={t.box_judge_sub} mcp>
-          <Metric big={String(counts.judge)} unit={t.calls} small={`${t.median} ${dur(jd.median)} · ${t.stage} ${dur(stageMs(data, 'judge'))}`} />
+          <Metric big={String(counts.judge)} unit={t.calls} small={`${t.mean} ${dur(jd.mean)} · ${t.stage} ${dur(stageMs(data, 'judge'))}`} />
           {data.judge[0] && <ModelTag label={t.model} model={data.judge[0].model} />}
         </Box>
         <Arrow />
@@ -160,13 +164,19 @@ function Flow({ data, t }: { data: Data; t: T }) {
           <Metric
             big={String(counts.coach)}
             unit={t.calls}
-            small={`${coachLlm[0] ? `${t.llm} ${dur(median(coachLlm.map((l) => l.latency_ms ?? 0)))} · ` : ''}${t.stage} ${dur(stageMs(data, 'coach'))}`}
+            small={[
+              co.n ? `${t.mean} ${dur(co.mean)}` : null,
+              coachLlm[0] ? `${t.llm} ${dur(mean(coachLlm.map((l) => l.latency_ms ?? 0)))}` : null,
+              `${t.stage} ${dur(stageMs(data, 'coach'))}`,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
           />
           {coachLlm[0] && <ModelTag label={t.llm} model={coachLlm[0].model} />}
         </Box>
         <Arrow />
         <Box ns="verifier" count={counts.verifier} title={t.box_verifier} sub={t.box_verifier_sub} dashed={counts.verifier === 0} mcp={counts.verifier > 0}>
-          <Metric big={String(counts.verifier)} unit={t.calls} small={`${t.stage} ${dur(v?.ms)}`} />
+          <Metric big={String(counts.verifier)} unit={t.calls} small={`${vf.n ? `${t.mean} ${dur(vf.mean)} · ` : ''}${t.stage} ${dur(v?.ms)}`} />
           {v && (
             <div className="mt-2 flex gap-3 text-sm">
               <span className="text-(--gc-ok)">
@@ -201,15 +211,15 @@ function Flow({ data, t }: { data: Data; t: T }) {
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <span className="text-xs font-semibold uppercase tracking-wider text-(--gc-muted)">{t.side_title}</span>
         {(['profile', 'standards', 'session'] as const).map((ns) => (
-          <SideBox key={ns} ns={ns} label={t[`box_${ns}`]} n={counts[ns]} med={nsStats(data, ns).median} t={t} />
+          <SideBox key={ns} ns={ns} label={t[`box_${ns}`]} n={counts[ns]} avg={nsStats(data, ns).mean} t={t} />
         ))}
-        {counts.other > 0 && <SideBox ns="other" label={t.box_other} n={counts.other} med={null} t={t} />}
+        {counts.other > 0 && <SideBox ns="other" label={t.box_other} n={counts.other} avg={null} t={t} />}
       </div>
     </section>
   )
 }
 
-function SideBox({ ns, label, n, med, t }: { ns: string; label: string; n: number; med: number | null; t: T }) {
+function SideBox({ ns, label, n, avg, t }: { ns: string; label: string; n: number; avg: number | null; t: T }) {
   return (
     <div data-flow-ns={ns} data-flow-count={n} className="flex items-baseline gap-2 rounded-lg border border-(--gc-border) bg-(--gc-panel) px-3 py-1.5">
       <span className="text-sm font-semibold" style={{ color: nsColor(ns) }}>
@@ -218,7 +228,7 @@ function SideBox({ ns, label, n, med, t }: { ns: string; label: string; n: numbe
       <span className="font-num text-xl font-bold">{n}</span>
       <span className="text-xs text-(--gc-muted)">
         {t.calls}
-        {med !== null && ` · ${t.median} ${dur(med)}`}
+        {avg !== null && n > 0 && ` · ${t.mean} ${dur(avg)}`}
       </span>
     </div>
   )
@@ -294,7 +304,8 @@ function Arrow() {
 function Timeline({ data, t, failed }: { data: Data; t: T; failed: number }) {
   const lang = useLang()
   const judges = judgeFor(data)
-  const coachLlm = data.llm.filter((l) => l.role === 'coach')
+  const llms = llmFor(data)
+  const bads = failures(data)
   const rows = timeline(data)
   // 預設展開哪幾列：網址 ?open=12,18（call.seq，截圖用）；點整列切換。
   const [params] = useSearchParams()
@@ -346,14 +357,15 @@ function Timeline({ data, t, failed }: { data: Data; t: T; failed: number }) {
           <tbody>
             {rows.map((c) => {
               const judge = judges.get(c.seq)
-              const llm = c.kind === 'prompt' && c.namespace === 'coach' ? coachLlm : []
+              const llm = llms.get(c.seq) ?? []
+              const llmBad = llm.find(llmFailed)
               const detail =
                 c.namespace === 'judge' && c.rep !== null ? (
                   <JudgeDetail call={c} judge={judge} t={t} />
                 ) : llm.length ? (
                   <LlmDetail llm={llm} t={t} />
                 ) : null
-              const bad = isFailed(c, judge)
+              const bad = bads.has(c.seq)
               const isOpen = open.has(c.seq)
               const cell = 'whitespace-nowrap border-t border-(--gc-border) px-2 py-1.5 align-middle'
               const step = c.step_id ? (lang === 'zh' ? (STEP_ZH[c.step_id] ?? c.step_id) : c.step_id) : null
@@ -406,9 +418,15 @@ function Timeline({ data, t, failed }: { data: Data; t: T; failed: number }) {
                       <OkMark
                         ok={!bad}
                         label={[
-                          judge && judge.outcome !== 'ok' ? judge.outcome : bad ? t.failed : t.ok,
+                          !c.ok ? t.failed : judge && judge.outcome !== 'ok' ? judge.outcome : llmBad ? null : t.ok,
                           judge ? fill(t.answers_n, { n: judge.answers.length }) : null,
-                          llm[0] ? fill(t.llm_after, { s: dur(llm[0].latency_ms) }) : null,
+                          llmBad
+                            ? llmBad.ok
+                              ? fill(t.llm_fallback, { from: llmBad.fallback_from ?? '' })
+                              : t.llm_failed
+                            : llm[0]
+                              ? fill(t.llm_after, { s: dur(llm[0].latency_ms) })
+                              : null,
                         ]
                           .filter(Boolean)
                           .join(' · ')}

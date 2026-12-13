@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { testVideo } from './analysis.fixtures.ts'
 import { serveVideo, series, SESSION_ID } from './slice.shared.ts'
@@ -32,6 +33,11 @@ test('流程圖、時間軸、展開一列（mock）', async ({ page }, info) =>
   await expect(page.locator('[data-flow-ns="judge"]')).toHaveAttribute('data-flow-count', '8')
   await expect(page.locator('[data-flow-ns="verifier"]')).toHaveAttribute('data-flow-count', '0')
   await expect(page.getByTestId('verifier-in-process')).toHaveText('程式內查核（尚未經 MCP）')
+  // 票：每一格寫經 MCP 呼叫幾次、平均花多久（有呼叫的格都要有「平均」）
+  for (const ns of ['vision', 'judge', 'coach', 'profile', 'standards', 'session'])
+    await expect(page.locator(`[data-flow-ns="${ns}"]`), `${ns} 格沒寫平均`).toContainText('平均')
+  await expect(page.locator('[data-flow-ns="vision"]')).toContainText('平均 10.0 s')
+  await expect(page.locator('[data-flow-ns="coach"]')).toContainText('平均 1 ms') // Coach 經 MCP 取提示詞的平均
 
   // 展開一列 Judge：6 題的回答與機率
   const judgeRow = rows.filter({ hasText: '第 6 下' })
@@ -75,4 +81,18 @@ test('報告頁「細節」的 MCP 小表連到流程紀錄（mock）', async ({
   await expect(page).toHaveURL(/\/agent-log\/[^/]+$/)
   await expect(page.getByTestId('agent-log')).toHaveAttribute('data-state', 'ready')
   await expect(page.locator('tr[data-row]')).toHaveCount(19)
+})
+
+test('Coach 的語言模型失敗：取提示詞那列標色、失敗數算進去（mock 改範例）', async ({ page }) => {
+  const done = JSON.parse(readFileSync(new URL('../../../contracts/fixtures/mcp_calls/done.json', import.meta.url), 'utf8'))
+  const broken = { ...done, llm: done.llm.map((l: Record<string, unknown>) => ({ ...l, ok: false })) }
+  await page.route('**/api/jobs/*/mcp/calls', (route) => route.fulfill({ json: broken }))
+  await page.addInitScript(() => localStorage.setItem('gc.settings.lang', '"zh"'))
+  await page.goto(`/agent-log/${JOB}`)
+  await expect(page.getByTestId('agent-log')).toHaveAttribute('data-state', 'ready')
+  const coachRow = page.locator('tr[data-row]').filter({ hasText: 'coach_report' })
+  await expect(coachRow).toHaveAttribute('data-failed', 'true')
+  await expect(page.locator('tr[data-failed]')).toHaveCount(1)
+  await expect(page.getByTestId('summary-failed')).toContainText('1')
+  await expect(coachRow).toContainText('語言模型失敗')
 })
