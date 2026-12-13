@@ -1,0 +1,146 @@
+{
+  "probe": "X17",
+  "version": 1,
+  "label": "Playwright chromium 160.0.8195.19 on desktop (browser emulation, not a real phone)",
+  "env": {
+    "ranAt": "2026-12-11T07:23:23.174Z",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/160.0.8195.19 Safari/537.36",
+    "uaHints": {
+      "brands": [
+        {
+          "brand": "Chromium",
+          "version": "160"
+        },
+        {
+          "brand": "HeadlessChrome",
+          "version": "160"
+        },
+        {
+          "brand": "Not)A;Brand",
+          "version": "99"
+        }
+      ],
+      "fullVersionList": [
+        {
+          "brand": "Chromium",
+          "version": "160.0.8195.19"
+        },
+        {
+          "brand": "HeadlessChrome",
+          "version": "160.0.8195.19"
+        },
+        {
+          "brand": "Not)A;Brand",
+          "version": "99.0.0.0"
+        }
+      ],
+      "mobile": false,
+      "model": "",
+      "platform": "macOS",
+      "platformVersion": "26.2.0"
+    },
+    "screen": {
+      "width": 390,
+      "height": 844,
+      "dpr": 1
+    },
+    "orientation": "landscape-primary",
+    "secureContext": true
+  },
+  "checks": {
+    "recorderFormats": {
+      "status": "ok",
+      "supported": [
+        "video/mp4;codecs=avc1",
+        "video/mp4;codecs=avc1.42E01E",
+        "video/mp4",
+        "video/webm;codecs=vp9",
+        "video/webm;codecs=vp8",
+        "video/webm;codecs=h264",
+        "video/webm"
+      ],
+      "notSupported": [
+        "video/mp4;codecs=hvc1"
+      ]
+    },
+    "recording": {
+      "status": "ok",
+      "requested": "video/mp4;codecs=avc1",
+      "recorderMimeType": "video/mp4;codecs=avc1",
+      "blobType": "video/mp4;codecs=avc1",
+      "seconds": 5,
+      "bytes": 188633,
+      "camera": {
+        "width": 1280,
+        "height": 720,
+        "frameRate": 20,
+        "facingMode": null
+      },
+      "decodable": true,
+      "width": 1280,
+      "height": 720,
+      "orientation": "landscape",
+      "durationS": 4.92
+    },
+    "pick": {
+      "status": "ok",
+      "type": "video/mp4",
+      "extension": "mp4",
+      "bytes": 6439,
+      "decodable": true,
+      "width": 320,
+      "height": 240,
+      "orientation": "landscape",
+      "durationS": 0.96
+    },
+    "wakeLock": {
+      "status": "ok",
+      "granted": false,
+      "error": "NotAllowedError: Wake Lock permission request denied"
+    },
+    "videoFrameCallback": {
+      "status": "ok",
+      "callbacksIn2s": 22
+    },
+    "audioVsCamera": {
+      "status": "ok",
+      "audio": "end",
+      "frameSource": "requestVideoFrameCallback",
+      "framesBefore1s": 11,
+      "framesDuring": 16,
+      "duringMs": 1692,
+      "framesAfter1s": 10,
+      "mutedAfter": false,
+      "readyStateAfter": "live",
+      "events": [],
+      "cameraKeptRunning": true
+    },
+    "speechVsCamera": {
+      "status": "ok",
+      "speech": "end",
+      "speechStarted": true,
+      "voices": 180,
+      "frameSource": "requestVideoFrameCallback",
+      "framesBefore1s": 11,
+      "framesDuring": 31,
+      "duringMs": 3210,
+      "framesAfter1s": 10,
+      "mutedAfter": false,
+      "readyStateAfter": "live",
+      "events": [],
+      "cameraKeptRunning": true
+    },
+    "peerConnection": {
+      "status": "ok",
+      "videoCodecs": [
+        "video/VP8",
+        "video/rtx",
+        "video/H264",
+        "video/AV1",
+        "video/VP9",
+        "video/red",
+        "video/ulpfec"
+      ]
+    }
+  }
+}

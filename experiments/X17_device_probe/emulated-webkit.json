@@ -1,0 +1,114 @@
+{
+  "probe": "X17",
+  "version": 1,
+  "label": "Playwright webkit 27.2 on desktop (browser emulation, not a real phone)",
+  "env": {
+    "ranAt": "2026-12-11T07:23:42.364Z",
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+    "uaHints": null,
+    "screen": {
+      "width": 390,
+      "height": 844,
+      "dpr": 1
+    },
+    "orientation": "landscape-primary",
+    "secureContext": true
+  },
+  "checks": {
+    "recorderFormats": {
+      "status": "ok",
+      "supported": [
+        "video/mp4;codecs=avc1",
+        "video/mp4;codecs=avc1.42E01E",
+        "video/mp4",
+        "video/webm;codecs=vp9",
+        "video/webm;codecs=vp8",
+        "video/webm"
+      ],
+      "notSupported": [
+        "video/mp4;codecs=hvc1",
+        "video/webm;codecs=h264"
+      ]
+    },
+    "recording": {
+      "status": "ok",
+      "requested": "video/mp4;codecs=avc1",
+      "recorderMimeType": "video/mp4; codecs=avc1.42000a",
+      "blobType": "video/mp4; codecs=avc1.42000a",
+      "seconds": 5,
+      "bytes": 658640,
+      "camera": {
+        "width": 1280,
+        "height": 720,
+        "frameRate": 30,
+        "facingMode": "user"
+      },
+      "decodable": true,
+      "width": 1280,
+      "height": 720,
+      "orientation": "landscape",
+      "durationS": 4.98
+    },
+    "pick": {
+      "status": "ok",
+      "type": "video/mp4",
+      "extension": "mp4",
+      "bytes": 6439,
+      "decodable": true,
+      "width": 320,
+      "height": 240,
+      "orientation": "landscape",
+      "durationS": 0.99
+    },
+    "wakeLock": {
+      "status": "ok",
+      "granted": false,
+      "error": "NotAllowedError: Permission was denied"
+    },
+    "videoFrameCallback": {
+      "status": "ok",
+      "callbacksIn2s": 60
+    },
+    "audioVsCamera": {
+      "status": "ok",
+      "audio": "end",
+      "frameSource": "requestVideoFrameCallback",
+      "framesBefore1s": 30,
+      "framesDuring": 56,
+      "duringMs": 1864,
+      "framesAfter1s": 30,
+      "mutedAfter": false,
+      "readyStateAfter": "live",
+      "events": [],
+      "cameraKeptRunning": true
+    },
+    "speechVsCamera": {
+      "status": "ok",
+      "speech": "end",
+      "speechStarted": true,
+      "voices": 68,
+      "frameSource": "requestVideoFrameCallback",
+      "framesBefore1s": 31,
+      "framesDuring": 71,
+      "duringMs": 2466,
+      "framesAfter1s": 30,
+      "mutedAfter": false,
+      "readyStateAfter": "live",
+      "events": [],
+      "cameraKeptRunning": true
+    },
+    "peerConnection": {
+      "status": "ok",
+      "videoCodecs": [
+        "video/H264",
+        "video/rtx",
+        "video/H265",
+        "video/VP8",
+        "video/VP9",
+        "video/AV1",
+        "video/red",
+        "video/ulpfec"
+      ]
+    }
+  }
+}
