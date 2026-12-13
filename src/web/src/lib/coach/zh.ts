@@ -74,6 +74,8 @@ export const ZH = {
     arm_raise_right: '右上臂抬起角度',
     trunk_tilt: '軀幹傾角',
   },
+  /** 動作階段（逐幀序列的 frames[].phase、reps[].phases[].name）；名稱照 Spec 的「舉起、頂點、下放、底部」。 */
+  phase: { ascent: '舉起', top: '頂點', descent: '下放', bottom: '底部' },
   /** 步驟 id（trace.stages[].id、工作事件的 step_id）。 */
   stage: {
     upload: '上傳',

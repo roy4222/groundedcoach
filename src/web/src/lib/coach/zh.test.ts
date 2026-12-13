@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { Phase } from '@contracts/series'
 import strings from './coach.strings'
 import { labelOf, ZH, type ZhKind } from './zh'
 
@@ -25,6 +26,7 @@ const ALLOWED: Record<ZhKind, string[]> = {
   rule: [],
   metric: [],
   angle: [],
+  phase: [],
   stage: [],
   reject: [],
   nullReason: [],
@@ -86,8 +88,13 @@ function scan(): Record<ZhKind, Set<string>> {
   }
   for (const s of series) {
     for (const m of arr(s.angle_meta)) add('angle', m.key)
-    for (const f of arr(s.frames)) for (const k of Object.keys(obj(f.angles))) add('angle', k)
+    for (const f of arr(s.frames)) {
+      for (const k of Object.keys(obj(f.angles))) add('angle', k)
+      add('phase', f.phase)
+    }
+    for (const rep of arr(s.reps)) for (const ph of arr(rep.phases)) add('phase', ph.name)
   }
+  for (const k of Phase.options) add('phase', k)
   for (const j of Object.values(jobs)) {
     for (const st of arr(obj(j).stages)) add('stage', st.id)
     for (const ev of arr(j)) add('stage', ev.step_id)
@@ -132,10 +139,11 @@ describe('中文對照表：合約範例檔與 6 個動作規則檔的 key 都�
 })
 
 describe('labelOf', () => {
-  it('規則代號、指標 key、角度 key、步驟 id、沒算的原因、查核狀態、規則和模型一致與否都對得到中文', () => {
+  it('規則代號、指標 key、角度 key、階段、步驟 id、沒算的原因、查核狀態、規則和模型一致與否都對得到中文', () => {
     expect(labelOf('rule', 'eccentric_fast', 'zh')).toBe('下放太快')
     expect(labelOf('metric', 'rom_deg', 'zh')).toBe('幅度')
     expect(labelOf('angle', 'elbow_angle_left', 'zh')).toBe('左手肘角度')
+    expect(Phase.options.map((k) => labelOf('phase', k, 'zh'))).toEqual(['舉起', '頂點', '下放', '底部'])
     expect(labelOf('stage', 'judge', 'zh')).toBe('決策模型看關鍵幀')
     expect(labelOf('reject', 'partial_range', 'zh')).toBe('幅度不完整')
     expect(labelOf('nullReason', 'view_not_supported', 'zh')).toBe('這個角度看不到')

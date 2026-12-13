@@ -4,16 +4,90 @@ import { Report as ReportSchema } from '@contracts/report'
 import allVerified from '../../../../../contracts/fixtures/report/all_verified.json'
 import withRewritten from '../../../../../contracts/fixtures/report/with_rewritten.json'
 import withUndecidable from '../../../../../contracts/fixtures/report/with_undecidable.json'
-import slice1213 from './fixtures/report_1213_beginner.slice.json'
 import { coachLines, passRate, type CoachLine } from './lines'
 
 type Report = z.infer<typeof ReportSchema>
 const parse = (json: unknown): Report => ReportSchema.parse(structuredClone(json))
+
 /**
- * 12/13 實測報告（新手、彎舉 10 下）的片段：claims、removed、omitted、sections 照原樣，reps 只留第 4 下。
- * 原報告沒通過合約（做得好那句引用 can_say=false 的列），所以不 parse，直接當 Report 用。
+ * 12/13 實測報告（新手、彎舉 10 下）的片段：只留 coachLines 會讀的欄位，值照原報告。
+ * 原報告沒通過合約（做得好那句引用 can_say=false 的列），所以不 parse，直接當 Report 用；reps 不放（單位照特徵名結尾）。
  */
-const real1213 = (): Report => structuredClone(slice1213) as unknown as Report
+const TRUNK_SWING_BY_OR = {
+  rule_id: 'trunk_swing',
+  feature: 'trunk_swing_deg',
+  op: '>',
+  threshold: 10,
+  value: 3.365,
+  triggered_by: 'or:shoulder_shift_norm',
+  value_status: 'proposed',
+}
+const REAL_1213 = {
+  policy: { level: 'beginner', max_to_fix: 2 },
+  sections: {
+    overview: { sentence_id: 's1', reps_counted: 10, reps_rejected: 0 },
+    to_fix: [],
+    did_well: 's3',
+    next_set: {
+      sentence_id: null,
+      rest_sec: 125,
+      rest_basis: '建議休息 125 秒。這個動作的基本休息 75 秒（指引範圍 60–120 秒）。這組速度掉了 39.3%，多休息 30 秒。依你的程度（新手）乘 1.2。',
+    },
+  },
+  claims: [
+    {
+      id: 's1',
+      section: 'overview',
+      text: '這組從斜側面拍攝，計入 10 下，沒有被拒絕的次數。',
+      basis: { kind: 'count', rule: null, model: null },
+      verifier: { status: 'verified', reason_code: null },
+    },
+    {
+      id: 's3',
+      section: 'did_well',
+      text: '10 下都做到：上臂晃動過大，手肘貼緊身體。',
+      basis: {
+        kind: 'rule',
+        rule: { rule_id: 'upper_arm_swing', feature: 'upper_arm_range_deg', op: '>', threshold: 35, value: 14.519, triggered_by: null, value_status: 'source' },
+        model: null,
+      },
+      verifier: { status: 'verified', reason_code: null },
+    },
+  ],
+  removed: [
+    {
+      id: 's2',
+      section: 'to_fix',
+      text: '第 4、9 下Try to keep the body still and move only the elbows.',
+      basis: {
+        kind: 'both',
+        rule: TRUNK_SWING_BY_OR,
+        model: {
+          choice: 'none',
+          probabilities: { none: 0.7716040907389747, slight: 0.1629778591953374, large: 0.05192984184880676, cannot_tell: 0.013488208216881048 },
+          threshold: 0.7,
+        },
+      },
+      verifier: { status: 'undecidable', reason_code: 'rule_model_disagree' },
+    },
+    {
+      id: 's4',
+      section: 'next_set',
+      text: '下一組：Try to keep the body still and move only the elbows. Rest for 125 seconds first.',
+      basis: { kind: 'rule', rule: TRUNK_SWING_BY_OR, model: null },
+      verifier: { status: 'undecidable', reason_code: 'rule_model_disagree' },
+    },
+  ],
+  omitted: [
+    {
+      rule_id: 'eccentric_fast',
+      check_ids: Array.from({ length: 10 }, (_, i) => `r${i + 1}:eccentric_fast`),
+      reason: 'below_min_severity',
+    },
+  ],
+  reps: [],
+}
+const real1213 = (): Report => structuredClone(REAL_1213) as unknown as Report
 const line = (lines: CoachLine[], key: string) => lines.find((l) => l.key === key)!
 
 describe('coachLines：順序', () => {
@@ -42,7 +116,7 @@ describe('coachLines：順序', () => {
       ['下一組', 'next_set:rest', null],
       ['下一組', 's4', 'blocked'],
     ])
-    expect(line(lines, 'next_set:rest')).toMatchObject({ text: '休息 125 秒', basis: slice1213.sections.next_set.rest_basis })
+    expect(line(lines, 'next_set:rest')).toMatchObject({ text: '休息 125 秒', basis: REAL_1213.sections.next_set.rest_basis })
   })
 
   it('英文介面：段名、小提醒、休息照英文字串', () => {
