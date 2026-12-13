@@ -7,7 +7,8 @@
   job_id：呼叫端用 call_tool(..., meta={"job_id": …}) 帶；沒帶就是 null。
 
 job_usage（ROY-762）：讀回同一個檔，給 GET /api/jobs/{job_id}/mcp 依 namespace 分組。
-job_calls（ROY-787）：同一個檔逐列讀回，給 GET /api/jobs/{job_id}/mcp/calls（參數只回鍵名）。
+job_calls（ROY-787）：同一個檔逐列讀回，給 GET /api/jobs/{job_id}/mcp/calls（參數只回鍵名）；
+  即時那組（job_id＝web-<set_key>，ROY-781）也走這裡。
 """
 
 from __future__ import annotations
@@ -168,7 +169,12 @@ def _arg_keys(args: Any) -> list[str]:
 
 
 def _rep(args: Any) -> int | None:
-    rep = args.get("rep") if isinstance(args, dict) else None
+    """參數裡的第幾下：rep（judge_ask_rep、judge_ask_live_rep）；verifier_check_rep 放在 rep_row.rep（ROY-781）。"""
+    if not isinstance(args, dict):
+        return None
+    rep = args.get("rep")
+    if rep is None and isinstance(args.get("rep_row"), dict):
+        rep = args["rep_row"].get("rep")
     return rep if isinstance(rep, int) and not isinstance(rep, bool) and rep >= 1 else None
 
 
@@ -176,7 +182,8 @@ def job_calls(path: Path, job_id: str) -> list[dict]:
     """這個 job 的每一次 MCP 呼叫，照稽核檔的順序（＝結束的先後）（合約 McpCalls 的 calls，不含時間換算）。
 
     每列 {seq, ts, kind, name, namespace, ok, ms, arg_keys, rep}。args 的值一律不回（可能有 user_id、
-    整份報告），只回鍵名；唯一例外是 rep（第幾下，整數），Judge 的列才對得到同一下的決策模型呼叫。
+    整份報告），只回鍵名；唯一例外是 rep（第幾下，整數），Judge 的列才對得到同一下的決策模型呼叫，
+    即時那組（web-<set_key>）的 Verifier 列也看得出是哪一下。
     ts 照稽核原樣（UTC、只到秒、沒有時區）。kind 不是 tool／resource／prompt 的列跳過。
     """
     out: list[dict] = []

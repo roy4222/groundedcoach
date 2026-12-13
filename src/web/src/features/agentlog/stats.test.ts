@@ -3,7 +3,26 @@ import { describe, expect, it } from 'vitest'
 import { McpCalls } from '@contracts/mcp_calls'
 import { findMissing } from '@/lib/i18n'
 import strings from './strings'
-import { FLOW, SIDE, failures, flowCounts, isFailed, judgeFor, llmFor, mean, median, nsStats, summary, timeline, type Data } from './stats'
+import {
+  FLOW,
+  IDLE_STOP_MS,
+  POLL_MS,
+  SIDE,
+  failures,
+  flowCounts,
+  hasNewRows,
+  idleExpired,
+  isFailed,
+  isLiveSet,
+  judgeFor,
+  llmFor,
+  mean,
+  median,
+  nsStats,
+  summary,
+  timeline,
+  type Data,
+} from './stats'
 
 /** 合約範例＝12/13 21:40 真後端跑的一組（19 次 MCP、8 次 Judge、0 次失敗）。 */
 const fixture: Data = McpCalls.parse(
@@ -93,5 +112,75 @@ describe('Agent 流程紀錄的統計（ROY-787）', () => {
 
   it('中英字串齊全', () => {
     expect(findMissing(strings)).toEqual([])
+  })
+
+  it('即時那組的標題（ROY-781）', () => {
+    expect(strings.zh.title_live).toBe('即時這組的 AI 流程紀錄')
+    expect(strings.en.title_live).toBe('Live set agent log')
+  })
+})
+
+/** 即時那組（ROY-781）：後端 build_live 的樣子，每一下兩列（judge_ask_live_rep、verifier_check_rep）。 */
+const SET = 'web-1b4e28ba-2fa1-41d2-883f-0016d3cca427'
+function liveData(reps: number): Data {
+  const calls: Data['calls'] = []
+  for (let rep = 1; rep <= reps; rep++) {
+    const t = (rep - 1) * 3000
+    for (const [name, namespace, ms] of [
+      ['judge_ask_live_rep', 'judge', 1450.5],
+      ['verifier_check_rep', 'verifier', 3.2],
+    ] as const)
+      calls.push({
+        seq: calls.length + 1,
+        ts: new Date(Date.UTC(2026, 11, 14, 8, 0, 3) + t).toISOString(),
+        t_ms: namespace === 'judge' ? t : t + 1447.3,
+        kind: 'tool',
+        name,
+        namespace,
+        ok: true,
+        ms,
+        arg_keys: [],
+        rep,
+        step_id: 'live_rep',
+      })
+  }
+  return McpCalls.parse({
+    ...fixture,
+    job_id: SET,
+    session_id: SET,
+    exercise: null,
+    total_ms: null,
+    reps_counted: null,
+    stages: [],
+    calls,
+    judge: [],
+    llm: [],
+    verifier: null,
+  })
+}
+
+describe('即時那組的流程紀錄（ROY-781 第 3b 階段）', () => {
+  it('只有 web- 加 UUID（大小寫都收）才是即時那組，跟後端同一個規則', () => {
+    expect(isLiveSet(SET)).toBe(true)
+    expect(isLiveSet(SET.toUpperCase().replace('WEB-', 'web-'))).toBe(true)
+    for (const id of ['web-not-a-uuid', 'WEB-1b4e28ba-2fa1-41d2-883f-0016d3cca427', `${SET}x`, `${SET}\n`, 'web-1b4e28ba2fa141d2883f0016d3cca427', 'job_20261213134027_0e1e44f3', ''])
+      expect(isLiveSet(id), id).toBe(false)
+  })
+
+  it('每一下兩列：Judge、Verifier 的格子各算一次，Verifier 經 MCP（次數大於 0）', () => {
+    const data = liveData(3)
+    expect(flowCounts(data)).toMatchObject({ judge: 3, verifier: 3, vision: 0, coach: 0, other: 0 })
+    expect(nsStats(data, 'verifier').n).toBe(3)
+    expect(summary(data)).toMatchObject({ mcp: 6, failed: 0, reps: null, totalMs: null })
+    expect(timeline(data).map((c) => `${c.namespace}:${c.rep}`)).toEqual(['judge:1', 'verifier:1', 'judge:2', 'verifier:2', 'judge:3', 'verifier:3'])
+  })
+
+  it('自動更新：多了列才算有新東西；每 2 秒一次，連續 30 秒沒有新列就停', () => {
+    expect(POLL_MS).toBe(2000)
+    expect(IDLE_STOP_MS).toBe(30_000)
+    expect(hasNewRows(liveData(1), liveData(2))).toBe(true)
+    expect(hasNewRows(liveData(2), liveData(2))).toBe(false)
+    expect(idleExpired(1000, 1000 + 29_999)).toBe(false)
+    expect(idleExpired(1000, 1000 + 30_000)).toBe(true)
   })
 })

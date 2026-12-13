@@ -107,3 +107,19 @@ export function summary(data: Data) {
     costUsd: cost,
   }
 }
+
+// ---- 即時那組（ROY-781 第 3b 階段）----------------------------------------------------------
+
+/** 即時那組的 id：web- 加標準格式的 UUID（大小寫都收），跟後端 agent_log.live_set_id 同一個規則。 */
+const LIVE_SET = /^web-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/
+export const isLiveSet = (jobId: string) => LIVE_SET.test(jobId)
+
+/** 即時那組還在做：每 2 秒重讀一次；連續 30 秒沒有新列就停（可以按「繼續」再開）。 */
+export const POLL_MS = 2_000
+export const IDLE_STOP_MS = 30_000
+
+/** 這次讀到的有沒有新東西：稽核檔只會往後加列，看列數就夠。 */
+export const hasNewRows = (shown: Data, next: Data) => next.calls.length !== shown.calls.length
+
+/** 上次有新列到現在滿 30 秒了沒。 */
+export const idleExpired = (lastChangeAt: number, now: number) => now - lastChangeAt >= IDLE_STOP_MS

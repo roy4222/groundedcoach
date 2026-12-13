@@ -10,7 +10,7 @@ Cloudflare 代理層單一請求上限 100 MB、回應逾時 125 秒（<https://
 2. 輪詢 `GET /api/jobs/{job_id}`（建議每 1 秒）看 `state` 與每一站；或用 `GET /api/jobs/{job_id}/events?after=<上次最後的 seq>` 只拿新事件。
 3. `state` 是 done 時用 `session_id` 拿 `GET /api/sessions/{session_id}`；failed 時看 `error.code`。
 4. 要看這個工作用到哪些 MCP namespace：`GET /api/jobs/{job_id}/mcp`（`src/mcp_usage.ts` 的 `McpUsage`，ROY-762）。後端讀稽核檔 `runs/mcp_audit.jsonl`，依 namespace 分組回呼叫次數、失敗次數、總毫秒；主 MCP server 掛的 namespace 全列（目前 7 個：vision、standards、judge、verifier、profile、session、coach），沒用到的列 0。沒有這個工作回 404 `not_found`。只加端點，`JobStatus` 不變。
-5. 要看這個工作的完整流程紀錄：`GET /api/jobs/{job_id}/mcp/calls`（`src/mcp_calls.ts` 的 `McpCalls`，ROY-787）。每次 MCP 呼叫照稽核檔順序（參數只給鍵名），加上決策模型（`runs/judge_calls.jsonl`）、語言模型（`runs/llm_calls.jsonl`，不給提示詞與原文）與查核結果（報告的 claims、removed）。不給 user_id。沒有這個工作回 404 `not_found`。
+5. 要看這個工作的完整流程紀錄：`GET /api/jobs/{job_id}/mcp/calls`（`src/mcp_calls.ts` 的 `McpCalls`，ROY-787）。每次 MCP 呼叫照稽核檔順序（參數只給鍵名），加上決策模型（`runs/judge_calls.jsonl`）、語言模型（`runs/llm_calls.jsonl`，不給提示詞與原文）與查核結果（報告的 claims、removed）。不給 user_id。沒有這個工作回 404 `not_found`。即時那組（ROY-781）的 `job_id` 是 `web-<set_key>`（set_key 是 UUID，大小寫都收）：不是工作，只用稽核檔裡這組的列（每一下 `judge_ask_live_rep`、`verifier_check_rep` 各一列，`step_id` 是 `live_rep`；Verifier 的 `rep` 取參數 `rep_row.rep`），`judge`、`llm` 是空的、`verifier` 是 null；稽核裡沒有這組的列也回 404 `not_found`；回應帶 `Cache-Control: no-store`（流程紀錄頁每 2 秒重讀）。
 
 工作結束時各站怎麼記（`src/job.ts` 的 `JobStatus` 會擋）：
 

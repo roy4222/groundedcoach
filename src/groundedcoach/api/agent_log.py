@@ -7,6 +7,10 @@
 - 語言模型：runs/llm_calls.jsonl 裡這個 session 的列（不給提示詞、模型回的原文）。
 - Verifier：報告的 claims（放行）與 removed（擋下）；經 MCP 的次數照稽核算（ROY-788 前是 0）。
 不回 user_id；讀不出來的行跳過，不讓整個端點失敗。
+
+即時那組（ROY-781，build_live）：job_id 是 web-<set_key>，不是工作（job store 裡沒有），只有稽核檔的列：
+每一下兩列（judge_ask_live_rep、verifier_check_rep），全部算一個步驟 live_rep（即時每一下），
+時間從這組第一次呼叫開始算。沒有報告、進度事件；決策模型與語言模型的紀錄不讀（judge、llm 是空的）。
 """
 
 from __future__ import annotations
@@ -14,7 +18,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +27,11 @@ from groundedcoach.mcp.middleware.audit import AUDIT_FILE, NAMESPACES, job_calls
 
 LLM_FILE = "llm_calls.jsonl"
 PASSED_STATUSES = ("verified", "rewritten")
+LIVE_STEP = "live_rep"  # 即時那組每一列的 step_id（即時每一下）
+# web- 加標準格式的 UUID（8-4-4-4-12，大小寫都收）；live_reps 存的 set_key 就是這個格式（小寫）
+_LIVE_RE = re.compile(
+    r"web-([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"
+)
 
 
 def _parse_ts(value: Any) -> datetime | None:
@@ -299,4 +308,46 @@ def build(store, job_id: str, status: dict) -> dict:
         "judge": judge_calls(store.runs_dir / JUDGE_FILE, session_id),
         "llm": llm_calls(store.runs_dir / LLM_FILE, session_id),
         "verifier": verifier_summary(report, calls, stages),
+    }
+
+
+def live_set_id(job_id: str) -> str | None:
+    """即時那組的 id（web-<set_key>，ROY-781）→ 稽核檔記的樣子（UUID 換小寫）；不是這種 id 回 None。
+
+    整串比對（fullmatch）：結尾的換行、路徑符號、別的 UUID 寫法（無減號、大括號、urn:）都不算。
+    """
+    m = _LIVE_RE.fullmatch(job_id) if isinstance(job_id, str) else None
+    return f"web-{m.group(1).lower()}" if m else None
+
+
+def build_live(runs_dir: Path, job_id: str) -> dict | None:
+    """即時那組的 McpCalls：只用稽核檔裡 job_id 是這組的列。job_id 要先過 live_set_id；沒有列回 None（404）。
+
+    稽核檔只讀一次（同 job_calls）。開始時間＝最早一列的結束時間減它的耗時（稽核只到秒，誤差在 1 秒內）。
+    """
+    calls = job_calls(runs_dir / AUDIT_FILE, job_id)
+    starts = [
+        ts - timedelta(milliseconds=c["ms"])
+        for c in calls
+        if (ts := _parse_ts(c["ts"])) is not None
+    ]
+    t0 = min(starts, default=None)
+    calls = _timed_calls(calls, [], t0)
+    if not calls:
+        return None
+    for i, c in enumerate(calls, 1):
+        c["seq"], c["step_id"] = i, LIVE_STEP
+    return {
+        "job_id": job_id,
+        "session_id": job_id,  # judge_ask_live_rep 的 session_id 也是 web-<set_key>
+        "exercise": None,  # 稽核只給鍵名，不讀參數的值
+        "started_at": _iso(t0) if t0 else None,
+        "total_ms": None,  # 這組可能還在做，沒有「全程」
+        "reps_counted": None,
+        "namespaces": list(NAMESPACES),
+        "stages": [],
+        "calls": calls,
+        "judge": [],
+        "llm": [],
+        "verifier": None,  # 沒有報告；每一下的查核次數看 calls 裡 namespace 是 verifier 的列
     }
