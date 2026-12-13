@@ -1,0 +1,228 @@
+/**
+ * 即時頁的一段直播（ROY-764）：姿勢來源推幀 → 每 0.15 秒用規則引擎整段重算 → 判斷這組什麼時候結束 → 把錄好的片段交給頁面送 AI 教練。
+ * 不碰 React：頁面換動作、來源、模型時 dispose 再建一個，錄到一半的片段直接丟掉、不上傳（Spec「自動分組」）。
+ *
+ * 一組什麼時候結束（`judgeSet`，時間都用幀的 t，鏡頭是經過的秒數、重播照倍速縮短）：
+ * - 鏡頭（重播比照）：數到至少 1 下，而且最後一下結算（真的放到底）後 4 秒沒有新的一下；
+ *   活動量離開「放開」就重新計算。結算 1 秒後開始倒數 3、2、1。使用者也可以按「結束這組」（至少 1 下）。
+ * - 一段最長 55 秒（後端上限 60）：到了有 1 下以上就結束這組，沒有就丟掉重錄。
+ * - 範例影片：沒有 4 秒規則和 55 秒上限，頁面看到「播完一輪」才呼叫 endSet('lap')。
+ * 結束一組：交出片段（有同意才有）、次數歸零、累積的骨架清空，馬上開始錄下一段。
+ */
+import { EXERCISES } from '@/lib/live/exercises'
+import { analyze } from '@/lib/live/engine'
+import type { PoseSource, PoseSourceStats } from '@/lib/live/sources/source'
+import type { ExerciseId, LiveAnalysis, PoseFrame } from '@/lib/live/types'
+import type { Segment } from './recorder'
+
+export const IDLE_SEC = 4
+export const CAP_SEC = 55
+/** 結算後幾秒開始顯示倒數 */
+export const COUNTDOWN_AFTER_SEC = 1
+export const TICK_MS = 150
+
+export type SetEndReason = 'idle' | 'manual' | 'cap' | 'lap'
+
+export type SetClock = {
+  reps: number
+  /** 最後一下的結算時間；還沒有就是 null */
+  lastEnd: number | null
+  /** 活動量最後一次離開「放開」的時間 */
+  lastAway: number | null
+  now: number
+  /** 這段的第一幀 */
+  segStart: number | null
+}
+
+/** 這組現在該不該結束（純函式）：end＝idle｜cap 結束這組、discard 丟掉重錄；countdown＝還剩幾秒（要顯示時）。 */
+export function judgeSet(c: SetClock, idleSec = IDLE_SEC, capSec = CAP_SEC): { end: 'idle' | 'cap' | 'discard' | null; countdown: number | null } {
+  if (c.segStart !== null && c.now - c.segStart >= capSec) return { end: c.reps > 0 ? 'cap' : 'discard', countdown: null }
+  if (c.reps === 0 || c.lastEnd === null) return { end: null, countdown: null }
+  const quiet = c.now - Math.max(c.lastEnd, c.lastAway ?? -Infinity)
+  if (quiet >= idleSec) return { end: 'idle', countdown: null }
+  return { end: null, countdown: quiet >= COUNTDOWN_AFTER_SEC ? Math.max(1, Math.ceil(idleSec - quiet)) : null }
+}
+
+/** 活動量最後一次離開「放開」（< rest 門檻）的幀時間；照整段重算，不靠取樣，0.15 秒的重算間隔漏掉的動作也算得到。 */
+export function lastAwayAt(exercise: ExerciseId, angle: readonly (number | null)[], frames: readonly PoseFrame[]): number | null {
+  const cfg = EXERCISES[exercise]
+  for (let i = angle.length - 1; i >= 0; i--) {
+    const a = angle[i]
+    if (a != null && (cfg.dir === 'down' ? a : 180 - a) <= cfg.rest) return frames[i].t
+  }
+  return null
+}
+
+export type SessionSnapshot = {
+  state: 'starting' | 'live' | 'error'
+  error: unknown
+  analysis: LiveAnalysis | null
+  /** 和 analysis.angle 一一對應的幀時間（曲線用；每次重算都是新陣列） */
+  times: number[]
+  /** 最新一幀的 t */
+  now: number
+  countdown: number | null
+  recording: boolean
+  stats: PoseSourceStats
+  size: { w: number; h: number } | null
+}
+
+export type SessionOptions = {
+  exercise: ExerciseId
+  source: PoseSource
+  /** idle：鏡頭、重播的 4 秒規則和 55 秒上限；lap：範例影片（頁面判斷播完一輪） */
+  rule: 'idle' | 'lap'
+  /** 開一段錄影；這個來源不錄（範例影片）給 null */
+  record: (() => Segment | null) | null
+  /** 一組結束：clip 是這段影片（沒同意、不錄的來源是 null） */
+  onSet: (set: { reason: SetEndReason; reps: number; clip: Promise<Blob> | null }) => void
+  idleSec?: number
+}
+
+export class LiveSession {
+  private frames: PoseFrame[] = []
+  private latest: PoseFrame | null = null
+  private segment: Segment | null = null
+  private wantRecording = false
+  private segStart: number | null = null
+  /** 範例影片倒回開頭時，上一輪數到幾下（倒回比「播完一輪」先到時用） */
+  private lapReps = 0
+  private timer: ReturnType<typeof setInterval> | undefined
+  private disposed = false
+  private snap: SessionSnapshot = { state: 'starting', error: null, analysis: null, times: [], now: 0, countdown: null, recording: false, stats: { fps: 0, msPerFrame: null }, size: null }
+  private readonly listeners = new Set<() => void>()
+  private readonly frameListeners = new Set<() => void>()
+  private readonly o: SessionOptions
+
+  constructor(o: SessionOptions) {
+    this.o = o
+  }
+
+  async start(): Promise<void> {
+    try {
+      await this.o.source.start((f) => this.onFrame(f), {
+        onReset: () => this.onReset(),
+        onEnd: () => this.onEnd(),
+        onError: (e) => this.fail(e),
+      })
+    } catch (e) {
+      return this.fail(e)
+    }
+    if (this.disposed) return
+    this.timer = setInterval(() => this.tick(), TICK_MS)
+    this.newSet()
+    this.update({ state: 'live' })
+  }
+
+  /** 同意送雲端與否：開了就從現在重新開始這組並錄；關了就丟掉錄到一半的。 */
+  setRecording(on: boolean) {
+    if (this.wantRecording === on) return
+    this.wantRecording = on
+    if (this.snap.state === 'live') this.newSet()
+  }
+
+  /** 結束這組：使用者按（manual，至少 1 下）或範例影片播完一輪（lap）。 */
+  endSet(reason: 'manual' | 'lap') {
+    const reps = Math.max(this.snap.analysis?.reps.length ?? 0, reason === 'lap' ? this.lapReps : 0)
+    if (this.disposed || (reason === 'manual' && reps === 0)) return
+    this.finish(reason, reps)
+  }
+
+  /** 換動作、來源、離開頁面：錄到一半的丟掉、停來源，之後不再呼叫任何回呼。 */
+  dispose() {
+    this.disposed = true
+    clearInterval(this.timer)
+    this.segment?.discard()
+    this.segment = null
+    this.o.source.stop()
+    this.frames = []
+  }
+
+  readonly subscribe = (fn: () => void) => {
+    this.listeners.add(fn)
+    return () => void this.listeners.delete(fn)
+  }
+  readonly getSnapshot = () => this.snap
+  /** 每一幀都通知（畫骨架用），和每 0.15 秒的重算分開，面板不用跟著每幀重畫。 */
+  readonly subscribeFrame = (fn: () => void) => {
+    this.frameListeners.add(fn)
+    return () => void this.frameListeners.delete(fn)
+  }
+  readonly getFrame = () => this.latest
+
+  private onFrame(f: PoseFrame) {
+    if (this.disposed) return
+    this.frames.push(f)
+    this.latest = f
+    this.segStart ??= f.t
+    for (const fn of [...this.frameListeners]) fn()
+  }
+
+  private onReset() {
+    this.lapReps = this.snap.analysis?.reps.length ?? 0
+    this.newSet()
+  }
+
+  /**
+   * 範例影片播完（只播一輪）：用全部的幀算最後一次、停止重算，交出這一組。
+   * 畫面停在這組的次數，和右邊這組的 AI 教練結果對得上；不像循環播放那樣歸零重數。
+   * 鏡頭斷線（idle 規則）不在這裡處理。
+   */
+  private onEnd() {
+    if (this.disposed || this.o.rule !== 'lap') return
+    this.tick()
+    clearInterval(this.timer)
+    const reps = this.snap.analysis?.reps.length ?? 0
+    const clip = this.segment?.finish() ?? null
+    this.segment = null
+    this.update({ recording: false })
+    this.o.onSet({ reason: 'lap', reps, clip })
+  }
+
+  private tick() {
+    const size = this.o.source.size()
+    const frames = this.frames
+    const now = frames.at(-1)?.t ?? this.snap.now
+    const analysis = size && frames.length ? analyze(this.o.exercise, frames, size.w, size.h) : null
+    let countdown: number | null = null
+    if (this.o.rule === 'idle' && frames.length) {
+      const reps = analysis?.reps ?? []
+      const lastAway = analysis ? lastAwayAt(this.o.exercise, analysis.angle, frames) : null
+      const j = judgeSet({ reps: reps.length, lastEnd: reps.at(-1)?.end ?? null, lastAway, now, segStart: this.segStart }, this.o.idleSec)
+      if (j.end === 'discard') return this.newSet()
+      if (j.end) return this.finish(j.end, reps.length)
+      countdown = j.countdown
+    }
+    this.update({ analysis, times: frames.map((f) => f.t), now, countdown, stats: this.o.source.stats(), size })
+  }
+
+  private finish(reason: SetEndReason, reps: number) {
+    const clip = this.segment?.finish() ?? null
+    this.segment = null
+    this.newSet()
+    this.o.onSet({ reason, reps, clip })
+  }
+
+  /** 次數歸零、骨架清空；有同意就開新的一段（舊的那段還沒交出就丟掉）。 */
+  private newSet() {
+    this.segment?.discard()
+    this.segment = this.wantRecording && this.o.record ? this.o.record() : null
+    this.frames = []
+    this.segStart = null
+    this.update({ analysis: null, times: [], countdown: null, recording: this.segment !== null })
+  }
+
+  private fail(error: unknown) {
+    if (this.disposed) return
+    clearInterval(this.timer)
+    this.segment?.discard()
+    this.segment = null
+    this.update({ state: 'error', error, recording: false })
+  }
+
+  private update(patch: Partial<SessionSnapshot>) {
+    if (this.disposed) return
+    this.snap = { ...this.snap, ...patch }
+    for (const fn of [...this.listeners]) fn()
+  }
+}

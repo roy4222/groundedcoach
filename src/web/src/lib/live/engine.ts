@@ -5,8 +5,8 @@
 import { EXERCISES, SWING_JUNK_DEG, type ExerciseConfig, type Joint } from './exercises'
 import type { CheckResult, ExerciseId, Landmark, LiveAnalysis, Metric, PhaseKey, PoseFrame, Rep, Side } from './types'
 
-/** MediaPipe Pose 的點編號：[左, 右] */
-const LANDMARK: Record<Joint, [number, number]> = {
+/** MediaPipe Pose 的點編號：[左, 右]（即時頁畫 ①②③ 也用） */
+export const LANDMARK: Record<Joint, [number, number]> = {
   shoulder: [11, 12],
   elbow: [13, 14],
   wrist: [15, 16],
