@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { Status, type StatusKind } from '@/app/Status'
-import { useLang, useStrings } from '@/lib/i18n'
+import { labelOf } from '@/lib/coach/zh'
+import { useLang, useStrings, type Lang } from '@/lib/i18n'
 import { sectionsFor, type Check, type CheckSectionProps } from './check-sections'
 import { formatValue } from './format'
 import strings from './panels/checklist.strings'
@@ -25,11 +26,15 @@ export const useCheckFocus = () => useSyncExternalStore(subscribe, () => focus)
 
 type T = Record<keyof typeof strings.en, string>
 
-/** 原因代號 → 這個語言的一句話；不認得的代號照原樣列出（不留空）。 */
-export function reasonText(t: T, code: string | null | undefined): string | null {
+/**
+ * 原因代號 → 這個語言的一句話。字串檔沒有時，中文退回 lib/coach 的中文對照表（查核原因、沒量到的原因）；
+ * 都對不到才照原樣列出代號（不留空；後端會寫的代號由 zh.test.ts 守著）。
+ */
+export function reasonText(t: T, code: string | null | undefined, lang: Lang = 'en'): string | null {
   if (!code) return null
   const key = `reason_${code}`
-  return key in t ? t[key as keyof T] : fill(t.reason_generic, { code })
+  if (key in t) return t[key as keyof T]
+  return labelOf('reason', code, lang, '') || labelOf('nullReason', code, lang, '') || fill(t.reason_generic, { code })
 }
 
 /**
@@ -44,12 +49,13 @@ export function orTriggerOf(c: Check): string | null {
 const OUTCOME: Record<Check['outcome'], StatusKind> = { ok: 'ok', fix: 'fix', undecidable: 'unknown' }
 const num = (v: number) => String(Number(v.toFixed(2)))
 
-function modelText(t: T, c: Check): string {
+function modelText(t: T, c: Check, lang: Lang): string {
   const m = c.model
   if (!m) return c.cross_check.status === 'not_visible' ? t.model_not_visible : c.cross_check.status === 'no_model_result' ? t.model_no_model_result : t.model_generic
   if (!m.judgeable) return t.modelNotJudgeable
   if (m.probability === null) return t.modelNoProbability
-  const choice = m.choice === null ? t.modelNoChoice : m.choice === 'true' ? t.choice_true : m.choice === 'false' ? t.choice_false : String(m.choice)
+  const choice =
+    m.choice === null ? t.modelNoChoice : m.choice === 'true' ? t.choice_true : m.choice === 'false' ? t.choice_false : labelOf('choice', String(m.choice), lang)
   return fill(t.modelLine, { choice, p: num(m.probability), yes: num(m.threshold_yes), no: num(m.threshold_no) })
 }
 
@@ -98,7 +104,7 @@ export function CheckRow({ check: c, report, highlighted }: { check: Check; repo
   }, [highlighted, n])
   const r = c.rule
   const tag = r.value_status === 'source' ? null : t[`status_${r.value_status}`]
-  const reason = reasonText(t, c.cross_check.reason_code ?? r.null_reason)
+  const reason = reasonText(t, c.cross_check.reason_code ?? r.null_reason, lang)
   const orFeature = orTriggerOf(c)
   return (
     <li
@@ -111,7 +117,7 @@ export function CheckRow({ check: c, report, highlighted }: { check: Check; repo
       className={`flex scroll-mt-24 flex-col gap-(--gc-space-1) rounded-(--gc-radius) p-(--gc-space-2) ${highlighted ? 'bg-(--gc-status-unknown-bg) ring-2 ring-(--gc-accent)' : ''}`}
     >
       <div className="flex items-start justify-between gap-(--gc-space-2)">
-        <span className="min-w-0 font-semibold">{c.label}</span>
+        <span className="min-w-0 font-semibold">{labelOf('rule', c.rule_id, lang, c.label)}</span>
         <Status kind={OUTCOME[c.outcome]} label={t[`outcome_${c.outcome}`]} />
       </div>
       <dl className="grid grid-cols-1 gap-x-(--gc-space-2) text-(length:--gc-text-sm) min-[480px]:grid-cols-[minmax(0,auto)_minmax(0,1fr)] min-[480px]:gap-y-0.5">
@@ -128,13 +134,13 @@ export function CheckRow({ check: c, report, highlighted }: { check: Check; repo
           )}
           {orFeature && (
             <span data-or-trigger className="block text-(length:--gc-text-xs) text-(--gc-muted)">
-              {fill(t.triggeredByOr, { feature: orFeature })}
+              {fill(t.triggeredByOr, { feature: labelOf('metric', orFeature, lang) })}
             </span>
           )}
         </dd>
         <dt className="text-(length:--gc-text-xs) text-(--gc-muted) min-[480px]:text-(length:--gc-text-sm)">{t.model}</dt>
         <dd data-model className="tabular-nums">
-          {modelText(t, c)}
+          {modelText(t, c, lang)}
         </dd>
         <dt className="text-(length:--gc-text-xs) text-(--gc-muted) min-[480px]:text-(length:--gc-text-sm)">{t.cross}</dt>
         <dd data-cross-label>{t[`cross_${c.cross_check.status}`]}</dd>

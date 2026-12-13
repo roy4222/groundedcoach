@@ -21,6 +21,38 @@ const featurePy = import.meta.glob<string>('../../../../../src/groundedcoach/exe
   import: 'default',
 })
 
+/**
+ * 後端真的會寫進 `verifier.reason_code` 的代號（PR #93 審查 P1）：合約範例檔掃不到這些，所以直接讀後端原始碼。
+ * - verifier/outcome.py 的 REASON_CODES 鍵；verifier/arbitration_table.json 的 reason_codes（C8 交叉查核）。
+ * - 查核項沒給細代號時用 `{查核項 ID}_{裁定}`（outcome.py reason_code()；c8_cross_model.py 的 cross_model_<裁定> 也是這條）：
+ *   查核項 ID 讀 verifier/checks/c*_*.py 的 `ID = "…"`，裁定讀 schema/coach.py 的 Verdict（supported 不帶代號）。
+ * - agents/*.py 寫死的 `"reason_code": "…"`（coach.py 的 not_in_candidates、claims.py 的 not_verified）。
+ */
+const raw = (files: Record<string, string>) => Object.values(files)
+const outcomePy = raw(import.meta.glob<string>('../../../../../src/groundedcoach/verifier/outcome.py', { eager: true, query: '?raw', import: 'default' }))
+const checkPy = raw(import.meta.glob<string>('../../../../../src/groundedcoach/verifier/checks/c*_*.py', { eager: true, query: '?raw', import: 'default' }))
+const agentPy = raw(import.meta.glob<string>('../../../../../src/groundedcoach/agents/*.py', { eager: true, query: '?raw', import: 'default' }))
+const verdictPy = raw(import.meta.glob<string>('../../../../../src/groundedcoach/schema/coach.py', { eager: true, query: '?raw', import: 'default' }))
+const arbitration = glob(import.meta.glob('../../../../../src/groundedcoach/verifier/arbitration_table.json', { eager: true, import: 'default' }))
+
+/** 後端會寫進 reason_code 的全部代號，連同出處（測試失敗時看得出是哪裡來的）。 */
+function backendReasonCodes(): Map<string, string> {
+  const codes = new Map<string, string>()
+  const add = (code: string, from: string) => {
+    if (!codes.has(code)) codes.set(code, from)
+  }
+  for (const src of outcomePy) {
+    const block = /^REASON_CODES: dict\[str, str\] = \{([\s\S]*?)^\}/m.exec(src)?.[1] ?? ''
+    for (const m of block.matchAll(/^\s+"([a-z0-9_]+)":/gm)) add(m[1]!, "verifier/outcome.py REASON_CODES")
+  }
+  for (const t of arbitration) for (const k of Object.keys(obj(t.reason_codes))) add(k, 'verifier/arbitration_table.json reason_codes')
+  const verdicts = verdictPy.flatMap((src) => [...(/^Verdict = Literal\[([^\]]*)\]/m.exec(src)?.[1] ?? '').matchAll(/"([a-z_]+)"/g)].map((m) => m[1]!))
+  const checkIds = checkPy.flatMap((src) => /^ID = "([a-z0-9_]+)"/m.exec(src)?.[1] ?? [])
+  for (const id of checkIds) for (const v of verdicts) if (v !== 'supported') add(`${id}_${v}`, `{check}_{verdict}：verifier/checks ID ${id}`)
+  for (const src of agentPy) for (const m of src.matchAll(/"reason_code": "([a-z0-9_]+)"/g)) add(m[1]!, 'agents/*.py "reason_code"')
+  return codes
+}
+
 /** 明列允許對不到中文的 key（目前沒有）。 */
 const ALLOWED: Record<ZhKind, string[]> = {
   rule: [],
@@ -114,8 +146,31 @@ function scan(): Record<ZhKind, Set<string>> {
     for (const m of block.matchAll(/^\s+"([a-z0-9_]+)":/gm)) add('angle', m[1])
   }
   for (const q of questions) for (const item of arr(q.questions)) for (const k of Object.keys(obj(item.criteria))) add('choice', k)
+  for (const code of backendReasonCodes().keys()) add('reason', code)
   return found
 }
+
+describe('中文對照表：後端會寫進 verifier.reason_code 的代號', () => {
+  const codes = backendReasonCodes()
+
+  it('真的讀到後端原始碼（outcome.py、arbitration_table.json、8 個查核項 × 3 種裁定、agents 寫死的代號）', () => {
+    expect(outcomePy).toHaveLength(1)
+    expect(arbitration).toHaveLength(1)
+    expect(checkPy.length).toBeGreaterThanOrEqual(8)
+    for (const code of ['count_contradicted', 'rule_cannot_see', 'cross_model_unsupported', 'not_in_candidates', 'not_verified', 'evidence_crosses_threshold'])
+      expect(codes.has(code), code).toBe(true)
+    expect(codes.has('count_supported')).toBe(false)
+  })
+
+  it('每個代號都有中文（對不到的列出來，連同出處）', () => {
+    const missing = [...codes].filter(([code]) => !Object.hasOwn(ZH.reason, code)).map(([code, from]) => `${code}（${from}）`)
+    expect(missing).toEqual([])
+  })
+
+  it('中文說明是中性的一句話：不能有英文字母', () => {
+    for (const [code, zh] of Object.entries(ZH.reason)) expect(zh, code).not.toMatch(/[A-Za-z]/)
+  })
+})
 
 describe('中文對照表：合約範例檔與 6 個動作規則檔的 key 都對得到中文', () => {
   const found = scan()

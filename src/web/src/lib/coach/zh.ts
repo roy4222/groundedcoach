@@ -2,7 +2,7 @@ import type { Lang } from '@/lib/i18n'
 
 /**
  * 中文對照表：合約的代號和 label 都是英文，中文由前端照 key 對（SPEC「報告頁」）。即時頁、報告頁共用。
- * 新增規則、指標、步驟時補在這裡；`zh.test.ts` 會掃合約範例檔與 6 個動作的規則檔，列出對不到的 key。
+ * 新增規則、指標、步驟、查核代號時補在這裡；`zh.test.ts` 會掃合約範例檔、6 個動作的規則檔和後端查核的原始碼，列出對不到的 key。
  */
 export const ZH = {
   /** 規則代號（rules.json 的 form_checks[].id）。 */
@@ -121,17 +121,51 @@ export const ZH = {
     rewritten: '查核後改寫',
     undecidable: '查核攔下',
   },
-  /** 查核與比對的原因代號（verifier.reason_code、cross_check.reason_code）。 */
+  /**
+   * 查核與比對的原因代號（verifier.reason_code、cross_check.reason_code）。
+   * 後端的來源見 zh.test.ts 的 backendReasonCodes：outcome.py、arbitration_table.json、`{查核項}_{裁定}`、agents 寫死的代號。
+   */
   reason: {
+    // C8 交叉查核（arbitration_table.json）
     rule_model_disagree: '規則和決策模型對不上',
     model_uncertain: '決策模型沒把握',
     model_cannot_see: '決策模型看不到',
     rule_cannot_see: '規則這一下量不到',
-    view_not_supported: '這個角度看不到',
+    claim_against_sources: '句子和量到的結果方向相反',
+    // outcome.py 的細代號
     evidence_below_threshold: '量到的值沒到門檻',
     evidence_crosses_threshold: '量到的值超過門檻，不能算做得好',
     reject_reason_as_rule: '把沒計入的原因當成規則',
-    claim_against_sources: '句子和量到的結果方向相反',
+    // {查核項}_{裁定}：次數、看不到的項目、視角、規則、證據、稱讚、門檻、交叉查核
+    count_contradicted: '句子說的次數和實際計次不同',
+    count_unsupported: '句子說的次數沒有根據',
+    count_unobservable: '這次的次數無法確認',
+    unobservable_topic_contradicted: '句子講到這支影片看不到的項目',
+    unobservable_topic_unsupported: '句子講到這支影片看不到的項目',
+    unobservable_topic_unobservable: '句子講到這支影片看不到的項目',
+    view_contradicted: '句子和拍攝角度對不上',
+    view_unsupported: '這個拍攝角度沒辦法確認這句話',
+    view_unobservable: '這個拍攝角度看不到這一項',
+    rule_exists_contradicted: '句子引用的規則和這個動作對不上',
+    rule_exists_unsupported: '句子引用的規則不在這個動作的規則裡',
+    rule_exists_unobservable: '句子引用的規則這次量不到',
+    evidence_contradicted: '句子的數字和量到的資料對不上',
+    evidence_unsupported: '句子沒有附上量到的資料',
+    evidence_unobservable: '句子用到的資料這次量不到',
+    praise_contradicted: '有沒計入或有問題的下數，不能說做得完美',
+    praise_unsupported: '稱讚沒有根據',
+    praise_unobservable: '要稱讚的項目這次看不到',
+    threshold_contradicted: '量到的值和句子說的方向相反',
+    threshold_unsupported: '量到的值不足以支持這句話',
+    threshold_unobservable: '門檻這一項這次量不到',
+    cross_model_contradicted: '規則和決策模型的結果和句子相反',
+    cross_model_unsupported: '規則和決策模型都沒支持這句話',
+    cross_model_unobservable: '規則和決策模型都看不到這一項',
+    // agents 寫死的代號
+    not_in_candidates: '句子不在可以講的項目裡',
+    not_verified: '這句還沒經過查核',
+    // 合約範例檔用到的代號
+    view_not_supported: '這個角度看不到',
     overclaim_reps: '句子說的下數比實際多',
     praise_with_flags: '有問題的下數不能只稱讚',
   },
