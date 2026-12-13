@@ -1,6 +1,6 @@
 import { Euler, Group, Mesh, Object3D, Quaternion, Vector3 } from 'three';
 import { JOINT_NAMES, JOINT_PARENT, type JointName } from './joints';
-import { createToonMaterials, type PaletteKey } from './materials';
+import { createToonMaterials, type PaletteKey, type ToonMaterials } from './materials';
 import { addOutlineHull, createOutlineMaterial, type PartShape, shapeGeometry } from './outline';
 
 export interface Rig {
@@ -8,6 +8,10 @@ export interface Rig {
   root: Group;
   /** 關節表：每個名稱對應一個 Object3D，轉它就帶動下層的關節與身體部位。 */
   joints: Record<JointName, Object3D>;
+  /** 每個關節自己掛的身體部位（不含下層關節的）：left_shoulder 是左上臂，left_wrist 是左手和啞鈴。 */
+  parts: Record<JointName, Mesh[]>;
+  /** 整個人偶共用的材質（含標紅用的），dispose 時一起釋放。 */
+  materials: ToonMaterials;
 }
 
 /** 站姿（手垂在身側、掌心朝前）時，每個關節相對上一層關節的位置。整個人偶約 2.2 單位高。 */
@@ -53,8 +57,7 @@ interface Placement {
 }
 
 /** 掛身體部位的小工具：每個部位都是卡通材質的本體＋一個描邊殼。整個人偶共用一組材質。 */
-function partBuilder() {
-  const materials = createToonMaterials();
+function partBuilder(parts: Record<JointName, Mesh[]>, materials: ToonMaterials) {
   const outline = createOutlineMaterial();
 
   const part = (
@@ -72,6 +75,7 @@ function partBuilder() {
     if (placement.scale) mesh.scale.copy(placement.scale);
     addOutlineHull(mesh, shape, outline);
     joint.add(mesh);
+    parts[joint.name as JointName].push(mesh);
   };
 
   /** 從關節拉到下一個關節的一節肢體（膠囊）。 */
@@ -155,8 +159,10 @@ export function createRig(): Rig {
   const root = new Group();
   root.name = 'figure';
   const joints = {} as Record<JointName, Object3D>;
+  const parts = {} as Record<JointName, Mesh[]>;
   // JOINT_NAMES 的順序保證上一層先建好。
   for (const name of JOINT_NAMES) {
+    parts[name] = [];
     const joint = new Object3D();
     joint.name = name;
     joint.position.copy(REST_OFFSET[name]);
@@ -164,6 +170,18 @@ export function createRig(): Rig {
     (parentName === null ? root : joints[parentName]).add(joint);
     joints[name] = joint;
   }
-  addBody(joints, partBuilder());
-  return { root, joints };
+  const materials = createToonMaterials();
+  addBody(joints, partBuilder(parts, materials));
+  for (const mesh of Object.values(parts).flat()) mesh.userData.baseMaterial = mesh.material;
+  return { root, joints, parts, materials };
+}
+
+/** 把列到的關節自己的身體部位畫成紅色（描邊不變），其他的回到原本的顏色。 */
+export function setHighlight(rig: Rig, highlighted: readonly JointName[]): void {
+  const red = new Set(highlighted);
+  for (const name of JOINT_NAMES) {
+    for (const mesh of rig.parts[name]) {
+      mesh.material = red.has(name) ? rig.materials.error : (mesh.userData.baseMaterial as Mesh['material']);
+    }
+  }
 }
