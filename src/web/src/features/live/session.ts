@@ -114,11 +114,15 @@ export class LiveSession {
     this.update({ state: 'live' })
   }
 
-  /** 同意送雲端與否：開了就從現在重新開始這組並錄；關了就丟掉錄到一半的。 */
+  /**
+   * 同意送雲端與否：開了就從現在重新開始這組並錄；關了就丟掉錄到一半的。
+   * 不錄的來源（範例影片，record 是 null）只記下來：播完才整支送，沒有片段要重開，
+   * 也不能清掉已經數到的骨架（ROY-764：播到一半按同意，第 1 下被切掉、只數到 9 下）。
+   */
   setRecording(on: boolean) {
     if (this.wantRecording === on) return
     this.wantRecording = on
-    if (this.snap.state === 'live') this.newSet()
+    if (this.snap.state === 'live' && this.o.record) this.newSet()
   }
 
   /** 結束這組：使用者按（manual，至少 1 下）或範例影片播完一輪（lap）。 */
@@ -165,12 +169,13 @@ export class LiveSession {
 
   /**
    * 範例影片播完（只播一輪）：用全部的幀算最後一次、停止重算，交出這一組。
+   * 最後一次用播完的收尾（final）：最後一下已經放回起點、還在等結算的也算進去，和後端一樣（engine 的 AnalyzeOptions）。
    * 畫面停在這組的次數，和右邊這組的 AI 教練結果對得上；不像循環播放那樣歸零重數。
    * 鏡頭斷線（idle 規則）不在這裡處理。
    */
   private onEnd() {
     if (this.disposed || this.o.rule !== 'lap') return
-    this.tick()
+    this.tick(true)
     clearInterval(this.timer)
     const reps = this.snap.analysis?.reps.length ?? 0
     const clip = this.segment?.finish() ?? null
@@ -179,11 +184,12 @@ export class LiveSession {
     this.o.onSet({ reason: 'lap', reps, clip })
   }
 
-  private tick() {
+  /** final：來源已經結束，最後一次重算（見 onEnd）。 */
+  private tick(final = false) {
     const size = this.o.source.size()
     const frames = this.frames
     const now = frames.at(-1)?.t ?? this.snap.now
-    const analysis = size && frames.length ? analyze(this.o.exercise, frames, size.w, size.h) : null
+    const analysis = size && frames.length ? analyze(this.o.exercise, frames, size.w, size.h, { final }) : null
     let countdown: number | null = null
     if (this.o.rule === 'idle' && frames.length) {
       const reps = analysis?.reps ?? []

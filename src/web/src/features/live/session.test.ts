@@ -63,7 +63,7 @@ function manualSource() {
   return { source, feed: (frames: PoseFrame[]) => frames.forEach((f) => push?.(f)), reset: () => reset?.(), end: () => end?.() }
 }
 
-function setup(opts: { recording?: boolean; rule?: 'idle' | 'lap' } = {}) {
+function setup(opts: { recording?: boolean; rule?: 'idle' | 'lap'; record?: false } = {}) {
   const src = manualSource()
   const segments: (Segment & { finish: ReturnType<typeof vi.fn>; discard: ReturnType<typeof vi.fn> })[] = []
   const sets: { reason: SetEndReason; reps: number; clip: Promise<Blob> | null }[] = []
@@ -71,12 +71,16 @@ function setup(opts: { recording?: boolean; rule?: 'idle' | 'lap' } = {}) {
     exercise: 'bicep_curl',
     source: src.source,
     rule: opts.rule ?? 'idle',
-    record: () => {
-      const id = segments.length
-      const seg = { finish: vi.fn(async () => new Blob([`seg${id}`])), discard: vi.fn() }
-      segments.push(seg)
-      return seg
-    },
+    // record: false＝不錄的來源（範例影片，LivePage 給 null）
+    record:
+      opts.record === false
+        ? null
+        : () => {
+            const id = segments.length
+            const seg = { finish: vi.fn(async () => new Blob([`seg${id}`])), discard: vi.fn() }
+            segments.push(seg)
+            return seg
+          },
     onSet: (s) => sets.push(s),
   })
   session.setRecording(opts.recording ?? true)
@@ -175,5 +179,28 @@ describe('LiveSession', () => {
     expect(s.sets).toEqual([{ reason: 'lap', reps: 3, clip: null }])
     s.tick()
     expect(s.session.getSnapshot().analysis?.reps).toHaveLength(3)
+  })
+
+  it('範例影片播完時最後一下剛放到底（還在等結算）：照樣算進這組，交出 10 下、畫面也停在 10 下', async () => {
+    const s = setup({ rule: 'lap', recording: false, record: false })
+    await s.session.start()
+    // 片尾卡（找不到人）提早到 34.5 秒：第 10 下 34.12 秒放到底，還不到平常結算的 0.5 秒
+    s.feed(fixture.frames.map((f) => (f.t > 34.5 ? { t: f.t, p: null } : f)))
+    s.tick()
+    expect(s.session.getSnapshot().analysis?.reps).toHaveLength(9) // 還在播：不提早結算
+    s.end()
+    expect(s.sets).toEqual([{ reason: 'lap', reps: 10, clip: null }])
+    expect(s.session.getSnapshot().analysis?.reps).toHaveLength(10)
+  })
+
+  it('範例影片（不錄）播到一半才按同意：不重來，已經數到的骨架和次數都留著（第 1 下不被切掉）', async () => {
+    const s = setup({ rule: 'lap', recording: false, record: false })
+    await s.session.start()
+    const frames = threeReps(1)
+    s.feed(frames.filter((f) => f.t <= 1.4)) // PM 腳本：按「範例」1.5 秒後按同意，片子在第 1 下舉到一半
+    s.session.setRecording(true)
+    s.feed(frames.filter((f) => f.t > 1.4))
+    s.end()
+    expect(s.sets).toEqual([{ reason: 'lap', reps: 3, clip: null }])
   })
 })

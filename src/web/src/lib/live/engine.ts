@@ -81,7 +81,16 @@ function pickSide(cfg: ExerciseConfig, frames: readonly PoseFrame[]): Side {
   return total(0) >= total(1) ? 'left' : 'right'
 }
 
-export function analyze(exercise: ExerciseId, frames: readonly PoseFrame[], w: number, h: number): LiveAnalysis {
+export type AnalyzeOptions = {
+  /**
+   * 來源已經結束、不會再有新的幀（範例影片播完）時給 true。最後一下已經放回起點、還在等結算（settling）的話照樣算，
+   * 結束點用到目前最放開的那一刻。平常要等「掉 8° 或過 0.5 秒」才結算，片子剛好停在那之前，最後一下就被丟掉。
+   * 後端也是回到起點（exit 門檻）就計入、不等之後的幀（counting/state_machine.py）。門檻和規則都不變。
+   */
+  final?: boolean
+}
+
+export function analyze(exercise: ExerciseId, frames: readonly PoseFrame[], w: number, h: number, opts: AnalyzeOptions = {}): LiveAnalysis {
   const cfg = EXERCISES[exercise]
   const side = pickSide(cfg, frames)
   const k = side === 'left' ? 0 : 1
@@ -115,7 +124,7 @@ export function analyze(exercise: ExerciseId, frames: readonly PoseFrame[], w: n
     angle,
     stability: cfg.stability === 'upper_arm' ? arm : lean.map((x) => (x == null ? null : Math.abs(x))),
     speed,
-    reps: countReps(cfg, frames, angle, arm, lean),
+    reps: countReps(cfg, frames, angle, arm, lean, opts.final ?? false),
     phase: phaseAt(cfg, angle),
   }
 }
@@ -129,11 +138,14 @@ function countReps(
   angle: (number | null)[],
   arm: (number | null)[],
   lean: (number | null)[],
+  final: boolean,
 ): Rep[] {
   // unknown → rest（活動量 > rest）→ active（< active）→ settling（又 > rest）→ 結算後回 rest 或 active。
   // 一回到 rest 門檻就結算的話，結束點還沒真的放到底，每一下都會被判「放到底沒過」；所以要等 settling。
+  // final（來源結束）：最後還在 settling 的那一下也結算（見 AnalyzeOptions）。
   const reps: Rep[] = []
-  let state: 'unknown' | 'rest' | 'active' | 'settling' = 'unknown'
+  // 用 as：狀態在 forEach 裡改，不讓 TS 把迴圈後（final 收尾）的 state 收窄成 'unknown'
+  let state = 'unknown' as 'unknown' | 'rest' | 'active' | 'settling'
   let iStart = 0 // 起點：進 active 前最後一刻「活動量 ≥ rest 期間最大值 − START_TOL」（站久了不會停在雜訊尖峰）
   let iTop = 0 // 頂點：active 期間活動量最小的那一刻
   let iPeak = 0 // settling 期間最「放開」的那一刻＝這一下的結束
@@ -179,6 +191,7 @@ function countReps(
       }
     }
   })
+  if (final && state === 'settling') reps.push(makeRep(cfg, frames, { angle, arm, lean }, iStart, iTop, iPeak))
   return reps
 }
 
