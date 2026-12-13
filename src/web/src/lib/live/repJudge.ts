@@ -19,12 +19,13 @@ export type RepRule = z.input<typeof LiveRepRule>
  * 瀏覽器規則 → 後端規則 id（`src/groundedcoach/exercises/<動作>/rules.json` 的 form_checks[].id）。
  * 只對「同一件事、門檻一樣」的：瀏覽器是「通過條件」（例：上臂晃動 < 35°），後端是「要改條件」（> 35°），旗標＝瀏覽器說要改。
  * - 彎舉照 DESIGN §3.2；其他動作是同一個量（軀幹擺動、軀幹最大傾角）、同一個門檻的。
- * - 肩推的兩條門檻一樣、量法不同（瀏覽器用肘角和軀幹擺動，後端用手臂上舉和後仰角）：後端照旗標記，值和門檻對不上時後端把值填 null。
+ * - 肩推不送（12/14 PM 代 Boss 決定）：兩條門檻一樣但量法不同（瀏覽器用肘角和軀幹擺動，後端用手臂上舉和後仰角），
+ *   後端紀錄會掛錯量的名字；肩推只看瀏覽器規則，不問模型。
  * - 沒有對應的不送（例：到位、放到底、深蹲深度）：那幾項只看瀏覽器規則。
  */
 export const BACKEND_RULE: Record<ExerciseId, Partial<Record<CheckId, string>>> = {
   bicep_curl: { upper_arm_still: 'upper_arm_swing', body_still: 'trunk_swing', slow_lower: 'eccentric_fast' },
-  shoulder_press: { lockout: 'no_lockout', no_lean_back: 'lean_back' },
+  shoulder_press: {},
   lateral_raise: { no_momentum: 'momentum' },
   goblet_squat: { chest_up: 'trunk_lean' },
   bent_over_row: { torso_stable: 'trunk_swing' },

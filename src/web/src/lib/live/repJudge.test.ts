@@ -4,7 +4,7 @@ import { LiveRepMeta, LiveRepResult } from '@contracts/live_rep'
 import resultJev from '../../../../../contracts/fixtures/live_rep/result_jev.json'
 import resultTimeout from '../../../../../contracts/fixtures/live_rep/result_model_timeout.json'
 import { EXERCISES } from './exercises'
-import { applyModel, BACKEND_RULE, keyframeTimes, modelRep, repRules } from './repJudge'
+import { applyModel, BACKEND_RULE, hasBackendRules, keyframeTimes, modelRep, repRules } from './repJudge'
 import type { CheckId, CheckResult, ExerciseId, Outcome, Rep } from './types'
 
 /** 後端的規則檔（src/groundedcoach/exercises/<動作>/rules.json）。 */
@@ -22,6 +22,13 @@ function rep(exercise: ExerciseId, outcomes: Partial<Record<CheckId, Outcome>> =
 describe('瀏覽器規則 → 後端規則 id（DESIGN §3.2）', () => {
   it('彎舉照 DESIGN：upper_arm_still → upper_arm_swing、body_still → trunk_swing、slow_lower → eccentric_fast', () => {
     expect(BACKEND_RULE.bicep_curl).toEqual({ upper_arm_still: 'upper_arm_swing', body_still: 'trunk_swing', slow_lower: 'eccentric_fast' })
+  })
+
+  it('肩推不送（量法和後端不同，12/14 PM 代 Boss 決定只看規則）：沒有對應、hasBackendRules 是 false、repRules 是空的', () => {
+    expect(BACKEND_RULE.shoulder_press).toEqual({})
+    expect(hasBackendRules('shoulder_press')).toBe(false)
+    const r = rep('shoulder_press', { lockout: 'fix', no_lean_back: 'fix' }, { lockout: 110, no_lean_back: 20 })
+    expect(repRules('shoulder_press', r)).toEqual([])
   })
 
   it('每一條對應：瀏覽器有這項檢查、後端規則檔有這個 id，門檻一樣、比較方向相反（瀏覽器寫通過條件，後端寫要改條件）', () => {
