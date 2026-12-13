@@ -21,7 +21,7 @@ export default defineStrings({
     keyframe_mid: 'Middle',
     keyframe_top: 'Top',
     panels: 'Analysis panel',
-    details: 'Advanced: checks, MCP calls, raw numbers, timing, AI sentences',
+    details: 'Advanced: AI sentences, raw numbers, timing, MCP calls',
     standard: 'Standard form',
   },
   zh: {
@@ -43,7 +43,7 @@ export default defineStrings({
     keyframe_mid: '中段',
     keyframe_top: '頂點',
     panels: '分析面板',
-    details: '進階：查核結果、MCP 呼叫、原始數字、時間與速度、AI 原句',
+    details: '進階：AI 原句、原始數字、時間與速度、MCP 呼叫',
     standard: '標準動作',
   },
 })

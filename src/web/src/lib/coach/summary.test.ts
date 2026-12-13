@@ -13,15 +13,19 @@ const parse = (json: unknown): Report => ReportSchema.parse(structuredClone(json
 /**
  * 一格＝一項（這一下 × 這條規則），照後端的裁定表（verifier/arbitration_table.json）配規則旗標、交叉查核和 outcome：
  * ok＝規則沒旗標、模型說沒有；fix＝規則有旗標、模型說有；nm＝規則有旗標、模型沒有結果；
- * dis＝規則有旗標、模型說沒有（意見不同）；unc＝規則有旗標、模型沒把握；?＝規則量不到。
+ * dis＝規則有旗標、模型說沒有（意見不同）；unc／uncO＝規則有／沒旗標、模型沒把握；
+ * nvF／nvO＝規則有／沒旗標、模型看不到；?＝規則量不到。
  */
-type O = 'ok' | 'fix' | 'nm' | 'dis' | 'unc' | '?'
+type O = 'ok' | 'fix' | 'nm' | 'dis' | 'unc' | 'uncO' | 'nvF' | 'nvO' | '?'
 const CELL = {
   ok: { flagged: false, status: 'agree', outcome: 'ok' },
   fix: { flagged: true, status: 'agree', outcome: 'fix' },
   nm: { flagged: true, status: 'no_model_result', outcome: 'fix' },
   dis: { flagged: true, status: 'disagree', outcome: 'undecidable' },
   unc: { flagged: true, status: 'rule_only', outcome: 'undecidable' },
+  uncO: { flagged: false, status: 'rule_only', outcome: 'undecidable' },
+  nvF: { flagged: true, status: 'not_visible', outcome: 'undecidable' },
+  nvO: { flagged: false, status: 'not_visible', outcome: 'undecidable' },
   '?': { flagged: null, status: 'not_visible', outcome: 'undecidable' },
 } as const
 
@@ -102,8 +106,11 @@ describe('哪一項算錯（Q1：規則說錯，而且模型也說錯或沒有�
     // 規則說錯、模型說對（rule_model_disagree）：算對、不扣分；反過來（規則說對、模型說錯）也不是兩邊都說錯
     expect(itemOutcome(row(true, 'disagree'))).toBe('ok')
     expect(itemOutcome(row(false, 'disagree'))).toBe('ok')
+    // 模型沒把握、看不到（後端 can_say=false）：規則說錯或說對都一樣，不扣分、算看不清楚
     expect(itemOutcome(row(true, 'rule_only'))).toBe('unknown')
+    expect(itemOutcome(row(false, 'rule_only'))).toBe('unknown')
     expect(itemOutcome(row(true, 'not_visible'))).toBe('unknown')
+    expect(itemOutcome(row(false, 'not_visible'))).toBe('unknown')
     expect(itemOutcome(row(null, 'model_only'))).toBe('unknown')
     expect(itemOutcome(row(null, 'not_visible'))).toBe('unknown')
   })
@@ -126,6 +133,38 @@ describe('哪一項算錯（Q1：規則說錯，而且模型也說錯或沒有�
     expect(pickPoints(r).fix.map((p) => p.rule)).not.toContain('trunk_swing')
   })
 
+  it('意見不同的列不拿來誇（P2-2）：rule_model_disagree 的 trunk_swing 不會被選成做得好，第 1 句也不誇它', () => {
+    const r = parse(disagree)
+    const { good, fix } = pickPoints(r)
+    expect(good.map((p) => p.rule)).not.toContain('trunk_swing')
+    // 上臂晃動、下放太快第 5 下兩邊都說錯 → 要改（平手時下一組的重點下放太快先）；
+    // 剩下能誇的只有身體借力，但它每下都是意見不同 → 沒有可誇的
+    expect(fix.map((p) => p.rule)).toEqual(['eccentric_fast', 'upper_arm_swing'])
+    expect(good).toEqual([])
+    const zh = buildSummary(r, 'zh')
+    expect(zh.good).toBeNull()
+    expect(zh.sentences[0]).toBe('動作蠻標準的，每一下都有做完。')
+    expect(zh.text).not.toContain('身體很穩')
+    expect(buildSummary(r, 'en').text).not.toContain('Body stayed still')
+    // 分數和顏色照舊：意見不同算對、不扣分
+    expect(ruleStats(r).find((x) => x.rule === 'trunk_swing')).toMatchObject({ ok: [1, 2, 3, 4, 5, 6], firm: [], fix: [] })
+  })
+
+  it('做得好的下數只算規則和模型都說對（或模型沒有結果）的那幾下', () => {
+    const r = mk([
+      ['ok', 'dis'],
+      ['ok', 'ok'],
+      ['ok', 'nm'],
+    ])
+    const s = ruleStats(r)
+    expect(s.map((x) => [x.rule, x.ok, x.firm, x.fix])).toEqual([
+      ['upper_arm_swing', [1, 2, 3], [1, 2, 3], []],
+      ['trunk_swing', [1, 2], [2], [3]],
+    ])
+    const { good } = pickPoints(r)
+    expect(good.map((p) => [p.rule, p.reps])).toEqual([['upper_arm_swing', [1, 2, 3]]])
+  })
+
   it('意見不同是那一下唯一判得出的一項：那一下算進平均（100），不是看不清楚', () => {
     const r = mk([
       ['dis', '?', '?', '?'],
@@ -142,6 +181,18 @@ describe('哪一項算錯（Q1：規則說錯，而且模型也說錯或沒有�
     const r = mk([['unc', '?', '?', '?']])
     expect(repResults(r)[0]).toMatchObject({ status: 'unknown', score: null })
     expect(reportScore(r)).toBeNull()
+  })
+
+  it('一下裡全是模型沒把握、看不到的列（P2-3）：這一下不算進平均', () => {
+    const r = mk([
+      ['unc', 'uncO', 'nvF', 'nvO'],
+      ['fix', 'ok', 'ok', 'ok'],
+    ])
+    expect(repResults(r).map((x) => [x.status, x.score])).toEqual([
+      ['unknown', null],
+      ['fix', 95],
+    ])
+    expect(reportScore(r)).toBe(95)
   })
 })
 

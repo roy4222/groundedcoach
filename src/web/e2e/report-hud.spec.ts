@@ -215,6 +215,19 @@ test.describe('AI 教練（中文）', () => {
   })
 })
 
+// ROY-782 驗收：主畫面沒有任何查核字樣或記號。「進階」收起時，連收合鈕的標題也不能有（查核結果只在進階裡面）。
+for (const lang of ['zh', 'en'] as const)
+  test(`主畫面沒有查核字樣（${lang}）：進階收起時，整個面板的文字不含查核、verif、check`, async ({ page }) => {
+    await page.addInitScript((l) => localStorage.setItem('gc.settings.lang', JSON.stringify(l)), lang)
+    // 有被查核攔下、改寫過的句子的那一份：進階裡的 AI 教練欄會寫「查核攔下」，主畫面一個字都不能露
+    await mockApi(page, withReport('with_undecidable'))
+    await openAnalysis(page)
+    await expect(page.getByTestId('summary')).toBeVisible()
+    expect(await page.getByTestId('details').locator('details').evaluate((d) => (d as HTMLDetailsElement).open)).toBe(false)
+    const text = await page.getByTestId('panels').innerText()
+    expect(text).not.toMatch(/查核|verif|check/i)
+  })
+
 // 證據截圖：桌面 1440×900、手機 390×844（中文、有影片）。手機第一屏要看得到影片、分數、總結那一段（ROY-782）。
 for (const viewport of [
   { width: 1440, height: 900 },

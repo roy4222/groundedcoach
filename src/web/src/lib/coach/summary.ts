@@ -62,8 +62,15 @@ export const reportScore = (report: Pick<Report, 'reps'>) => setScore(repResults
 
 // ---------------------------------------------------------------- 每條規則
 
-/** 一條規則在這組的結果（照 itemOutcome）：哪幾下做到（ok）、哪幾下要改（fix）、哪幾下看不清楚。checks 照下數排。 */
-export type RuleStat = { rule: string; ok: number[]; fix: number[]; unknown: number[]; checks: Check[] }
+/**
+ * 一條規則在這組的結果（照 itemOutcome）：哪幾下做到（ok）、哪幾下要改（fix）、哪幾下看不清楚。checks 照下數排。
+ * firm：做到的那幾下裡，規則和模型都說對（agree）或模型沒有結果（no_model_result）的；意見不同（disagree）不算。
+ * 誇人只用 firm：意見不同的列在「進階」的 AI 教練欄是「判斷不了」，主畫面不能拿它來誇（reviewer 第 1 輪 P2-2）。
+ */
+export type RuleStat = { rule: string; ok: number[]; firm: number[]; fix: number[]; unknown: number[]; checks: Check[] }
+
+/** 這一列能不能拿來誇：做到，而且不是規則和模型意見不同。 */
+const firmOk = (c: Check) => itemOutcome(c) === 'ok' && (c.cross_check.status === 'agree' || c.cross_check.status === 'no_model_result')
 
 /**
  * 每條規則做到幾下、要改幾下（照第一次出現的順序）。
@@ -75,10 +82,11 @@ export function ruleStats(report: Pick<Report, 'reps'>): RuleStat[] {
   for (const r of report.reps)
     for (const c of r.checks) {
       let s = map.get(c.rule_id)
-      if (!s) map.set(c.rule_id, (s = { rule: c.rule_id, ok: [], fix: [], unknown: [], checks: [] }))
+      if (!s) map.set(c.rule_id, (s = { rule: c.rule_id, ok: [], firm: [], fix: [], unknown: [], checks: [] }))
       s.checks.push(c)
       const o = itemOutcome(c)
       ;(o === 'ok' ? s.ok : o === 'fix' ? s.fix : s.unknown).push(c.rep)
+      if (firmOk(c)) s.firm.push(c.rep)
     }
   return [...map.values()]
 }
@@ -86,12 +94,13 @@ export function ruleStats(report: Pick<Report, 'reps'>): RuleStat[] {
 // ---------------------------------------------------------------- 做得好、要改的點
 
 export type PointKind = 'good' | 'fix'
-/** 一點：哪條規則、哪幾下（做到或要改）、拿哪一下的哪一列來配關鍵幀。total＝這組查核過幾下。 */
+/** 一點：哪條規則、哪幾下（做到或要改；做到只算 firm）、拿哪一下的哪一列來配關鍵幀。total＝這組查核過幾下。 */
 export type Point = { kind: PointKind; rule: string; reps: number[]; total: number; check: Check }
 
 /**
  * 要改的排序：要改的下數多的先 → 下一組的重點（focus_rule_id）→ 要改句子講的規則（to_fix）→ 新手模式藏起來的（omitted）→ 出現順序。
  * 做得好的排序：一下都沒錯的先 → 做到的下數多的先 → 出現順序；已經列在要改的規則不再當做得好。
+ * 做得好只看 firm（規則和模型都說對、或模型沒有結果）：某條規則每一下都是意見不同時，不會被拿來誇。分數和顏色照 itemOutcome，不受影響。
  */
 export function pickPoints(report: SummaryReport, max = 2): { good: Point[]; fix: Point[] } {
   const stats = ruleStats(report)
@@ -119,13 +128,13 @@ export function pickPoints(report: SummaryReport, max = 2): { good: Point[]; fix
     .map((s): Point => ({ kind: 'fix', rule: s.rule, reps: s.fix, total, check: s.checks.find((c) => itemOutcome(c) === 'fix')! }))
   const fixed = new Set(fix.map((p) => p.rule))
   const good = stats
-    .filter((s) => s.ok.length > 0 && !fixed.has(s.rule))
-    .sort((a, b) => Number(a.fix.length > 0) - Number(b.fix.length > 0) || b.ok.length - a.ok.length || order(a) - order(b))
+    .filter((s) => s.firm.length > 0 && !fixed.has(s.rule))
+    .sort((a, b) => Number(a.fix.length > 0) - Number(b.fix.length > 0) || b.firm.length - a.firm.length || order(a) - order(b))
     .slice(0, max)
     .map((s): Point => {
-      // 配圖挑「這一下全部做對」的那一下，沒有就挑這條做到的第一下
-      const oks = s.checks.filter((c) => itemOutcome(c) === 'ok')
-      return { kind: 'good', rule: s.rule, reps: s.ok, total, check: oks.find((c) => okReps.has(c.rep)) ?? oks[0]! }
+      // 配圖挑「這一下全部做對」的那一下，沒有就挑這條做到的第一下（都只從 firm 的列挑）
+      const oks = s.checks.filter(firmOk)
+      return { kind: 'good', rule: s.rule, reps: s.firm, total, check: oks.find((c) => okReps.has(c.rep)) ?? oks[0]! }
     })
   return { good, fix }
 }
