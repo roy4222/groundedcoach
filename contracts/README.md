@@ -49,6 +49,7 @@ API 的規則（非同步、上傳限制、錯誤代碼、守門、mock 情境�
 | weekly_stats | `contracts/schema/weekly_stats.schema.json` | WeeklyStats |
 | rest_advice | `contracts/schema/rest_advice.schema.json` | RestAdvice |
 | mcp_usage | `contracts/schema/mcp_usage.schema.json` | McpUsage（`GET /api/jobs/{job_id}/mcp`，ROY-762） |
+| mcp_calls | `contracts/schema/mcp_calls.schema.json` | McpCalls（`GET /api/jobs/{job_id}/mcp/calls`，ROY-787） |
 | live_rep | `contracts/schema/live_rep.schema.json` | LiveRepResult（`POST /api/live/reps` 的回應，ROY-781 prototype；請求的 meta 是 `LiveRepMeta`） |
 | limits | `contracts/schema/limits.schema.json` | Limits |
 | health | `contracts/schema/health.schema.json` | Health |

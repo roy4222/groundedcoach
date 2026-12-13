@@ -1,4 +1,4 @@
-import { Dumbbell, History, LayoutDashboard, Radio, Settings, Upload, type LucideIcon } from 'lucide-react'
+import { Dumbbell, History, LayoutDashboard, Radio, Settings, Upload, UserRound, type LucideIcon } from 'lucide-react'
 import { Suspense, useEffect } from 'react'
 import { Link, Navigate, NavLink, Route, Routes } from 'react-router'
 import { PATHS, toPath } from '@/app/paths'
@@ -9,8 +9,9 @@ import { useSetting } from '@/app/user'
 import { HTML_LANG, useLang, useStrings } from '@/lib/i18n'
 
 /**
- * 導覽固定 6 項（Spec「頁面與路由」），不吃 route.tsx 的 nav：即時、動作的頁之後才註冊（T4、T6a），
+ * 導覽固定 7 項（Spec「頁面與路由」），不吃 route.tsx 的 nav：即時、動作的頁之後才註冊（T4、T6a），
  * 在那之前點了會到找不到頁（回首頁）。設定排最後，寬螢幕時貼在左側導覽的最下面。
+ * 「我的資料」（/profile）是 ROY-783 加的：頁早就有了，以前導覽列沒有入口，使用者找不到。
  */
 const NAV: { to: string; label: keyof (typeof shell)['en']; Icon: LucideIcon; end?: boolean }[] = [
   { to: PATHS.home, label: 'nav_overview', Icon: LayoutDashboard, end: true },
@@ -18,6 +19,7 @@ const NAV: { to: string; label: keyof (typeof shell)['en']; Icon: LucideIcon; en
   { to: toPath(PATHS.upload), label: 'nav_upload', Icon: Upload },
   { to: PATHS.history, label: 'nav_history', Icon: History },
   { to: PATHS.exercises, label: 'nav_exercises', Icon: Dumbbell },
+  { to: PATHS.profile, label: 'nav_profile', Icon: UserRound },
   { to: PATHS.settings, label: 'nav_settings', Icon: Settings },
 ]
 const hasHome = routes.some((r) => r.path === PATHS.home)
@@ -60,7 +62,7 @@ function Home() {
 }
 
 /**
- * 寬度 ≥ 1024：左側 68px 細導覽（圖示＋短字）；更窄：固定在畫面底部的一排圖示。
+ * 寬度 ≥ 1024：左側 68px 細導覽（圖示＋短字）；更窄：固定在畫面底部的一排圖示（窄於 360 px 只留圖示，字藏給螢幕報讀）。
  * 連結的名字就是字（螢幕報讀、e2e 都靠它找）；圖示只是裝飾。
  */
 function MainNav() {
@@ -87,7 +89,8 @@ function MainNav() {
               }
             >
               <Icon aria-hidden className="size-5" />
-              {t[label]}
+              {/* 窄於 360 px（7 項的英文字擠不下）只留圖示；字照樣給螢幕報讀，也還是連結的名稱 */}
+              <span className="max-[359px]:sr-only">{t[label]}</span>
             </NavLink>
           </li>
         ))}

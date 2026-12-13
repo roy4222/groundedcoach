@@ -1,0 +1,677 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "mcp_calls.schema.json",
+  "$comment": "由 contracts/src 產生，不要手改；改 src 後跑 npm --prefix contracts run export",
+  "$ref": "#/$defs/McpCalls",
+  "$defs": {
+    "McpCalls": {
+      "type": "object",
+      "properties": {
+        "job_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+        },
+        "session_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+        },
+        "exercise": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 2000,
+              "allOf": [
+                {
+                  "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                },
+                {
+                  "pattern": "^[a-z][a-z0-9_]*$"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "type": "string",
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "total_ms": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reps_counted": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "namespaces": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 2000,
+            "allOf": [
+              {
+                "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+              },
+              {
+                "pattern": "^[a-z][a-z0-9_]*$"
+              }
+            ]
+          }
+        },
+        "stages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 2000,
+                "allOf": [
+                  {
+                    "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                  },
+                  {
+                    "pattern": "^[a-z][a-z0-9_]*$"
+                  }
+                ]
+              },
+              "state": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+              },
+              "ms": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "state",
+              "ms"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "calls": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "seq": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "ts": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              "t_ms": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "tool",
+                  "resource",
+                  "prompt"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+              },
+              "namespace": {
+                "type": "string",
+                "maxLength": 2000,
+                "allOf": [
+                  {
+                    "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                  },
+                  {
+                    "pattern": "^[a-z][a-z0-9_]*$"
+                  }
+                ]
+              },
+              "ok": {
+                "type": "boolean"
+              },
+              "ms": {
+                "type": "number",
+                "minimum": 0
+              },
+              "arg_keys": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000,
+                  "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                }
+              },
+              "rep": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "step_id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "allOf": [
+                      {
+                        "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                      },
+                      {
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "seq",
+              "ts",
+              "t_ms",
+              "kind",
+              "name",
+              "namespace",
+              "ok",
+              "ms",
+              "arg_keys",
+              "rep",
+              "step_id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "judge": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "ts": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              "rep": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "model": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+              },
+              "latency_ms": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "cost_usd": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "outcome": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+              },
+              "error_type": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000,
+                    "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "answers": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "question_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000,
+                      "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                    },
+                    "choice": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000,
+                          "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "probability": {
+                      "anyOf": [
+                        {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "judgeable": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "question_id",
+                    "choice",
+                    "probability",
+                    "judgeable"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "ts",
+              "rep",
+              "model",
+              "latency_ms",
+              "cost_usd",
+              "outcome",
+              "error_type",
+              "answers"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "llm": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "ts": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+              },
+              "role": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "allOf": [
+                      {
+                        "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                      },
+                      {
+                        "pattern": "^[a-z][a-z0-9_]*$"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "model": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+              },
+              "latency_ms": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "prompt_tokens": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "completion_tokens": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "cost_usd": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "finish_reason": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000,
+                    "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "schema_ok": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "ok": {
+                "type": "boolean"
+              },
+              "fallback_from": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000,
+                    "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "ts",
+              "role",
+              "model",
+              "latency_ms",
+              "prompt_tokens",
+              "completion_tokens",
+              "cost_usd",
+              "finish_reason",
+              "schema_ok",
+              "ok",
+              "fallback_from"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "verifier": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "mcp_calls": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "ms": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "passed": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "blocked": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "reasons": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "reason_code": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000,
+                        "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                      },
+                      "count": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 9007199254740991
+                      }
+                    },
+                    "required": [
+                      "reason_code",
+                      "count"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "sentences": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 2000,
+                        "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                      },
+                      "text": {
+                        "type": "string",
+                        "maxLength": 2000,
+                        "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "verified",
+                          "rewritten",
+                          "undecidable"
+                        ]
+                      },
+                      "check": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2000,
+                            "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "reason_code": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2000,
+                            "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "rule_id": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2000,
+                            "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "blocked": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "text",
+                      "status",
+                      "check",
+                      "reason_code",
+                      "rule_id",
+                      "blocked"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "mcp_calls",
+                "ms",
+                "passed",
+                "blocked",
+                "reasons",
+                "sentences"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "job_id",
+        "session_id",
+        "exercise",
+        "started_at",
+        "total_ms",
+        "reps_counted",
+        "namespaces",
+        "stages",
+        "calls",
+        "judge",
+        "llm",
+        "verifier"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

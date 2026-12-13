@@ -456,6 +456,28 @@
       "json_schema_blocks": false
     },
     {
+      "fixture": "fixtures/mcp_calls/done.json",
+      "schema_file": "schema/mcp_calls.schema.json",
+      "def": "McpCalls",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/mcp_calls/invalid/seq_gap.json",
+      "schema_file": "schema/mcp_calls.schema.json",
+      "def": "McpCalls",
+      "valid": false,
+      "expect": "seq 要從 1 開始連續",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/mcp_calls/invalid/verifier_count.json",
+      "schema_file": "schema/mcp_calls.schema.json",
+      "def": "McpCalls",
+      "valid": false,
+      "expect": "verifier.mcp_calls 要等於 namespace 是 verifier 的列數",
+      "json_schema_blocks": false
+    },
+    {
       "fixture": "fixtures/mcp_usage/done.json",
       "schema_file": "schema/mcp_usage.schema.json",
       "def": "McpUsage",

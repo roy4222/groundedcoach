@@ -1,0 +1,302 @@
+"""一個工作的完整流程紀錄（ROY-787，合約 McpCalls）：給 GET /api/jobs/{job_id}/mcp/calls。
+
+把幾份紀錄對到同一個工作、依時間排好：
+- 每次 MCP 呼叫：稽核檔 runs/mcp_audit.jsonl（audit.job_calls，參數只回鍵名）；
+  開始時間用這個工作的進度事件（毫秒）對，對不到才用稽核的秒數。
+- 決策模型：runs/judge_calls.jsonl 裡這個 session 的列（每題的回答與機率）。
+- 語言模型：runs/llm_calls.jsonl 裡這個 session 的列（不給提示詞、模型回的原文）。
+- Verifier：報告的 claims（放行）與 removed（擋下）；經 MCP 的次數照稽核算（ROY-788 前是 0）。
+不回 user_id；讀不出來的行跳過，不讓整個端點失敗。
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from groundedcoach.judge.call_log import FILENAME as JUDGE_FILE
+from groundedcoach.mcp.middleware.audit import AUDIT_FILE, NAMESPACES, job_calls
+
+LLM_FILE = "llm_calls.jsonl"
+PASSED_STATUSES = ("verified", "rewritten")
+
+
+def _parse_ts(value: Any) -> datetime | None:
+    """ISO 時間 → aware datetime；沒有時區的（稽核檔）當 UTC。不是時間回 None。"""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _iso(dt: datetime) -> str:
+    """UTC、帶 Z；有毫秒才寫毫秒（稽核只到秒的保持只到秒）。"""
+    dt = dt.astimezone(timezone.utc)
+    spec = "milliseconds" if dt.microsecond else "seconds"
+    return dt.isoformat(timespec=spec).replace("+00:00", "Z")
+
+
+def _num(value: Any) -> float | None:
+    return (
+        float(value)
+        if isinstance(value, int | float) and not isinstance(value, bool) and value >= 0
+        else None
+    )
+
+
+def _count(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def _str(value: Any) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def _rows(path: Path, needle: str):
+    """jsonl 裡含 needle 的物件列（先用字串篩）；檔案不存在＝沒有，壞掉的行跳過。"""
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except FileNotFoundError:
+        return
+    for line in lines:
+        if needle not in line:
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict):
+            yield row
+
+
+def _name_matches(event_name: Any, audit_name: str) -> bool:
+    """進度事件的名字可能是樣板（gc://standards/rules/{exercise}），稽核記的是實際的 URI。"""
+    if not isinstance(event_name, str):
+        return False
+    if event_name == audit_name:
+        return True
+    pattern = re.sub(r"\\\{[^}]*\\\}", "[^/]+", re.escape(event_name))
+    return pattern != re.escape(event_name) and re.fullmatch(pattern, audit_name) is not None
+
+
+def _start_of(status: dict) -> datetime | None:
+    """工作從什麼時候算起：第一站的開始時間；沒有站就用建立時間。"""
+    for stage in status.get("stages") or []:
+        dt = _parse_ts(stage.get("started_at")) if isinstance(stage, dict) else None
+        if dt:
+            return dt
+    return _parse_ts(status.get("created_at"))
+
+
+def _timed_calls(calls: list[dict], events: list[dict], t0: datetime | None) -> list[dict]:
+    """補上 t_ms（開始距工作開始幾毫秒）與 step_id（哪一站呼叫的）。
+
+    進度事件的 mcp_call 和稽核列都照結束的先後寫：照順序往前對，名字和種類對得上才算（最多往後看 5 則，
+    中間有沒進稽核的呼叫也不會整串錯開）。對到的用事件的毫秒結束時間減 client 量的耗時；
+    對不到的用稽核的秒數減 MCP 記的耗時。負的（秒數截掉的誤差）當 0。
+    """
+    mcp_events = [e for e in events if isinstance(e, dict) and e.get("phase") == "mcp_call"]
+    j = 0
+    out = []
+    for call in calls:
+        match = None
+        for k in range(j, min(j + 5, len(mcp_events))):
+            ev = mcp_events[k]
+            if ev.get("kind") == call["kind"] and _name_matches(ev.get("name"), call["name"]):
+                match, j = ev, k + 1
+                break
+        end = _parse_ts(match.get("ts")) if match else None
+        took = _num(match.get("ms")) if match else None
+        if end is None or took is None:
+            end, took = _parse_ts(call["ts"]), call["ms"]
+        t_ms = None
+        if t0 is not None and end is not None:
+            t_ms = round(max(0.0, (end - t0).total_seconds() * 1000 - took), 1)
+        audit_ts = _parse_ts(call["ts"])
+        out.append({
+            **call,
+            "ts": _iso(audit_ts) if audit_ts else None,
+            "t_ms": t_ms,
+            "step_id": _str(match.get("step_id")) if match else None,
+        })  # fmt: skip
+    return [c for c in out if c["ts"] is not None]  # 稽核沒寫時間的列（不該有）不回，合約要時間
+
+
+def _answers(results: Any) -> list[dict]:
+    if isinstance(results, str):
+        try:
+            results = json.loads(results)
+        except ValueError:
+            return []
+    out = []
+    for r in results if isinstance(results, list) else []:
+        if not isinstance(r, dict) or not _str(r.get("question_id")):
+            continue
+        p = r.get("raw_confidence")
+        p = (
+            float(p)
+            if isinstance(p, int | float) and not isinstance(p, bool) and 0 <= p <= 1
+            else None
+        )
+        out.append({
+            "question_id": r["question_id"],
+            "choice": _str(r.get("choice")),
+            "probability": p,
+            "judgeable": r.get("judgeable") is True,
+        })  # fmt: skip
+    return out
+
+
+def judge_calls(path: Path, session_id: str) -> list[dict]:
+    """judge_calls.jsonl 裡這個 session 的列，照檔案順序（合約 JudgeCall）。"""
+    out = []
+    for row in _rows(path, session_id):
+        ts, rep = _parse_ts(row.get("ts")), row.get("rep")
+        if row.get("session_id") != session_id or ts is None or not _str(row.get("model")):
+            continue
+        if not isinstance(rep, int) or isinstance(rep, bool) or rep < 1:
+            continue
+        out.append({
+            "ts": _iso(ts),
+            "rep": rep,
+            "model": row["model"],
+            "latency_ms": _num(row.get("latency_ms")),
+            "cost_usd": _num(row.get("cost_usd")),
+            "outcome": _str(row.get("outcome")) or "unknown",
+            "error_type": _str(row.get("error_type")),
+            "answers": _answers(row.get("results")),
+        })  # fmt: skip
+    return out
+
+
+def llm_calls(path: Path, session_id: str) -> list[dict]:
+    """llm_calls.jsonl 裡這個 session 的列（合約 LlmCall）。提示詞、模型回的原文、錯誤訊息一律不回。"""
+    out = []
+    for row in _rows(path, session_id):
+        ts = _parse_ts(row.get("ts"))
+        if row.get("session_id") != session_id or ts is None or not _str(row.get("model")):
+            continue
+        role = _str(row.get("role")) or _str(row.get("mode"))
+        schema_ok = row.get("schema_ok")
+        out.append({
+            "ts": _iso(ts),
+            "role": role if role and re.fullmatch(r"[a-z][a-z0-9_]*", role) else None,
+            "model": row["model"],
+            "latency_ms": _num(row.get("latency_ms")),
+            "prompt_tokens": _count(row.get("prompt_tokens")),
+            "completion_tokens": _count(row.get("completion_tokens")),
+            "cost_usd": _num(row.get("cost_usd")),
+            "finish_reason": _str(row.get("finish_reason")),
+            "schema_ok": schema_ok if isinstance(schema_ok, bool) else None,
+            "ok": row.get("error") in (None, ""),
+            "fallback_from": _str(row.get("fallback_from")),
+        })  # fmt: skip
+    return out
+
+
+def _sentence(claim: Any, blocked: bool) -> dict | None:
+    if (
+        not isinstance(claim, dict)
+        or not _str(claim.get("id"))
+        or not isinstance(claim.get("text"), str)
+    ):
+        return None
+    v = claim.get("verifier") if isinstance(claim.get("verifier"), dict) else {}
+    status = v.get("status")
+    if status not in ("verified", "rewritten", "undecidable"):
+        return None
+    if not blocked and status not in PASSED_STATUSES:
+        return None  # 查不過換上的固定句：不算放行，也不算擋下
+    return {
+        "id": claim["id"],
+        "text": claim["text"],
+        "status": status,
+        "check": _str(v.get("check")),
+        "reason_code": _str(v.get("reason_code")),
+        "rule_id": _str(claim.get("rule_id")),
+        "blocked": blocked,
+    }
+
+
+def verifier_summary(report: dict | None, calls: list[dict], stages: list[dict]) -> dict | None:
+    """查核結果：放行＝報告 claims 裡 verified／rewritten 的句子；擋下＝removed。沒有報告回 None。"""
+    if not isinstance(report, dict):
+        return None
+    passed = [s for c in report.get("claims") or [] if (s := _sentence(c, blocked=False))]
+    blocked = [s for c in report.get("removed") or [] if (s := _sentence(c, blocked=True))]
+    reasons = Counter(s["reason_code"] for s in blocked if s["reason_code"])
+    verify = next((s for s in stages if s["id"] == "verify"), None)
+    return {
+        "mcp_calls": sum(1 for c in calls if c["namespace"] == "verifier"),
+        "ms": verify["ms"] if verify else None,
+        "passed": len(passed),
+        "blocked": len(blocked),
+        "reasons": [{"reason_code": code, "count": n} for code, n in reasons.items()],
+        "sentences": passed + blocked,
+    }
+
+
+def _stages(status: dict) -> list[dict]:
+    out = []
+    for s in status.get("stages") or []:
+        if (
+            isinstance(s, dict)
+            and isinstance(s.get("id"), str)
+            and re.fullmatch(r"[a-z][a-z0-9_]*", s["id"])
+        ):
+            out.append(
+                {"id": s["id"], "state": _str(s.get("state")) or "unknown", "ms": _num(s.get("ms"))}
+            )
+    return out
+
+
+def _reps_counted(report: dict | None) -> int | None:
+    try:
+        return _count(report["sections"]["overview"]["reps_counted"])  # type: ignore[index]
+    except (KeyError, TypeError):
+        return None
+
+
+def build(store, job_id: str, status: dict) -> dict:
+    """組 McpCalls。store 是 JobStore；status 是這個工作的 JobStatus（呼叫端已確認存在）。"""
+    req = store.get_request(job_id)
+    session_id = (
+        status.get("session_id")
+        or (req.session_id if req else None)
+        or "s_" + job_id.removeprefix("job_")
+    )
+    try:
+        report = store.report(session_id)
+    except ImportError:  # 報告存檔層沒裝：流程紀錄照樣給，查核那段是 null
+        report = None
+    stages = _stages(status)
+    t0 = _start_of(status)
+    calls = _timed_calls(
+        job_calls(store.runs_dir / AUDIT_FILE, job_id), store.events(job_id) or [], t0
+    )
+    for i, c in enumerate(calls, 1):
+        c["seq"] = i
+    exercise = req.exercise if req else None
+    return {
+        "job_id": job_id,
+        "session_id": session_id,
+        "exercise": exercise
+        if isinstance(exercise, str) and re.fullmatch(r"[a-z][a-z0-9_]*", exercise)
+        else None,
+        "started_at": _iso(t0) if t0 else None,
+        "total_ms": _num(status.get("total_ms")),
+        "reps_counted": _reps_counted(report),
+        "namespaces": list(NAMESPACES),
+        "stages": stages,
+        "calls": calls,
+        "judge": judge_calls(store.runs_dir / JUDGE_FILE, session_id),
+        "llm": llm_calls(store.runs_dir / LLM_FILE, session_id),
+        "verifier": verifier_summary(report, calls, stages),
+    }

@@ -1,0 +1,37 @@
+/* 教練泡泡換句子時的小彈入（ROY-781）：只動 transform 和 opacity。 */
+.gc-bubble-in {
+  animation: gc-bubble-in 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+  transform-origin: 0 50%;
+}
+@keyframes gc-bubble-in {
+  0% {
+    transform: scale(0.94);
+    opacity: 0.2;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gc-bubble-in {
+    animation: none;
+  }
+}
+
+/* Coach G 做對時冒的煙火（CoachG.tsx 的 burst） */
+.gc-g-spark {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  animation: gc-g-fly 0.9s ease-out forwards;
+}
+@keyframes gc-g-fly {
+  to {
+    transform: translate(var(--x), var(--y)) scale(0.3);
+    opacity: 0;
+  }
+}

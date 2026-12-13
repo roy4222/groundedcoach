@@ -1,0 +1,60 @@
+{
+  "job_id": "job_20261213134027_0e1e44f3",
+  "session_id": "s_20261213134027_0e1e44f3",
+  "exercise": "bicep_curl",
+  "started_at": "2026-12-13T13:40:27.707Z",
+  "total_ms": 30290.0,
+  "reps_counted": 8,
+  "namespaces": [
+    "vision",
+    "standards",
+    "judge",
+    "verifier",
+    "profile",
+    "session",
+    "coach"
+  ],
+  "stages": [],
+  "judge": [],
+  "llm": [],
+  "verifier": {
+    "mcp_calls": 0,
+    "ms": null,
+    "passed": 0,
+    "blocked": 0,
+    "reasons": [],
+    "sentences": []
+  },
+  "calls": [
+    {
+      "seq": 1,
+      "ts": "2026-12-13T13:40:35Z",
+      "kind": "tool",
+      "name": "profile_get",
+      "namespace": "profile",
+      "ok": true,
+      "ms": 10.0,
+      "arg_keys": [
+        "session_id"
+      ],
+      "rep": null,
+      "t_ms": 7500.0,
+      "step_id": "profile"
+    },
+    {
+      "seq": 2,
+      "ts": "2026-12-13T13:40:35Z",
+      "kind": "tool",
+      "name": "verifier_check_claim",
+      "namespace": "verifier",
+      "ok": true,
+      "ms": 10.0,
+      "arg_keys": [
+        "session_id"
+      ],
+      "rep": null,
+      "t_ms": 7500.0,
+      "step_id": "verifier"
+    }
+  ]
+}

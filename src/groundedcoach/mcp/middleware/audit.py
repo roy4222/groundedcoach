@@ -7,6 +7,7 @@
   job_id：呼叫端用 call_tool(..., meta={"job_id": …}) 帶；沒帶就是 null。
 
 job_usage（ROY-762）：讀回同一個檔，給 GET /api/jobs/{job_id}/mcp 依 namespace 分組。
+job_calls（ROY-787）：同一個檔逐列讀回，給 GET /api/jobs/{job_id}/mcp/calls（參數只回鍵名）。
 """
 
 from __future__ import annotations
@@ -109,6 +110,35 @@ def install(main: FastMCP, state: MainState) -> None:
     main.add_middleware(AuditMiddleware(main, state, state.settings.runs_dir / AUDIT_FILE))
 
 
+def _job_rows(path: Path, job_id: str):
+    """稽核檔裡這個 job 的列（照檔案順序）。檔案不存在＝沒有；讀不出來的行（寫到一半、壞掉）跳過。"""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return
+    for line in lines:
+        if job_id not in line:  # 先用字串篩，檔案累積很多工作時不用每行都解析
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and row.get("job_id") == job_id:
+            yield row
+
+
+def _namespace(row: dict) -> str:
+    ns = row.get("namespace")
+    return ns if isinstance(ns, str) and ns else UNKNOWN_NAMESPACE
+
+
+def _ms(row: dict) -> float:
+    ms = row.get("ms")
+    return (
+        float(ms) if isinstance(ms, int | float) and not isinstance(ms, bool) and ms >= 0 else 0.0
+    )
+
+
 def job_usage(path: Path, job_id: str, namespaces: Sequence[str] = NAMESPACES) -> list[dict]:
     """這個 job 的 MCP 呼叫，依 namespace 分組：[{namespace, calls, failed, ms}]（合約 McpUsage）。
 
@@ -117,27 +147,53 @@ def job_usage(path: Path, job_id: str, namespaces: Sequence[str] = NAMESPACES) -
     讀不出來的行（寫到一半、壞掉）跳過，不讓整個端點失敗。ms＝這組呼叫的毫秒加總。
     """
     out = {ns: {"namespace": ns, "calls": 0, "failed": 0, "ms": 0.0} for ns in namespaces}
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except FileNotFoundError:
-        lines = []
-    for line in lines:
-        if job_id not in line:  # 先用字串篩，檔案累積很多工作時不用每行都解析
-            continue
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(row, dict) or row.get("job_id") != job_id:
-            continue
-        ns = row.get("namespace")
-        ns = ns if isinstance(ns, str) and ns else UNKNOWN_NAMESPACE
+    for row in _job_rows(path, job_id):
+        ns = _namespace(row)
         agg = out.setdefault(ns, {"namespace": ns, "calls": 0, "failed": 0, "ms": 0.0})
         agg["calls"] += 1
         agg["failed"] += int(row.get("ok") is not True)
-        ms = row.get("ms")
-        if isinstance(ms, int | float) and not isinstance(ms, bool) and ms >= 0:
-            agg["ms"] += ms
+        agg["ms"] += _ms(row)
     for agg in out.values():
         agg["ms"] = round(agg["ms"], 2)
     return list(out.values())
+
+
+def _arg_keys(args: Any) -> list[str]:
+    """參數只留鍵名：dict 取鍵；redact_args 的工具本來就只記鍵名（list）；影像換掉的字串沒有鍵。"""
+    if isinstance(args, dict):
+        return [str(k) for k in args if str(k)]
+    if isinstance(args, list):
+        return [str(k) for k in args if isinstance(k, str) and k]
+    return []
+
+
+def _rep(args: Any) -> int | None:
+    rep = args.get("rep") if isinstance(args, dict) else None
+    return rep if isinstance(rep, int) and not isinstance(rep, bool) and rep >= 1 else None
+
+
+def job_calls(path: Path, job_id: str) -> list[dict]:
+    """這個 job 的每一次 MCP 呼叫，照稽核檔的順序（＝結束的先後）（合約 McpCalls 的 calls，不含時間換算）。
+
+    每列 {seq, ts, kind, name, namespace, ok, ms, arg_keys, rep}。args 的值一律不回（可能有 user_id、
+    整份報告），只回鍵名；唯一例外是 rep（第幾下，整數），Judge 的列才對得到同一下的決策模型呼叫。
+    ts 照稽核原樣（UTC、只到秒、沒有時區）。kind 不是 tool／resource／prompt 的列跳過。
+    """
+    out: list[dict] = []
+    for row in _job_rows(path, job_id):
+        kind, name = row.get("kind"), row.get("name")
+        if kind not in ("tool", "resource", "prompt") or not isinstance(name, str) or not name:
+            continue
+        args = row.get("args")
+        out.append({
+            "seq": len(out) + 1,
+            "ts": row.get("ts"),
+            "kind": kind,
+            "name": name,
+            "namespace": _namespace(row),
+            "ok": row.get("ok") is True,
+            "ms": round(_ms(row), 2),
+            "arg_keys": _arg_keys(args),
+            "rep": _rep(args),
+        })  # fmt: skip
+    return out

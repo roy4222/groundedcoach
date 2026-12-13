@@ -17,6 +17,8 @@ export const PATHS = {
   job: '/job/:jobId',
   /** 分析畫面（一組訓練的報告） */
   report: '/report/:sessionId',
+  /** Agent 流程紀錄：一個工作的每一次 MCP 呼叫（ROY-787） */
+  agentLog: '/agent-log/:jobId',
   history: '/history',
   weekly: '/weekly',
   /** 即時訓練（T4 註冊） */
