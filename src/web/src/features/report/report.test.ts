@@ -108,10 +108,22 @@ describe('單位守門：dropUnknownUnits', () => {
 })
 
 describe('外掛點：只加檔就多一塊', () => {
-  it('面板照 order 排（Spec：分數 → AI 教練 → 每一下 → 大角度與階段 → 曲線，其餘收在細節）；多一個檔就多一塊；id 重複直接丟錯', () => {
-    expect(panels.filter((p) => p.zone !== 'details').map((p) => p.id)).toEqual(['header', 'coach', 'rep_chips', 'phase', 'angle_chart'])
-    // MCP 小表（ROY-762）緊接在模型與耗時後面
-    expect(panels.filter((p) => p.zone === 'details').map((p) => p.id)).toEqual(['rep_numbers', 'frame_values', 'checklist', 'not_visible', 'models', 'mcp'])
+  it('面板照 order 排（ROY-782：分數＋總結 → 做得好／要改 → 每一下，其餘收在進階）；多一個檔就多一塊；id 重複直接丟錯', () => {
+    expect(panels.filter((p) => p.zone !== 'details').map((p) => p.id)).toEqual(['header', 'points', 'rep_list'])
+    // 進階：通過率 → AI 原句與查核 → 每下小卡 → 檢查清單 → 看不到的 → MCP → 角度與曲線 → 數字 → 模型與耗時
+    expect(panels.filter((p) => p.zone === 'details').map((p) => p.id)).toEqual([
+      'pass_rate',
+      'coach',
+      'rep_chips',
+      'checklist',
+      'not_visible',
+      'mcp',
+      'phase',
+      'angle_chart',
+      'rep_numbers',
+      'frame_values',
+      'models',
+    ])
     const dummy: PanelDef = { id: 'zz', order: 1, Component: () => null }
     const more = collectPanels({ ...Object.fromEntries(panels.map((p) => [`./${p.id}.tsx`, p])), './zz.tsx': dummy })
     expect(more.map((p) => p.id)).toEqual(['zz', ...panels.map((p) => p.id)])

@@ -1,8 +1,8 @@
 import { jointVisible, toCanvas } from '../frames'
 import type { Drawn, LayerDef } from './index'
 
-/** MoveNet 17 點（COCO 順序）的連線。 */
-const EDGES: [number, number][] = [
+/** MoveNet 17 點（COCO 順序）的連線。總結頁的關鍵幀疊圖（FocusFrame）也用這份。 */
+export const EDGES: [number, number][] = [
   [0, 1], [0, 2], [1, 3], [2, 4],
   [5, 6], [5, 7], [7, 9], [6, 8], [8, 10],
   [5, 11], [6, 12], [11, 12],

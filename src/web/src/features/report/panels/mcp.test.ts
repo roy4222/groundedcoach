@@ -10,9 +10,9 @@ const fixture = JSON.parse(readFileSync(new URL('../../../../../../contracts/fix
 const SEVEN = ['vision', 'standards', 'judge', 'verifier', 'profile', 'session', 'coach']
 
 describe('細節的 MCP 小表（ROY-762）', () => {
-  it('收在細節、緊接在模型與耗時後面；沒有報告（沒有 job_id）不顯示', () => {
+  it('收在進階、緊接在查核結果（看不到的項目）後面；沒有報告（沒有 job_id）不顯示', () => {
     const details = panels.filter((p) => p.zone === 'details').map((p) => p.id)
-    expect(details.indexOf('mcp')).toBe(details.indexOf('models') + 1)
+    expect(details.indexOf('mcp')).toBe(details.indexOf('not_visible') + 1)
     expect(mcp.when({ report: null } as never)).toBe(false)
     expect(mcp.when({ report: { trace: { job_id: 'job-demo-0001' } } } as never)).toBe(true)
   })

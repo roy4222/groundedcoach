@@ -33,7 +33,7 @@ function NotVisible({ ctx }: PanelProps) {
 
 export default {
   id: 'not_visible',
-  order: 85,
+  order: 135,
   zone: 'details',
   when: (ctx) => (ctx.report?.cannot_judge.length ?? 0) > 0,
   Component: NotVisible,

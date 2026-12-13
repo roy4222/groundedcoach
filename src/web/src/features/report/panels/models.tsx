@@ -51,4 +51,4 @@ function Models({ ctx }: PanelProps) {
   )
 }
 
-export default { id: 'models', order: 90, zone: 'details', Component: Models } satisfies PanelDef
+export default { id: 'models', order: 190, zone: 'details', Component: Models } satisfies PanelDef
