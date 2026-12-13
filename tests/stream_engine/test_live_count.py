@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import json
 
 import cv2
@@ -64,7 +65,15 @@ def runs(tmp_path_factory):
         for fps in (30, 10, 15):
             await one(fps)
 
-    asyncio.run(all_fps())
+    # 計時的那段不要被前面幾千條測試留下的大堆積拖慢：CI 的 verify 在同一個程序跑完全部測試，
+    # 第 2 代 GC 一次可達 0.17 s（本機塞 400 萬個物件重現 0.166 s），剛好落在送幀時就會超過門檻。
+    # 先收一次、再把現有物件凍結（之後的 GC 不掃它們）；量的是引擎，不是測試程序的堆積。門檻不變。
+    gc.collect()
+    gc.freeze()
+    try:
+        asyncio.run(all_fps())
+    finally:
+        gc.unfreeze()
     return cases
 
 
