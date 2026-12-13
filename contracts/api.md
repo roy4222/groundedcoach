@@ -38,10 +38,14 @@ Cloudflare 代理層單一請求上限 100 MB、回應逾時 125 秒（<https://
 | `too_large` | 413 | 上傳超過 `limits.max_bytes` |
 | `not_a_video` | 415 | 上傳的不是影片（MIME 或檔頭不對） |
 | `unsupported_codec` | 415 | 是影片，但解不了這種編碼 |
+| `unsupported_media_type` | 415 | 即時每一下（`POST /api/live/reps`）的請求不是 `multipart/form-data` |
 | `video_too_long` | 422 | 影片超過 `limits.max_duration_sec` |
 | `decode_failed` | 422 | 影片檔壞掉、讀不出畫面 |
+| `bad_image` | 422 | 即時每一下的關鍵幀不是 JPEG／PNG、解不開、超過 300 KB，或任一邊不在 256–1568 px |
 | `rate_limited` | 429 | 太頻繁；附 `Retry-After` 標頭（秒） |
+| `set_cap` | 429 | 即時每一下：同一組（`set_key`）問模型的下數到了上限（`GC_LIVE_JUDGE_MAX_REPS`） |
 | `internal` | 500 | 後端自己出錯 |
+| `busy` | 503 | 即時每一下：同時在問模型的下數滿了（`GC_LIVE_JUDGE_CONCURRENCY`），不排隊；附 `Retry-After` |
 | `interrupted` | — | 工作被中斷（重開機、取消）；只出現在 `JobStatus`／stage 的 `error` |
 | `timeout` | — | 某一站超時；只出現在 `JobStatus`／stage 的 `error` |
 

@@ -1,0 +1,555 @@
+"""POST /api/live/reps：即時頁每結算一下，就經 MCP 問決策模型、和瀏覽器的規則對照（ROY-781 prototype）。
+
+設計：experiments/X18_live_judge/DESIGN.md §3.2。請求、回應格式：contracts/src/live_rep.ts。
+
+請求：multipart/form-data，part 名只收這四個：
+  meta     JSON（一般欄位或 application/json 檔都收），≤ 8 KB：
+           {set_key, exercise, rep, view?, rules: [{rule_id, value, flagged}, …]}
+  bottom   這一下的關鍵幀（必填），JPEG 或 PNG
+  mid、top 選填
+回應 200：{set_key, rep, status, n_issues, checks: CheckRow[], model, timing, rule_source: "browser"}。
+模型失敗（逾時、出錯、看不到）也回 200：model.judgeable 是 false、reason 寫原因，checks 只靠規則。
+
+後端：圖寫到 `$GC_RUNS_DIR/keyframes/web-<set_key>/rep<k>_<role>.jpg`（先寫暫存檔再 os.replace），
+用 meta.rules 組這一下的數據列（rule_checks：瀏覽器的值和旗標、規則檔的特徵、比較、門檻），再經
+`Client(main_server())` 依序呼叫 judge_ask_live_rep、verifier_check_rep，meta 帶 job_id＝web-<set_key>，
+所以 runs/mcp_audit.jsonl 每一下多兩列。模型設定讀 GC_LIVE_JUDGE_*（judge/live.py）。
+
+守門與上限（錯誤一律 {error:{code,message}}）：
+| 項目 | 怎麼擋 | 回什麼 |
+|---|---|---|
+| 示範碼 | gc_auth = "code"（守門既有；GC_API_OPEN=1 時不查） | 401 unauthorized |
+| 開關 | GC_LIVE_JUDGE 不是 on | 404 not_found |
+| 格式 | 不是 multipart | 415 unsupported_media_type |
+| 本體大小 | Content-Length 或邊讀邊數超過 GC_LIVE_REP_MAX_BYTES（預設 1,000,000） | 413 too_large |
+| part | 名字不對、重複、少 meta 或 bottom、壞的 multipart | 400 bad_request |
+| meta | 不是 JSON 物件、多欄位、set_key 不是 UUID、rep 不在 1–999、exercise 不在動作目錄、
+         rule_id 不在規則檔、view 不認得 | 400 bad_request |
+| 圖 | 不是 JPEG／PNG（看檔頭）、解不開、單張 > 300,000 bytes、任一邊不在 256–1568 px | 422 bad_image |
+| 每分鐘 | 每個示範碼（沒帶碼時每個來源位址）GC_RATE_LIVE_REPS_PER_MIN 下（預設 40） | 429 rate_limited＋Retry-After |
+| 每組 | 同一個 set_key 最多 GC_LIVE_JUDGE_MAX_REPS 下（預設 30） | 429 set_cap |
+| 同時 | 整個程序 GC_LIVE_JUDGE_CONCURRENCY 下在問（預設 4），滿了不排隊 | 503 busy＋Retry-After: 1 |
+每分鐘、每組、同時三個上限是擋費用的，GC_API_OPEN=1 時照樣有效。計數存在記憶體，重啟歸零。
+
+已知差異：這裡的規則結果是瀏覽器算的（rule_source: "browser"），報告用後端的規則，兩邊可能不一樣。
+瀏覽器的旗標和規則檔的門檻對不上時（例：值剛好等於門檻），這一列的 value 填 null，不讓檢查列自相矛盾。
+還沒做：上傳的關鍵幀到期清理（DESIGN 的 GC_LIVE_JUDGE_KEEP_HOURS）。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import math
+import os
+import sys
+import tempfile
+import time
+import uuid
+from collections import OrderedDict
+from pathlib import Path
+from typing import Any
+
+import cv2
+import numpy as np
+from starlette.exceptions import HTTPException
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
+from starlette.routing import Route
+
+from groundedcoach.api.app import error_response
+from groundedcoach.api.guard import ACCESS_SCOPE_KEY, SlidingWindow, client_key
+from groundedcoach.config import load_settings
+from groundedcoach.counting.rules import ExerciseRules, list_exercises, load_exercise
+from groundedcoach.errors import GCError
+from groundedcoach.judge.imageprep import LIMITS
+from groundedcoach.judge.live import LiveJudgeSettings, load_live_judge_settings
+from groundedcoach.vision.keyframes import KEYFRAME_DIR, check_session_id
+
+ROLES = ("bottom", "mid", "top")
+PARTS = frozenset({"meta", *ROLES})
+META_KEYS = frozenset({"set_key", "exercise", "rep", "view", "rules"})
+META_REQUIRED = ("set_key", "exercise", "rep", "rules")
+RULE_KEYS = frozenset({"rule_id", "value", "flagged"})
+VIEWS = (None, "front", "side", "34", "unknown")
+META_MAX_BYTES = 8192
+MAX_RULES = 16
+MAX_REP = 999
+IMAGE_MAX_BYTES = LIMITS.max_bytes  # 300,000（Clef-flash 的上限）
+MIN_SIDE, MAX_SIDE = LIMITS.min_side, LIMITS.max_side  # 256–1568 px（Jev 的上限）
+JPEG_MAGIC = b"\xff\xd8\xff"
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+PNG_TO_JPEG_QUALITY = 80  # 同 vision/keyframes.py 的 JPEG_QUALITY
+DEFAULT_MAX_BYTES = 1_000_000
+MAX_BYTES_CAP = 5_000_000
+DEFAULT_PER_MIN = 40
+MAX_SET_KEYS = 10_000  # 記每組下數的表最多這麼多組，舊的先丟
+VERIFIER_TIMEOUT_S = 0.5  # 整段時限＝模型（GC_LIVE_JUDGE_TIMEOUT_S＋0.5）＋這個
+JUDGE_TOOL = "judge_ask_live_rep"
+VERIFIER_TOOL = "verifier_check_rep"
+RULE_SOURCE = "browser"
+HEADERS = {"Cache-Control": "no-store"}
+_OPS = {">": float.__gt__, "<": float.__lt__, ">=": float.__ge__, "<=": float.__le__}
+
+
+class _Reject(Exception):
+    def __init__(self, status: int, code: str, message: str, headers: dict | None = None):
+        super().__init__(message)
+        self.status, self.code, self.message, self.headers = status, code, message, headers
+
+    def response(self) -> JSONResponse:
+        return error_response(self.status, self.code, self.message, self.headers)
+
+
+def _env_int(name: str, default: int, cap: int) -> int:
+    raw = (os.environ.get(name) or "").strip()
+    if not raw:
+        return default
+    if not (raw.isascii() and raw.isdigit()) or not 1 <= int(raw) <= cap:
+        raise GCError(f"{name} must be a whole number from 1 to {cap}, got {raw!r}")
+    return int(raw)
+
+
+class _State:
+    """一個 app 一份：設定（第一次用到時讀）、每分鐘的窗、每組下數、正在問的下數。
+
+    不用 dataclass：端點檔可能從別的資料夾載入（app.discover_routes），模組不在 sys.modules。
+    """
+
+    def __init__(self, s: LiveJudgeSettings, max_bytes: int, per_min_limit: int):
+        self.s, self.max_bytes, self.per_min_limit = s, max_bytes, per_min_limit
+        self.per_min = SlidingWindow(per_min_limit)
+        self.per_set: OrderedDict[str, int] = OrderedDict()
+        self.inflight = 0
+
+    def set_count(self, set_key: str) -> int:
+        return self.per_set.get(set_key, 0)
+
+    def count_rep(self, set_key: str) -> None:
+        self.per_set[set_key] = self.per_set.get(set_key, 0) + 1
+        self.per_set.move_to_end(set_key)
+        while len(self.per_set) > MAX_SET_KEYS:
+            self.per_set.popitem(last=False)
+
+
+def _state(app) -> _State:
+    st = getattr(app.state, "live_reps", None)
+    if st is None:
+        st = app.state.live_reps = _State(
+            s=load_live_judge_settings(),
+            max_bytes=_env_int("GC_LIVE_REP_MAX_BYTES", DEFAULT_MAX_BYTES, MAX_BYTES_CAP),
+            per_min_limit=_env_int("GC_RATE_LIVE_REPS_PER_MIN", DEFAULT_PER_MIN, 10_000),
+        )
+    return st
+
+
+def _exercises_dir(app) -> Path:
+    api_settings = getattr(app.state, "settings", None)
+    return getattr(api_settings, "exercises_dir", None) or load_settings().exercises_dir
+
+
+def _runs_dir(app) -> Path:
+    api_settings = getattr(app.state, "settings", None)
+    return getattr(api_settings, "runs_dir", None) or load_settings().runs_dir
+
+
+def _rate_key(scope) -> str:
+    """每個示範碼（key_id，守門填的）一個窗；沒帶碼（GC_API_OPEN=1）時每個來源位址一個。"""
+    rec = scope.get(ACCESS_SCOPE_KEY)
+    kid = rec.get("key_id") if isinstance(rec, dict) else None
+    return f"key:{kid}" if kid else f"addr:{client_key(scope)}"
+
+
+# ---- 讀請求 -------------------------------------------------------------------------------
+
+
+async def _read_body(request: Request, limit: int) -> bytes:
+    declared = request.headers.get("content-length")
+    if declared is not None:
+        if not (declared.isascii() and declared.isdigit()):
+            raise _Reject(400, "bad_request", "invalid Content-Length")
+        if int(declared) > limit:
+            raise _Reject(413, "too_large", f"request body too large: the limit is {limit} bytes")
+    chunks, seen = [], 0
+    async for chunk in request.stream():
+        seen += len(chunk)
+        if seen > limit:
+            raise _Reject(413, "too_large", f"request body too large: the limit is {limit} bytes")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+async def _parts(request: Request) -> tuple[bytes, dict[str, bytes]]:
+    """回（meta 原文, {role: 圖的位元組}）。part 名、張數、重複都在這裡擋。"""
+    try:
+        form = await request.form(max_files=len(PARTS), max_fields=len(PARTS))
+    except HTTPException as e:  # starlette 把壞的 multipart 轉成 400
+        raise _Reject(400, "bad_request", f"invalid multipart body: {e.detail}") from None
+    try:
+        items = form.multi_items()
+        names = [k for k, _ in items]
+        unknown = sorted(set(names) - PARTS)
+        if unknown:
+            raise _Reject(
+                400, "bad_request", f"unknown part(s) {unknown}; only meta, bottom, mid, top"
+            )
+        dup = sorted({n for n in names if names.count(n) > 1})
+        if dup:
+            raise _Reject(400, "bad_request", f"duplicate part(s) {dup}")
+        by_name = dict(items)
+        if "meta" not in by_name:
+            raise _Reject(400, "bad_request", "missing part meta")
+        if "bottom" not in by_name:
+            raise _Reject(400, "bad_request", "missing part bottom (the bottom keyframe)")
+        meta = by_name["meta"]
+        meta_raw = (
+            meta.encode("utf-8") if isinstance(meta, str) else await meta.read(META_MAX_BYTES + 1)
+        )
+        if len(meta_raw) > META_MAX_BYTES:
+            raise _Reject(400, "bad_request", f"meta is larger than {META_MAX_BYTES} bytes")
+        images: dict[str, bytes] = {}
+        for role in ROLES:
+            part = by_name.get(role)
+            if part is None:
+                continue
+            if isinstance(part, str):
+                raise _Reject(400, "bad_request", f"part {role} must be a file (image/jpeg)")
+            images[role] = await part.read(IMAGE_MAX_BYTES + 1)
+        return meta_raw, images
+    finally:
+        await form.close()
+
+
+def _number(x: Any) -> bool:
+    return isinstance(x, int | float) and not isinstance(x, bool) and math.isfinite(x)
+
+
+def _check_meta(raw: bytes, exercises_dir: Path) -> dict:
+    try:
+        meta = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        raise _Reject(400, "bad_request", "meta must be JSON") from None
+    if not isinstance(meta, dict):
+        raise _Reject(400, "bad_request", "meta must be a JSON object")
+    extra = sorted(set(meta) - META_KEYS)
+    if extra:
+        raise _Reject(400, "bad_request", f"meta has unknown keys {extra}")
+    missing = [k for k in META_REQUIRED if k not in meta]
+    if missing:
+        raise _Reject(400, "bad_request", f"meta is missing {missing}")
+    set_key = meta["set_key"]
+    try:
+        canonical = str(uuid.UUID(set_key)) if isinstance(set_key, str) else None
+    except ValueError:
+        canonical = None
+    if canonical is None or canonical != set_key.lower():
+        raise _Reject(400, "bad_request", "set_key must be a UUID like 1b4e28ba-2fa1-…")
+    exercise = meta["exercise"]
+    allowed = list_exercises(exercises_dir)
+    if exercise not in allowed:
+        raise _Reject(400, "bad_request", f"exercise must be one of: {', '.join(allowed)}")
+    rep = meta["rep"]
+    if not isinstance(rep, int) or isinstance(rep, bool) or not 1 <= rep <= MAX_REP:
+        raise _Reject(400, "bad_request", f"rep must be an integer from 1 to {MAX_REP}")
+    view = meta.get("view")
+    if view not in VIEWS:
+        raise _Reject(400, "bad_request", "view must be front, side, 34, unknown or null")
+    rules = load_exercise(exercise, exercises_dir)
+    known = {fc["id"] for fc in rules.form_checks}
+    items = meta["rules"]
+    if not isinstance(items, list) or not 1 <= len(items) <= MAX_RULES:
+        raise _Reject(400, "bad_request", f"rules must be a list of 1 to {MAX_RULES} items")
+    seen: set[str] = set()
+    for i, r in enumerate(items):
+        where = f"rules[{i}]"
+        if not isinstance(r, dict) or set(r) != RULE_KEYS:
+            raise _Reject(400, "bad_request", f"{where} must have exactly rule_id, value, flagged")
+        if r["rule_id"] not in known:
+            raise _Reject(
+                400, "bad_request", f"{where}.rule_id must be one of: {', '.join(sorted(known))}"
+            )
+        if r["rule_id"] in seen:
+            raise _Reject(400, "bad_request", f"{where}.rule_id {r['rule_id']} is repeated")
+        seen.add(r["rule_id"])
+        if r["value"] is not None and not _number(r["value"]):
+            raise _Reject(400, "bad_request", f"{where}.value must be a finite number or null")
+        if not isinstance(r["flagged"], bool):
+            raise _Reject(400, "bad_request", f"{where}.flagged must be true or false")
+    return {
+        "set_key": canonical,
+        "exercise": exercise,
+        "rep": rep,
+        "view": view,
+        "rules": items,
+        "_rules": rules,
+    }
+
+
+def _check_images(images: dict[str, bytes]) -> dict[str, bytes]:
+    """每張：看檔頭只收 JPEG、PNG，解得開，≤ 300 KB，每邊 256–1568 px。PNG 轉成 JPEG 存。"""
+    out: dict[str, bytes] = {}
+    for role, raw in images.items():
+        if len(raw) > IMAGE_MAX_BYTES:
+            raise _Reject(422, "bad_image", f"{role}: each image must be ≤ {IMAGE_MAX_BYTES} bytes")
+        is_png = raw.startswith(PNG_MAGIC)
+        if not (raw.startswith(JPEG_MAGIC) or is_png):
+            raise _Reject(422, "bad_image", f"{role}: must be a JPEG or PNG image")
+        try:
+            img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+        except cv2.error:
+            img = None
+        if img is None:
+            raise _Reject(422, "bad_image", f"{role}: cannot be decoded")
+        h, w = img.shape[:2]
+        if min(w, h) < MIN_SIDE or max(w, h) > MAX_SIDE:
+            raise _Reject(
+                422,
+                "bad_image",
+                f"{role}: is {w}x{h}; each side must be {MIN_SIDE}-{MAX_SIDE} px",
+            )
+        if is_png:
+            ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, PNG_TO_JPEG_QUALITY])
+            if not ok or len(buf) > IMAGE_MAX_BYTES:
+                raise _Reject(422, "bad_image", f"{role}: cannot be stored as JPEG ≤ 300 KB")
+            raw = buf.tobytes()
+        out[role] = raw
+    return out
+
+
+# ---- 這一下的數據列 -----------------------------------------------------------------------
+
+
+def _holds(value: float, op: str, threshold: Any) -> bool | None:
+    fn = _OPS.get(op)
+    return fn(float(value), float(threshold)) if fn and _number(threshold) else None
+
+
+def rep_row(meta: dict, rules: ExerciseRules) -> dict:
+    """瀏覽器這一下的規則結果 → C1 的一下數據列（rule_checks 照 counting/rule_checks 的格式）。
+
+    值是 null、旗標是 false ⇒ unobservable（low_confidence：瀏覽器量不到）。旗標以瀏覽器為準；
+    特徵、比較、門檻取規則檔。值和旗標照規則檔的門檻對不上（瀏覽器的門檻不同或剛好在門檻上）時
+    value 填 null，免得檢查列寫「值 35 > 35 不成立卻有旗標」。
+    """
+    by_id = {fc["id"]: fc for fc in rules.form_checks}
+    checks, flags = [], []
+    for r in meta["rules"]:
+        fc = by_id[r["rule_id"]]
+        value, flagged = r["value"], r["flagged"]
+        if value is not None and _holds(value, fc["op"], fc["value"]) is not flagged:
+            value = None
+        if r["value"] is None and not flagged:
+            status, reason = "unobservable", "low_confidence"
+        else:
+            status, reason = ("flagged" if flagged else "ok"), None
+        if flagged:
+            flags.append(fc["id"])
+        checks.append(
+            {
+                "rule_id": fc["id"],
+                "status": status,
+                "reason": reason,
+                "feature": fc["feature"],
+                "op": fc["op"],
+                "threshold": fc["value"],
+                "value": value,
+                "triggered_by": "primary" if flagged else None,
+            }
+        )
+    return {
+        "rep": meta["rep"],
+        "exercise": meta["exercise"],
+        "view": meta["view"],
+        "counted": True,
+        "rule_checks": checks,
+        "flags": flags,
+    }
+
+
+def _write_frames(runs_dir: Path, session_id: str, rep: int, images: dict[str, bytes]) -> None:
+    """寫 keyframes/<session_id>/rep<k>_<role>.jpg：先寫同資料夾的暫存檔再 os.replace（不會讀到半張）。"""
+    check_session_id(session_id)
+    folder = Path(runs_dir) / KEYFRAME_DIR / session_id
+    if folder.is_symlink():
+        raise GCError(f"refusing to write keyframes: {session_id} is a symlink")
+    folder.mkdir(parents=True, exist_ok=True)
+    for role, data in images.items():
+        path = folder / f"rep{rep}_{role}.jpg"
+        fd, tmp = tempfile.mkstemp(dir=folder, prefix=f".{path.name}.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+            os.replace(tmp, path)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+
+
+# ---- 經 MCP 問 ----------------------------------------------------------------------------
+
+
+def model_summary(results: list[dict], failure: str | None) -> dict:
+    """這一下模型的摘要：實際回答的模型、能不能判（不能時 reason）、模型呼叫幾毫秒。"""
+    if failure is not None:
+        return {"model": None, "judgeable": False, "reason": failure, "latency_ms": None}
+    asked = [r for r in results if r.get("reason") != "view_not_supported"]
+    if not asked:
+        return {
+            "model": None,
+            "judgeable": False,
+            "reason": "view_not_supported",
+            "latency_ms": None,
+        }
+    reason = next((r.get("reason") for r in asked if r.get("judgeable") is not True), None)
+    model = next((r["model"] for r in asked if isinstance(r.get("model"), str)), None)
+    latency = asked[0].get("latency_ms")
+    return {
+        "model": model,
+        "judgeable": reason is None,
+        "reason": reason if reason is None else str(reason),
+        "latency_ms": latency if _number(latency) else None,
+    }
+
+
+async def _ask(st: _State, meta: dict, keyframe_ids: list[str], row: dict) -> dict:
+    from fastmcp import Client
+
+    from groundedcoach.agents.runner import main_server, tool_data
+
+    session_id = f"web-{meta['set_key']}"
+    call_meta = {"job_id": session_id}
+    server = await asyncio.to_thread(main_server)  # 第一次會建主 server，不卡事件迴圈
+    async with Client(server) as client:
+        t0 = time.perf_counter()
+        results: list[dict] = []
+        failure: str | None = None
+        try:
+            res = await client.call_tool(
+                JUDGE_TOOL,
+                {
+                    "session_id": session_id,
+                    "exercise": meta["exercise"],
+                    "rep": meta["rep"],
+                    "keyframe_ids": keyframe_ids,
+                    "view": meta["view"],
+                },
+                meta=call_meta,
+                timeout=st.s.timeout_s + 0.5,
+                raise_on_error=False,
+            )
+            if res.is_error:
+                failure = "judge_error"
+                print(f"[live_reps] {JUDGE_TOOL} failed: {_text(res)}", file=sys.stderr)
+            else:
+                data = tool_data(res)
+                results = [r for r in data if isinstance(r, dict)] if isinstance(data, list) else []
+        except Exception as e:  # noqa: BLE001 — MCP 逾時或斷線：這一下只靠規則，不讓請求失敗
+            failure = "timeout" if "timed out" in str(e).lower() else "judge_error"
+            print(f"[live_reps] {JUDGE_TOOL}: {type(e).__name__}: {e}", file=sys.stderr)
+        model_ms = (time.perf_counter() - t0) * 1000
+
+        t1 = time.perf_counter()
+        res = await client.call_tool(
+            VERIFIER_TOOL,
+            {"exercise": meta["exercise"], "rep_row": row, "judge_results": results},
+            meta=call_meta,
+            timeout=VERIFIER_TIMEOUT_S,
+            raise_on_error=False,
+        )
+        verifier_ms = (time.perf_counter() - t1) * 1000
+        if res.is_error:
+            print(f"[live_reps] {VERIFIER_TOOL} failed: {_text(res)}", file=sys.stderr)
+            raise _Reject(500, "internal", f"{VERIFIER_TOOL} failed; see server log")
+        rep_checks = tool_data(res)
+    return {
+        "rep_checks": rep_checks,
+        "model": model_summary(results, failure),
+        "model_ms": round(model_ms, 1),
+        "verifier_ms": round(verifier_ms, 1),
+    }
+
+
+def _text(res: Any) -> str:
+    for item in getattr(res, "content", None) or []:
+        text = getattr(item, "text", None)
+        if isinstance(text, str):
+            return " ".join(text.split())[:300]
+    return "(no message)"
+
+
+# ---- 端點 ---------------------------------------------------------------------------------
+
+
+async def post_rep(request: Request) -> Response:
+    t0 = time.perf_counter()
+    try:
+        st = _state(request.app)
+    except GCError as e:
+        print(f"[live_reps] {e}", file=sys.stderr)
+        return error_response(500, "internal", "live judge is misconfigured; see server log")
+    if not st.s.enabled:
+        return error_response(404, "not_found", "live judge is off (GC_LIVE_JUDGE)")
+    ctype = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    if ctype != "multipart/form-data":
+        return error_response(
+            415, "unsupported_media_type", "send multipart/form-data with meta and images"
+        )
+    try:
+        request._body = await _read_body(request, st.max_bytes)  # form() 讀這份，不再讀串流
+        meta_raw, images = await _parts(request)
+        meta = _check_meta(meta_raw, _exercises_dir(request.app))
+        images = await asyncio.to_thread(_check_images, images)
+
+        key = _rate_key(request.scope)
+        wait = st.per_min.retry_after(key)
+        if wait:
+            raise _Reject(
+                429,
+                "rate_limited",
+                f"too many reps: limit is {st.per_min_limit} per minute; retry in {wait} s",
+                {"Retry-After": str(wait)},
+            )
+        if st.set_count(meta["set_key"]) >= st.s.max_reps:
+            raise _Reject(429, "set_cap", f"this set already asked {st.s.max_reps} reps")
+        if st.inflight >= st.s.concurrency:
+            raise _Reject(
+                503,
+                "busy",
+                "the model is busy with other reps; skip this one",
+                {"Retry-After": "1"},
+            )
+        st.inflight += 1
+        try:
+            st.per_min.record(key)
+            st.count_rep(meta["set_key"])
+            session_id = f"web-{meta['set_key']}"
+            runs_dir = _runs_dir(request.app)
+            await asyncio.to_thread(_write_frames, runs_dir, session_id, meta["rep"], images)
+            roles = [r for r in ROLES if r in images][: st.s.frames]
+            keyframe_ids = [f"rep{meta['rep']}_{r}" for r in roles]
+            out = await _ask(st, meta, keyframe_ids, rep_row(meta, meta["_rules"]))
+        finally:
+            st.inflight -= 1
+    except _Reject as r:
+        return r.response()
+    rc = out["rep_checks"]
+    body = {
+        "set_key": meta["set_key"],
+        "rep": meta["rep"],
+        "status": rc["status"],
+        "n_issues": rc["n_issues"],
+        "checks": rc["checks"],
+        "model": out["model"],
+        "timing": {
+            "model_ms": out["model_ms"],
+            "verifier_ms": out["verifier_ms"],
+            "total_ms": round((time.perf_counter() - t0) * 1000, 1),
+        },
+        "rule_source": RULE_SOURCE,
+    }
+    return JSONResponse(body, headers=HEADERS)
+
+
+post_rep.gc_auth = "code"  # type: ignore[attr-defined]
+
+routes = [Route("/api/live/reps", post_rep, methods=["POST"])]

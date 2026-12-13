@@ -253,16 +253,118 @@ async def ask_rep(
 ) -> list[dict[str, Any]]:
     """judge_ask_rep 的本體；回每題的 JudgeResult.to_dict()（可見性題在前）。"""
     s = settings or load_judge_settings()
-    if not isinstance(rep, int) or isinstance(rep, bool) or rep < 1:
-        raise GCError(f"rep 要是從 1 起的整數，拿到 {rep!r}")
+    _check_rep(rep)
     session = _load_session(s.runs_dir, session_id)
     if session.get("exercise") not in (None, exercise):
         raise GCError(f"session {session_id} 的動作是 {session.get('exercise')}，不是 {exercise}")
     frames = _resolve_frames(session, s.runs_dir, rep, keyframe_ids)
+    return await ask_frames(
+        session_id,
+        exercise,
+        rep,
+        frames,
+        _rep_view(session, rep),
+        question_ids,
+        settings=s,
+        provider=provider,
+    )
+
+
+def _check_rep(rep: Any) -> None:
+    if not isinstance(rep, int) or isinstance(rep, bool) or rep < 1:
+        raise GCError(f"rep 要是從 1 起的整數，拿到 {rep!r}")
+
+
+LIVE_VIEWS = ("front", "side", "34")
+LIVE_MAX_FRAMES = 3
+_LIVE_KEYFRAME_RE = re.compile(r"^rep([1-9][0-9]{0,5})_(bottom|mid|top)$")
+
+
+def _resolve_live_frames(
+    runs_dir: Path, session_id: str, rep: int, keyframe_ids: Sequence[str]
+) -> list[FrameRef]:
+    """即時：沒有 session 檔，關鍵幀直接照代號找 `keyframes/<session_id>/<id>.jpg`。
+
+    用 vision.keyframes.resolve_keyframe（擋 symlink、跳出資料夾的路徑）；找不到就丟 GCError。
+    """
+    from groundedcoach.vision.keyframes import resolve_keyframe  # 函式內 import：vision 載入較重
+
+    if not isinstance(keyframe_ids, (list, tuple)) or not keyframe_ids:
+        raise GCError("keyframe_ids 不能是空的")
+    if len(keyframe_ids) > LIVE_MAX_FRAMES:
+        raise GCError(f"keyframe_ids 最多 {LIVE_MAX_FRAMES} 個，拿到 {len(keyframe_ids)} 個")
+    if len(set(keyframe_ids)) != len(keyframe_ids):
+        raise GCError(f"keyframe_ids 有重複：{list(keyframe_ids)}")
+    frames = []
+    for kid in keyframe_ids:
+        m = _LIVE_KEYFRAME_RE.match(kid) if isinstance(kid, str) else None
+        if m is None:
+            raise GCError(f"keyframe id 要是 rep<k>_bottom｜mid｜top，拿到 {kid!r}")
+        if int(m.group(1)) != rep:
+            raise GCError(f"keyframe {kid} 是第 {m.group(1)} 下，不是第 {rep} 下")
+        path = resolve_keyframe(runs_dir, session_id, kid)
+        if path is None:
+            raise GCError(f"keyframe not found: {kid}")
+        frames.append(FrameRef(id=kid, role=m.group(2), path=path))
+    return frames
+
+
+async def ask_live_rep(
+    session_id: str,
+    exercise: str,
+    rep: int,
+    keyframe_ids: Sequence[str],
+    view: str | None = None,
+    question_ids: Sequence[str] | None = None,
+    *,
+    settings: JudgeSettings | None = None,
+    provider: JudgeProvider | None = None,
+) -> list[dict[str, Any]]:
+    """judge_ask_live_rep 的本體（ROY-781）：一組還沒結束、session 檔還不存在時問這一下。
+
+    和 ask_rep 只差在找圖（不讀 session）和角度由呼叫端給（null 或 unknown＝不濾題）；
+    題目篩選、門檻、judge_calls.jsonl 都走同一段 ask_frames。設定沒給就讀 GC_LIVE_JUDGE_*（judge/live.py）。
+    """
+    from groundedcoach.judge.live import get_live_provider, load_live_judge_settings
+
+    s = settings or load_live_judge_settings().judge_settings()
+    _check_rep(rep)
+    if not isinstance(session_id, str) or not ID_RE.match(session_id):
+        raise GCError(f"session_id 只能有英數、底線、減號，拿到 {session_id!r}")
+    if view is not None and view != "unknown" and view not in LIVE_VIEWS:
+        raise GCError(f"view 只能是 {'｜'.join(LIVE_VIEWS)}、unknown 或 null，拿到 {view!r}")
+    frames = _resolve_live_frames(s.runs_dir, session_id, rep, keyframe_ids)
+    return await ask_frames(
+        session_id,
+        exercise,
+        rep,
+        frames,
+        None if view in (None, "unknown") else view,
+        question_ids,
+        settings=s,
+        provider=provider or get_live_provider(s),
+    )
+
+
+async def ask_frames(
+    session_id: str,
+    exercise: str,
+    rep: int,
+    frames: list[FrameRef],
+    view: str | None,
+    question_ids: Sequence[str] | None,
+    *,
+    settings: JudgeSettings,
+    provider: JudgeProvider | None = None,
+) -> list[dict[str, Any]]:
+    """找好關鍵幀之後共用的一段：讀題庫、照角度濾題、問模型、判斷、寫 judge_calls.jsonl。
+
+    view：這一下的拍攝角度；None＝不知道，不濾題。
+    """
+    s = settings
     std = load_standards(exercise, s.exercises_dir)
     all_visibility, all_form = _select_questions(std.questions, exercise, question_ids)
     # 這個角度不適用的題目不問（例：只適用側面的題目遇到正面拍的那一下）
-    view = _rep_view(session, rep)
     off_view = [
         q.question_id
         for q in all_visibility + all_form
