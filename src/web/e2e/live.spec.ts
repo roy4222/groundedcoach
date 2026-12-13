@@ -54,36 +54,42 @@ async function setup(page: Page, settings: Record<string, unknown>) {
   return { posts, heavy }
 }
 
-/** 在頁面裡記下每下小卡數量的每次變化、AI 教練面板狀態的每次變化（輪詢會漏掉很快的變化）。 */
+type Log = { repCounts: number[]; coachStates: string[]; countdowns: string[] }
+
+/**
+ * 在頁面裡記下每下小卡數量、AI 教練面板狀態、倒數秒數的每次變化。輪詢會漏掉很快的變化；
+ * 機器忙時重播也會變慢，所以斷言都看記下的順序和重播進度（data-now＝最新一幀的秒數），不看牆上時間。
+ */
 async function record(page: Page) {
   await page.getByTestId('live-reps').waitFor()
   await page.evaluate(() => {
-    const w = window as unknown as { repCounts: number[]; coachStates: string[] }
-    w.repCounts = []
-    w.coachStates = []
-    const reps = document.querySelector('[data-testid="live-reps"]')!
-    const coach = document.querySelector('[data-testid="live-coach"]')!
-    const log = () => {
-      const n = reps.querySelectorAll('[data-rep]').length
-      if (w.repCounts.at(-1) !== n) w.repCounts.push(n)
-      const s = coach.getAttribute('data-state')!
-      if (w.coachStates.at(-1) !== s) w.coachStates.push(s)
+    const w = window as unknown as { liveLog: Log }
+    const log: Log = (w.liveLog = { repCounts: [], coachStates: [], countdowns: [] })
+    const push = <T,>(xs: T[], x: T) => xs.at(-1) !== x && xs.push(x)
+    const q = (id: string) => document.querySelector(`[data-testid="${id}"]`)!
+    const note = () => {
+      push(log.repCounts, q('live-reps').querySelectorAll('[data-rep]').length)
+      push(log.coachStates, q('live-coach').getAttribute('data-state')!)
+      push(log.countdowns, q('live-hint').getAttribute('data-countdown') ?? '-')
     }
-    log()
-    new MutationObserver(log).observe(document.querySelector('[data-testid="live-page"]')!, { subtree: true, childList: true, attributes: true })
+    note()
+    new MutationObserver(note).observe(q('live-page'), { subtree: true, childList: true, attributes: true })
   })
-  return {
-    repCounts: () => page.evaluate(() => (window as unknown as { repCounts: number[] }).repCounts),
-    coachStates: () => page.evaluate(() => (window as unknown as { coachStates: string[] }).coachStates),
-  }
+  return () => page.evaluate(() => (window as unknown as { liveLog: Log }).liveLog)
 }
+
+/** 等重播播到第 sec 秒（夾具時間）。 */
+async function replayedTo(page: Page, sec: number) {
+  await expect.poll(async () => Number(await page.getByTestId('live-page').getAttribute('data-now')), { timeout: 60_000 }).toBeGreaterThanOrEqual(sec)
+}
+const FIXTURE_END = LEAD_SEC + 11.1 + REST_SEC - 0.2
 
 for (const { tag, viewport } of [
   { tag: '1440x900', viewport: { width: 1440, height: 900 } },
   { tag: '390x844', viewport: { width: 390, height: 844 } },
 ]) {
   test(`${tag}：小卡逐下增加 → 最後一下結算 4 秒後自動結束、上傳一次 → 查核中 → 查核結果`, async ({ page }, info) => {
-    test.setTimeout(90_000)
+    test.setTimeout(150_000)
     await page.setViewportSize(viewport)
     const { posts, heavy } = await setup(page, { lang: 'zh', consentCloud: true })
     await page.goto(LIVE)
@@ -91,23 +97,25 @@ for (const { tag, viewport } of [
     await expect(page.getByTestId('live-consent')).toHaveCount(0) // 同意過：不再問
     await expect(page.getByTestId('live-rec')).toBeVisible()
 
-    // 倒數：最後一下結算 1 秒後出現
-    await expect(page.getByTestId('live-hint')).toHaveText(/秒後結束這組/, { timeout: 15_000 })
-    await expect.poll(() => posts.length, { timeout: 10_000 }).toBe(1)
-    const counts = await log.repCounts()
-    expect(counts.slice(0, counts.indexOf(3) + 1), '小卡逐下增加（每次只多 1 張）').toEqual([0, 1, 2, 3])
-    expect(counts.at(-1), '結束一組後次數歸零').toBe(0)
+    await expect.poll(() => posts.length, { timeout: 60_000 }).toBe(1)
+    const { repCounts, countdowns } = await log()
+    expect(repCounts.slice(0, repCounts.indexOf(3) + 1), '小卡逐下增加（每次只多 1 張）').toEqual([0, 1, 2, 3])
+    expect(repCounts.at(-1), '結束一組後次數歸零').toBe(0)
+    // 倒數：結算 1 秒後出現，最後一下之後跑完 3、2、1 這組結束。夾具第 2、3 下之間在底部停了 1 秒多：
+    // 那時會先出現 3，一開始舉就取消（活動量離開「放開」），所以只看最後一段
+    expect(countdowns[0]).toBe('-')
+    expect(countdowns.slice(-4), `倒數 3、2、1 秒後結束這組（全部：${countdowns.join(' ')}）`).toEqual(['3', '2', '1', '-'])
     expect(posts[0].body).toContain('name="exercise"\r\n\r\nbicep_curl')
     expect(posts[0].body).toContain('name="consent_cloud"\r\n\r\ntrue')
     expect(posts[0].body).toContain('name="lang"\r\n\r\nzh')
 
     const coach = page.getByTestId('live-coach')
     await expect(coach).toContainText('AI 教練查核中')
-    await expect(coach).toHaveAttribute('data-state', 'done', { timeout: 30_000 })
+    await expect(coach).toHaveAttribute('data-state', 'done', { timeout: 60_000 })
     await expect(coach.locator('[data-verdict="verified"]').first()).toBeVisible()
     await expect(coach).toContainText('後端已查核')
     await expect(coach.getByRole('link', { name: '看這組完整報告' })).toHaveAttribute('href', /^\/report\/demo-bicep-0001$/)
-    const states = await log.coachStates()
+    const states = (await log()).coachStates
     expect(states.filter((s) => s !== 'uploading'), '面板依序：等待 → 查核中 → 查核結果').toEqual(['idle', 'running', 'done'])
 
     if (tag === '390x844') {
@@ -120,38 +128,39 @@ for (const { tag, viewport } of [
     await page.screenshot({ path: info.outputPath(`live-${tag}.png`) })
 
     // 夾具播完就沒有下一組：只上傳一次；重播骨架點不載 MediaPipe
-    await page.waitForTimeout(2000)
+    await replayedTo(page, FIXTURE_END)
+    await page.waitForTimeout(500)
     expect(posts).toHaveLength(1)
     expect(heavy).toEqual([])
   })
 }
 
 test('不同意：不錄不送，面板寫明只有即時提示（英文模式沒有中文字）', async ({ page }) => {
-  test.setTimeout(60_000)
+  test.setTimeout(120_000)
   const { posts } = await setup(page, { lang: 'en' })
   await page.goto(LIVE)
   const consent = page.getByTestId('live-consent')
   await expect(consent).toHaveAttribute('data-state', 'ask')
   await consent.getByRole('button', { name: 'Not now' }).click()
   await expect(consent).toHaveText(/No cloud consent: live hints only/)
-  await expect(page.getByTestId('live-reps').locator('[data-rep]')).toHaveCount(3, { timeout: 15_000 })
+  await expect(page.getByTestId('live-reps').locator('[data-rep]')).toHaveCount(3, { timeout: 45_000 })
   await expect(page.getByTestId('live-rec')).toHaveCount(0)
   const coach = page.getByTestId('live-coach')
-  await expect(coach).toHaveAttribute('data-state', 'declined', { timeout: 10_000 })
+  await expect(coach).toHaveAttribute('data-state', 'declined', { timeout: 30_000 })
   await expect(coach).toContainText('Set done (3 reps). Not sent: live hints only.')
-  await page.waitForTimeout(1000)
+  await replayedTo(page, FIXTURE_END)
   expect(posts).toEqual([])
   const text = await page.getByTestId('live-page').innerText()
   expect(text.split('\n').filter((l) => /[一-鿿]/.test(l))).toEqual([])
 })
 
 test('換動作：錄到一半的片段不上傳', async ({ page }) => {
-  test.setTimeout(60_000)
+  test.setTimeout(120_000)
   const { posts } = await setup(page, { lang: 'zh', consentCloud: true })
   await page.route('**/api/exercises', (route) => route.fulfill({ json: backendCatalog() }))
   await page.goto(LIVE)
   await expect(page.getByTestId('live-rec')).toBeVisible()
-  await expect(page.getByTestId('live-reps').locator('[data-rep]')).toHaveCount(1, { timeout: 15_000 })
+  await expect(page.getByTestId('live-reps').locator('[data-rep]')).toHaveCount(1, { timeout: 45_000 })
 
   // 回選動作、換高腳杯深蹲（彎舉的骨架點在深蹲數不到次數：之後不會有新的一組）
   await page.getByRole('link', { name: '換動作' }).click()
@@ -159,8 +168,9 @@ test('換動作：錄到一半的片段不上傳', async ({ page }) => {
   await page.locator('[data-exercise="goblet_squat"]').click()
   await expect(page).toHaveURL(/\/live\/goblet_squat\?pose=/)
   await expect(page.getByTestId('live-page')).toContainText('高腳杯深蹲')
-  // 彎舉那段要是沒丟掉，2 倍速下約 6 秒內會自動結束並上傳
-  await page.waitForTimeout(7000)
+  // 彎舉那段要是沒丟掉，它剩下的骨架點比整段夾具短：新的一輪播完時早就自動結束並上傳了
+  await replayedTo(page, FIXTURE_END)
+  await page.waitForTimeout(500)
   expect(posts).toEqual([])
   await expect(page.getByTestId('live-coach')).toHaveAttribute('data-state', 'idle')
 })
