@@ -267,3 +267,22 @@ test('中文：動作名、步驟名照中文', async ({ page }) => {
   await expect(page.getByTestId('upload-steps').locator('[data-stage="upload"]')).toContainText('上傳')
   await expect(page.getByTestId('upload-steps').locator('[data-stage="pose"]')).toContainText('骨架')
 })
+
+test('同意和即時頁共用（設定 consentCloud）：在即時頁按同意，上傳頁就不再問；在上傳頁撤回，即時頁又會問', async ({ page }) => {
+  const nav = page.getByRole('navigation', { name: 'Main' })
+  await page.goto('/live/bicep_curl')
+  const live = page.getByTestId('live-consent')
+  await expect(live).toHaveAttribute('data-state', 'ask')
+  await live.getByRole('button', { name: 'Agree' }).click()
+  await expect(live).toHaveCount(0)
+
+  await nav.getByRole('link', { name: 'Upload', exact: true }).click()
+  await page.getByTestId('exercise-picker').locator('[data-exercise="bicep_curl"]').click()
+  await expect(page.getByTestId('consent-notice')).toHaveCount(0)
+  await expect(page.getByRole('checkbox')).toBeChecked()
+  await page.getByRole('checkbox').uncheck()
+  await expect(page.getByTestId('consent-notice')).toBeVisible()
+
+  await page.goto('/live/bicep_curl')
+  await expect(live).toHaveAttribute('data-state', 'ask')
+})
