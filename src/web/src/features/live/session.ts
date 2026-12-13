@@ -80,6 +80,8 @@ export type SessionOptions = {
   record: (() => Segment | null) | null
   /** 一組結束：clip 是這段影片（沒同意、不錄的來源是 null） */
   onSet: (set: { reason: SetEndReason; reps: number; clip: Promise<Blob> | null }) => void
+  /** 每一個算進這組的幀（時間已經扣掉暫停，和 Rep 的時間同一把尺）：留每一下的關鍵幀用（ROY-781 第 3a 階段） */
+  onFrame?: (frame: PoseFrame) => void
   idleSec?: number
 }
 
@@ -225,6 +227,7 @@ export class LiveSession {
       const g = this.offset ? { ...f, t: f.t - this.offset } : f
       this.frames.push(g)
       this.segStart ??= g.t
+      this.o.onFrame?.(g)
       if (this.snap.state === 'live' && this.armed) this.watchSettle()
     }
     for (const fn of [...this.frameListeners]) fn()

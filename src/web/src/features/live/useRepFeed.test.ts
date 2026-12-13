@@ -1,0 +1,108 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { ModelRep } from '@/lib/coach/live'
+import { EXERCISES } from '@/lib/live/exercises'
+import type { LiveAnalysis, Outcome, Rep } from '@/lib/live/types'
+import { createRepFeed, type RepFeed, type RepEvent } from './useRepFeed'
+
+/** 彎舉的一下：下放太快（slow_lower）照 slow 給，其他項都通過。 */
+function rep(i: number, slow: Outcome): Rep {
+  return { start: i * 3, top: i * 3 + 1, end: i * 3 + 2, checks: EXERCISES.bicep_curl.checks.map((c) => ({ ...c, value: c.limit, outcome: c.id === 'slow_lower' ? slow : 'ok' })), score: 100 }
+}
+const snap = (reps: Rep[]) => ({ analysis: { reps } as unknown as LiveAnalysis, now: (reps.at(-1)?.end ?? 0) + 0.5 })
+
+/** 手動控制每一下的模型結果：answers[n] 是第 n 下的 resolve。 */
+function harness(opts: { ask?: boolean } = {}) {
+  const answers = new Map<number, (m: ModelRep | null) => void>()
+  const feeds: RepFeed[] = []
+  const said: RepEvent[] = []
+  const onSetReset = vi.fn()
+  const core = createRepFeed({
+    exercise: 'bicep_curl',
+    lang: 'zh',
+    ask: opts.ask === false ? undefined : (n) => new Promise<ModelRep | null>((ok) => answers.set(n, ok)),
+    onSetReset,
+    onChange: (f, s) => {
+      feeds.push(f)
+      if (s) said.push(s)
+    },
+    now: () => 1000,
+  })
+  return { core, answers, feeds, said, onSetReset, last: () => feeds.at(-1)! }
+}
+const tick = () => new Promise((ok) => setTimeout(ok, 0))
+
+describe('每一下的事件：等模型（ROY-781 第 3a 階段）', () => {
+  it('不問模型：結算時馬上有那一句（和第 1 階段一樣）', () => {
+    const h = harness({ ask: false })
+    h.core.update(snap([rep(0, 'fix')]))
+    expect(h.last().pop).toMatchObject({ n: 1, waited: false, say: { tone: 'fix', kind: 'fix' } })
+    expect(h.last().verdicts).toEqual([{ pending: false, model: null }])
+  })
+
+  it('問模型：次數先跳（say 是 null、pending），結果回來才講；規則說錯、模型說對 → 綠、稱讚', async () => {
+    const h = harness()
+    h.core.update(snap([rep(0, 'fix')]))
+    expect(h.last().pop).toMatchObject({ n: 1, waited: true, say: null })
+    expect(h.last().verdicts).toEqual([{ pending: true, model: null }])
+    expect(h.said).toEqual([])
+    h.answers.get(1)!({ slow_lower: 'ok' })
+    await tick()
+    expect(h.last().pop).toMatchObject({ n: 1, say: { tone: 'ok', kind: 'praise' } })
+    expect(h.last().verdicts).toEqual([{ pending: false, model: { slow_lower: 'ok' } }])
+    expect(h.said.map((e) => e.say?.tone)).toEqual(['ok'])
+  })
+
+  it('沒有模型結果（逾時、出錯）：照規則', async () => {
+    const h = harness()
+    h.core.update(snap([rep(0, 'fix')]))
+    h.answers.get(1)!(null)
+    await tick()
+    expect(h.last().say).toMatchObject({ n: 1, say: { tone: 'fix' } })
+  })
+
+  it('照下數依序講：第 2 下先回來，等第 1 下回來才依序餵給教練（同一次只回報最後一句）', async () => {
+    const h = harness()
+    h.core.update(snap([rep(0, 'ok')]))
+    h.core.update(snap([rep(0, 'ok'), rep(1, 'ok')]))
+    h.answers.get(2)!({ slow_lower: 'ok' })
+    await tick()
+    expect(h.said).toEqual([])
+    expect(h.last().verdicts.map((v) => v.pending)).toEqual([true, false])
+    h.answers.get(1)!({ slow_lower: 'ok' })
+    await tick()
+    expect(h.said.map((e) => e.n)).toEqual([2])
+    expect(h.last().say?.say?.streak, '第 1 下先餵、第 2 下接著（連續做對 2 下）').toBe(2)
+    expect(h.last().verdicts.map((v) => v.pending)).toEqual([false, false])
+  })
+
+  it('長句只算兩邊都說錯的那幾下：中間一下只有規則說錯（模型說對），連錯就斷掉', async () => {
+    const both = harness()
+    const reps = [rep(0, 'fix'), rep(1, 'fix'), rep(2, 'fix')]
+    for (let i = 1; i <= 3; i++) {
+      both.core.update(snap(reps.slice(0, i)))
+      both.answers.get(i)!({ slow_lower: 'fix' })
+      await tick()
+    }
+    expect(both.said.map((e) => e.say?.kind)).toEqual(['fix', 'long', 'fix'])
+
+    const one = harness()
+    const models: ModelRep[] = [{ slow_lower: 'fix' }, { slow_lower: 'ok' }, { slow_lower: 'fix' }]
+    for (let i = 1; i <= 3; i++) {
+      one.core.update(snap(reps.slice(0, i)))
+      one.answers.get(i)!(models[i - 1])
+      await tick()
+    }
+    expect(one.said.map((e) => e.say?.kind)).toEqual(['fix', 'praise', 'fix'])
+  })
+
+  it('這組結束（次數歸零）：換新的 set_key；還沒回的那一下不再講，中央次數收起來', async () => {
+    const h = harness()
+    h.core.update(snap([rep(0, 'ok')]))
+    h.core.update(snap([]))
+    expect(h.onSetReset).toHaveBeenCalledTimes(1)
+    expect(h.last()).toMatchObject({ pop: null, verdicts: [] })
+    h.answers.get(1)!({ slow_lower: 'ok' })
+    await tick()
+    expect(h.said).toEqual([])
+  })
+})

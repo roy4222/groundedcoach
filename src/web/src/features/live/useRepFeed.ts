@@ -1,31 +1,60 @@
 /**
- * 每結算一下就產生「這一下」的事件（ROY-781）：教練要講的那一句（`@/lib/coach/live`）、畫面中央跳的次數、稱讚語音。
+ * 每結算一下就產生「這一下」的事件（ROY-781）：畫面中央跳的次數、教練要講的那一句（`@/lib/coach/live`）、稱讚語音。
  * - 直接訂閱 LiveSession：規則引擎每 0.15 秒重算，次數一變多，在同一個呼叫裡記下結算時間（performance.now）。
  *   之後畫面畫出次數的時間由 RepPop 量，兩個相減就是「規則結算 → 次數出現」的延遲（recordLatency）。
- * - 次數歸零（這組結束、換下一組）時教練重來：長句數、講過的規則、連續做對都重算。
+ * - 第 3a 階段（每一下問決策模型，`./repJudge`）：次數照樣在結算時馬上跳（pop，say 先是 null＝中性的顏色）；
+ *   顏色、分數、教練那一句、Coach G 的反應等模型（最多 1.5 秒），回來才把這一下餵給教練。
+ *   餵給教練的是套上模型看法的檢查（applyModel）：只有兩邊都說錯才算錯，「同一條規則連錯 2 下才講長句」也只算這幾下。
+ *   照下數依序餵：後一下的結果先回來，就等前一下（前一下最多也只等到它的 1.5 秒）。
+ *   沒問模型（沒同意、這組 404 過）的那一下馬上照規則，和第 1 階段一樣。
+ * - 次數歸零（這組結束、換下一組）時教練重來：長句數、講過的規則、連續做對都重算；還沒回的結果丟掉，judge 換新的 set_key。
  * - 同一次重算一次多了兩下以上（很少見）：每一下都餵給教練，畫面只跳最後一下。
  */
 import { useEffect, useRef, useState } from 'react'
-import { createRepCoach, type CoachSay, type ModelRep } from '@/lib/coach/live'
+import { createRepCoach, type CoachSay, type ModelRep, type RepTone } from '@/lib/coach/live'
 import type { Lang } from '@/lib/i18n'
-import type { ExerciseId } from '@/lib/live/types'
+import { applyModel } from '@/lib/live/repJudge'
+import type { ExerciseId, LiveAnalysis, Rep } from '@/lib/live/types'
 import type { LiveSession } from './session'
 
 export type RepEvent = {
-  say: CoachSay
+  /** 這組第幾下（從 1 開始） */
+  n: number
+  /** 教練這一下講的那一句；還在等模型時是 null（中央的次數先用中性的顏色） */
+  say: CoachSay | null
+  /** 這一下有問模型（先中性、結果回來才變色） */
+  waited: boolean
   /** 規則結算、這一下第一次出現在重算結果裡的時間（performance.now） */
   settledAt: number
   /** 這一下的結束點（影片或鏡頭時間）到結算那一幀隔了幾秒：結算本身要等放到底後再過一小段 */
   repEndToSettleSec: number
-  /** 決策模型對這一下的看法：第 2 階段才補上（見 ModelRep），第 1 階段一律 null，顏色和句子只看前端規則 */
+  /** 決策模型對這一下的看法（照總結頁的 itemOutcome 換成每一項對、錯、看不清楚）；沒問、沒回、逾時是 null */
   model: ModelRep | null
 }
+
+/** 面板每一下的狀態：pending＝還在等模型（小卡用中性樣式）；model＝套到這一下檢查上的模型看法。 */
+export type RepVerdict = { pending: boolean; model: ModelRep | null }
+
+export type RepFeed = {
+  /** 最新結算的那一下（畫面中央跳的次數） */
+  pop: RepEvent | null
+  /** 最新一句教練講的話（say 一定有）：泡泡、Coach G 的反應 */
+  say: RepEvent | null
+  /** 這組每一下的狀態，和 analysis.reps 同一個順序 */
+  verdicts: RepVerdict[]
+}
+
+const EMPTY_FEED: RepFeed = { pop: null, say: null, verdicts: [] }
+
+/** 問模型：回最多 1.5 秒就有結果的 Promise；這一下不問回 null（馬上照規則）。見 RepJudge.ask。 */
+export type AskModel = (n: number, rep: Rep) => Promise<ModelRep | null> | null
 
 /**
  * 每一下量到的延遲；開發模式另外掛在 window.__gcRepLatency。
  * settleToCommitMs：規則結算到次數掛進畫面（React 提交，下一個畫面就畫出來）；settleToPaintMs：到下一個畫面真的來（看機器的畫面節奏）。
+ * tone：次數掛進畫面時的顏色（等模型時是 pending）。
  */
-export type RepLatency = { n: number; tone: CoachSay['tone']; settleToCommitMs: number; settleToPaintMs: number; repEndToSettleSec: number }
+export type RepLatency = { n: number; tone: RepTone | 'pending'; settleToCommitMs: number; settleToPaintMs: number; repEndToSettleSec: number }
 export const repLatencies: RepLatency[] = []
 
 export function recordLatency(x: RepLatency) {
@@ -36,9 +65,106 @@ export function recordLatency(x: RepLatency) {
   }
 }
 
-export function useRepFeed(session: LiveSession | null, exercise: ExerciseId, lang: Lang, onRep?: (e: RepEvent) => void): RepEvent | null {
-  // 記下事件屬於哪個 session：換 session（換來源、重新開始）時，上一個的最後一下不再顯示
-  const [last, setLast] = useState<{ session: LiveSession; event: RepEvent } | null>(null)
+type Entry = { n: number; rep: Rep; settledAt: number; repEndToSettleSec: number; waited: boolean; done: boolean; model: ModelRep | null; say: CoachSay | null }
+
+export type RepFeedOptions = {
+  exercise: ExerciseId
+  lang: Lang
+  ask?: AskModel
+  /** 次數歸零（這組結束）：judge 換新的 set_key */
+  onSetReset?: () => void
+  /** 狀態變了；said＝這次剛講的那一句（稱讚語音用），沒有是 null */
+  onChange: (feed: RepFeed, said: RepEvent | null) => void
+  now?: () => number
+}
+
+/** 不碰 React 的核心（測試直接餵 analysis）：useRepFeed 每次 session 重算就呼叫 update。 */
+export function createRepFeed(o: RepFeedOptions) {
+  const coach = createRepCoach({ exercise: o.exercise, lang: o.lang })
+  const now = o.now ?? (() => performance.now())
+  let seen = 0
+  let gen = 0
+  let disposed = false
+  let entries: Entry[] = []
+  /** 下一個要餵給教練的（照下數依序） */
+  let head = 0
+  let feed: RepFeed = EMPTY_FEED
+
+  const event = (e: Entry): RepEvent => ({ n: e.n, say: e.say, waited: e.waited, settledAt: e.settledAt, repEndToSettleSec: e.repEndToSettleSec, model: e.model })
+
+  /** 前面的都有結果了，就依序餵給教練；回最後講的那一句。 */
+  const flush = (): RepEvent | null => {
+    let said: RepEvent | null = null
+    while (head < entries.length && entries[head].done) {
+      const e = entries[head++]
+      e.say = coach.next({ checks: applyModel(e.rep.checks, e.model) }, e.n)
+      said = event(e)
+    }
+    return said
+  }
+
+  const publish = (said: RepEvent | null, pop: RepEvent | null) => {
+    feed = { pop, say: said ?? feed.say, verdicts: entries.map((e) => ({ pending: !e.done, model: e.model })) }
+    o.onChange(feed, said)
+  }
+
+  return {
+    update(snap: { analysis: LiveAnalysis | null; now: number }) {
+      if (disposed) return
+      const reps = snap.analysis?.reps ?? []
+      if (reps.length === 0) {
+        if (seen > 0) {
+          coach.reset()
+          gen++
+          entries = []
+          head = 0
+          o.onSetReset?.()
+          // 還在等模型的那一下不會有結果了：中央的次數收起來，不要停在中性色
+          publish(null, feed.pop?.say ? feed.pop : null)
+        }
+        seen = 0
+        return
+      }
+      if (reps.length <= seen) {
+        seen = reps.length
+        entries.length = Math.min(entries.length, seen)
+        head = Math.min(head, seen)
+        return
+      }
+      const settledAt = now()
+      const my = gen
+      for (let i = seen; i < reps.length; i++) {
+        const e: Entry = { n: i + 1, rep: reps[i], settledAt, repEndToSettleSec: snap.now - reps[i].end, waited: false, done: true, model: null, say: null }
+        const answer = o.ask?.(e.n, reps[i]) ?? null
+        if (answer) {
+          e.waited = true
+          e.done = false
+          const settle = (model: ModelRep | null) => {
+            if (disposed || my !== gen || e.done) return
+            e.done = true
+            e.model = model
+            const said = flush()
+            const last = entries.at(-1)
+            publish(said, last ? event(last) : null)
+          }
+          answer.then(settle, () => settle(null))
+        }
+        entries[i] = e
+      }
+      entries.length = reps.length
+      seen = reps.length
+      const said = flush()
+      publish(said, event(entries.at(-1)!))
+    },
+    dispose() {
+      disposed = true
+    },
+  }
+}
+
+export function useRepFeed(session: LiveSession | null, exercise: ExerciseId, lang: Lang, onRep?: (e: RepEvent) => void, ask?: AskModel, onSetReset?: () => void): RepFeed {
+  // 記下狀態屬於哪個 session：換 session（換來源、重新開始）時，上一個的最後一下不再顯示
+  const [state, setState] = useState<{ session: LiveSession; feed: RepFeed } | null>(null)
   const onRepRef = useRef(onRep)
   useEffect(() => {
     onRepRef.current = onRep
@@ -46,30 +172,24 @@ export function useRepFeed(session: LiveSession | null, exercise: ExerciseId, la
 
   useEffect(() => {
     if (!session) return
-    const coach = createRepCoach({ exercise, lang })
-    let seen = 0
-    const check = () => {
-      const snap = session.getSnapshot()
-      const reps = snap.analysis?.reps ?? []
-      if (reps.length === 0) {
-        if (seen > 0) coach.reset()
-        seen = 0
-        return
-      }
-      if (reps.length <= seen) {
-        seen = reps.length
-        return
-      }
-      const settledAt = performance.now()
-      let last: RepEvent | null = null
-      for (let i = seen; i < reps.length; i++) last = { say: coach.next(reps[i], i + 1), settledAt, repEndToSettleSec: snap.now - reps[i].end, model: null }
-      seen = reps.length
-      setLast({ session, event: last! })
-      onRepRef.current?.(last!)
-    }
+    const core = createRepFeed({
+      exercise,
+      lang,
+      ask,
+      onSetReset,
+      onChange: (feed, said) => {
+        setState({ session, feed })
+        if (said) onRepRef.current?.(said)
+      },
+    })
+    const check = () => core.update(session.getSnapshot())
     check()
-    return session.subscribe(check)
-  }, [session, exercise, lang])
+    const off = session.subscribe(check)
+    return () => {
+      off()
+      core.dispose()
+    }
+  }, [session, exercise, lang, ask, onSetReset])
 
-  return last && last.session === session ? last.event : null
+  return state && state.session === session ? state.feed : EMPTY_FEED
 }

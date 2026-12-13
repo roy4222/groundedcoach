@@ -1,5 +1,6 @@
 import { TriangleAlert } from 'lucide-react'
 import { useMemo, type ReactNode } from 'react'
+import { Link } from 'react-router'
 import { AngleCurve, type CurveBand } from '@/components/hud/AngleCurve'
 import { BigAngle, CheckList, Details, LiveReadout, NUM, NumberGrid, Panel, Phases, SectionTitle } from '@/components/hud/blocks'
 import { RepStrip, type RepCard } from '@/components/hud/RepStrip'
@@ -8,6 +9,7 @@ import { repVerdicts } from '@/lib/coach/lines'
 import { reportScore } from '@/lib/coach/summary'
 import { useLang, useStrings, type Lang } from '@/lib/i18n'
 import { EXERCISES } from '@/lib/live/exercises'
+import { applyModel } from '@/lib/live/repJudge'
 import liveStrings from '@/lib/live/strings'
 import type { CheckResult, ExerciseId, Rep } from '@/lib/live/types'
 import { liveRepScore, liveSetScore } from './score'
@@ -15,6 +17,7 @@ import type { SessionSnapshot } from './session'
 import { isLowFps } from './stats'
 import strings, { fill } from './strings'
 import type { CoachState } from './useCoach'
+import type { RepVerdict } from './useRepFeed'
 
 type T = Record<keyof typeof strings.en, string>
 
@@ -62,21 +65,45 @@ function verifiedCards(report: Report, t: T, lang: Lang): RepCard[] {
 /**
  * 小卡的速度條（ROY-781）：這一下的下放（深蹲是下蹲）秒數對門檻，不寫數字。
  * 條長＝秒數÷(門檻×2)，中間那條細線是門檻；比門檻快（要改）是紅色，否則綠色。量不到時整條灰。
+ * 等模型中（pending）：條長照樣畫，顏色用中性的（不綠不紅）。
  */
-function TempoBar({ rep, label, t }: { rep: Rep; label: string; t: T }) {
+function TempoBar({ rep, label, t, pending = false }: { rep: Pick<Rep, 'checks'>; label: string; t: T; pending?: boolean }) {
   const tempo = tempoOf(rep)
-  const desc = tempo ? `${label} · ${tempo.fast ? t.tempoFast : t.tempoOk}` : label
+  const desc = tempo && !pending ? `${label} · ${tempo.fast ? t.tempoFast : t.tempoOk}` : label
+  const state = !tempo ? 'none' : pending ? 'wait' : tempo.fast ? 'fast' : 'ok'
   return (
-    <div data-tempo={tempo ? (tempo.fast ? 'fast' : 'ok') : 'none'} role="img" aria-label={desc} title={desc} className="relative mt-1.5 h-1.5 rounded-full bg-current/10">
-      {tempo && <div className="h-full rounded-full" style={{ width: `${Math.min(100, tempo.ratio * 50)}%`, background: tempo.fast ? '#ef4444' : '#22c55e' }} />}
+    <div data-tempo={state} role="img" aria-label={desc} title={desc} className="relative mt-1.5 h-1.5 rounded-full bg-current/10">
+      {tempo && (
+        <div
+          className={`h-full rounded-full ${pending ? 'bg-current/40' : ''}`}
+          style={{ width: `${Math.min(100, tempo.ratio * 50)}%`, background: pending ? undefined : tempo.fast ? '#ef4444' : '#22c55e' }}
+        />
+      )}
       <span aria-hidden className="absolute -top-0.5 -bottom-0.5 left-1/2 w-px bg-current/60" />
     </div>
   )
 }
 
-/** 即時小卡：這一下的分數（每下 100、錯一項扣 5；看不清楚寫「?」）、每項色條、速度條。 */
-function localCards(reps: Rep[], tempoLabel: string, t: T): RepCard[] {
-  return reps.map((r, i) => ({ n: i + 1, value: liveRepScore(r) ?? '?', segs: r.checks.map((c) => c.outcome), extra: <TempoBar rep={r} label={tempoLabel} t={t} /> }))
+/**
+ * 即時面板的一下：pending＝還在等決策模型（ROY-781 第 3a 階段）；checks＝套上模型看法的檢查（只有兩邊都說錯才算錯）。
+ * 這一下還不在 verdicts 裡（useRepFeed 的狀態比 session 的重算晚一個畫面）時：會問模型就當 pending，不會就照規則。
+ */
+type RepView = { rep: Rep; pending: boolean; checks: CheckResult[] }
+function repViews(reps: Rep[], verdicts: readonly RepVerdict[], judging: boolean): RepView[] {
+  return reps.map((rep, i) => {
+    const v = verdicts[i]
+    const pending = v ? v.pending : judging
+    return { rep, pending, checks: pending ? rep.checks : applyModel(rep.checks, v?.model) }
+  })
+}
+
+/** 即時小卡：這一下的分數（每下 100、錯一項扣 5；看不清楚寫「?」）、每項色條、速度條。等模型中：中性樣式、不寫分數。 */
+function localCards(views: RepView[], tempoLabel: string, t: T): RepCard[] {
+  return views.map((v, i) =>
+    v.pending
+      ? { n: i + 1, value: '…', segs: v.checks.map(() => 'wait' as const), extra: <TempoBar rep={v} label={tempoLabel} t={t} pending /> }
+      : { n: i + 1, value: liveRepScore(v) ?? '?', segs: v.checks.map((c) => c.outcome), extra: <TempoBar rep={v} label={tempoLabel} t={t} /> },
+  )
 }
 
 /**
@@ -86,8 +113,23 @@ function localCards(reps: Rep[], tempoLabel: string, t: T): RepCard[] {
  *   畫面上不寫「未查核」這類標籤（12/13 Boss 定案）。
  * - 這組做完、AI 教練查核的報告回來（鏡頭：次數歸零；範例片：播完；按了結束）：分數換成查核後的分數（和總結頁同一個函式），
  *   小卡換成報告每一下的結果。教練泡泡只講一句總結，完整清單在報告頁。下一組開始動，就回到即時的分數和小卡。
+ * - 每一下問決策模型（ROY-781 第 3a 階段）：verdicts 是每一下的模型結果。等模型中的那一下小卡用中性樣式、不算進分數；
+ *   回來後每一項照 applyModel（只有兩邊都說錯才算錯）。「細節」最上面放這組的 AI 流程紀錄連結（logHref，拿過 200 才有）。
  */
-export function LivePanel(props: { exercise: ExerciseId; name?: string; snap: SessionSnapshot; coach: CoachState; consent: ReactNode; setOver?: boolean; coachG?: ReactNode }) {
+export function LivePanel(props: {
+  exercise: ExerciseId
+  name?: string
+  snap: SessionSnapshot
+  coach: CoachState
+  consent: ReactNode
+  setOver?: boolean
+  coachG?: ReactNode
+  verdicts?: readonly RepVerdict[]
+  /** 這一下結算時會問模型（verdicts 還沒跟上時當 pending） */
+  judging?: boolean
+  /** 這組的 AI 流程紀錄（/agent-log/web-<set_key>）；這組還沒拿過 200 是 null */
+  logHref?: string | null
+}) {
   const { exercise, snap, coach, consent } = props
   const t = useStrings(strings)
   const tl = useStrings(liveStrings)
@@ -95,10 +137,14 @@ export function LivePanel(props: { exercise: ExerciseId; name?: string; snap: Se
   const cfg = EXERCISES[exercise]
   const a = snap.analysis
   const reps = a?.reps ?? []
+  const views = repViews(reps, props.verdicts ?? [], props.judging ?? false)
+  const judged = views.filter((v) => !v.pending)
   const last = reps.at(-1)
+  const lastView = views.at(-1)
   const angleNow = a?.angle.at(-1) ?? null
   const phase = a?.phase ? tl[`phase_${a.phase}`] : undefined
-  const score = liveSetScore(reps) ?? '—'
+  const liveScore = liveSetScore(judged)
+  const score = liveScore ?? '—'
   const report = coach.phase === 'done' ? coach.report : null
   const final = report && (reps.length === 0 || props.setOver) ? report : null
   // 查核後的分數：和總結頁同一個函式（lib/coach/summary 的 reportScore），兩頁的大數字一樣
@@ -107,7 +153,7 @@ export function LivePanel(props: { exercise: ExerciseId; name?: string; snap: Se
 
   // AngleCurve 照陣列本身快取：每次重算都給新陣列
   const points = useMemo(() => snap.times.map((tt, i) => ({ t: tt, v: a?.angle[i] ?? null })), [snap.times, a])
-  const bands: CurveBand[] = reps.map((r, i) => ({ n: i + 1, a: r.start, b: r.end, tone: r.checks.some((c) => c.outcome === 'fix') ? 'fix' : 'ok' }))
+  const bands: CurveBand[] = views.map((v, i) => ({ n: i + 1, a: v.rep.start, b: v.rep.end, tone: v.pending ? undefined : v.checks.some((c) => c.outcome === 'fix') ? 'fix' : 'ok' }))
   const t1 = Math.max(20, snap.now)
   const range = last ? points.filter((p) => p.v !== null && p.t >= last.start && p.t <= last.end).map((p) => p.v!) : []
 
@@ -115,7 +161,7 @@ export function LivePanel(props: { exercise: ExerciseId; name?: string; snap: Se
     <Panel className="lg:h-full">
       {props.coachG}
       {consent}
-      <div data-testid="live-score" data-source={final ? 'verified' : 'local'} data-score={final ? (verifiedScore ?? '') : (liveSetScore(reps) ?? '')}>
+      <div data-testid="live-score" data-source={final ? 'verified' : 'local'} data-score={final ? (verifiedScore ?? '') : (liveScore ?? '')}>
         {final ? (
           <LiveScoreHeader
             title={props.name ?? t[`ex_${exercise}`]}
@@ -140,10 +186,17 @@ export function LivePanel(props: { exercise: ExerciseId; name?: string; snap: Se
         {final ? (
           <RepStrip key="verified" reps={verifiedCards(final, t, lang)} />
         ) : (
-          <RepStrip key="local" reps={localCards(reps, tempoLabel, t)} current={reps.length || undefined} />
+          <RepStrip key="local" reps={localCards(views, tempoLabel, t)} current={reps.length || undefined} />
         )}
       </div>
       <Details>
+        {props.logHref && (
+          <p className="mt-3">
+            <Link to={props.logHref} data-testid="live-agent-log" className="text-sm font-semibold text-(--gc-accent) hover:underline">
+              {t.agentLog}
+            </Link>
+          </p>
+        )}
         <BigAngle value={angleNow} label={t[`angle_${exercise}`]} phase={phase} />
         <Phases names={cfg.phases.map((p) => tl[`phase_${p}`])} active={phase} />
         <LiveReadout
@@ -155,7 +208,7 @@ export function LivePanel(props: { exercise: ExerciseId; name?: string; snap: Se
         />
         <SectionTitle right={t.last20}>{t.curve}</SectionTitle>
         <AngleCurve points={points} bands={bands} t={snap.now} t0={t1 - 20} t1={t1} height={110} />
-        {last && (
+        {last && lastView && (
           <>
             <SectionTitle>{fill(t.repTitle, { n: reps.length })}</SectionTitle>
             <NumberGrid
@@ -167,11 +220,11 @@ export function LivePanel(props: { exercise: ExerciseId; name?: string; snap: Se
             />
             <div className="mt-3">
               <CheckList
-                items={last.checks.map((c) => ({
+                items={lastView.checks.map((c) => ({
                   key: c.id,
                   label: tl[`check_${c.id}`],
                   value: c.value == null ? undefined : checkValue(c, c.value),
-                  status: c.outcome,
+                  status: lastView.pending ? 'wait' : c.outcome,
                   note: fill(t.limit, { op: c.op, limit: checkValue(c, c.limit) }),
                 }))}
               />

@@ -5,6 +5,8 @@
  * 做對播英文稱讚詞；做的時候循環播背景音樂。「結束並看總結」鏡頭和範例片都有：有數到就送分析、查核回來直接帶去報告頁，0 下就直接停。
  * 進來先顯示大的 Start：按下去倒數 3、2、1、GO（每拍一聲嗶）才開始計次、計時、播音樂；範例片 GO 之後才開始播。
  * 做的時候可以暫停（影片、計時、計次、音樂都停）。重播骨架點（開發、e2e）不用按 Start。
+ * ROY-781 第 3a 階段：同意送雲端後，每結算一下就把這一下的 3 張關鍵幀和規則結果送後端問決策模型（`./repJudge`）。
+ * 次數照樣馬上跳；顏色、分數、Coach G 的反應等模型最多 1.5 秒，只有兩邊都說錯才算錯。沒同意就不送，和以前一樣。
  * - `/live` 沒帶動作：顯示選動作卡片。`/live/:exerciseId`：直播。換動作＝整個重掛（錄到一半的片段丟掉）。
  * - 來源：鏡頭（預設）、範例影片（只有授權的 Kimmerle 彎舉側面片，`scripts/pose-assets.ts --sample` 放進 public/pose/samples）。
  * - 開發模式（e2e 用）：`?pose=<骨架點夾具網址>&speed=<倍速>&idle=<秒>` 改用重播骨架點來源，不開鏡頭、不載 MediaPipe；
@@ -38,11 +40,12 @@ import { LivePanel } from './LivePanel'
 import { placeholderSegment, recordStream } from './recorder'
 import { FigureBox } from './FigureBox'
 import { RepPop } from './RepPop'
+import { RepJudge } from './repJudge'
 import { LiveSession, type SessionSnapshot } from './session'
 import { isLowFps, statsText } from './stats'
 import strings, { fill } from './strings'
 import { useCoach } from './useCoach'
-import { useRepFeed, type RepEvent } from './useRepFeed'
+import { useRepFeed, type AskModel, type RepEvent } from './useRepFeed'
 
 type SourceKind = 'camera' | 'sample' | 'replay'
 type T = Record<keyof typeof strings.en, string>
@@ -145,6 +148,16 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
   const lang = useLang()
   const entry = useGet<z.output<typeof Catalog>>('/api/exercises').data?.exercises.find((e) => e.id === exercise)
   const name = entry && entry.name[lang] !== exercise ? entry.name[lang] : t[`ex_${exercise}`]
+  // 每一下問決策模型（這一頁一個動作一個）：同意了才留關鍵幀、才送
+  const [judge] = useState(() => new RepJudge(exercise))
+  useEffect(() => {
+    judge.open()
+    return () => judge.dispose()
+  }, [judge])
+  useEffect(() => judge.setConsent(consent), [judge, consent])
+  const judgeSnap = useSyncExternalStore(judge.subscribe, judge.getSnapshot)
+  const ask = useCallback<AskModel>((n, rep) => judge.ask(n, rep), [judge])
+  const nextSetKey = useCallback(() => judge.newSet(), [judge])
 
   useEffect(() => {
     if (kind !== 'replay' && !video) return
@@ -152,12 +165,16 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
     const camera = kind === 'camera' ? createCameraSource(media) : null
     const source = camera ?? (kind === 'replay' ? createReplaySource({ fixture: replay!, speed }) : createVideoSource({ ...media, src: sample, loop: false }))
     const record = camera ? () => recordStream(camera.stream) : kind === 'replay' ? placeholderSegment : null
+    // 關鍵幀：鏡頭、範例片畫 <video>；重播骨架點沒有影片，畫骨架。新的 session＝新的一組（新的 set_key）
+    judge.setMedia(kind === 'replay' ? { kind: 'skeleton', size: () => source.size() } : video ? { kind: 'video', video } : null)
+    judge.newSet()
     const s = new LiveSession({
       exercise,
       source,
       rule: kind === 'sample' ? 'lap' : 'idle',
       record,
       idleSec,
+      onFrame: (f) => judge.capture(f),
       onSet: ({ reps, clip }) => {
         if (kind === 'sample') {
           // 範例影片每次進頁面只送一次（整支片；播到一半按「結束並看總結」也是送整支，後端照整支片數）
@@ -177,7 +194,7 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
     // 範例影片只播一輪：播完由來源的 onEnd 交出這一組（session.onEnd），畫面停在這組的次數。
     // 以前循環播放，倒回開頭就歸零重數，右邊卻還是上一輪的報告，看起來像次數對不上。
     return () => s.dispose()
-  }, [exercise, kind, model, smoothing, video, replay, speed, idleSec, sample, submit, run])
+  }, [exercise, kind, model, smoothing, video, replay, speed, idleSec, sample, submit, run, judge])
 
   useEffect(() => {
     consentRef.current = consent
@@ -235,11 +252,12 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
   // 背景音樂：正在做（GO 之後、沒暫停、還沒按結束、範例片還沒播完）才播
   useEffect(() => audio.setActive(snap.state === 'live' && phase === 'go' && !paused && stopped === 'no' && !lapDone), [audio, snap.state, phase, paused, stopped, lapDone])
 
-  // 每結算一下：教練那一句、中央的次數、做對時的稱讚語音
-  const onRep = useCallback((e: RepEvent) => void (e.say.praise && audio.praise(e.say.praise)), [audio])
-  const repEvent = useRepFeed(session, exercise, lang, onRep)
+  // 每結算一下：中央的次數（pop，馬上跳）；有問模型的那一下等結果回來，才有教練那一句、做對時的稱讚語音（say）
+  const onRep = useCallback((e: RepEvent) => void (e.say?.praise && audio.praise(e.say.praise)), [audio])
+  const feed = useRepFeed(session, exercise, lang, onRep, ask, nextSetKey)
+  const said = feed.say?.say ? feed.say : null
   const bubble = bubbleLine({
-    say: repEvent?.say ?? null,
+    say: said?.say ?? null,
     reps,
     setOver: lapDone || stopped !== 'no',
     stoppedEmpty: stopped === 'empty',
@@ -249,10 +267,10 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
     t,
     lang,
   })
-  // Coach G：做對跳、做錯搖頭；眼睛跟著畫面裡的人（鼻子，看不到就兩肩中點）；休息倒數時半瞇眼
+  // Coach G：做對跳、做錯搖頭（等模型的那一下等結果回來才反應）；眼睛跟著畫面裡的人（鼻子，看不到就兩肩中點）；休息倒數時半瞇眼
   const reaction = useMemo<CoachGReaction | null>(
-    () => (repEvent && repEvent.say.tone !== 'unseen' ? { kind: repEvent.say.tone === 'ok' ? 'good' : 'bad', id: repEvent.settledAt } : null),
-    [repEvent],
+    () => (said?.say && said.say.tone !== 'unseen' ? { kind: said.say.tone === 'ok' ? 'good' : 'bad', id: said.settledAt } : null),
+    [said],
   )
   const restRunning = useRestRunning()
   const lookAt = useCallback((): LookAt | null => {
@@ -275,6 +293,8 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
       data-testid="live-coach"
       data-state={coach.phase}
       data-kind={bubble.kind}
+      data-reaction={reaction?.kind}
+      data-reaction-rep={reaction ? said?.n : undefined}
       className={wide ? 'mb-1' : 'absolute bottom-[3.75rem] left-3 z-[6] w-[min(80%,22rem)]'}
     >
       <CoachG
@@ -428,7 +448,7 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
         )}
         <FigureBox exerciseId={exercise} wide={wide} label={t.figure} labels={{ bigger: t.figureBigger, smaller: t.figureSmaller, resize: t.figureResize }} />
         <StageMessage t={t} session={session} snap={snap} exercise={exercise} />
-        <RepPop event={repEvent} />
+        <RepPop event={feed.pop} />
         {!wide && coachG}
         {phase === 'ready' && stopped === 'no' && snap.state !== 'error' && (
           <div data-testid="live-start-screen" className="absolute inset-0 z-[7] flex flex-col items-center justify-center gap-3 bg-black/50">
@@ -509,7 +529,18 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
           {t.sampleCredit}
         </p>
       )}
-      <LivePanel exercise={exercise} name={name} snap={snap} coach={coach} consent={consentBar} setOver={lapDone || stopped !== 'no'} coachG={wide ? coachG : undefined} />
+      <LivePanel
+        exercise={exercise}
+        name={name}
+        snap={snap}
+        coach={coach}
+        consent={consentBar}
+        setOver={lapDone || stopped !== 'no'}
+        coachG={wide ? coachG : undefined}
+        verdicts={feed.verdicts}
+        judging={judgeSnap.active}
+        logHref={judgeSnap.logSetKey ? toPath(PATHS.agentLog, { jobId: `web-${judgeSnap.logSetKey}` }) : null}
+      />
     </div>
   )
 }

@@ -76,9 +76,34 @@ function kimmerlePaused30() {
   return { ...fx, frames }
 }
 
+/**
+ * 前 3 下的時間縮成 0.35 倍（下放只剩 0.38–0.71 秒，「慢慢放下」門檻 0.8 秒）：3 下規則都說「下放太快」要改，其他項都通過。
+ * 前面墊 1.5 秒站著、後面停在放到底 6 秒（ROY-781 第 3a 階段：規則說錯時，模型怎麼說決定顏色）。
+ */
+function fastThreeFixture() {
+  const [K, HOLD, DT] = [0.35, 2, 1 / 30]
+  const src = KIMMERLE.frames.filter((f) => f.t <= 11.1)
+  // 每一下放到底後停 2 秒：兩下結算隔約 3.3 秒，前一下等模型（最多 1.5 秒）的結果一定在下一下之前出來
+  const frames: Frame[] = Array.from({ length: Math.round(LEAD_SEC * FPS) }, (_, i) => ({ t: i / FPS, p: src[0].p }))
+  let [shift, next] = [LEAD_SEC, 0]
+  for (const f of src) {
+    const t = shift + f.t * K
+    frames.push({ ...f, t })
+    if (next < 3 && f.t >= KIMMERLE_REP_ENDS[next]) {
+      for (let k = 1; k <= Math.round(HOLD / DT); k++) frames.push({ t: t + k * DT, p: f.p })
+      shift += HOLD
+      next++
+    }
+  }
+  const last = frames.at(-1)!
+  const tail = Array.from({ length: Math.round(REST_SEC * FPS) }, (_, i) => ({ t: last.t + (i + 1) / FPS, p: last.p }))
+  return { w: KIMMERLE.w, h: KIMMERLE.h, fps: 30, frames: [...frames, ...tail] }
+}
+
 const POSE_URL = '/__e2e__/pose-3reps.json'
 const FULL_URL = '/__e2e__/pose-full.json'
 const FAST_URL = '/__e2e__/pose-kimmerle30-paused.json'
+const FAST3_URL = '/__e2e__/pose-fast3.json'
 const LIVE = `/live/bicep_curl?pose=${encodeURIComponent(POSE_URL)}&speed=2`
 
 /** 真後端的目錄（同 figure.spec.ts）：mock 的範例目錄只有彎舉可用，換動作要有第二個動作。 */
@@ -99,13 +124,24 @@ async function setup(page: Page, settings: Record<string, unknown>) {
   await page.route(`**${POSE_URL}`, (route) => route.fulfill({ json: threeRepsFixture() }))
   await page.route(`**${FULL_URL}`, (route) => route.fulfill({ json: fullFixture() }))
   await page.route(`**${FAST_URL}`, (route) => route.fulfill({ json: kimmerlePaused30() }))
+  await page.route(`**${FAST3_URL}`, (route) => route.fulfill({ json: fastThreeFixture() }))
   await page.addInitScript((s) => {
     for (const [k, v] of Object.entries(s)) localStorage.setItem(`gc.settings.${k}`, JSON.stringify(v))
   }, settings)
   return { posts, heavy }
 }
 
-type Log = { repCounts: number[]; coachStates: string[]; countdowns: string[]; pops: string[]; kinds: string[] }
+type Log = {
+  repCounts: number[]
+  coachStates: string[]
+  countdowns: string[]
+  pops: string[]
+  kinds: string[]
+  /** 中央次數每次變色的時間（頁面的 performance.now）：`第幾下:顏色` */
+  popTimes: [string, number][]
+  /** Coach G 的反應：`第幾下:good|bad` */
+  reactions: string[]
+}
 
 /**
  * 在頁面裡記下每下小卡數量、AI 教練面板狀態、倒數秒數的每次變化。輪詢會漏掉很快的變化；
@@ -115,7 +151,7 @@ async function record(page: Page) {
   await page.getByTestId('live-reps').waitFor()
   await page.evaluate(() => {
     const w = window as unknown as { liveLog: Log }
-    const log: Log = (w.liveLog = { repCounts: [], coachStates: [], countdowns: [], pops: [], kinds: [] })
+    const log: Log = (w.liveLog = { repCounts: [], coachStates: [], countdowns: [], pops: [], kinds: [], popTimes: [], reactions: [] })
     const push = <T,>(xs: T[], x: T) => xs.at(-1) !== x && xs.push(x)
     const q = (id: string) => document.querySelector(`[data-testid="${id}"]`)!
     const note = () => {
@@ -124,8 +160,13 @@ async function record(page: Page) {
       push(log.countdowns, q('live-hint').getAttribute('data-countdown') ?? '-')
       // ROY-781：中央跳出的次數（第幾下:顏色）、教練那一句的種類
       const pop = document.querySelector('[data-testid="live-rep-pop"]')
-      if (pop) push(log.pops, `${pop.getAttribute('data-rep')}:${pop.getAttribute('data-tone')}`)
+      if (pop) {
+        const p = `${pop.getAttribute('data-rep')}:${pop.getAttribute('data-tone')}`
+        if (push(log.pops, p)) log.popTimes.push([p, performance.now()])
+      }
       push(log.kinds, q('live-coach').getAttribute('data-kind')!)
+      const r = q('live-coach').getAttribute('data-reaction')
+      if (r) push(log.reactions, `${q('live-coach').getAttribute('data-reaction-rep')}:${r}`)
     }
     note()
     new MutationObserver(note).observe(q('live-page'), { subtree: true, childList: true, attributes: true })
@@ -138,6 +179,158 @@ async function replayedTo(page: Page, sec: number) {
   await expect.poll(async () => Number(await page.getByTestId('live-page').getAttribute('data-now')), { timeout: 60_000 }).toBeGreaterThanOrEqual(sec)
 }
 const FIXTURE_END = LEAD_SEC + 11.1 + REST_SEC - 0.2
+
+/** pops 記的是每次變色；每一下只留最後的顏色（照第幾下排）。 */
+function finalTones(pops: string[]): string[] {
+  const last = new Map<number, string>()
+  for (const p of pops) last.set(Number(p.split(':')[0]), p)
+  return [...last.entries()].sort((a, b) => a[0] - b[0]).map(([, p]) => p)
+}
+
+// ---------------------------------------------------------------- ROY-781 第 3a 階段：每一下問決策模型（POST /api/live/reps）
+
+type RuleIn = { rule_id: string; value: number | null; flagged: boolean }
+type MetaIn = { set_key: string; exercise: string; rep: number; view?: string | null; rules: RuleIn[] }
+type Part = { name: string; filename?: string; type?: string; data: Buffer }
+type Sent = { at: number; meta: MetaIn; names: string[]; images: { name: string; type?: string; bytes: number; w: number; h: number }[]; total: number }
+/** delayMs：晚多久回；wait：等這個 Promise 好了才回（測試自己決定什麼時候放行）。 */
+type Reply = { status: number; body?: unknown; delayMs?: number; wait?: Promise<void> }
+
+/** 拆 multipart/form-data（瀏覽器的 FormData）：每個 part 的名字、檔名、型別、內容。 */
+function multipart(contentType: string, body: Buffer): Part[] {
+  const m = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(contentType)
+  if (!m) throw new Error(`not multipart: ${contentType}`)
+  const delim = Buffer.from(`--${m[1] ?? m[2]}`)
+  const parts: Part[] = []
+  let i = body.indexOf(delim)
+  while (i >= 0) {
+    const start = i + delim.length
+    if (body.subarray(start, start + 2).toString() === '--') break
+    const next = body.indexOf(delim, start)
+    if (next < 0) break
+    const chunk = body.subarray(start + 2, next - 2)
+    const sep = chunk.indexOf('\r\n\r\n')
+    const head = chunk.subarray(0, sep).toString('utf8')
+    parts.push({
+      name: /name="([^"]*)"/.exec(head)?.[1] ?? '',
+      filename: /filename="([^"]*)"/.exec(head)?.[1],
+      type: /content-type:\s*([^\r\n]+)/i.exec(head)?.[1],
+      data: chunk.subarray(sep + 4),
+    })
+    i = next
+  }
+  return parts
+}
+
+/** JPEG 檔頭的寬高（SOF 標記）；不是 JPEG 回 null。 */
+function jpegSize(buf: Buffer): { w: number; h: number } | null {
+  if (buf[0] !== 0xff || buf[1] !== 0xd8) return null
+  let i = 2
+  while (i + 9 < buf.length) {
+    if (buf[i] !== 0xff) return null
+    const marker = buf[i + 1]
+    if (marker === 0xff) {
+      i++
+      continue
+    }
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return { h: buf.readUInt16BE(i + 5), w: buf.readUInt16BE(i + 7) }
+    i += 2 + buf.readUInt16BE(i + 2)
+  }
+  return null
+}
+
+/**
+ * 假造 `POST /api/live/reps`：記下每一個請求（meta、每張圖的大小和寬高），照 reply 回。
+ * reply 沒給 body 時回後端的錯誤格式（例：404 not_found＝GC_LIVE_JUDGE 沒開）。
+ */
+async function liveReps(page: Page, reply: (meta: MetaIn, i: number) => Reply) {
+  const sent: Sent[] = []
+  await page.route('**/api/live/reps', async (route) => {
+    const req = route.request()
+    const body = req.postDataBuffer() ?? Buffer.alloc(0)
+    const parts = multipart(req.headers()['content-type'] ?? '', body)
+    const meta = JSON.parse(parts.find((p) => p.name === 'meta')?.data.toString('utf8') ?? 'null') as MetaIn
+    const images = parts.filter((p) => p.name !== 'meta').map((p) => ({ name: p.name, type: p.type, bytes: p.data.length, ...(jpegSize(p.data) ?? { w: 0, h: 0 }) }))
+    sent.push({ at: Date.now(), meta, names: parts.map((p) => p.name), images, total: body.length })
+    const r = reply(meta, sent.length - 1)
+    if (r.delayMs) await new Promise((ok) => setTimeout(ok, r.delayMs))
+    if (r.wait) await r.wait
+    const json = r.body ?? { error: { code: r.status === 404 ? 'not_found' : 'busy', message: 'live judge is off (GC_LIVE_JUDGE)' } }
+    await route.fulfill({ status: r.status, json }).catch(() => {}) // 頁面已經關了
+  })
+  return sent
+}
+
+/** 彎舉送的三條後端規則（src/groundedcoach/exercises/bicep_curl/rules.json）。 */
+const BICEP_RULES: Record<string, { feature: string; op: '>' | '<'; threshold: number; unit: 'deg' | 'sec'; label: string }> = {
+  upper_arm_swing: { feature: 'upper_arm_range_deg', op: '>', threshold: 35, unit: 'deg', label: 'Upper arm swing' },
+  trunk_swing: { feature: 'trunk_swing_deg', op: '>', threshold: 10, unit: 'deg', label: 'Trunk swing' },
+  eccentric_fast: { feature: 'eccentric_sec', op: '<', threshold: 0.8, unit: 'sec', label: 'Eccentric fast' },
+}
+
+/**
+ * 照請求的 meta 組一個合合約的 `LiveRepResult`（contracts/src/live_rep.ts）：每條規則一列，modelFix 決定模型說不說要改。
+ * 規則和模型一樣＝agree（outcome 照規則）；不一樣＝disagree（outcome undecidable，同後端的查核）。
+ * 真的後端不問模型「下放太快」（tempo 規則是 no_model_result）；這裡假造的是前端照 cross_check.status 上色的那段。
+ */
+function liveRepResult(meta: MetaIn, modelFix: (r: RuleIn) => boolean) {
+  const frames = ['bottom', 'mid', 'top'].map((role) => `rep${meta.rep}_${role}`)
+  const checks = meta.rules.map((r) => {
+    const s = BICEP_RULES[r.rule_id]
+    const holds = r.value === null ? null : s.op === '>' ? r.value > s.threshold : r.value < s.threshold
+    const fix = modelFix(r)
+    const agree = fix === r.flagged
+    const p = fix ? { none: 0.05, slight: 0.05, large: 0.9, cannot_tell: 0 } : { none: 0.9, slight: 0.05, large: 0.05, cannot_tell: 0 }
+    return {
+      check_id: `r${meta.rep}:${r.rule_id}`,
+      rep: meta.rep,
+      rule_id: r.rule_id,
+      label: s.label,
+      rule: {
+        feature: s.feature,
+        op: s.op,
+        threshold: s.threshold,
+        value: holds === null || holds === r.flagged ? r.value : null,
+        unit: s.unit,
+        value_status: 'proposed',
+        flagged: r.flagged,
+        triggered_by: r.flagged ? 'primary' : null,
+        null_reason: null,
+      },
+      model: {
+        provider: 'unknown',
+        model: 'typesafe/jev-1.14-20261014',
+        question_id: r.rule_id,
+        question_text: r.rule_id,
+        choice: fix ? 'large' : 'none',
+        probabilities: p,
+        probability: p.large,
+        threshold_yes: 0.7,
+        threshold_no: 0.3,
+        verdict: fix ? 'yes' : 'no',
+        judgeable: true,
+        used_frames: frames,
+      },
+      cross_check: agree ? { status: 'agree', reason_code: null, can_say: true } : { status: 'disagree', reason_code: 'rule_model_disagree', can_say: false },
+      outcome: agree ? (r.flagged ? 'fix' : 'ok') : 'undecidable',
+      source: null,
+      keyframes: frames,
+    }
+  })
+  const n = checks.filter((c) => c.outcome === 'fix').length
+  return {
+    set_key: meta.set_key.toLowerCase(),
+    rep: meta.rep,
+    status: n ? 'fix' : 'ok',
+    n_issues: n,
+    checks,
+    model: { model: 'typesafe/jev-1.14-20261014', judgeable: true, reason: null, latency_ms: 281 },
+    timing: { model_ms: 281, verifier_ms: 3, total_ms: 302 },
+    rule_source: 'browser',
+  }
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 for (const { tag, viewport } of [
   { tag: '1440x900', viewport: { width: 1440, height: 900 } },
@@ -168,9 +361,11 @@ for (const { tag, viewport } of [
     expect(posts[0].body).toContain('name="exercise"\r\n\r\nbicep_curl')
     expect(posts[0].body).toContain('name="consent_cloud"\r\n\r\ntrue')
     expect(posts[0].body).toContain('name="lang"\r\n\r\nzh')
-    // ROY-781：每一下中央跳出次數（夾具前 3 下都做對＝綠），教練那一句是稱讚
+    // ROY-781：每一下中央跳出次數（夾具前 3 下都做對＝綠），教練那一句是稱讚。
+    // 第 3a 階段：同意過就每一下問決策模型；mock 沒有這個端點（404），第 1 下先中性、退回只看規則，之後這組不再問。
+    // 所以每一下看最後的顏色
     const { pops, kinds } = await log()
-    expect(pops.slice(0, 3), '每一下跳出次數，做對是綠色').toEqual(['1:ok', '2:ok', '3:ok'])
+    expect(finalTones(pops).slice(0, 3), `每一下跳出次數，做對是綠色（全部：${pops.join(' ')}）`).toEqual(['1:ok', '2:ok', '3:ok'])
     expect(kinds, `教練先開場、每下稱讚（全部：${kinds.join(' ')}）`).toContain('praise')
     expect(kinds[0]).toBe('idle')
 
@@ -236,6 +431,8 @@ for (const { tag, viewport } of [
 test('不同意：不錄不送，面板寫明只有即時提示（英文模式沒有中文字）', async ({ page }) => {
   test.setTimeout(120_000)
   const { posts } = await setup(page, { lang: 'en' })
+  // ROY-781 第 3a 階段（驗收 f）：沒同意就完全不打每一下問模型的端點
+  const judged = await liveReps(page, (meta) => ({ status: 200, body: liveRepResult(meta, () => false) }))
   await page.goto(LIVE)
   const consent = page.getByTestId('live-consent')
   await expect(consent).toHaveAttribute('data-state', 'ask')
@@ -248,6 +445,7 @@ test('不同意：不錄不送，面板寫明只有即時提示（英文模式�
   await expect(coach).toContainText('Set done (3 reps). Not sent: live hints only.')
   await replayedTo(page, FIXTURE_END)
   expect(posts).toEqual([])
+  expect(judged, '沒同意：每一下都不問模型').toEqual([])
   const text = await page.getByTestId('live-page').innerText()
   expect(text.split('\n').filter((l) => /[一-鿿]/.test(l))).toEqual([])
 })
@@ -442,4 +640,150 @@ test('齒輪選單只列 public/pose/models 裡真的有檔的模型', async ({ 
     const res = await page.request.head(`/pose/models/pose_landmarker_${m}.task`)
     expect(res.ok() && !res.headers()['content-type']?.includes('text/html'), `${m} 要真的有檔`).toBe(true)
   }
+})
+
+/**
+ * ROY-781 第 3a 階段（12/13 Boss 第 4、5 輪定案）：同意送雲端後，每結算一下就把這一下的 3 張關鍵幀和規則結果送 `POST /api/live/reps`，
+ * 次數照樣馬上跳；顏色、分數、Coach G 的反應等模型（最多 1.5 秒）。只有規則和模型都說錯，這一項才算錯。
+ * 後端用 page.route 假造；重播骨架點來源沒有影片，關鍵幀是瀏覽器畫的骨架圖。
+ */
+const FAST3 = `/live/bicep_curl?pose=${encodeURIComponent(FAST3_URL)}&speed=1&idle=30`
+const card = (page: Page, n: number) => page.locator(`[data-testid="live-reps"] [data-rep="${n}"]`)
+
+test.describe('每一下經後端問決策模型（ROY-781 第 3a 階段）', () => {
+  test('a、g：同意後每一下送一次（meta＋三張關鍵幀、合大小上限、同一組同一個 set_key）；拿到 200 後「細節」出現這組的 AI 流程紀錄', async ({ page }, info) => {
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await setup(page, { lang: 'zh', consentCloud: true })
+    // 第 1 下先不回：確認沒拿到 200 時沒有連結，再放行
+    let release = () => {}
+    const gate = new Promise<void>((ok) => (release = ok))
+    const sent = await liveReps(page, (meta, i) => ({ status: 200, body: liveRepResult(meta, (r) => r.flagged), wait: i === 0 ? gate : undefined }))
+    await page.goto(LIVE)
+    const log = await record(page)
+    const link = page.getByTestId('live-agent-log')
+    await expect.poll(() => sent.length, { timeout: 60_000 }).toBeGreaterThanOrEqual(1)
+    await expect(link, '還沒拿到 200：沒有連結').toHaveCount(0)
+    release()
+    await expect(link).toHaveAttribute('href', `/agent-log/web-${sent[0].meta.set_key}`, { timeout: 5000 })
+    await expect(link).toHaveText('看這組的 AI 流程紀錄')
+    expect(await link.evaluate((a) => a.closest('details') !== null), '連結在「細節」裡').toBe(true)
+    await page.locator('[data-testid="live-page"] details', { has: link }).locator('summary').click()
+    await expect(link).toBeVisible()
+    await page.screenshot({ path: info.outputPath('live-judge-log-link.png') })
+
+    await expect.poll(() => sent.length, { timeout: 60_000 }).toBe(3)
+    // 這組結束（最後一下 4 秒後）、夾具播完：不再送
+    await replayedTo(page, FIXTURE_END)
+    await page.waitForTimeout(500)
+    expect(sent.map((s) => s.meta.rep), '每一下送一次').toEqual([1, 2, 3])
+    expect(sent[0].meta.set_key).toMatch(UUID)
+    expect(new Set(sent.map((s) => s.meta.set_key)).size, '同一組同一個 set_key').toBe(1)
+    for (const s of sent) {
+      expect(s.meta.exercise).toBe('bicep_curl')
+      expect(s.meta.view ?? null).toBeNull()
+      // 瀏覽器規則換成後端的規則 id（DESIGN §3.2）；到位、放到底沒有對應的後端規則，不送
+      expect(s.meta.rules.map((r) => r.rule_id)).toEqual(['upper_arm_swing', 'trunk_swing', 'eccentric_fast'])
+      for (const r of s.meta.rules) {
+        expect(typeof r.value).toBe('number')
+        expect(r.flagged).toBe(false)
+      }
+      expect(s.names).toEqual(['meta', 'bottom', 'mid', 'top'])
+      for (const img of s.images) {
+        expect(img.type, img.name).toBe('image/jpeg')
+        expect(img.bytes, img.name).toBeGreaterThan(1000)
+        expect(img.bytes, img.name).toBeLessThanOrEqual(300_000)
+        expect(Math.min(img.w, img.h), `${img.name} ${img.w}x${img.h}`).toBeGreaterThanOrEqual(256)
+        expect(Math.max(img.w, img.h), `${img.name} ${img.w}x${img.h}`).toBeLessThanOrEqual(1568)
+      }
+      expect(s.total).toBeLessThanOrEqual(1_000_000)
+    }
+    const { pops } = await log()
+    expect(pops, `等模型時先中性（全部：${pops.join(' ')}）`).toContain('1:pending')
+    expect(finalTones(pops).slice(0, 3)).toEqual(['1:ok', '2:ok', '3:ok'])
+  })
+
+  test('b：規則說錯、模型也說錯（agree）→ 紅、扣 5 分、Coach G 搖頭；同一條連錯 2 下才出長句', async ({ page }, info) => {
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await setup(page, { lang: 'zh', consentCloud: true })
+    const sent = await liveReps(page, (meta) => ({ status: 200, body: liveRepResult(meta, (r) => r.flagged) }))
+    await page.goto(FAST3)
+    const log = await record(page)
+    await expect.poll(async () => finalTones((await log()).pops), { timeout: 60_000 }).toEqual(['1:fix', '2:fix', '3:fix'])
+    expect(sent.map((s) => s.meta.rules.find((r) => r.rule_id === 'eccentric_fast')?.flagged)).toEqual([true, true, true])
+    for (const n of [1, 2, 3]) {
+      await expect(card(page, n)).toContainText('95')
+      await expect(card(page, n).locator('[data-status="fix"]')).toHaveCount(1)
+    }
+    await expect(page.getByTestId('live-score')).toHaveAttribute('data-score', '95')
+    await page.screenshot({ path: info.outputPath('live-judge-agree-fix.png') })
+    const { pops, reactions, kinds } = await log()
+    expect(pops).toContain('1:pending')
+    expect(reactions, 'Coach G 每一下都搖頭').toEqual(['1:bad', '2:bad', '3:bad'])
+    expect(kinds, `第 2 下兩邊都說錯，連錯 2 下出長句（全部：${kinds.join(' ')}）`).toContain('long')
+  })
+
+  test('c：規則說錯、模型說對（disagree）→ 綠、不扣分、Coach G 不搖頭', async ({ page }, info) => {
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await setup(page, { lang: 'zh', consentCloud: true })
+    await liveReps(page, (meta) => ({ status: 200, body: liveRepResult(meta, () => false) }))
+    await page.goto(FAST3)
+    const log = await record(page)
+    await expect.poll(async () => finalTones((await log()).pops), { timeout: 60_000 }).toEqual(['1:ok', '2:ok', '3:ok'])
+    for (const n of [1, 2, 3]) {
+      await expect(card(page, n)).toContainText('100')
+      await expect(card(page, n).locator('[data-status="fix"]')).toHaveCount(0)
+    }
+    await expect(page.getByTestId('live-score')).toHaveAttribute('data-score', '100')
+    await page.screenshot({ path: info.outputPath('live-judge-disagree-ok.png') })
+    const { reactions, kinds } = await log()
+    expect(reactions, 'Coach G 跳起來、不搖頭').toEqual(['1:good', '2:good', '3:good'])
+    expect(kinds.filter((k) => k === 'fix' || k === 'long'), `只有一邊說錯不講要改（全部：${kinds.join(' ')}）`).toEqual([])
+  })
+
+  test('d：模型 2 秒才回 → 1.5 秒時照規則上色；等待中小卡是中性的；晚到的結果不改顏色', async ({ page }, info) => {
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await setup(page, { lang: 'zh', consentCloud: true })
+    // 晚到的模型說「對」：要是被採用，顏色會變綠
+    await liveReps(page, (meta) => ({ status: 200, body: liveRepResult(meta, () => false), delayMs: 2000 }))
+    await page.goto(FAST3)
+    const log = await record(page)
+    await expect(page.getByTestId('live-rep-pop')).toHaveAttribute('data-tone', 'pending', { timeout: 60_000 })
+    await expect(card(page, 1).locator('[data-status="wait"]'), '等待中：每項都是中性').toHaveCount(5)
+    await expect(card(page, 1).locator('[data-status="ok"], [data-status="fix"]')).toHaveCount(0)
+    await page.screenshot({ path: info.outputPath('live-judge-pending.png') })
+    await expect.poll(async () => finalTones((await log()).pops), { timeout: 60_000 }).toEqual(['1:fix', '2:fix', '3:fix'])
+    await page.waitForTimeout(2500) // 第 3 下的模型結果也回來了
+    const { pops, popTimes, reactions } = await log()
+    expect(finalTones(pops), '晚到的結果不改顏色').toEqual(['1:fix', '2:fix', '3:fix'])
+    for (const n of [1, 2, 3]) {
+      const t0 = popTimes.find(([p]) => p === `${n}:pending`)?.[1]
+      const t1 = popTimes.find(([p]) => p === `${n}:fix`)?.[1]
+      expect(t0, `第 ${n} 下先中性`).toBeDefined()
+      const waited = t1! - t0!
+      expect(waited, `第 ${n} 下等了 ${Math.round(waited)} ms`).toBeGreaterThanOrEqual(1400)
+      expect(waited, `第 ${n} 下等了 ${Math.round(waited)} ms`).toBeLessThan(1950)
+    }
+    expect(reactions).toEqual(['1:bad', '2:bad', '3:bad'])
+    await expect(page.getByTestId('live-score')).toHaveAttribute('data-score', '95')
+  })
+
+  test('e：端點沒開（404）→ 只看規則、頁面沒有錯誤訊息，這組後面不再送', async ({ page }) => {
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await setup(page, { lang: 'zh', consentCloud: true })
+    const sent = await liveReps(page, () => ({ status: 404 }))
+    await page.goto(LIVE)
+    const log = await record(page)
+    await expect.poll(async () => finalTones((await log()).pops), { timeout: 60_000 }).toEqual(['1:ok', '2:ok', '3:ok'])
+    await replayedTo(page, FIXTURE_END)
+    await page.waitForTimeout(500)
+    expect(sent.map((s) => s.meta.rep), '404 一次之後這組不再送').toEqual([1])
+    await expect(page.getByTestId('live-page').getByRole('alert')).toHaveCount(0)
+    await expect(page.getByTestId('live-page')).not.toContainText(/404|not_found|GC_LIVE_JUDGE/)
+    await expect(page.getByTestId('live-agent-log')).toHaveCount(0)
+  })
 })
