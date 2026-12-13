@@ -462,6 +462,12 @@
       "valid": true
     },
     {
+      "fixture": "fixtures/mcp_calls/other.json",
+      "schema_file": "schema/mcp_calls.schema.json",
+      "def": "McpCalls",
+      "valid": true
+    },
+    {
       "fixture": "fixtures/mcp_calls/invalid/seq_gap.json",
       "schema_file": "schema/mcp_calls.schema.json",
       "def": "McpCalls",

@@ -1,4 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
+import { Link } from 'react-router'
+import { PATHS, toPath } from '@/app/paths'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { useLang, useStrings } from '@/lib/i18n'
@@ -11,6 +13,10 @@ type Status = { kind: 'idle' | 'saving' | 'saved' } | { kind: 'invalid'; marked:
 /** 表單上有位置顯示原因的欄位（injuries 的補充說明另外是 `injury:<部位>`）。 */
 const SLOTS = new Set(['nickname', 'level', 'sex', 'injuries', ...NUMBER_FIELDS])
 const hasSlot = (field: string) => SLOTS.has(field) || field.startsWith('injury:')
+
+/** 存好後連到「不屬於任何工作的 MCP 呼叫」那一頁（ROY-789）：存背景經 MCP 的 profile_save，稽核 job_id 是 null。
+ * other 跟 agentlog 的 OTHER_LOG、後端 agent_log.OTHER_ID 同一個值（畫面之間不互相 import，見 app/paths.ts）。 */
+const MCP_LOG = toPath(PATHS.agentLog, { jobId: 'other' })
 
 const box = 'rounded-(--gc-radius) border border-(--gc-border) bg-(--gc-surface)'
 const pill = `${box} flex min-h-(--gc-tap) cursor-pointer items-center gap-(--gc-space-2) px-(--gc-space-3) has-checked:border-(--gc-accent)`
@@ -189,20 +195,28 @@ export function ProfileForm(props: { userId: string; profile: Profile; onSaved?:
         {injuries.node}
       </fieldset>
 
-      <div role="status" className="min-h-6 text-(length:--gc-text-sm)">
-        {status.kind === 'saved' && <span className="text-(--gc-status-ok)">{t.saved}</span>}
-        {status.kind === 'invalid' && (
-          <span className="text-(--gc-status-fix)">
-            {[
-              status.marked && t.invalid,
-              status.other.length > 0 &&
-                t.invalidOther.replace('{msg}', status.other.map((i) => `${i.path.join('.') || '—'}: ${reason(i, t)}`).join('; ')),
-            ]
-              .filter(Boolean)
-              .join(' ')}
-          </span>
+      <div className="flex min-h-6 flex-wrap items-baseline gap-x-(--gc-space-3) text-(length:--gc-text-sm)">
+        <div role="status">
+          {status.kind === 'saved' && <span className="text-(--gc-status-ok)">{t.saved}</span>}
+          {status.kind === 'invalid' && (
+            <span className="text-(--gc-status-fix)">
+              {[
+                status.marked && t.invalid,
+                status.other.length > 0 &&
+                  t.invalidOther.replace('{msg}', status.other.map((i) => `${i.path.join('.') || '—'}: ${reason(i, t)}`).join('; ')),
+              ]
+                .filter(Boolean)
+                .join(' ')}
+            </span>
+          )}
+          {status.kind === 'failed' && <span className="text-(--gc-status-fix)">{t.saveFailed.replace('{msg}', status.message)}</span>}
+        </div>
+        {/* 存好才給連結（失敗、被擋、改了值都收掉）；放在 status 外面，讀屏只念「已儲存」 */}
+        {status.kind === 'saved' && (
+          <Link to={MCP_LOG} data-testid="profile-mcp-log" className="text-(--gc-accent) underline-offset-2 hover:underline">
+            {t.mcpLog} →
+          </Link>
         )}
-        {status.kind === 'failed' && <span className="text-(--gc-status-fix)">{t.saveFailed.replace('{msg}', status.message)}</span>}
       </div>
       <div className="flex flex-wrap justify-end gap-(--gc-space-2)">
         {props.secondary}

@@ -1,0 +1,55 @@
+{
+  "job_id": "other",
+  "session_id": "other",
+  "exercise": null,
+  "started_at": null,
+  "total_ms": null,
+  "reps_counted": null,
+  "namespaces": [
+    "vision",
+    "standards",
+    "judge",
+    "verifier",
+    "profile",
+    "session",
+    "coach"
+  ],
+  "stages": [],
+  "calls": [
+    {
+      "seq": 1,
+      "ts": "2026-12-14T08:00:01Z",
+      "kind": "tool",
+      "name": "profile_save",
+      "namespace": "profile",
+      "ok": true,
+      "ms": 8.41,
+      "arg_keys": [
+        "profile",
+        "user_id"
+      ],
+      "rep": null,
+      "t_ms": null,
+      "step_id": null
+    },
+    {
+      "seq": 2,
+      "ts": "2026-12-13T13:20:44Z",
+      "kind": "tool",
+      "name": "profile_save",
+      "namespace": "profile",
+      "ok": true,
+      "ms": 11.07,
+      "arg_keys": [
+        "profile",
+        "user_id"
+      ],
+      "rep": null,
+      "t_ms": null,
+      "step_id": null
+    }
+  ],
+  "judge": [],
+  "llm": [],
+  "verifier": null
+}

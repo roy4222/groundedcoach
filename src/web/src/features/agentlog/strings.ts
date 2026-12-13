@@ -1,6 +1,6 @@
 import { defineStrings } from '@/lib/i18n'
 
-/** Agent 流程紀錄頁 /agent-log/:jobId 的字串（ROY-787；即時那組 web-<set_key> 的 *_live、refresh_* 是 ROY-781）。名字跟 README 的流程圖一致：Judge agent、Coach agent、Verifier。 */
+/** Agent 流程紀錄頁 /agent-log/:jobId 的字串（ROY-787；即時那組 web-<set_key> 的 *_live、refresh_* 是 ROY-781；不屬於任何工作的呼叫 /agent-log/other 的 *_other 是 ROY-789）。名字跟 README 的流程圖一致：Judge agent、Coach agent、Verifier。 */
 export default defineStrings({
   en: {
     eyebrow: 'Agent pipeline log',
@@ -100,6 +100,16 @@ export default defineStrings({
     refresh_idle: 'No new calls for 30 s; auto-refresh stopped',
     refresh_pause: 'Pause auto-refresh',
     refresh_resume: 'Resume auto-refresh',
+    // 不屬於任何工作的呼叫（/agent-log/other，ROY-789）
+    title_other: 'Other MCP calls (not part of an analysis)',
+    subtitle_other: 'MCP calls that belong to no job, for example saving your profile. Latest {n}, newest first.',
+    log_rows_other: '{n} rows = the latest {n} lines in the MCP audit log with no job',
+    log_note_other: 'Time is your local time (the audit log keeps whole seconds); rows from earlier days show the date. Only argument names are shown, never their values.',
+    col_args: 'Argument names',
+    legend_none_other: '0 failures',
+    legend_some_other: '{n} failed',
+    empty_other: 'No MCP calls outside an analysis yet. Save your profile in Settings and one shows up here.',
+    footer_other: 'Read from the lines in the MCP audit log that belong to no job. No user id, argument values, keys or prompts are shown.',
   },
   zh: {
     eyebrow: 'Agent 流程紀錄',
@@ -199,5 +209,15 @@ export default defineStrings({
     refresh_idle: '30 秒沒有新的呼叫，已停止自動更新',
     refresh_pause: '暫停自動更新',
     refresh_resume: '繼續自動更新',
+    // 不屬於任何工作的呼叫（/agent-log/other，ROY-789）
+    title_other: '其他 MCP 呼叫（不屬於任何分析）',
+    subtitle_other: '不屬於任何一組分析的 MCP 呼叫，例如存背景。最近 {n} 筆，最新的在最上面。',
+    log_rows_other: '{n} 列＝稽核檔裡不屬於任何工作的最近 {n} 列',
+    log_note_other: '時間是你的本地時間（稽核檔只記到秒）；不是今天的列會寫日期。只列參數的鍵名，不顯示值。',
+    col_args: '參數鍵名',
+    legend_none_other: '0 次失敗',
+    legend_some_other: '{n} 次失敗',
+    empty_other: '還沒有不屬於任何分析的 MCP 呼叫。到設定頁存一次背景，這裡就會多一列。',
+    footer_other: '從 MCP 稽核檔裡不屬於任何工作的列讀出。不顯示使用者代號、參數的值、金鑰、提示詞。',
   },
 })

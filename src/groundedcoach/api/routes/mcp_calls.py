@@ -6,6 +6,9 @@
 即時那組（ROY-781）：job_id 是 web-<set_key>（set_key 是 UUID，大小寫都收）時不查 job store，
 只用稽核檔裡這組的列（agent_log.build_live）；稽核裡沒有這組的列也是 404。web- 開頭、後面不是 UUID 的
 直接 404，不碰任何檔案（工作的 id 是 job_…，不會是 web- 開頭）。
+
+不屬於任何工作的呼叫（ROY-789）：job_id 是保留字 other 時不查 job store，回稽核檔裡 job_id 是 null 的
+最近幾列、最新的在前（agent_log.build_other）。沒有這種列也是 200（calls 空陣列），不是 404。
 """
 
 from __future__ import annotations
@@ -27,6 +30,10 @@ def _not_found():
 
 async def get_mcp_calls(request: Request):
     store, job_id = request.app.state.jobs, request.path_params["job_id"]
+    if job_id == agent_log.OTHER_ID:
+        body = await run_in_threadpool(agent_log.build_other, store.runs_dir)
+        # 每存一次 Profile 就多一列：不給瀏覽器快取
+        return JSONResponse(body, headers=NO_STORE)
     live = agent_log.live_set_id(job_id)
     if live is not None:
         body = await run_in_threadpool(agent_log.build_live, store.runs_dir, live)

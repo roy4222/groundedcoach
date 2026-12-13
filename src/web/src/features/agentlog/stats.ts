@@ -123,3 +123,25 @@ export const hasNewRows = (shown: Data, next: Data) => next.calls.length !== sho
 
 /** 上次有新列到現在滿 30 秒了沒。 */
 export const idleExpired = (lastChangeAt: number, now: number) => now - lastChangeAt >= IDLE_STOP_MS
+
+// ---- 不屬於任何工作的呼叫（ROY-789）-------------------------------------------------------------
+
+/** 不屬於任何工作的呼叫那一頁的 id（/agent-log/other）：跟後端 agent_log.OTHER_ID 同一個值。
+ * 工作是 job_…、即時那組是 web-<uuid>，不會撞。後端回最近 50 列、最新的在前，t_ms 是 null。 */
+export const OTHER_LOG = 'other'
+export const isOther = (jobId: string) => jobId === OTHER_LOG
+/** 後端最多回最近幾列（agent_log.OTHER_LIMIT）：只用在副標題「最近 50 筆」。 */
+export const OTHER_MAX = 50
+
+const pad = (n: number) => String(n).padStart(2, '0')
+
+/** 時間欄（不屬於任何工作的列）：本地時間 HH:MM:SS；不是今天的前面加月/日，不是今年的再加年（列可能跨好幾天）。 */
+export function clock(ts: string, now: Date = new Date()): string {
+  const d = new Date(ts)
+  if (Number.isNaN(d.getTime())) return '—'
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  const sameYear = d.getFullYear() === now.getFullYear()
+  if (sameYear && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()) return time
+  const day = `${pad(d.getMonth() + 1)}/${pad(d.getDate())}`
+  return sameYear ? `${day} ${time}` : `${d.getFullYear()}/${day} ${time}`
+}

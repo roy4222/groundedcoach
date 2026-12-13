@@ -6,14 +6,17 @@ import strings from './strings'
 import {
   FLOW,
   IDLE_STOP_MS,
+  OTHER_LOG,
   POLL_MS,
   SIDE,
+  clock,
   failures,
   flowCounts,
   hasNewRows,
   idleExpired,
   isFailed,
   isLiveSet,
+  isOther,
   judgeFor,
   llmFor,
   mean,
@@ -182,5 +185,47 @@ describe('即時那組的流程紀錄（ROY-781 第 3b 階段）', () => {
     expect(hasNewRows(liveData(2), liveData(2))).toBe(false)
     expect(idleExpired(1000, 1000 + 29_999)).toBe(false)
     expect(idleExpired(1000, 1000 + 30_000)).toBe(true)
+  })
+})
+
+// ---- 不屬於任何工作的呼叫（ROY-789）：/agent-log/other ----------------------------------------------
+
+/** 合約範例 other.json：稽核 job_id 是 null 的列（存 Profile 的 profile_save），最新的在前。 */
+const other: Data = McpCalls.parse(
+  JSON.parse(readFileSync(new URL('../../../../../contracts/fixtures/mcp_calls/other.json', import.meta.url), 'utf8')),
+)
+
+describe('不屬於任何工作的呼叫（ROY-789）', () => {
+  it('只有 other（全小寫、整串）才是這一頁，跟後端 agent_log.OTHER_ID 同一個值；不是即時那組', () => {
+    expect(OTHER_LOG).toBe('other')
+    expect(isOther('other')).toBe(true)
+    for (const id of ['Other', 'OTHER', 'other ', ' other', 'others', 'job_20261213134027_0e1e44f3', SET, ''])
+      expect(isOther(id), id).toBe(false)
+    expect(isLiveSet('other')).toBe(false)
+  })
+
+  it('合約範例：每一列是 profile_save、最新的在前；時間軸照 seq（最新的在最上面），沒有花費', () => {
+    expect(other.calls.length).toBeGreaterThan(0)
+    expect(other.calls.every((c) => c.name === 'profile_save' && c.t_ms === null && c.step_id === null)).toBe(true)
+    const rows = timeline(other)
+    expect(rows.map((c) => c.seq)).toEqual(other.calls.map((_, i) => i + 1))
+    const ts = rows.map((c) => Date.parse(c.ts))
+    expect([...ts].sort((a, b) => b - a)).toEqual(ts)
+    expect(summary(other)).toMatchObject({ mcp: other.calls.length, failed: 0, reps: null, totalMs: null, costUsd: 0 })
+  })
+
+  it('時間欄：本地時間 HH:MM:SS；不是今天的列前面加月/日（可能跨好幾天）', () => {
+    // 用本地時間的年月日時分秒造時間：不管跑測試的機器在哪個時區都一樣
+    const now = new Date(2026, 11, 14, 23, 0, 0)
+    expect(clock(new Date(2026, 11, 14, 9, 5, 7).toISOString(), now)).toBe('09:05:07')
+    expect(clock(new Date(2026, 11, 14, 0, 0, 0).toISOString(), now)).toBe('00:00:00')
+    expect(clock(new Date(2026, 11, 13, 23, 59, 1).toISOString(), now)).toBe('12/13 23:59:01')
+    expect(clock(new Date(2025, 11, 14, 9, 5, 7).toISOString(), now)).toBe('2025/12/14 09:05:07')
+    expect(clock('not a time', now)).toBe('—')
+  })
+
+  it('這一頁的標題（中英）', () => {
+    expect(strings.zh.title_other).toBe('其他 MCP 呼叫（不屬於任何分析）')
+    expect(strings.en.title_other).toBe('Other MCP calls (not part of an analysis)')
   })
 })

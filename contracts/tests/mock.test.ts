@@ -8,6 +8,7 @@ import { test } from "node:test";
 import { ErrorResponse } from "../src/common.ts";
 import { ERROR_CODES } from "../src/errors.ts";
 import { JobStatus, ProgressEventList } from "../src/job.ts";
+import { McpCalls } from "../src/mcp_calls.ts";
 import { makeJobId, mockFetch } from "../mock/handler.ts";
 import { FIXTURES, formatIssues, loadConcepts, parse, readJson, ROOT } from "../scripts/lib.ts";
 
@@ -126,4 +127,19 @@ test("自查補的守門：路徑參數的 % 跳脫壞掉回 400 不當掉；情
     const r = await get(`/api/limits?scenario=${s}`);
     assert.equal(r.status, 200, `scenario=${s}`);
   }
+});
+
+test("流程紀錄（ROY-789）：job_id 是 other 回不屬於任何工作的範例（profile_save，最新的在前）；一般工作照舊回 done.json", async () => {
+  const r = await get("/api/jobs/other/mcp/calls");
+  assert.equal(r.status, 200);
+  const other: any = await r.json();
+  ok(McpCalls, other, "other");
+  assert.equal(other.job_id, "other");
+  assert.ok(other.calls.length > 0 && other.calls.every((c: any) => c.name === "profile_save" && c.t_ms === null));
+  const ts = other.calls.map((c: any) => Date.parse(c.ts));
+  assert.deepEqual(ts, [...ts].sort((a, b) => b - a), "最新的在前");
+  const job: any = await (await get("/api/jobs/job_20261213134027_0e1e44f3/mcp/calls")).json();
+  ok(McpCalls, job, "job");
+  assert.equal(job.calls.length, 19);
+  assert.equal(job.job_id, "job_20261213134027_0e1e44f3");
 });

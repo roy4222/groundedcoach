@@ -196,3 +196,77 @@ test('一般工作（job_…）不自動更新、沒有自動更新的開關', a
   expect(urls.length).toBe(ready)
   await expect(page.getByTestId('auto-refresh')).toHaveCount(0)
 })
+
+// ---- 不屬於任何工作的呼叫（ROY-789）：/agent-log/other，稽核 job_id 是 null 的最近幾列 ------------------
+
+/** 後端 build_other 的樣子：最新的在前（seq 1 是最新的），t_ms、step_id 是 null，參數只有鍵名。 */
+function otherCalls(calls: { ts: string; name: string; namespace: string; ok?: boolean; arg_keys: string[]; rep?: number | null }[]) {
+  return {
+    job_id: 'other', session_id: 'other', exercise: null, started_at: null, total_ms: null, reps_counted: null,
+    namespaces: SEVEN, stages: [], judge: [], llm: [], verifier: null,
+    calls: calls.map((c, i) => ({ seq: i + 1, t_ms: null, kind: 'tool', ok: true, ms: 8.4, rep: null, step_id: null, ...c })),
+  }
+}
+
+test.describe('不屬於任何工作的呼叫（台北時間）', () => {
+  test.use({ timezoneId: 'Asia/Taipei' })
+
+  test('標題寫不屬於任何分析；本地時間、最新的在上面、參數只有鍵名；沒有花費、幾下、全程、流程圖，不自動更新', async ({ page }, info) => {
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(String(e)))
+    await page.clock.setFixedTime(new Date('2026-12-14T09:00:00Z')) // 台北 12/14 17:00
+    const reads: string[] = []
+    await page.route('**/api/jobs/other/mcp/calls', (route) => {
+      reads.push(route.request().url())
+      return route.fulfill({
+        json: otherCalls([
+          { ts: '2026-12-14T08:00:05Z', name: 'profile_save', namespace: 'profile', arg_keys: ['profile', 'user_id'] },
+          { ts: '2026-12-14T03:12:09Z', name: 'verifier_check_rep', namespace: 'verifier', ok: false, arg_keys: ['exercise', 'rep_row'], rep: 3 },
+          { ts: '2026-12-13T13:20:44Z', name: 'profile_save', namespace: 'profile', arg_keys: ['profile', 'user_id'] },
+        ]),
+      })
+    })
+    await page.addInitScript(() => localStorage.setItem('gc.settings.lang', '"zh"'))
+    await page.goto('/agent-log/other')
+    await expect(page.getByTestId('agent-log')).toHaveAttribute('data-state', 'ready')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('其他 MCP 呼叫（不屬於任何分析）')
+
+    const rows = page.locator('tr[data-row]')
+    await expect(rows).toHaveCount(3)
+    // 時間是台北的本地時間；不是今天的列寫日期。不寫從第一列起算的秒數
+    await expect(rows.nth(0)).toContainText('16:00:05')
+    await expect(rows.nth(0)).toContainText('profile_save')
+    await expect(rows.nth(0).locator('[data-arg-keys]')).toHaveText('profile, user_id')
+    await expect(rows.nth(1)).toContainText('11:12:09')
+    await expect(rows.nth(1)).toHaveAttribute('data-failed', 'true')
+    await expect(rows.nth(2)).toContainText('12/13 21:20:44')
+    await expect(page.getByTestId('timeline')).not.toContainText(/\+\d+\.\d s/)
+    await expect(page.getByRole('columnheader', { name: '參數鍵名' })).toBeVisible()
+    await expect(page.getByRole('button', { name: '展開細節' })).toHaveCount(0) // 沒有決策模型的紀錄可展開
+
+    // 只有 MCP 次數與失敗數；沒有花費、幾下、全程；沒有流程圖、Verifier 區塊、自動更新
+    await expect(page.getByTestId('summary-mcp')).toContainText('3')
+    await expect(page.getByTestId('summary-failed')).toContainText('1')
+    await expect(page.getByTestId('agent-log-summary').locator('dd')).toHaveCount(2)
+    for (const word of ['模型花費', '全程']) await expect(page.getByTestId('agent-log')).not.toContainText(word)
+    await expect(page.getByTestId('flow')).toHaveCount(0)
+    await expect(page.getByTestId('verifier')).toHaveCount(0)
+    await expect(page.getByTestId('auto-refresh')).toHaveCount(0)
+    await page.screenshot({ path: info.outputPath('agent-log-other.png'), fullPage: true })
+
+    const ready = reads.length
+    await page.waitForTimeout(2500)
+    expect(reads.length).toBe(ready)
+    expect(errors).toEqual([])
+  })
+})
+
+test('不屬於任何工作的呼叫：沒有任何一列時顯示空狀態，不是錯誤', async ({ page }) => {
+  await page.route('**/api/jobs/other/mcp/calls', (route) => route.fulfill({ json: otherCalls([]) }))
+  await page.goto('/agent-log/other')
+  await expect(page.getByTestId('agent-log')).toHaveAttribute('data-state', 'ready')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Other MCP calls (not part of an analysis)')
+  await expect(page.getByTestId('other-empty')).toContainText('No MCP calls outside an analysis yet')
+  await expect(page.locator('tr[data-row]')).toHaveCount(0)
+  await expect(page.getByTestId('summary-mcp')).toContainText('0')
+})

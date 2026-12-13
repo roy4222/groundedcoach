@@ -114,6 +114,8 @@ export const FlowStage = z.strictObject({ id: Slug, state: Id, ms: Ms.nullable()
 /**
  * calls 照稽核檔順序；judge、llm 照各自紀錄檔順序。namespaces 是主 MCP server 掛的全部 namespace（照分析流程排）。
  * verifier：沒有報告時 null。
+ * job_id 是保留字 other（ROY-789）：不屬於任何工作的呼叫（稽核 job_id 是 null，例：存 Profile 的 profile_save），
+ * 最近 50 列、最新的在前（seq 1 是最新的）；t_ms、started_at 是 null（沒有工作可以當起點）。範例 other.json。
  */
 export const McpCalls = z
   .strictObject({
@@ -152,13 +154,14 @@ export const endpoints: Endpoint[] = [
     path: "/api/jobs/{job_id}/mcp/calls",
     status: 200,
     response: "McpCalls",
-    fixtures: ["done.json"],
-    note: "這個工作的完整流程紀錄：每次 MCP 呼叫、決策模型、語言模型、查核結果；沒有這個工作回 404 not_found",
+    fixtures: ["done.json", "other.json"],
+    note: "這個工作的完整流程紀錄：每次 MCP 呼叫、決策模型、語言模型、查核結果；沒有這個工作回 404 not_found。job_id 是 other：不屬於任何工作的呼叫（最近 50 列、最新的在前；沒有也回 200、calls 空陣列）",
   },
 ];
 
 export const fixtures: FixtureManifest = {
   "done.json": "McpCalls",
+  "other.json": "McpCalls",
   "invalid/seq_gap.json": { schema: "McpCalls", expect: "seq 要從 1 開始連續" },
   "invalid/verifier_count.json": { schema: "McpCalls", expect: "verifier.mcp_calls 要等於 namespace 是 verifier 的列數" },
 };

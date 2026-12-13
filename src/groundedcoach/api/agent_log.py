@@ -11,6 +11,11 @@
 即時那組（ROY-781，build_live）：job_id 是 web-<set_key>，不是工作（job store 裡沒有），只有稽核檔的列：
 每一下兩列（judge_ask_live_rep、verifier_check_rep），全部算一個步驟 live_rep（即時每一下），
 時間從這組第一次呼叫開始算。沒有報告、進度事件；決策模型與語言模型的紀錄不讀（judge、llm 是空的）。
+
+不屬於任何工作的呼叫（ROY-789，build_other）：job_id 是保留字 other（工作是 job_…、即時那組是 web-<uuid>，
+不會撞），只有稽核檔裡 job_id 是 null 的列（例：設定頁存 Profile 的 profile_save），最近 OTHER_LIMIT 列、
+最新的在前（seq 1 是最新的）。這些列可能跨好幾天，沒有「從哪裡開始算」：t_ms、started_at 是 null，
+畫面直接用每列的 ts 顯示本地時間。沒有這種列回 calls 空陣列（頁面顯示空狀態），不是 404。
 """
 
 from __future__ import annotations
@@ -23,11 +28,13 @@ from pathlib import Path
 from typing import Any
 
 from groundedcoach.judge.call_log import FILENAME as JUDGE_FILE
-from groundedcoach.mcp.middleware.audit import AUDIT_FILE, NAMESPACES, job_calls
+from groundedcoach.mcp.middleware.audit import AUDIT_FILE, NAMESPACES, job_calls, unassigned_calls
 
 LLM_FILE = "llm_calls.jsonl"
 PASSED_STATUSES = ("verified", "rewritten")
 LIVE_STEP = "live_rep"  # 即時那組每一列的 step_id（即時每一下）
+OTHER_ID = "other"  # 不屬於任何工作的呼叫（ROY-789）；前端 /agent-log/other
+OTHER_LIMIT = 50  # other 最多回最近幾列
 # web- 加標準格式的 UUID（8-4-4-4-12，大小寫都收）；live_reps 存的 set_key 就是這個格式（小寫）
 _LIVE_RE = re.compile(
     r"web-([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"
@@ -350,4 +357,32 @@ def build_live(runs_dir: Path, job_id: str) -> dict | None:
         "judge": [],
         "llm": [],
         "verifier": None,  # 沒有報告；每一下的查核次數看 calls 裡 namespace 是 verifier 的列
+    }
+
+
+def build_other(runs_dir: Path, limit: int = OTHER_LIMIT) -> dict:
+    """不屬於任何工作的呼叫的 McpCalls（job_id＝OTHER_ID）：稽核檔裡 job_id 是 null 的最近 limit 列，最新的在前。
+
+    參數只回鍵名（同 job_calls）；沒有工作就沒有開始時間、站、報告、模型紀錄。沒有列也回（calls 是空的）。
+    """
+    calls = []
+    for c in unassigned_calls(runs_dir / AUDIT_FILE, limit):
+        ts = _parse_ts(c["ts"])
+        if ts is not None:  # 稽核沒寫時間的列（不該有）不回，合約要時間
+            calls.append(
+                {**c, "seq": len(calls) + 1, "ts": _iso(ts), "t_ms": None, "step_id": None}
+            )
+    return {
+        "job_id": OTHER_ID,
+        "session_id": OTHER_ID,
+        "exercise": None,
+        "started_at": None,  # 跨好幾天的零散呼叫，沒有「從哪裡開始算」
+        "total_ms": None,
+        "reps_counted": None,
+        "namespaces": list(NAMESPACES),
+        "stages": [],
+        "calls": calls,
+        "judge": [],
+        "llm": [],
+        "verifier": None,
     }
