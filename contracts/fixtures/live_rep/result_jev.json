@@ -1,12 +1,12 @@
 {
-  "set_key": "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
-  "rep": 3,
+  "set_key": "63872337-19ae-457c-950f-585081d9bfa4",
+  "rep": 1,
   "status": "fix",
   "n_issues": 1,
   "checks": [
     {
-      "check_id": "r3:upper_arm_swing",
-      "rep": 3,
+      "check_id": "r1:upper_arm_swing",
+      "rep": 1,
       "rule_id": "upper_arm_swing",
       "label": "Upper arm swing",
       "rule": {
@@ -20,9 +20,31 @@
         "triggered_by": null,
         "null_reason": null
       },
-      "model": null,
+      "model": {
+        "provider": "unknown",
+        "model": "typesafe/jev-1.14-20261014",
+        "question_id": "upper_arm_swing",
+        "question_text": "upper_arm_swing",
+        "choice": "none",
+        "probabilities": {
+          "none": 0.72,
+          "slight": 0.18,
+          "large": 0.1,
+          "cannot_tell": 0.0
+        },
+        "probability": 0.1,
+        "threshold_yes": 0.7,
+        "threshold_no": 0.3,
+        "verdict": "no",
+        "judgeable": true,
+        "used_frames": [
+          "rep1_bottom",
+          "rep1_mid",
+          "rep1_top"
+        ]
+      },
       "cross_check": {
-        "status": "no_model_result",
+        "status": "agree",
         "reason_code": null,
         "can_say": true
       },
@@ -33,14 +55,14 @@
         "accessed": "2026-10-29"
       },
       "keyframes": [
-        "rep3_bottom",
-        "rep3_mid",
-        "rep3_top"
+        "rep1_bottom",
+        "rep1_mid",
+        "rep1_top"
       ]
     },
     {
-      "check_id": "r3:trunk_swing",
-      "rep": 3,
+      "check_id": "r1:trunk_swing",
+      "rep": 1,
       "rule_id": "trunk_swing",
       "label": "Trunk swing",
       "rule": {
@@ -54,9 +76,31 @@
         "triggered_by": null,
         "null_reason": null
       },
-      "model": null,
+      "model": {
+        "provider": "unknown",
+        "model": "typesafe/jev-1.14-20261014",
+        "question_id": "torso_swing",
+        "question_text": "torso_swing",
+        "choice": "none",
+        "probabilities": {
+          "none": 0.9,
+          "slight": 0.09,
+          "large": 0.01,
+          "cannot_tell": 0.0
+        },
+        "probability": 0.01,
+        "threshold_yes": 0.7,
+        "threshold_no": 0.3,
+        "verdict": "no",
+        "judgeable": true,
+        "used_frames": [
+          "rep1_bottom",
+          "rep1_mid",
+          "rep1_top"
+        ]
+      },
       "cross_check": {
-        "status": "no_model_result",
+        "status": "agree",
         "reason_code": null,
         "can_say": true
       },
@@ -67,14 +111,14 @@
         "accessed": "2026-10-29"
       },
       "keyframes": [
-        "rep3_bottom",
-        "rep3_mid",
-        "rep3_top"
+        "rep1_bottom",
+        "rep1_mid",
+        "rep1_top"
       ]
     },
     {
-      "check_id": "r3:eccentric_fast",
-      "rep": 3,
+      "check_id": "r1:eccentric_fast",
+      "rep": 1,
       "rule_id": "eccentric_fast",
       "label": "Eccentric fast",
       "rule": {
@@ -101,22 +145,22 @@
         "accessed": "2026-10-29"
       },
       "keyframes": [
-        "rep3_bottom",
-        "rep3_mid",
-        "rep3_top"
+        "rep1_bottom",
+        "rep1_mid",
+        "rep1_top"
       ]
     }
   ],
   "model": {
-    "model": null,
-    "judgeable": false,
-    "reason": "timeout",
-    "latency_ms": 301.3
+    "model": "typesafe/jev-1.14-20261014",
+    "judgeable": true,
+    "reason": null,
+    "latency_ms": 766.6
   },
   "timing": {
-    "model_ms": 376,
-    "verifier_ms": 13,
-    "total_ms": 524
+    "model_ms": 785.9,
+    "verifier_ms": 15.6,
+    "total_ms": 908.7
   },
   "rule_source": "browser"
 }
