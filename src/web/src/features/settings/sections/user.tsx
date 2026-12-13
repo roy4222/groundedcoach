@@ -4,6 +4,8 @@ import { Section } from '../Choice'
 import strings from '../strings'
 
 export const order = 90
+/** 展示用：收在設定頁最下面的「展示用」收合裡（Spec ROY-754：設定頁不像開發者工具）。 */
+export const group = 'demo'
 
 export default function UserSection() {
   const t = useStrings(strings)

@@ -7,6 +7,8 @@ import { Choice, Section } from '../Choice'
 import strings from '../strings'
 
 export const order = 20
+/** 展示用：收在設定頁最下面的「展示用」收合裡（Spec ROY-754：設定頁不像開發者工具）。 */
+export const group = 'demo'
 
 /** 只列出有資料來源檔（lib/api/sources/<模式>.ts）的模式；重播由 D8b1 加檔後自動出現。 */
 export default function ModeSection() {

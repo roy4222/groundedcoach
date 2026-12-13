@@ -5,13 +5,16 @@ import { UNREACHABLE_CODES as JOB_UNREACHABLE_CODES } from '@/features/job/statu
 import {
   DEFAULT_LIMITS,
   UNREACHABLE_CODES,
+  canRetrySame,
   checkClip,
   fill,
   formatMB,
   formatSec,
   formatSize,
+  stageSec,
   typeLabel,
   uploadFailure,
+  visibleStages,
 } from './checks'
 
 const limitsFixture = import.meta.glob<unknown>('../../../../../contracts/fixtures/limits/default.json', {
@@ -122,5 +125,25 @@ describe('顯示用的小工具', () => {
       'WebM',
       'X-MATROSKA',
     ])
+  })
+})
+
+describe('同一頁的進度（ROY-763）', () => {
+  it('跳過的步驟不列，其他狀態照順序留著', () => {
+    const stages = ['done', 'skipped', 'running', 'pending', 'failed', 'skipped'].map((state, i) => ({ id: `s${i}`, state }))
+    expect(visibleStages(stages).map((s) => s.id)).toEqual(['s0', 's2', 's3', 's4'])
+  })
+
+  it('步驟耗時換成秒（一位小數）；沒量到回 null', () => {
+    expect([820, 9650, 1, 0].map(stageSec)).toEqual(['0.8', '9.7', '0.0', '0.0'])
+    expect(stageSec(null)).toBeNull()
+  })
+
+  it('檔案本身的問題不給「重試」同一支；連不上、太頻繁才給', () => {
+    expect(canRetrySame({ kind: 'unreachable' })).toBe(true)
+    expect(canRetrySame({ kind: 'rate_limited' })).toBe(true)
+    expect(canRetrySame({ kind: 'other', detail: 'x' })).toBe(true)
+    for (const kind of ['too_large', 'too_long', 'unsupported_codec', 'not_a_video', 'decode_failed', 'unauthorized'] as const)
+      expect(canRetrySame({ kind }), kind).toBe(false)
   })
 })

@@ -2,18 +2,19 @@
 import { expect, test, type Page } from '@playwright/test'
 import { collectErrors, deg, makeData, mockApi, openAnalysis, rep, seekVideo, videoReady, videoTime } from './analysis.fixtures.ts'
 
-// ROY-676 步驟 2：面板上半（動作與第幾下、階段、每下色塊、這一下的數字）。兩個尺寸各跑一次。
+// ROY-676 步驟 2，ROY-762 改成 HUD：分數標頭、每下小卡、大角度與階段、這一下的數字（收在細節）。兩個尺寸各跑一次。
 const SIZES = [
   { width: 1280, height: 800 },
   { width: 390, height: 844 },
 ]
 
+const zh = (page: Page) => page.addInitScript(() => localStorage.setItem('gc.settings.lang', JSON.stringify('zh')))
+const card = (page: Page, n: number) => page.getByTestId('rep-strip').locator(`[data-rep="${n}"]`)
 const metric = (page: Page, key: string) => page.locator(`[data-panel="rep_numbers"] [data-metric="${key}"]`)
-
-/** 手機上數字面板先收起一部分：有「看全部」就打開。 */
-async function expandNumbers(page: Page) {
-  const more = page.locator('[data-panel="rep_numbers"]').getByRole('button', { name: /show all|看全部/i })
-  if (await more.isVisible()) await more.click()
+/** 數字收在「細節」裡：沒打開就打開。 */
+async function openDetails(page: Page) {
+  const details = page.getByTestId('details').locator('details')
+  if (!(await details.evaluate((d) => (d as HTMLDetailsElement).open))) await details.locator('summary').click()
 }
 
 for (const viewport of SIZES) {
@@ -21,29 +22,30 @@ for (const viewport of SIZES) {
   test.describe(`分析面板 ${tag}`, () => {
     test.use({ viewport })
 
-    test('色塊數＝下數、退掉的下標原因；點色塊跳到那一下，第幾下與數字跟著換', async ({ page }, info) => {
+    test('小卡數＝下數；要改的寫幾項和名稱（不寫 Fix 1）、沒計入的寫原因；點小卡跳到那一下，第幾下與數字跟著換', async ({ page }, info) => {
+      await zh(page)
       const data = makeData()
       const errors = collectErrors(page)
       await mockApi(page, data, { video: true })
       await openAnalysis(page)
       await videoReady(page)
-      const chips = page.locator('[data-rep-chip]')
-      await expect(chips).toHaveCount(data.session.reps.length)
-      // 報告的狀態：第 4、5 下要改，其餘沒問題；第 7 下沒計入並標原因
-      await expect(page.locator('[data-rep-chip="5"]')).toHaveAttribute('data-status', 'fix')
-      await expect(page.locator('[data-rep-chip="1"]')).toHaveAttribute('data-status', 'ok')
-      const rejected = page.locator('[data-rep-chip="7"]')
-      await expect(rejected).toHaveAttribute('data-status', 'rejected')
-      await expect(rejected.locator('[data-reject-reason]')).toHaveText(/outside the set|不在這一組的範圍內/i)
-      // 每塊下方的小格＝這一下的檢查數
-      await expect(page.locator('[data-rep-chip="5"] [data-check]')).toHaveCount(data.report.reps[4].checks.length)
+      await expect(page.getByTestId('rep-strip').locator('[data-rep]')).toHaveCount(data.session.reps.length)
+      // 報告的狀態：第 4、5 下要改，其餘沒問題；第 7 下沒計入並寫原因
+      const r5 = data.report.reps.find((r: { rep: number }) => r.rep === 5)
+      await expect(card(page, 5)).toContainText(`${r5.n_issues} 項要改：`)
+      await expect(card(page, 5)).toContainText('身體借力')
+      await expect(card(page, 5)).not.toContainText(/fix/i)
+      await expect(card(page, 1)).toContainText('沒問題')
+      await expect(card(page, 7)).toContainText('沒算：組外的動作')
+      // 每張卡下方的色條＝這一下的檢查數
+      await expect(card(page, 5).locator('[data-status]')).toHaveCount(r5.checks.length)
 
-      await expandNumbers(page)
       for (const n of [3, 5]) {
-        await page.locator(`[data-rep-chip="${n}"]`).click()
+        await card(page, n).click()
         await expect.poll(async () => Math.abs((await videoTime(page)) - rep(data, n).t_start)).toBeLessThan(0.1)
-        await expect(page.getByTestId('rep-position')).toHaveText(new RegExp(`(Rep ${n} / 7|第 ${n} 下／共 7 下)`))
-        await expect(page.locator(`[data-rep-chip="${n}"]`)).toHaveAttribute('aria-pressed', 'true')
+        await expect(page.getByTestId('rep-position')).toHaveText(`第 ${n} 下／共 7 下`)
+        await expect(card(page, n)).toHaveAttribute('aria-current', 'true')
+        await openDetails(page)
         await expect(metric(page, 'rom_deg').locator('[data-value]')).toHaveText(deg(rep(data, n).metrics.rom_deg))
       }
       await page.screenshot({ path: info.outputPath(`panels-${tag}.png`), fullPage: true })
@@ -55,10 +57,11 @@ for (const viewport of SIZES) {
       await mockApi(page, data, { video: true })
       await openAnalysis(page)
       await videoReady(page)
+      const big = page.getByTestId('big-angle')
       const r2 = data.series.reps.find((r: { rep: number }) => r.rep === 2)
       for (const p of r2.phases) {
         await seekVideo(page, (p.t_start + p.t_end) / 2)
-        await expect(page.locator('[data-phase][data-active="true"]')).toHaveAttribute('data-phase', p.name)
+        await expect(big).toHaveAttribute('data-phase-active', p.name)
       }
       // 從第 2 下開頭用 0.25 倍速播到這一下結束：頁面裡用 MutationObserver 記下每次亮的是哪一格（不靠固定的牆鐘時間抽樣），
       // 每個階段都要依序亮過。top 只有 0.15 秒，0.25 倍速下約 0.6 秒。
@@ -67,13 +70,13 @@ for (const viewport of SIZES) {
       await page.evaluate(() => {
         const w = window as unknown as { __phases: string[] }
         w.__phases = []
-        const panel = document.querySelector('[data-panel="phase"]')!
+        const el = document.querySelector('[data-testid="big-angle"]')!
         const record = () => {
-          const on = panel.querySelector('[data-phase][data-active="true"]')?.getAttribute('data-phase')
+          const on = el.getAttribute('data-phase-active')
           if (on && w.__phases.at(-1) !== on) w.__phases.push(on)
         }
         record()
-        new MutationObserver(record).observe(panel, { subtree: true, attributes: true, attributeFilter: ['data-active'] })
+        new MutationObserver(record).observe(el, { attributes: true, attributeFilter: ['data-phase-active'] })
       })
       await page.getByRole('button', { name: /^(play|播放)$/i }).click()
       await expect.poll(() => videoTime(page), { timeout: 20_000 }).toBeGreaterThan(r2.t_end + 0.05)
@@ -86,11 +89,11 @@ for (const viewport of SIZES) {
       expect(matched, `亮燈順序：${seen.join(' → ')}`).toBe(expected.length)
     })
 
-    test('欄位由資料決定：metrics_meta 多一個指標，面板多一個數字', async ({ page }) => {
+    test('欄位由資料決定：metrics_meta 多一個指標，細節裡多一個數字', async ({ page }) => {
       const base = makeData()
       await mockApi(page, base)
       await openAnalysis(page)
-      await expandNumbers(page)
+      await openDetails(page)
       const n0 = await page.locator('[data-panel="rep_numbers"] [data-metric]').count()
       expect(n0).toBeGreaterThan(0)
 
@@ -100,9 +103,9 @@ for (const viewport of SIZES) {
       await page.unrouteAll()
       await mockApi(page, data)
       await openAnalysis(page)
-      await expandNumbers(page)
+      await openDetails(page)
       await expect(page.locator('[data-panel="rep_numbers"] [data-metric]')).toHaveCount(n0 + 1)
-      await expect(metric(page, 'e2e_hold_sec')).toContainText('Hold at top')
+      await expect(page.locator('[data-panel="rep_numbers"]')).toContainText('Hold at top')
       await expect(metric(page, 'e2e_hold_sec').locator('[data-value]')).toHaveText('0.4 s')
     })
 
@@ -112,7 +115,7 @@ for (const viewport of SIZES) {
       expect(rep(data, 1).metrics.lr_diff_deg).toBeNull()
       await mockApi(page, data)
       await openAnalysis(page)
-      await expandNumbers(page)
+      await openDetails(page)
       await expect(metric(page, 'lr_diff_deg').locator('[data-value]')).toHaveText('—')
       await expect(metric(page, 'lr_diff_deg')).toContainText(/front view|正面/i)
       await expect(metric(page, 'lr_diff_deg').locator('[data-value]')).not.toHaveText(/0/)
@@ -123,7 +126,7 @@ for (const viewport of SIZES) {
       await page.unrouteAll()
       await mockApi(page, withValue)
       await openAnalysis(page)
-      await expandNumbers(page)
+      await openDetails(page)
       await expect(metric(page, 'lr_diff_deg').locator('[data-value]')).toHaveText('4.2°')
     })
 
@@ -132,7 +135,7 @@ for (const viewport of SIZES) {
       data.session.metrics_meta.find((m: { key: string }) => m.key === 'rom_deg').unit = 'cm'
       await mockApi(page, data)
       await openAnalysis(page)
-      await expandNumbers(page)
+      await openDetails(page)
       await expect(page.getByTestId('unit-warning')).toBeVisible()
       // 警告列出的是指標的名稱，不是內部 key
       await expect(page.getByTestId('unit-warning')).toContainText(data.session.metrics_meta.find((m: { key: string }) => m.key === 'rom_deg').label)
@@ -144,18 +147,19 @@ for (const viewport of SIZES) {
       await page.unrouteAll()
       await mockApi(page, makeData())
       await openAnalysis(page)
-      await expandNumbers(page)
+      await openDetails(page)
       await expect(page.getByTestId('unit-warning')).toHaveCount(0)
       await expect(metric(page, 'rom_deg').locator('[data-value]')).toHaveText(deg(rep(data, 1).metrics.rom_deg))
     })
 
-    test('畫面沒有總分；390 寬不橫向溢出；取景不合格時有提醒', async ({ page }, info) => {
+    test('分數標頭只有檢查通過率（沒有總分）；390 寬不橫向溢出；取景不合格時有提醒', async ({ page }, info) => {
       const data = makeData()
       data.session.framing = { ...data.session.framing, ok: false, hint_code: 'move_camera_back' }
       await mockApi(page, data, { video: true })
       await openAnalysis(page)
-      await expect(page.locator('[data-rep-chip]')).toHaveCount(data.session.reps.length)
+      await expect(page.getByTestId('rep-strip').locator('[data-rep]')).toHaveCount(data.session.reps.length)
       await expect(page.getByTestId('framing-hint')).toHaveText(/farther|遠一點/i)
+      await expect(page.getByTestId('score')).toContainText(/check pass rate|檢查通過率/i)
       const text = await page.locator('body').innerText()
       expect(text).not.toMatch(/score|分數|總分|\/\s*100/i)
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
@@ -165,12 +169,16 @@ for (const viewport of SIZES) {
   })
 }
 
-test('報告還沒到：色塊是中性色，面板照樣顯示序列', async ({ page }) => {
+test('報告還沒到：小卡是等待色、寫「檢查中」，分數是「—」，曲線與階段照樣顯示', async ({ page }) => {
   const data = makeData()
   data.report = null
   await mockApi(page, data)
   await openAnalysis(page)
-  await expect(page.locator('[data-rep-chip="1"]')).toHaveAttribute('data-status', 'pending')
+  await expect(card(page, 1).locator('[data-status]')).toHaveAttribute('data-status', 'wait')
+  await expect(card(page, 1)).toContainText(/checking/i)
+  await expect(page.getByTestId('score')).toHaveAttribute('data-score', '')
+  await expect(page.getByTestId('coach')).toHaveAttribute('data-report', 'missing')
+  await expect(page.getByTestId('coach')).toContainText(/still being prepared/i)
   await expect(page.locator('[data-panel="angle_chart"]')).toBeVisible()
   await expect(page.locator('[data-panel="phase"]')).toBeVisible()
 })

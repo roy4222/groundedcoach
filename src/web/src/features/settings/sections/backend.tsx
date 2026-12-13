@@ -8,6 +8,8 @@ import { Section } from '../Choice'
 import strings from './backend.strings'
 
 export const order = 30
+/** 展示用：收在設定頁最下面的「展示用」收合裡（Spec ROY-754：設定頁不像開發者工具）。 */
+export const group = 'demo'
 
 type Result =
   | { kind: 'ok'; host: string; commit: string; version: string; guard: 'ok' | 'bad' | 'empty' }

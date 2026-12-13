@@ -209,19 +209,20 @@ for (const viewport of [
   test.describe(`「開始休息」不蓋住可點的內容 ${tag}`, () => {
     test.use({ viewport })
 
-    test('上傳頁：捲到底看得到整個「上傳並分析」鈕，點得到；開始倒數後面板也不蓋住它', async ({ page, browser }, testInfo) => {
+    test('上傳頁：捲到底看得到整個「同意」勾選框，點得到；開始倒數後面板也不蓋住它', async ({ page, browser }, testInfo) => {
       const assets = await ensureAssets(browser)
-      await page.goto('/upload')
+      // 還沒同意、選了檔：頁面最長（同意說明＋「要先勾同意」），同意勾選框是最下面一個可點的
+      await page.goto('/upload/bicep_curl')
       await page.locator('input[type=file]').setInputFiles(assets.ok)
-      await page.getByRole('checkbox').check()
+      await expect(page.getByTestId('problems')).toBeVisible()
       await expect(page.getByTestId('rest-start')).toBeVisible()
       expect(await coveredByRest(page)).toEqual([])
-      const submit = page.getByRole('button', { name: 'Upload and analyze' })
-      const box = (await submit.boundingBox())!
+      const last = page.getByRole('checkbox')
+      const box = (await last.boundingBox())!
       expect(box.y + box.height).toBeLessThanOrEqual((await page.getByTestId('rest-start').boundingBox())!.y)
       await page.screenshot({ path: testInfo.outputPath(`rest-start-upload-${tag}.png`) })
       // 真的點得到（被蓋住時 Playwright 會說別的元素接走了點擊）
-      await submit.click({ trial: true, timeout: 2000 })
+      await last.click({ trial: true, timeout: 2000 })
 
       // 按「開始休息」：倒數面板浮在導覽列上方，捲到底時上傳鈕仍在它上方
       await page.getByTestId('rest-start').click()
@@ -230,19 +231,20 @@ for (const viewport of [
       await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
       await expect
         .poll(async () => {
-          const b = (await submit.boundingBox())!
+          const b = (await last.boundingBox())!
           return b.y + b.height - (await panel.boundingBox())!.y
         })
         .toBeLessThanOrEqual(0)
       await page.screenshot({ path: testInfo.outputPath(`rest-running-upload-${tag}.png`) })
-      await submit.click({ trial: true, timeout: 2000 })
+      await last.click({ trial: true, timeout: 2000 })
     })
 
     test('報告頁：每下的按鈕、圖、影片控制列、建議裡的連結都不被蓋住；捲到底也一樣', async ({ page }, testInfo) => {
       await mockApi(page, makeData(), { video: true })
       await openAnalysis(page)
       await videoReady(page)
-      await expect(page.getByTestId('checklist')).toBeVisible()
+      // 檢查清單改收在「細節」裡（ROY-762），等 AI 教練欄出來
+      await expect(page.getByTestId('coach')).toBeVisible()
       await expect(page.getByTestId('rest-start')).toBeVisible()
       await page.screenshot({ path: testInfo.outputPath(`rest-start-report-top-${tag}.png`) })
       expect(await coveredByRest(page)).toEqual([])
@@ -268,4 +270,6 @@ test('上傳頁的動作在路徑上（/upload/<動作>，ROY-769）：手動開
   const sec = Number(await remaining(page).getAttribute('data-sec'))
   expect(sec, '照彎舉的 45 秒，不是備用的 90 秒').toBeGreaterThan(40)
   expect(sec).toBeLessThanOrEqual(45)
+  // 上傳頁自己也讀動作目錄（名稱、小人，ROY-763）：測試結束時可能還在路上，收掉攔截免得報「Test ended」
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
 })

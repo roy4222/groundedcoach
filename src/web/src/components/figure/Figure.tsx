@@ -1,4 +1,6 @@
+import { useEffect, useRef } from 'react'
 import ExercisePreview, { type PreviewMode } from '@/preview/ExercisePreview'
+import type { PreviewEngine } from '@/preview/engine'
 
 export type FigureProps = {
   /** 動作代號（對到 `motions/<exerciseId>.json`）；沒有動作檔時卡片裡顯示「還沒有 3D 示範」。 */
@@ -14,6 +16,11 @@ export type FigureProps = {
    * false：小人只播、不能點也不能用鍵盤跳到，點擊交給外面那張卡（選動作的卡片用）。
    */
   interactive?: boolean
+  /**
+   * true：小人停在目前那一格、不再每幀重畫。
+   * 報告頁播影片時用：WebGL 和影片搶同一條合成，沒有 GPU 的機器（CI）會讓影片的播放頭對時落後。
+   */
+  paused?: boolean
   className?: string
 }
 
@@ -22,7 +29,18 @@ export type FigureProps = {
  * 一個小人開一個 WebGL 畫面，同一頁最多放 6 個（Spec「3D 小人」）。
  * 卡片不加 transform、overflow-hidden：放大時 3D 元件用 position: fixed 蓋滿畫面，被包住就放不大。
  */
-export function Figure({ exerciseId, size = 200, mode = 'demo', ruleId, interactive = true, className = '' }: FigureProps) {
+export function Figure({ exerciseId, size = 200, mode = 'demo', ruleId, interactive = true, paused = false, className = '' }: FigureProps) {
+  const engine = useRef<PreviewEngine | null>(null)
+  const pausedRef = useRef(paused)
+  useEffect(() => {
+    pausedRef.current = paused
+    if (paused) engine.current?.pause()
+    else engine.current?.play()
+  }, [paused])
+  const onReady = (e: PreviewEngine) => {
+    engine.current = e
+    if (pausedRef.current) e.pause()
+  }
   return (
     <div
       data-figure={exerciseId}
@@ -31,7 +49,7 @@ export function Figure({ exerciseId, size = 200, mode = 'demo', ruleId, interact
         interactive ? '' : 'pointer-events-none'
       } ${className}`}
     >
-      <ExercisePreview exerciseId={exerciseId} size={size} mode={mode} ruleId={ruleId} />
+      <ExercisePreview exerciseId={exerciseId} size={size} mode={mode} ruleId={ruleId} onReady={onReady} />
     </div>
   )
 }

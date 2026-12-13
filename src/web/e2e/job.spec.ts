@@ -245,8 +245,10 @@ test('mock failed 情境：顯示哪一步失敗、原因、重試鈕；按重�
   await expect(page).toHaveURL(/\/upload$/)
 })
 
-test('失敗後重試：回上傳頁時同一支影片已經選好（clipStore），再送一次就成功', async ({ page }) => {
-  // 第一次上傳走 mock 的 failed 情境，之後正常
+test('舊連結的分析中頁：失敗後按重試，回到那個動作的上傳頁，同一支影片（clipStore）自動再送一次', async ({ page }) => {
+  // 第一次上傳走 mock 的 failed 情境，之後正常；已經同意送雲端
+  await page.addInitScript(() => localStorage.setItem('gc.settings.consentCloud', 'true'))
+  const posts: string[] = []
   let failNext = true
   await page.route(
     (url) => url.pathname === '/api/jobs',
@@ -254,23 +256,32 @@ test('失敗後重試：回上傳頁時同一支影片已經選好（clipStore�
       const url = new URL(route.request().url())
       if (failNext) url.searchParams.set('scenario', 'failed')
       failNext = false
+      posts.push(url.search)
       return route.continue({ url: url.toString() })
     },
   )
-  await page.goto('/upload')
+  await page.goto('/upload/bicep_curl')
   await page.locator('input[type=file]').setInputFiles(assets.ok)
-  await page.getByRole('checkbox').check()
-  await page.getByRole('button', { name: 'Upload and analyze' }).click()
-  await expect(page).toHaveURL(/\/job\/mock-[0-9a-z]+-failed$/)
-  await expect(page.getByTestId('job-failed')).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByTestId('analysis-failed')).toBeVisible({ timeout: 15_000 })
+  const kept = await page.evaluate(async () => {
+    const url = '/src/lib/clipStore.ts'
+    const store = await import(/* @vite-ignore */ url)
+    return (store.getPendingClip()?.name as string | undefined) ?? null
+  })
+  expect(kept, '失敗後影片還在 clipStore').toBe('pattern-5s.webm')
 
+  // 上傳頁不再連到分析中頁；舊連結（站內換頁，影片還在記憶體）照樣能開
+  await page.evaluate(() => {
+    history.pushState(null, '', '/job/mock-0-failed')
+    dispatchEvent(new PopStateEvent('popstate'))
+  })
+  await expect(page.getByTestId('job-failed')).toBeVisible({ timeout: 15_000 })
   await page.getByRole('button', { name: 'Try again' }).click()
-  await expect(page).toHaveURL(/\/upload$/)
+  await expect(page).toHaveURL(/\/upload\/bicep_curl$/)
   await expect(page.getByTestId('picked')).toContainText('Using the video already in this browser')
   await expect(page.getByTestId('picked')).toContainText('pattern-5s.webm')
-  await page.getByRole('checkbox').check()
-  await page.getByRole('button', { name: 'Upload and analyze' }).click()
-  await expect(page).toHaveURL(/\/job\/mock-[0-9a-z]+$/)
+  await expect.poll(() => posts.length, '重試＝不用再按一次就送出').toBe(2)
+  await expect(page.getByTestId('upload-status')).toHaveAttribute('data-phase', /uploading|analyzing/)
 })
 
 test('mock unreachable 情境：10 秒內顯示連線錯誤，不會無限轉圈；重新連線後恢復', async ({ page }, testInfo) => {
@@ -309,22 +320,4 @@ test('網路斷線（請求失敗）：10 秒內顯示連線錯誤；網路恢�
   await page.unroute(offline)
   await expect(page.getByTestId('job-error')).toBeHidden()
   await expect(rows(page)).toHaveCount(done.stages.length)
-})
-
-test('還在分析中時回上傳頁：不預選同一支影片（免得傳兩次），給看進度的連結', async ({ page }) => {
-  await page.goto('/upload')
-  await page.locator('input[type=file]').setInputFiles(assets.ok)
-  await page.getByRole('checkbox').check()
-  await page.getByRole('button', { name: 'Upload and analyze' }).click()
-  await expect(page).toHaveURL(/\/job\/mock-[0-9a-z]+$/)
-  const jobPath = new URL(page.url()).pathname
-  await expect(page.getByTestId('job-state')).toHaveAttribute('data-state', /queued|running/)
-
-  await page.goBack()
-  await expect(page).toHaveURL(/\/upload$/)
-  await expect(page.getByTestId('picked')).toBeHidden()
-  const link = page.getByTestId('running-job').getByRole('link', { name: 'See progress' })
-  await expect(link).toHaveAttribute('href', jobPath)
-  await link.click()
-  await expect(page).toHaveURL(new RegExp(`${jobPath}$`))
 })
