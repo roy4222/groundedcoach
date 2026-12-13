@@ -25,7 +25,7 @@ node src/web/scripts/export-motion-schema.ts   # from the repo root, Node 22.18+
 | `loop_sec` | number, > 0 and ≤ 60 | Seconds for one rep (phase 0 to 1) |
 | `prop` | object or `null` | What the figure holds: `kind` (`dumbbell`), `hands` (`both`, `left`, `right`), `grip` (`supinated` = palms forward, `neutral`, `pronated`) |
 | `keyframes` | array, at least 2 | Key poses, see below |
-| `errors` | array | Common-mistake versions: `{ id, name, keyframes }`, each a full set of keyframes with the same rules. Empty until D9a3 |
+| `errors` | array | Common-mistake versions, see [Common mistakes](#common-mistakes). Ids must be unique |
 
 A file must be at most **5120 bytes**. The schema cannot express this; `parseMotion` checks it.
 
@@ -48,6 +48,35 @@ A file must be at most **5120 bytes**. The schema cannot express this; `parseMot
   shorter way round. Keep each joint's change between neighbouring keyframes well under 180°; split a
   bigger move into more keyframes.
 
+## Common mistakes
+
+Each entry in `errors` is the correct motion with some joints overridden and drawn red:
+
+```json
+{
+  "id": "upper_arm_swing",
+  "rule_id": "upper_arm_swing",
+  "name": { "en": "Upper arms swing", "zh": "上臂晃動" },
+  "highlight": ["left_shoulder", "right_shoulder"],
+  "overrides": [
+    { "phase": 0, "joints": { "left_shoulder": [12, 0, 0], "right_shoulder": [12, 0, 0] } },
+    { "phase": 0.5, "joints": { "left_shoulder": [-50, 0, 0], "right_shoulder": [-50, 0, 0] } }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | Error id, used by `setMode('error', id)` |
+| `rule_id` | The backend form check this mistake breaks: a `form_checks[].id` in `src/groundedcoach/exercises/<motion id>/rules.json`. `checkErrorRules` rejects any other id; `playback.test.ts` runs it on every motion file |
+| `name` | Display name `{ en, zh }` |
+| `highlight` | Joints drawn red: the body part hanging from each joint (`left_shoulder` = left upper arm, `left_wrist` = left hand and dumbbell). At least one |
+| `overrides` | Keyframes with the same rules as `keyframes`. A joint listed in any override keyframe follows the overrides for the whole loop (unlisted in one override keyframe = rest pose there); every other joint follows the correct keyframes |
+
+The error must change the pose, not just the colour: the tests check that the overridden joints differ and
+that the mistake crosses the rule's threshold where it can be measured (for `upper_arm_swing`: the upper-arm
+angle range seen from the side is over 35°; the correct version stays under 5°).
+
 ## Code
 
 | Function | File | Returns |
@@ -56,6 +85,10 @@ A file must be at most **5120 bytes**. The schema cannot express this; `parseMot
 | `sample(motion, phase)` | `sampler.ts` | Each joint's rotation (quaternion). `phase` wraps, so 1 equals 0 |
 | `poseToJointPositions(motion, phase)` | `pose.ts` | Each joint's 3D position in figure space (feet at `y = 0`, about 2.2 units tall). No screen needed |
 | `applyPose(rig, rotations)` | `pose.ts` | Sets the figure's joints; unlisted joints go back to rest |
+| `sampleError(motion, error, phase)` | `sampler.ts` | Like `sample`, for a common-mistake version |
+| `checkErrorRules(motion, ruleIds)` | `motion-format.ts` | Throws `MotionFormatError` if an error's `rule_id` is not in `ruleIds` |
+| `PreviewEngine` | `engine.ts` | Plays a motion in a loop by elapsed time: `setMotion`, `setMode('demo' \| 'error', id?)`, `setTempo`, `play`, `pause`; stops updating when the canvas is off-screen or the tab is hidden |
+| `<ExercisePreview exerciseId mode size onReady />` | `ExercisePreview.tsx` | The React component (default export); loads three only when it mounts. Demo page: `/preview?move=<id>` |
 
 ## Tuning poses
 
@@ -67,8 +100,10 @@ page and adjust the numbers in the URL, then copy them into the file:
 /preview-dev.html?spin=0&yaw=-90&pose=left_elbow:-140,0,0;right_elbow:-140,0,0
 ```
 
-`move` loads `motions/<move>.json`, `phase` picks the progress (default 0), and `pose` overrides the
-listed joints with the same `[x, y, z]` angles. `yaw=-90` shows the figure from its left side.
+`move` loads `motions/<move>.json` and plays it in a loop; `phase` stops it at that progress, and `pose`
+overrides the listed joints with the same `[x, y, z]` angles (and also stops it). `mode=error` plays the
+first common mistake (`error=<id>` picks another), `tempo=2` sets seconds per rep, `play=0` stops at 0,
+`spin=0` turns off the turntable. `yaw=-90` shows the figure from its left side. Drag sideways to turn it.
 
 ## bicep_curl
 
