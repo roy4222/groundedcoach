@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react'
 import { currentSource } from '@/lib/api/source'
 import { useLang, useStrings } from '@/lib/i18n'
@@ -13,6 +13,18 @@ export type VideoSource = { kind: 'clip' | 'url'; src: string } | { kind: 'none'
 
 const btn =
   'inline-flex size-9 shrink-0 items-center justify-center rounded-full border border-(--gc-border) bg-(--gc-surface) disabled:opacity-40'
+
+/** 3D 小人（three.js）晚一點載，不拖慢影片與面板。 */
+const Figure = lazy(() => import('@/components/figure/Figure').then((m) => ({ default: m.Figure })))
+
+/** 寬螢幕（≥ 1024，和外殼的 lg 一樣）：小人放大。 */
+const WIDE = '(min-width: 1024px)'
+const subscribeWide = (cb: () => void) => {
+  const mq = window.matchMedia(WIDE)
+  mq.addEventListener('change', cb)
+  return () => mq.removeEventListener('change', cb)
+}
+const useWide = () => useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE).matches)
 
 /** 左（手機是上）：影片＋疊在上面的畫布＋控制列。沒有影片時用內部時鐘播骨架，旁邊放這一下的關鍵幀。 */
 export function VideoStage({
@@ -30,6 +42,7 @@ export function VideoStage({
 }) {
   const t = useStrings(strings)
   const lang = useLang()
+  const wide = useWide()
   const p = usePlayhead()
   const { session, series } = data
   const boxRef = useRef<HTMLDivElement>(null)
@@ -101,12 +114,12 @@ export function VideoStage({
       data-duration={p.duration}
       data-playing={p.playing}
       data-source={video.kind}
-      className="flex flex-col gap-(--gc-space-1) bg-(--gc-bg) pb-(--gc-space-1)"
+      className="flex flex-col bg-(--gc-stage) lg:h-full"
     >
       <div
         ref={boxRef}
-        // 寬螢幕橫向時影片黏在上方、控制列在畫面底部：扣掉「開始休息」那一條的高度，控制列換行時也不會被它蓋住
-        className="relative h-[calc(45dvh-5.75rem)] min-h-40 overflow-hidden rounded-(--gc-radius) bg-neutral-900 min-[900px]:landscape:h-[calc(100dvh-13rem-var(--gc-rest-dock))]"
+        // 手機：16:9 的舞台；寬螢幕：填滿左欄，扣掉下面的控制列
+        className="relative aspect-video w-full overflow-hidden bg-(--gc-stage) lg:aspect-auto lg:min-h-0 lg:flex-1"
       >
         {video.kind !== 'none' && (
           <video
@@ -155,6 +168,12 @@ export function VideoStage({
             ))}
           </ul>
         )}
+        <div data-testid="standard-figure" className="absolute top-2 right-2 flex flex-col items-end gap-1">
+          <Suspense fallback={null}>
+            <Figure exerciseId={session.exercise} size={wide ? 160 : 56} paused={p.playing} />
+          </Suspense>
+          <span className="rounded bg-black/60 px-2 py-0.5 text-[11px] text-white/80">{t.standard}</span>
+        </div>
         {!series && (
           <p
             role="status"
@@ -167,7 +186,7 @@ export function VideoStage({
         )}
       </div>
 
-      <div className="flex items-center gap-(--gc-space-2)">
+      <div className="flex items-center gap-(--gc-space-2) px-(--gc-space-3) pt-(--gc-space-2)">
         <button type="button" className={btn} aria-label={p.playing ? t.pause : t.play} onClick={p.playing ? p.pause : p.play}>
           {p.playing ? <Pause aria-hidden className="size-4" /> : <Play aria-hidden className="size-4" />}
         </button>
@@ -198,7 +217,7 @@ export function VideoStage({
         </span>
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-(--gc-space-3) gap-y-(--gc-space-1) text-(length:--gc-text-xs)">
+      <div className="flex flex-wrap items-center gap-x-(--gc-space-3) gap-y-(--gc-space-1) px-(--gc-space-3) pt-(--gc-space-1) pb-(--gc-space-2) text-(length:--gc-text-xs)">
         <div role="group" aria-label={t.speed} className="flex items-center gap-(--gc-space-1)">
           {RATES.map((r) => (
             <button

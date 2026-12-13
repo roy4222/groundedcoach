@@ -5,6 +5,7 @@ import allVerified from '../../../../../contracts/fixtures/report/all_verified.j
 import withRewritten from '../../../../../contracts/fixtures/report/with_rewritten.json'
 import withUndecidable from '../../../../../contracts/fixtures/report/with_undecidable.json'
 import { coachLines, passRate, type CoachLine } from './lines'
+import { ZH } from './zh'
 
 type Report = z.infer<typeof ReportSchema>
 const parse = (json: unknown): Report => ReportSchema.parse(structuredClone(json))
@@ -130,6 +131,18 @@ describe('coachLines：順序', () => {
   })
 })
 
+describe('coachLines：休息', () => {
+  it('rest_sec 是 null：照樣出一行「沒有休息建議」，依據是 rest_basis（和 #80 的 advice.tsx 一樣）', () => {
+    const r = parse(allVerified)
+    r.sections.next_set = { ...r.sections.next_set, rest_sec: null, rest_basis: '這組沒有量到速度，先不給休息秒數。' }
+    const lines = coachLines(r, 'zh')
+    expect(lines.map((l) => l.key).slice(-2)).toEqual(['s5', 'next_set:rest'])
+    expect(line(lines, 'next_set:rest')).toMatchObject({ tag: '下一組', tone: 'info', text: '沒有休息建議', basis: '這組沒有量到速度，先不給休息秒數。' })
+    expect(line(lines, 'next_set:rest').verdict).toBeUndefined()
+    expect(line(coachLines(r, 'en'), 'next_set:rest').text).toBe('No rest suggestion')
+  })
+})
+
 describe('coachLines：小提醒（omitted）', () => {
   it('新手模式藏起來的項目 →「小提醒：下放太快，10 下都有」，加一句原因', () => {
     const l = line(coachLines(real1213(), 'zh'), 'omitted:eccentric_fast:0')
@@ -198,6 +211,14 @@ describe('coachLines：一行依據', () => {
     const lines = coachLines(parse(allVerified), 'zh')
     expect(line(lines, 's1').basis).toBe('計次：計入 6 下、沒計入 1 下')
     expect(line(lines, 's4')).not.toHaveProperty('basis')
+  })
+
+  it('後端寫進 reason_code 的每個代號（PR #93 審查 P1），中文依據行都沒有英文', () => {
+    for (const code of Object.keys(ZH.reason)) {
+      const r = parse(withRewritten)
+      r.claims.find((c) => c.id === 's2')!.verifier.reason_code = code
+      expect(line(coachLines(r, 'zh'), 's2').basis, code).not.toMatch(/[A-Za-z]/)
+    }
   })
 
   it('中文介面：段名和依據裡沒有原始代號（規則、指標、選項、原因都對到中文）', () => {
