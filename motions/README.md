@@ -23,7 +23,7 @@ node src/web/scripts/export-motion-schema.ts   # from the repo root, Node 22.18+
 | `name` | `{ "en", "zh" }` | Display name |
 | `source` | `{ "url", "read_at" }` | Where the form comes from. Same shape as the standards sources (`docs/standards/README.md`); `read_at` is `YYYY-MM-DD` |
 | `loop_sec` | number, > 0 and ≤ 60 | Seconds for one rep (phase 0 to 1) |
-| `prop` | object or `null` | What the figure holds: `kind` (`dumbbell`), `hands` (`both`, `left`, `right`), `grip` (`supinated` = palms forward, `neutral`, `pronated`) |
+| `prop` | object or `null` | What the figure holds: `kind` (`dumbbell`), `hands` (`both`, `left`, `right`), `grip` (`supinated` = palms forward, `neutral`, `pronated`, `goblet`). The figure shows a dumbbell in each listed hand; `goblet` instead shows one upright dumbbell held in front of the chest by both hands (`hands` must be `both`), placed between the palms every frame. `null` = empty hands. The handle always runs along the hand's own x axis, so a neutral grip turns the wrist (`left_wrist: [0, 90, 0]`) |
 | `keyframes` | array, at least 2 | Key poses, see below |
 | `errors` | array | Common-mistake versions, see [Common mistakes](#common-mistakes). Ids must be unique |
 
@@ -47,6 +47,12 @@ A file must be at most **5120 bytes**. The schema cannot express this; `parseMot
 - Between two keyframes the pose moves at a constant rate with spherical interpolation, along the
   shorter way round. Keep each joint's change between neighbouring keyframes well under 180°; split a
   bigger move into more keyframes.
+- Feet stay planted: after posing, the whole body (the pelvis) is moved so the lower ankle is back at its
+  standing height and the midpoint of the ankles is back where it is when standing (`plantFeet`). So a squat
+  only lists the leg angles and the body drops by itself; to lean forward from the hips, rotate `pelvis` and
+  turn the hips back the other way. The standing height is measured on the rest pose, not on the first
+  keyframe (the row starts with bent knees). `motions.test.ts` checks every file: over a whole loop the lower
+  ankle stays within 1 cm of standing height (the figure is taken as 170 cm tall).
 
 ## Common mistakes
 
@@ -83,7 +89,9 @@ angle range seen from the side is over 35°; the correct version stays under 5°
 |---|---|---|
 | `parseMotion(text)` | `motion-format.ts` | The motion, or throws `MotionFormatError` naming each problem and where it is |
 | `sample(motion, phase)` | `sampler.ts` | Each joint's rotation (quaternion). `phase` wraps, so 1 equals 0 |
-| `poseToJointPositions(motion, phase)` | `pose.ts` | Each joint's 3D position in figure space (feet at `y = 0`, about 2.2 units tall). No screen needed |
+| `poseToJointPositions(motion, phase)` | `pose.ts` | Each joint's 3D position in figure space (feet planted at `y = 0`, about 2.2 units tall). No screen needed |
+| `plantFeet(rig)` | `planting.ts` | Moves the pelvis so the feet are back on their standing spot; returns the offset. The engine calls it every frame |
+| `setProp(rig, prop)`, `placeGoblet(rig)` | `rig.ts` | Show the dumbbells the motion's `prop` asks for; move the goblet dumbbell between the palms |
 | `applyPose(rig, rotations)` | `pose.ts` | Sets the figure's joints; unlisted joints go back to rest |
 | `sampleError(motion, error, phase)` | `sampler.ts` | Like `sample`, for a common-mistake version |
 | `checkErrorRules(motion, ruleIds)` | `motion-format.ts` | Throws `MotionFormatError` if an error's `rule_id` is not in `ruleIds` |
@@ -117,6 +125,23 @@ only the elbows move (`docs/standards/form_standards.md` §1.1).
 
 The rep counter in `src/groundedcoach/exercises/bicep_curl/rules.json` counts a rep below 70° and
 above 150°; the tests check the figure stays inside those limits.
+
+## shoulder_press, lateral_raise, goblet_squat, bent_over_row
+
+Angles start from the prototype table in the ROY-754 spec ("3D 小人") and are tuned so the demo passes the
+skeleton checks in the same spec ("每個動作的完整設定"); `motions.test.ts` measures them. Sources are the pages
+quoted in `docs/standards/<id>.md` (read 2026-12-11). No common-mistake versions yet (`errors: []`).
+
+| Motion | Phase 0 | Phase 0.5 | Measured (phase 0 → 0.5) |
+|---|---|---|---|
+| `shoulder_press` (ACE 45; standing, the source is seated) | Upper arms out to the sides (`z ±85`), forearms up (`z ±95`): dumbbells at shoulder height | Arms overhead (`z ±165`), elbows almost straight (`z ±10`) | Elbow 84° → 169° (spec: < 100°, > 125°) |
+| `lateral_raise` (ACE 26) | Arms down (`z ±8`), elbows slightly bent (`x -10`), neutral grip | Arms level with the shoulders (`z ±85`) | Upper arm to trunk 13° → 90° (spec: 75°–110°) |
+| `goblet_squat` (ACE 362) | Standing, one dumbbell upright at the chest (`grip: goblet`) | Hips `-100`, knees `118`, ankles `-18`, spine `28` | Knee 180° → 62° (spec: < 100°); trunk tilt at most 18° (spec: < 45°) |
+| `bent_over_row` (ACE 12; two dumbbells) | Hinged at the hips (`pelvis 55`, `spine 10`, hips back `-70`), knees soft (`20`), arms hanging | Elbows pulled up past the back (`shoulder 12`, `elbow -95`) | Elbow 175° → 86° (spec: < 100°); trunk tilt 62° throughout |
+
+The row leans further than the spec table's 45°: measured from hips to shoulders, a 45° spine bend reads as
+only 30°, and the backend's `torso_upright` check flags anything under 45° as too upright. The hinge is at
+`pelvis` so the hip-to-shoulder line tilts with it.
 
 ## Changing the format
 

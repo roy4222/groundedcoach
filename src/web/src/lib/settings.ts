@@ -17,6 +17,8 @@ const schemas = {
   lang: z.enum(['en', 'zh']),
   /** 不做登入；空字串＝還沒產生 */
   userId: z.string(),
+  /** 同意把錄影與關鍵幀送雲端分析（即時頁、上傳頁共用；同意一次記在這個瀏覽器）。預設沒同意 */
+  consentCloud: z.boolean(),
 }
 
 export type Settings = { [K in keyof typeof schemas]: z.infer<(typeof schemas)[K]> }
@@ -37,6 +39,7 @@ export const DEFAULT_SETTINGS: Readonly<Settings> = Object.freeze({
   accessCode: '',
   lang: 'en',
   userId: '',
+  consentCloud: false,
 })
 
 export const SETTING_KEYS = Object.keys(schemas) as SettingKey[]

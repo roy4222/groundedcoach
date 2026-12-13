@@ -1,6 +1,7 @@
 import { Euler, Group, Mesh, Object3D, Quaternion, Vector3 } from 'three';
 import { JOINT_NAMES, JOINT_PARENT, type JointName } from './joints';
 import { createToonMaterials, type PaletteKey, type ToonMaterials } from './materials';
+import type { Motion } from './motion-format';
 import { addOutlineHull, createOutlineMaterial, type PartShape, shapeGeometry } from './outline';
 
 export interface Rig {
@@ -12,6 +13,8 @@ export interface Rig {
   parts: Record<JointName, Mesh[]>;
   /** 整個人偶共用的材質（含標紅用的），dispose 時一起釋放。 */
   materials: ToonMaterials;
+  /** 啞鈴：兩手各一個（握把加片子），和高腳杯深蹲雙手捧在胸前的那一個（掛在 chest，預設藏起來）。用 setProp 切。 */
+  dumbbells: { left: Mesh[]; right: Mesh[]; goblet: Group };
 }
 
 /** 站姿（手垂在身側、掌心朝前）時，每個關節相對上一層關節的位置。整個人偶約 2.2 單位高。 */
@@ -48,6 +51,14 @@ const ALONG_Z = new Euler(Math.PI / 2, 0, 0);
 
 const HEAD_RADIUS = 0.3;
 const HEAD_CENTER = new Vector3(0, 0.3, 0);
+/** 手掌中心（啞鈴握把）在手腕關節底下的位置。 */
+const GRIP = new Vector3(0, -0.05, 0);
+/** 啞鈴的尺寸：握把、片子，以及片子離握把中心多遠。 */
+const HANDLE = { kind: 'cylinder', radius: 0.024, height: 0.24 } as const;
+const PLATE = { kind: 'cylinder', radius: 0.11, height: 0.05 } as const;
+const PLATE_OFFSET = 0.09;
+/** 高腳杯握法：上面那片在兩手之間、被手掌從下面托著，所以啞鈴中心比兩手中點低這麼多。 */
+const GOBLET_DROP = 0.1;
 
 interface Placement {
   position?: Vector3;
@@ -60,13 +71,14 @@ interface Placement {
 function partBuilder(parts: Record<JointName, Mesh[]>, materials: ToonMaterials) {
   const outline = createOutlineMaterial();
 
+  /** 掛在 `joint` 底下；`joint` 是關節才記進 parts（啞鈴這種道具掛在別的節點，不算身體部位）。 */
   const part = (
     joint: Object3D,
     name: string,
     shape: PartShape,
     color: PaletteKey,
     placement: Placement = {},
-  ): void => {
+  ): Mesh => {
     const mesh = new Mesh(shapeGeometry(shape), materials[color]);
     mesh.name = name;
     if (placement.position) mesh.position.copy(placement.position);
@@ -75,11 +87,12 @@ function partBuilder(parts: Record<JointName, Mesh[]>, materials: ToonMaterials)
     if (placement.scale) mesh.scale.copy(placement.scale);
     addOutlineHull(mesh, shape, outline);
     joint.add(mesh);
-    parts[joint.name as JointName].push(mesh);
+    if (Object.hasOwn(parts, joint.name)) parts[joint.name as JointName].push(mesh);
+    return mesh;
   };
 
   /** 從關節拉到下一個關節的一節肢體（膠囊）。 */
-  const segment = (joint: Object3D, name: string, to: Vector3, radius: number): void =>
+  const segment = (joint: Object3D, name: string, to: Vector3, radius: number): Mesh =>
     part(joint, name, { kind: 'capsule', radius, height: to.length() }, 'limb', {
       position: to.clone().multiplyScalar(0.5),
       quaternion: new Quaternion().setFromUnitVectors(UP, to.clone().normalize()),
@@ -108,24 +121,27 @@ function addHead({ part }: Builder, head: Object3D) {
   }
 }
 
-/** 手掌與啞鈴：掌心朝前握住，握把沿左右方向，兩片黃色片子。 */
-function addHandWithDumbbell({ part }: Builder, wrist: Object3D, prefix: SidePrefix) {
-  const grip = new Vector3(0, -0.05, 0);
-  part(wrist, `${prefix}_hand`, { kind: 'sphere', radius: 0.075 }, 'limb', { position: grip });
-  part(wrist, `${prefix}_dumbbell_handle`, { kind: 'cylinder', radius: 0.024, height: 0.24 }, 'handle', {
-    position: grip,
-    rotation: ALONG_X,
-  });
-  for (const x of [-0.09, 0.09]) {
-    part(wrist, `${prefix}_dumbbell_plate_${x < 0 ? 'neg' : 'pos'}x`, { kind: 'cylinder', radius: 0.11, height: 0.05 }, 'plate', {
-      position: grip.clone().add(new Vector3(x, 0, 0)),
-      rotation: ALONG_X,
-    });
+/** 一個啞鈴（握把加兩片），掛在 `parent` 底下、中心在 `center`，握把沿 `along` 轉過去的方向（不給＝沿 y）。 */
+function addDumbbell({ part }: Builder, parent: Object3D, prefix: string, center: Vector3, along?: Euler): Mesh[] {
+  const axis = new Vector3(0, 1, 0).applyEuler(along ?? new Euler());
+  const meshes = [part(parent, `${prefix}_dumbbell_handle`, HANDLE, 'handle', { position: center, rotation: along })];
+  for (const sign of [-1, 1]) {
+    const name = `${prefix}_dumbbell_plate_${sign < 0 ? 'neg' : 'pos'}`;
+    const position = center.clone().addScaledVector(axis, PLATE_OFFSET * sign);
+    meshes.push(part(parent, name, PLATE, 'plate', { position, rotation: along }));
   }
+  return meshes;
 }
 
-function addBody(joints: Record<JointName, Object3D>, builder: Builder) {
+/** 手掌與啞鈴：掌心朝前握住，握把沿左右方向，兩片黃色片子。回傳啞鈴的網格（不含手掌）。 */
+function addHandWithDumbbell(builder: Builder, wrist: Object3D, prefix: SidePrefix): Mesh[] {
+  builder.part(wrist, `${prefix}_hand`, { kind: 'sphere', radius: 0.075 }, 'limb', { position: GRIP });
+  return addDumbbell(builder, wrist, prefix, GRIP, ALONG_X);
+}
+
+function addBody(joints: Record<JointName, Object3D>, builder: Builder): Rig['dumbbells'] {
   const { part, segment } = builder;
+  const hands = { left: [] as Mesh[], right: [] as Mesh[] };
 
   // 軀幹是一整塊前後壓扁的灰色膠囊（像連帽衣），掛在 spine：彎腰時整塊一起動。
   // 分成好幾節會在接縫冒出描邊，看起來像毛毛蟲。
@@ -143,7 +159,7 @@ function addBody(joints: Record<JointName, Object3D>, builder: Builder) {
   for (const { prefix } of SIDES) {
     segment(joints[`${prefix}_shoulder`], `${prefix}_upper_arm`, REST_OFFSET[`${prefix}_elbow`], 0.062);
     segment(joints[`${prefix}_elbow`], `${prefix}_forearm`, REST_OFFSET[`${prefix}_wrist`], 0.056);
-    addHandWithDumbbell(builder, joints[`${prefix}_wrist`], prefix);
+    hands[prefix] = addHandWithDumbbell(builder, joints[`${prefix}_wrist`], prefix);
     segment(joints[`${prefix}_hip`], `${prefix}_thigh`, REST_OFFSET[`${prefix}_knee`], 0.072);
     segment(joints[`${prefix}_knee`], `${prefix}_shin`, REST_OFFSET[`${prefix}_ankle`], 0.064);
     // 腳掌朝前；腳踝離地 0.065、腳掌半徑 0.065，腳底剛好落在 y = 0（小腿半徑較小，不會穿出地面）。
@@ -152,6 +168,15 @@ function addBody(joints: Record<JointName, Object3D>, builder: Builder) {
       rotation: ALONG_Z,
     });
   }
+
+  // 高腳杯深蹲的啞鈴：一個、直立（握把沿上下），掛在胸口前面；位置每次擺完姿勢由 placeGoblet 移到兩手之間。
+  const goblet = new Group();
+  goblet.name = 'goblet_dumbbell';
+  goblet.position.set(0, -0.1, 0.36);
+  goblet.visible = false;
+  joints.chest.add(goblet);
+  addDumbbell(builder, goblet, 'goblet', new Vector3());
+  return { ...hands, goblet };
 }
 
 /** 建一個站著、兩手各拿一個啞鈴的 Q 版人偶。 */
@@ -171,9 +196,36 @@ export function createRig(): Rig {
     joints[name] = joint;
   }
   const materials = createToonMaterials();
-  addBody(joints, partBuilder(parts, materials));
+  const dumbbells = addBody(joints, partBuilder(parts, materials));
   for (const mesh of Object.values(parts).flat()) mesh.userData.baseMaterial = mesh.material;
-  return { root, joints, parts, materials };
+  return { root, joints, parts, materials, dumbbells };
+}
+
+/**
+ * 照動作檔的 `prop` 換啞鈴：`hands` 是哪幾隻手各拿一個；`grip: goblet` 是雙手在胸前捧一個直立的啞鈴（兩手的都藏起來）。
+ * null＝空手。人偶剛建好時是兩手各一個。
+ */
+export function setProp(rig: Rig, prop: Motion['prop']): void {
+  const goblet = prop?.grip === 'goblet';
+  const inHand = (side: SidePrefix) => prop !== null && !goblet && (prop.hands === 'both' || prop.hands === side);
+  for (const { prefix } of SIDES) {
+    for (const mesh of rig.dumbbells[prefix]) mesh.visible = inHand(prefix);
+  }
+  rig.dumbbells.goblet.visible = goblet;
+}
+
+/**
+ * 高腳杯的啞鈴跟著手走：放在兩手掌心中點的正下方（胸口座標的上下），上面那片夾在兩手之間。
+ * 每次擺完姿勢呼叫；啞鈴藏著時不做事。
+ */
+export function placeGoblet(rig: Rig): void {
+  const goblet = rig.dumbbells.goblet;
+  if (!goblet.visible) return;
+  const chest = rig.joints.chest;
+  chest.updateWorldMatrix(true, true);
+  const palm = (side: SidePrefix) => chest.worldToLocal(rig.joints[`${side}_wrist`].localToWorld(GRIP.clone()));
+  goblet.position.copy(palm('left').add(palm('right')).multiplyScalar(0.5));
+  goblet.position.y -= GOBLET_DROP;
 }
 
 /** 把列到的關節自己的身體部位畫成紅色（描邊不變），其他的回到原本的顏色。 */

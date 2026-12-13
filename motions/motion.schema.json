@@ -61,8 +61,10 @@
               "enum": [
                 "supinated",
                 "neutral",
-                "pronated"
-              ]
+                "pronated",
+                "goblet"
+              ],
+              "description": "goblet = one dumbbell held upright in front of the chest with both hands (hands must be \"both\")."
             }
           },
           "required": [

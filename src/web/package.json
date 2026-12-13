@@ -14,6 +14,8 @@
     "test": "vitest run",
     "e2e": "playwright test",
     "preview": "npm run build && vite preview",
+    "pose-assets": "node scripts/pose-assets.ts",
+    "predeploy": "node scripts/pose-assets.ts --sample",
     "deploy": "npm run build && wrangler deploy",
     "cf-typegen": "wrangler types"
   },

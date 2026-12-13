@@ -27,8 +27,9 @@ import {
 } from './controls';
 import { pickError } from './errors';
 import type { Motion, MotionError } from './motion-format';
+import { plantFeet } from './planting';
 import { applyPose } from './pose';
-import { createRig, type Rig, setHighlight } from './rig';
+import { createRig, placeGoblet, type Rig, setHighlight, setProp } from './rig';
 import { type JointRotations, sample, sampleError } from './sampler';
 
 /** demo＝正確的示範；error＝常見錯誤版（姿勢照覆寫表、出錯的部位標紅）。 */
@@ -65,6 +66,8 @@ const LOOK_AT = new Vector3(0, 1.0, 0);
 /** 畫面至少要看得到的世界範圍（高、寬），人偶連啞鈴約 2.2 高、1 寬。 */
 const VIEW_HEIGHT = 2.75;
 const MIN_VIEW_WIDTH = 1.6;
+/** 沒有動作（站著不動）時拿的東西：跟人偶剛建好一樣，兩手各一個啞鈴。 */
+const DEFAULT_PROP: Motion['prop'] = { kind: 'dumbbell', hands: 'both', grip: 'supinated' };
 /** 頁面上同時活著幾個引擎（每個一個 WebGL context），寫在 <html data-preview-engines>，給 e2e 看。 */
 const ENGINE_COUNT_ATTR = 'previewEngines';
 
@@ -131,6 +134,7 @@ export class PreviewEngine {
     this.motion = motion;
     this.error = null;
     setHighlight(this.rig, []);
+    setProp(this.rig, motion ? motion.prop : DEFAULT_PROP);
     this.clock.seek(0);
     this.syncLoopSec();
     this.stats.reset();
@@ -398,6 +402,9 @@ export class PreviewEngine {
         : sample(motion, phase)
       : {};
     applyPose(this.rig, { ...rotations, ...this.poseOverride });
+    // 骨盆固定時蹲下、屈膝會讓腳離地：把較低的腳踝放回站姿高度（站姿從休息姿勢量，planting.ts）。
+    plantFeet(this.rig);
+    placeGoblet(this.rig);
   }
 }
 
