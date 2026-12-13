@@ -115,3 +115,38 @@ test('後端不查示範碼（health 回 auth: none）時，設定頁藏起示�
   await demo.getByTestId('backend-test').click()
   await expect(demo.getByTestId('backend-result')).toHaveAttribute('data-guard', 'none')
 })
+
+test('舊後端（health 沒有 auth）或 health 回 503：示範碼欄位照常顯示（ROY-784）', async ({ page }) => {
+  let mode: 'old' | 'down' = 'old'
+  await page.route('**/api/health', async (route) => {
+    if (mode === 'down') return route.fulfill({ status: 503, body: 'down' })
+    const res = await route.fetch()
+    const { auth: _drop, ...old } = await res.json()
+    await route.fulfill({ response: res, json: old })
+  })
+  for (const m of ['old', 'down'] as const) {
+    mode = m
+    const health = page.waitForResponse('**/api/health')
+    await page.goto('/settings')
+    await health
+    await page.getByText('For demos', { exact: true }).click()
+    const demo = page.getByTestId('settings-demo')
+    await expect(demo.getByTestId('backend-code')).toBeVisible()
+    await expect(demo.getByTestId('backend-no-code')).toBeHidden()
+  }
+})
+
+test('從不查示範碼的後端換到別的網址：新的 health 回來前不留「不用示範碼」（ROY-784）', async ({ page }) => {
+  await page.route('**/api/health', async (route) => {
+    const res = await route.fetch()
+    await route.fulfill({ response: res, json: { ...(await res.json()), auth: 'none' } })
+  })
+  await page.route('https://slow.example.test/api/health', () => {}) // 永遠不回
+  await page.goto('/settings')
+  await page.getByText('For demos', { exact: true }).click()
+  const demo = page.getByTestId('settings-demo')
+  await expect(demo.getByTestId('backend-no-code')).toBeVisible()
+  await demo.getByTestId('backend-url').fill('https://slow.example.test')
+  await expect(demo.getByTestId('backend-no-code')).toBeHidden({ timeout: 1000 })
+  await expect(demo.getByTestId('backend-code')).toBeVisible()
+})
