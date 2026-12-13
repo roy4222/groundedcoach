@@ -226,7 +226,8 @@ export default function HomePage() {
           <StatCard label={t.statSets} value={dash(sets.length)} accent />
         </div>
         <div data-testid="stat-reps">
-          <StatCard label={t.statReps} value={dash(sets.reduce((n, x) => n + x.reps_counted, 0))} unit={t.repsUnit} />
+          {/* StatCard 的單位是緊接數字的另一個 span（只靠 ml-1 隔開），複製或報讀會黏成「10reps」：單位前放一個真的空格 */}
+          <StatCard label={t.statReps} value={dash(sets.reduce((n, x) => n + x.reps_counted, 0))} unit={` ${t.repsUnit}`} />
         </div>
         <div data-testid="stat-top" data-rule={top?.[0]} className="col-span-2 sm:col-span-1">
           <StatCard
