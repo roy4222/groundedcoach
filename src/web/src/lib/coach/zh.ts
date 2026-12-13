@@ -2,7 +2,7 @@ import type { Lang } from '@/lib/i18n'
 
 /**
  * 中文對照表：合約的代號和 label 都是英文，中文由前端照 key 對（SPEC「報告頁」）。即時頁、報告頁共用。
- * 新增規則、指標、步驟時補在這裡；`zh.test.ts` 會掃合約範例檔與 6 個動作的規則檔，列出對不到的 key。
+ * 新增規則、指標、步驟、查核代號時補在這裡；`zh.test.ts` 會掃合約範例檔、6 個動作的規則檔和後端查核的原始碼，列出對不到的 key。
  */
 export const ZH = {
   /** 規則代號（rules.json 的 form_checks[].id）。 */

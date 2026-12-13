@@ -1,9 +1,10 @@
 import { defineStrings } from '@/lib/i18n'
 
-/** 檢查清單（這一下每條規則一列）與各種原因代號的字串；建議面板的原因也用這裡的 reason_*。 */
+/** 檢查清單（這一下每條規則一列）與各種原因代號的字串。中文對不到 reason_* 時退回 lib/coach 的中文對照表。 */
 export default defineStrings({
   en: {
-    title: 'Checklist for this rep',
+    title: 'Rep {n} checks',
+    titleNone: 'Checks for this rep',
     notCounted: 'This rep was not counted, so it has no checklist.',
     noRep: 'Pick a rep to see its checklist.',
     rule: 'Rule: measured vs threshold',
@@ -42,12 +43,17 @@ export default defineStrings({
     reason_low_confidence: 'Body not clearly visible.',
     reason_evidence_below_threshold: 'The measured value did not reach the threshold.',
     reason_reject_reason_as_rule: 'A reason for not counting a rep was used as a rule.',
+    reason_rule_cannot_see: "The rule couldn't measure this rep.",
+    reason_joint_out_of_frame: 'A joint was out of frame.',
+    reason_claim_against_sources: 'The sentence points the other way from what was measured.',
+    reason_evidence_crosses_threshold: 'The measured value crossed the threshold.',
     reason_overclaim_reps: 'The original sentence claimed more reps than were flagged.',
     reason_praise_with_flags: 'Praise is not allowed when reps were flagged.',
     reason_generic: 'Reason code: {code}',
   },
   zh: {
-    title: '這一下的檢查清單',
+    title: '第 {n} 下的檢查',
+    titleNone: '這一下的檢查',
     notCounted: '這一下沒計入，沒有檢查清單。',
     noRep: '選一下就看得到它的檢查清單。',
     rule: '規則：量到的值 對 門檻',
@@ -85,6 +91,10 @@ export default defineStrings({
     reason_low_confidence: '身體看得不夠清楚。',
     reason_evidence_below_threshold: '量到的值沒有到門檻。',
     reason_reject_reason_as_rule: '把沒計入的原因當成了規則。',
+    reason_rule_cannot_see: '規則這一下量不到。',
+    reason_joint_out_of_frame: '關節出了畫面。',
+    reason_claim_against_sources: '句子和量到的結果方向相反。',
+    reason_evidence_crosses_threshold: '量到的值超過門檻。',
     reason_overclaim_reps: '原句說的下數比實際被標出來的多。',
     reason_praise_with_flags: '有下數被標出來時不能只稱讚。',
     reason_generic: '原因代號：{code}',

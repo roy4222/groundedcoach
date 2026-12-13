@@ -1,76 +1,57 @@
-import { CircleCheck, CircleDashed, CircleMinus, CircleQuestionMark, CircleSlash, TriangleAlert } from 'lucide-react'
-import { useStrings } from '@/lib/i18n'
+import { SectionTitle, type Status } from '@/components/hud/blocks'
+import { RepStrip, type RepCard } from '@/components/hud/RepStrip'
+import { labelOf } from '@/lib/coach/zh'
+import { useLang, useStrings, type Lang } from '@/lib/i18n'
+import type { Report, Session } from '../useAnalysisData'
 import type { PanelDef, PanelProps } from './index'
 import strings, { fill } from './top.strings'
 
-type ChipStatus = 'ok' | 'fix' | 'undecidable' | 'rejected' | 'pending' | 'unavailable'
+type T = Record<keyof typeof strings.en, string>
+const OUTCOME: Record<Report['reps'][number]['checks'][number]['outcome'], Status> = { ok: 'ok', fix: 'fix', undecidable: 'unknown' }
 
-const STYLE: Record<ChipStatus, { Icon: typeof CircleCheck; cls: string }> = {
-  ok: { Icon: CircleCheck, cls: 'text-(--gc-status-ok) bg-(--gc-status-ok-bg)' },
-  fix: { Icon: TriangleAlert, cls: 'text-(--gc-status-fix) bg-(--gc-status-fix-bg)' },
-  undecidable: { Icon: CircleQuestionMark, cls: 'text-(--gc-status-unknown) bg-(--gc-status-unknown-bg)' },
-  rejected: { Icon: CircleSlash, cls: 'text-(--gc-muted) bg-(--gc-bg) border-dashed' },
-  pending: { Icon: CircleDashed, cls: 'text-(--gc-muted) bg-(--gc-bg)' },
-  unavailable: { Icon: CircleMinus, cls: 'text-(--gc-muted) bg-(--gc-bg)' },
+/** 沒計入的原因：中文照對照表（幅度不完整、鏡頭看不清楚、組外的動作），英文照字串檔；不認得的寫「沒計入」。 */
+function rejectText(t: T, lang: Lang, code: string | null): string {
+  if (!code) return t.reject_generic
+  const key = `reject_${code}`
+  return labelOf('reject', code, lang, key in t ? t[key as keyof T] : t.reject_generic)
 }
-const CELL = { ok: 'bg-(--gc-status-ok)', fix: 'bg-(--gc-status-fix)', undecidable: 'bg-(--gc-status-unknown-bg) border border-(--gc-status-unknown)' }
 
-/** 每一下一塊：狀態讀報告的 reps[]（沒問題／要改幾項／無法判斷）；沒計入的標原因；報告還沒到是中性色。點了跳到那一下。 */
+/**
+ * 每一下一張小卡（報告的 reps[]）：大數字是幾項要改（✓＝沒問題、?＝無法判斷、×＝沒計入），
+ * 下面一行寫「1 項要改：下放太快」或沒計入的原因，不寫「Fix 1」。報告還沒到是等待色。點了影片跳到那一下。
+ */
+function repCards(session: Session, report: Report | null, reportState: string, t: T, lang: Lang): RepCard[] {
+  const byRep = new Map(report?.reps.map((r) => [r.rep, r]))
+  return session.reps.map((r) => {
+    const rc = byRep.get(r.rep)
+    if (!r.counted) return { n: r.rep, value: '×', segs: [], note: fill(t.note_rejected, { reason: rejectText(t, lang, r.reject_reason) }), dim: true }
+    if (!rc) return { n: r.rep, value: '–', segs: ['wait'], note: reportState === 'missing' ? t.note_pending : t.note_unavailable }
+    const segs = rc.checks.map((c) => OUTCOME[c.outcome])
+    if (rc.status === 'ok') return { n: r.rep, value: '✓', segs, note: t.note_ok }
+    if (rc.status === 'undecidable') return { n: r.rep, value: '?', segs, note: t.note_undecidable }
+    const names = [...new Set(rc.checks.filter((c) => c.outcome === 'fix').map((c) => labelOf('rule', c.rule_id, lang, c.label)))]
+    return { n: r.rep, value: rc.n_issues, segs, note: fill(t.note_fix, { n: rc.n_issues, names: names.join(lang === 'zh' ? '、' : ', ') }) }
+  })
+}
+
 function RepChips({ ctx }: PanelProps) {
   const t = useStrings(strings)
+  const lang = useLang()
   const { session, report, reportState, playhead } = ctx
-  const byRep = new Map(report?.reps.map((r) => [r.rep, r]))
+  const total = session.reps.length
   return (
-    <div className="flex flex-col gap-(--gc-space-2)">
-      <h2 className="text-(length:--gc-text-sm) font-semibold">{t.reps}</h2>
-      <ul className="flex flex-wrap gap-(--gc-space-2)">
-        {session.reps.map((r) => {
-          const checks = byRep.get(r.rep)
-          const status: ChipStatus = !r.counted
-            ? 'rejected'
-            : checks
-              ? checks.status
-              : reportState === 'error'
-                ? 'unavailable'
-                : 'pending'
-          const { Icon, cls } = STYLE[status]
-          const reasonKey = `reject_${r.reject_reason}`
-          const label =
-            status === 'fix' ? fill(t.chip_fix, { n: checks?.n_issues ?? 0 }) : t[`chip_${status}`]
-          return (
-            <li key={r.rep} className="min-w-0">
-              <button
-                type="button"
-                data-rep-chip={r.rep}
-                data-status={status}
-                aria-pressed={playhead.rep === r.rep}
-                onClick={() => playhead.selectRep(r.rep)}
-                className={`flex min-h-(--gc-tap) flex-col items-start gap-(--gc-space-1) rounded-(--gc-radius) border px-(--gc-space-2) py-(--gc-space-1) text-left text-(length:--gc-text-xs) ${cls} ${playhead.rep === r.rep ? 'border-2 border-(--gc-fg)' : 'border-(--gc-border)'}`}
-              >
-                <span className="flex items-center gap-(--gc-space-1) font-semibold">
-                  <Icon aria-hidden className="size-4 shrink-0" />#{r.rep} {label}
-                </span>
-                {!r.counted && (
-                  <span data-reject-reason={r.reject_reason ?? ''} className="text-(--gc-fg)">
-                    {reasonKey in t ? t[reasonKey as keyof typeof t] : t.reject_generic}
-                  </span>
-                )}
-                {checks && (
-                  <span className="flex gap-0.5" aria-hidden>
-                    {checks.checks.map((c) => (
-                      <span key={c.check_id} data-check={c.outcome} title={`${c.label}: ${t[`check_${c.outcome}`]}`} className={`size-2.5 rounded-sm ${CELL[c.outcome]}`} />
-                    ))}
-                  </span>
-                )}
-              </button>
-            </li>
-          )
-        })}
-      </ul>
-      {reportState !== 'ready' && (
-        <p className="text-(length:--gc-text-xs) text-(--gc-muted)">{reportState === 'missing' ? t.reportMissing : t.reportError}</p>
-      )}
-    </div>
+    <section data-testid="rep-strip">
+      <SectionTitle
+        right={
+          <span data-testid="rep-position" className="tabular-nums">
+            {playhead.rep === null ? fill(t.repNone, { total }) : fill(t.repPosition, { n: playhead.rep, total })}
+          </span>
+        }
+      >
+        {t.reps}
+      </SectionTitle>
+      <RepStrip reps={repCards(session, report, reportState, t, lang)} current={playhead.rep ?? undefined} onSelect={playhead.selectRep} />
+    </section>
   )
 }
 

@@ -20,7 +20,9 @@ export default defineStrings({
     keyframe_bottom: 'Bottom',
     keyframe_mid: 'Middle',
     keyframe_top: 'Top',
-    panels: 'Analysis details',
+    panels: 'Analysis panel',
+    details: 'Details: numbers, checks, models and time',
+    standard: 'Standard form',
   },
   zh: {
     loading: '正在讀取分析…',
@@ -40,6 +42,8 @@ export default defineStrings({
     keyframe_bottom: '底部',
     keyframe_mid: '中段',
     keyframe_top: '頂點',
-    panels: '分析細節',
+    panels: '分析面板',
+    details: '細節：數字、檢查、模型與耗時',
+    standard: '標準動作',
   },
 })

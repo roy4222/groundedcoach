@@ -6,14 +6,16 @@ import type { AnalysisData } from '../useAnalysisData'
 export type PanelCtx = AnalysisData & { sessionId: string; playhead: Playhead }
 
 /**
- * 右邊（手機是下面）資料面板的外掛點：`panels/<面板>.tsx` 預設匯出 PanelDef 就自動出現，不用改這個檔。
+ * 右邊（手機是下面）HUD 面板的外掛點：`panels/<面板>.tsx` 預設匯出 PanelDef 就自動出現，不用改這個檔。
  * order 小的在上面；when 回 false 時這次不顯示（例：沒有序列就不畫曲線）。
+ * zone：main（預設）直接排在面板裡；details 收在最下面的「細節」收合區（Spec：數字、這一幀、檢查、模型與耗時）。
  */
 export type PanelProps = { ctx: PanelCtx }
 
 export type PanelDef = {
   id: string
   order: number
+  zone?: 'main' | 'details'
   when?: (ctx: PanelCtx) => boolean
   Component: ComponentType<PanelProps>
 }

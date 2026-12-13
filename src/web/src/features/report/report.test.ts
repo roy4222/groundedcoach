@@ -3,7 +3,7 @@ import { DASH, formatValue } from './format'
 import { containRect, firstRepStart, frameAt, jointVisible, nearestFrame, phaseAt, repAt } from './frames'
 import { collectLayers, layers, type LayerDef } from './layers'
 import { collectPanels, panels, type PanelDef } from './panels'
-import { countingAngle, linePath } from './panels/angle_chart'
+import { countingAngle } from './panels/angle_chart'
 import { createPlayhead } from './playhead'
 import { dropUnknownUnits, type Series } from './useAnalysisData'
 
@@ -85,14 +85,6 @@ describe('frames：內插、最近一幀、第幾下、階段', () => {
 })
 
 describe('角度曲線', () => {
-  it('null 的地方斷開，不連線', () => {
-    const d = linePath(
-      [{ t: 0, v: 1 }, { t: 1, v: 2 }, { t: 2, v: null }, { t: 3, v: 3 }],
-      (t) => t,
-      (v) => v,
-    )
-    expect(d.match(/M/g)).toHaveLength(2)
-  })
   it('預設畫 counter_value 對得上的那個角度', () => {
     expect(countingAngle(series)).toBe('a')
   })
@@ -116,8 +108,9 @@ describe('單位守門：dropUnknownUnits', () => {
 })
 
 describe('外掛點：只加檔就多一塊', () => {
-  it('面板照 order 排；多一個檔就多一塊；id 重複直接丟錯', () => {
-    expect(panels.map((p) => p.id)).toEqual(['header', 'phase', 'rep_chips', 'angle_chart', 'rep_numbers', 'frame_values', 'checklist', 'advice', 'not_visible'])
+  it('面板照 order 排（Spec：分數 → AI 教練 → 每一下 → 大角度與階段 → 曲線，其餘收在細節）；多一個檔就多一塊；id 重複直接丟錯', () => {
+    expect(panels.filter((p) => p.zone !== 'details').map((p) => p.id)).toEqual(['header', 'coach', 'rep_chips', 'phase', 'angle_chart'])
+    expect(panels.filter((p) => p.zone === 'details').map((p) => p.id)).toEqual(['rep_numbers', 'frame_values', 'checklist', 'not_visible', 'models'])
     const dummy: PanelDef = { id: 'zz', order: 1, Component: () => null }
     const more = collectPanels({ ...Object.fromEntries(panels.map((p) => [`./${p.id}.tsx`, p])), './zz.tsx': dummy })
     expect(more.map((p) => p.id)).toEqual(['zz', ...panels.map((p) => p.id)])

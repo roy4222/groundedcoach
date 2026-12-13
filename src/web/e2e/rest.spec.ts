@@ -242,7 +242,8 @@ for (const viewport of [
       await mockApi(page, makeData(), { video: true })
       await openAnalysis(page)
       await videoReady(page)
-      await expect(page.getByTestId('checklist')).toBeVisible()
+      // 檢查清單改收在「細節」裡（ROY-762），等 AI 教練欄出來
+      await expect(page.getByTestId('coach')).toBeVisible()
       await expect(page.getByTestId('rest-start')).toBeVisible()
       await page.screenshot({ path: testInfo.outputPath(`rest-start-report-top-${tag}.png`) })
       expect(await coveredByRest(page)).toEqual([])
