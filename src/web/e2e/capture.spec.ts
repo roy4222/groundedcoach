@@ -17,7 +17,7 @@ test.use({
 })
 
 const CAPTURE = '/capture?exercise=bicep_curl'
-const UPLOAD = /\/upload\?exercise=bicep_curl$/
+const UPLOAD = /\/upload\/bicep_curl$/
 /** D8a5 的 clipStore 合併後才有；有就檢查錄好的片有交棒過去。 */
 const HAS_CLIP_STORE = existsSync(path.join(import.meta.dirname, '../src/lib/clipStore.ts'))
 
@@ -163,7 +163,7 @@ test('相機權限被拒：顯示說明與「改用選片上傳」', async ({ pa
   const alert = page.getByRole('alert')
   await expect(alert).toContainText('Camera access is blocked')
   const upload = alert.getByRole('link', { name: 'Upload a video instead' })
-  await expect(upload).toHaveAttribute('href', '/upload?exercise=bicep_curl')
+  await expect(upload).toHaveAttribute('href', '/upload/bicep_curl')
   await expect(page.getByRole('button', { name: 'Record' })).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath('capture-denied.png') })
   expect(errors).toEqual([])

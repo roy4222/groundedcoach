@@ -110,7 +110,7 @@ function ErrorPanel({ problem, onReconnect }: { problem: JobError; onReconnect: 
     <Panel testId="job-error" icon={<CircleAlert aria-hidden className="size-5 shrink-0" />} title={title}>
       {problem.detail && <p className="text-(length:--gc-text-xs) break-all text-(--gc-muted)">{problem.detail}</p>}
       {problem.kind === 'not_found' ? (
-        <Link to={PATHS.upload} className="font-semibold text-(--gc-accent) underline">
+        <Link to={toPath(PATHS.upload)} className="font-semibold text-(--gc-accent) underline">
           {t.uploadAnother}
         </Link>
       ) : (
@@ -133,7 +133,7 @@ function FailedPanel({ job }: { job: Job }) {
     <Panel testId="job-failed" icon={<CircleAlert aria-hidden className="size-5 shrink-0" />} title={t.failedTitle}>
       {stage && <p data-testid="failed-step">{fill(t.failedAt, { step: stageName(stage, lang) })}</p>}
       {error && <p data-testid="failed-reason">{fill(t.reason, { reason: errorLabel(error, tp) })}</p>}
-      <button type="button" onClick={() => navigate(PATHS.upload)} className={BUTTON}>
+      <button type="button" onClick={() => navigate(toPath(PATHS.upload))} className={BUTTON}>
         {t.retry}
       </button>
       <p className="text-(length:--gc-text-xs) text-(--gc-muted)">{t.retryHint}</p>

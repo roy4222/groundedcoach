@@ -1,6 +1,6 @@
 import { CircleAlert, Upload } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router'
 import { PATHS, toPath } from '@/app/paths'
 import { useSetting } from '@/app/user'
 import { uploadWithProgress } from '@/lib/api/client'
@@ -23,18 +23,26 @@ import {
 } from './checks'
 import strings from './strings'
 
-/** 沒帶 `?exercise=` 時用的動作（目前只有彎舉走得完整條流程）。 */
+/** 網址沒帶動作時用的動作（目前只有彎舉走得完整條流程）。 */
 const DEFAULT_EXERCISE = 'bicep_curl'
 
 /** duration：undefined＝還在讀；null＝讀不出來。exercise：沿用的影片記的動作（新選的檔是 null）。 */
 type Clip = { blob: Blob; name: string; duration: number | null | undefined; fromStore: boolean; exercise: string | null }
 
+/** 舊網址 `/upload?exercise=x`（ROY-769 之前的連結）轉到 `/upload/x`。 */
 export default function UploadPage() {
+  const { exerciseId } = useParams()
+  const [params] = useSearchParams()
+  const legacy = params.get('exercise')
+  if (legacy) return <Navigate to={toPath(PATHS.upload, { exerciseId: exerciseId ?? legacy })} replace />
+  return <UploadScreen exerciseId={exerciseId} />
+}
+
+function UploadScreen({ exerciseId }: { exerciseId: string | undefined }) {
   const t = useStrings(strings)
   const lang = useLang()
   const userId = useSetting('userId')
   const navigate = useNavigate()
-  const [params] = useSearchParams()
   const ids = { file: useId(), consent: useId() }
 
   // 錄影頁（D8a6）交棒、或分析失敗回來重試：還沒送出的影片已經在記憶體裡。
@@ -46,7 +54,7 @@ export default function UploadPage() {
       ? { blob: pending.blob, name: pending.name, duration: undefined, fromStore: true, exercise: pending.exercise }
       : null,
   )
-  const exercise = params.get('exercise') ?? clip?.exercise ?? DEFAULT_EXERCISE
+  const exercise = exerciseId ?? clip?.exercise ?? DEFAULT_EXERCISE
 
   const [limitsState, setLimitsState] = useState<{ limits: Limits; fallback: boolean } | null>(null)
   const limits = limitsState?.limits ?? DEFAULT_LIMITS
