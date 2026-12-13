@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { Status, type StatusKind } from '@/app/Status'
-import { labelOf } from '@/lib/coach/zh'
+import { enLabel, labelOf } from '@/lib/coach/zh'
 import { useLang, useStrings, type Lang } from '@/lib/i18n'
 import { sectionsFor, type Check, type CheckSectionProps } from './check-sections'
 import { formatValue } from './format'
@@ -27,14 +27,15 @@ export const useCheckFocus = () => useSyncExternalStore(subscribe, () => focus)
 type T = Record<keyof typeof strings.en, string>
 
 /**
- * 原因代號 → 這個語言的一句話。字串檔沒有時，中文退回 lib/coach 的中文對照表（查核原因、沒量到的原因）；
+ * 原因代號 → 這個語言的一句話。字串檔沒有時退回 lib/coach 的對照表（中文 ZH、英文 EN；查核原因、沒量到的原因）；
  * 都對不到才照原樣列出代號（不留空；後端會寫的代號由 zh.test.ts 守著）。
  */
 export function reasonText(t: T, code: string | null | undefined, lang: Lang = 'en'): string | null {
   if (!code) return null
   const key = `reason_${code}`
   if (key in t) return t[key as keyof T]
-  return labelOf('reason', code, lang, '') || labelOf('nullReason', code, lang, '') || fill(t.reason_generic, { code })
+  const known = lang === 'en' ? (enLabel('reason', code) ?? enLabel('nullReason', code)) : labelOf('reason', code, lang, '') || labelOf('nullReason', code, lang, '')
+  return known || fill(t.reason_generic, { code })
 }
 
 /**

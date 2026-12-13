@@ -402,7 +402,7 @@ function UploadScreen({ exercise }: { exercise: string }) {
             onRetry={clip ? retry : undefined}
           >
             {run.phase === 'upload_failed' && (
-              <UploadFailed failure={run.failure} limits={limits} onRetry={clip && canRetrySame(run.failure) ? retry : undefined} />
+              <UploadFailed failure={run.failure} limits={limits} exercise={exercise} onRetry={clip && canRetrySame(run.failure) ? retry : undefined} />
             )}
           </ProgressPanel>
         </div>
@@ -411,7 +411,7 @@ function UploadScreen({ exercise }: { exercise: string }) {
   )
 }
 
-function UploadFailed({ failure, limits, onRetry }: { failure: UploadFailure; limits: Limits; onRetry?: () => void }) {
+function UploadFailed({ failure, limits, exercise, onRetry }: { failure: UploadFailure; limits: Limits; exercise: string; onRetry?: () => void }) {
   const t = useStrings(strings)
   return (
     <div role="alert" data-testid="upload-failure" data-failure={failure.kind} className={ALERT}>
@@ -422,7 +422,8 @@ function UploadFailed({ failure, limits, onRetry }: { failure: UploadFailure; li
       <p>{failureText(t, failure, limits)}</p>
       {'detail' in failure && <p className="text-(length:--gc-text-xs) break-all text-(--gc-muted)">{failure.detail}</p>}
       {failure.kind === 'unsupported_codec' && (
-        <Link to={PATHS.capture} className="font-semibold text-(--gc-accent) underline">
+        // 改用即時頁錄（P0-5）：舊的 /capture 不在導覽裡了；即時頁一組做完自動錄好送 AI 教練
+        <Link to={toPath(PATHS.live, { exerciseId: exercise })} className="font-semibold text-(--gc-accent) underline">
           {t.recordInstead}
         </Link>
       )}

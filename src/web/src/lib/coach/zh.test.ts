@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Phase } from '@contracts/series'
 import strings from './coach.strings'
-import { labelOf, ZH, type ZhKind } from './zh'
+import { labelOf, stageLabel, TOPIC, topicLabel, ZH, type ZhKind } from './zh'
 
 /**
  * 把合約範例檔（invalid/ 以外）與 6 個動作的規則檔裡出現的 key 全掃一遍，列出中文對照表對不到的。
@@ -211,5 +211,47 @@ describe('labelOf', () => {
     expect(labelOf('rule', 'brand_new_rule', 'zh')).toBe('brand_new_rule')
     expect(labelOf('rule', 'eccentric_fast', 'en', 'Lowering speed')).toBe('Lowering speed')
     expect(labelOf('rule', 'constructor', 'zh')).toBe('constructor')
+  })
+})
+
+/**
+ * P0-4、P2-11（12/13 PM 驗收）：中文介面不夾英文、英文介面不露代號。
+ * 看不到的項目（cannot_judge）除了規則代號，還有規則檔的 unobservable（手腕彎曲、握法、負重…）；步驟名後端只給英文。
+ */
+describe('看不到的項目、步驟名、英文介面的代號', () => {
+  const unobservable = [...new Set(rules.flatMap((r) => (Array.isArray(r.unobservable) ? (r.unobservable as string[]) : [])))].sort()
+
+  it('6 個規則檔的 unobservable 都有中文、英文名稱；中文沒有英文字母', () => {
+    expect(unobservable).toEqual(expect.arrayContaining(['wrist_flexion', 'grip_type', 'scapular_elevation_detail', 'load_kg']))
+    expect(unobservable.filter((k) => !Object.hasOwn(TOPIC.zh, k))).toEqual([])
+    expect(unobservable.filter((k) => !Object.hasOwn(TOPIC.en, k))).toEqual([])
+    for (const k of unobservable) expect(topicLabel(k, 'zh'), k).not.toMatch(/[A-Za-z]/)
+  })
+
+  it('topicLabel：規則代號照規則表；不認得的中文寫「這一項」不放英文；英文優先用呼叫端給的 label', () => {
+    expect(topicLabel('elbow_flare', 'zh', 'Elbow flare')).toBe('手肘外飄')
+    expect(topicLabel('wrist_flexion', 'zh')).toBe('手腕彎曲')
+    expect(topicLabel('brand_new_topic', 'zh', 'Brand new')).toBe('這一項')
+    expect(topicLabel('elbow_flare', 'en', 'Elbow flare')).toBe('Elbow flare')
+    expect(topicLabel('load_kg', 'en')).toBe('Load (kg)')
+    expect(topicLabel('brand_new_topic', 'en')).toBe('brand new topic')
+  })
+
+  it('stageLabel：中文照步驟 id 對表（後端只給英文也一樣）；表上沒有才用後端的 zh；英文用後端的 en', () => {
+    const judge = { id: 'judge', name: { en: 'Ask decision model' } }
+    expect(stageLabel(judge, 'zh')).toBe('決策模型看關鍵幀')
+    expect(stageLabel(judge, 'en')).toBe('Ask decision model')
+    expect(stageLabel({ id: 'brand_new', name: { en: 'New step', zh: '新步驟' } }, 'zh')).toBe('新步驟')
+    for (const id of Object.keys(ZH.stage)) expect(stageLabel({ id, name: { en: 'X' } }, 'zh')).toBe(ZH.stage[id as keyof typeof ZH.stage])
+  })
+
+  it('英文介面：查核原因、特徵、比對狀態、沒量到的原因都不露 snake_case（表上沒有的底線換空格）', () => {
+    for (const kind of ['reason', 'metric', 'cross', 'nullReason', 'choice', 'angle'] as const)
+      for (const key of [...Object.keys(ZH[kind]), 'brand_new_code'])
+        expect(labelOf(kind, key, 'en'), `${kind}.${key}`).not.toMatch(/_/)
+    expect(labelOf('reason', 'rule_model_disagree', 'en')).toBe('Rule and decision model disagree')
+    expect(labelOf('metric', 'trunk_swing_deg', 'en')).toBe('body swing angle')
+    // 逐幀序列的 angle_meta 沒列到的角度（範例檔的 elbow_angle_left）：英文也照表，不露 key
+    expect(labelOf('angle', 'elbow_angle_left', 'en', undefined)).toBe('Left elbow angle')
   })
 })

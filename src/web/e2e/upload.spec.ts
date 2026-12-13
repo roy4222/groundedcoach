@@ -164,7 +164,8 @@ test('後端回 unsupported_codec：建議改用頁面內錄影', async ({ page 
   await pick(page, assets.ok)
   const failure = page.getByTestId('upload-failure')
   await expect(failure).toHaveAttribute('data-failure', 'unsupported_codec')
-  await expect(failure.getByRole('link', { name: 'Record in the app' })).toHaveAttribute('href', '/capture')
+  // 改用即時頁錄這個動作（P0-5：舊的 /capture 不在導覽裡）
+  await expect(failure.getByRole('link', { name: 'Record in the app' })).toHaveAttribute('href', '/live/bicep_curl')
 })
 
 test('上限讀 /api/limits，不寫死；讀不到用預設值並提示', async ({ page }) => {

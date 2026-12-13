@@ -52,7 +52,11 @@ async function expectRow(page: Page, c: any) {
     await expect(r.locator('[data-value-status="proposed"]')).toHaveText(/^(Provisional threshold, not yet calibrated|暫定門檻，尚未校正)$/)
   // 被「或」條件觸發：列上是主條件的值（沒過門檻也是要改），要寫是哪個條件觸發的
   const or = /^or:(.+)$/.exec(c.rule.triggered_by ?? '')
-  if (or) await expect(r.locator('[data-or-trigger]')).toContainText(or[1]!)
+  // 英文介面也不露代號（P2-11）：寫特徵的名稱（shoulder shift），不寫 shoulder_shift_norm
+  if (or) {
+    await expect(r.locator('[data-or-trigger]')).toContainText(or[1]!.replace(/_(norm|deg|sec|pct|max|min)$/, '').replace(/_/g, ' '))
+    await expect(r.locator('[data-or-trigger]')).not.toContainText(or[1]!)
+  }
   else await expect(r.locator('[data-or-trigger]')).toHaveCount(0)
   const model = r.locator('[data-model]')
   await expect(model).not.toBeEmpty()
