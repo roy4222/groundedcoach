@@ -100,3 +100,18 @@ test('中文：區塊標題與「展示用」', async ({ page }) => {
   await expect(page.getByRole('group', { name: '資料來源' })).toBeVisible()
   await expect(page.getByRole('group', { name: '真後端' })).toBeVisible()
 })
+
+test('後端不查示範碼（health 回 auth: none）時，設定頁藏起示範碼欄位（ROY-784）', async ({ page }) => {
+  await page.route('**/api/health', async (route) => {
+    const res = await route.fetch()
+    await route.fulfill({ response: res, json: { ...(await res.json()), auth: 'none' } })
+  })
+  await page.goto('/settings')
+  await page.getByText('For demos', { exact: true }).click()
+  const demo = page.getByTestId('settings-demo')
+  await expect(demo.getByTestId('backend-url')).toBeVisible()
+  await expect(demo.getByTestId('backend-no-code')).toBeVisible()
+  await expect(demo.getByTestId('backend-code')).toBeHidden()
+  await demo.getByTestId('backend-test').click()
+  await expect(demo.getByTestId('backend-result')).toHaveAttribute('data-guard', 'none')
+})

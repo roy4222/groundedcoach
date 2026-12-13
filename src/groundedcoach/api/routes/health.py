@@ -1,4 +1,4 @@
-"""GET /api/health：版本、commit、主機名、runner 種類、每個掛載 namespace 的工具數。"""
+"""GET /api/health：版本、commit、主機名、runner 種類、每個掛載 namespace 的工具數、要不要示範碼。"""
 
 from __future__ import annotations
 
@@ -59,6 +59,17 @@ async def namespace_tool_counts() -> dict[str, int]:
     return {ns: info["tools"] for ns, info in sorted(comps["namespaces"].items())}
 
 
+def auth_mode(app) -> str:
+    """要不要示範碼（ROY-784）：守門沒裝、GC_API_OPEN=1 或 GC_API_NO_CODE=1 → none；其他 → code。
+
+    前端靠它決定設定頁要不要顯示示範碼欄位；只是提示，真正擋不擋仍由守門決定。
+    """
+    guard = getattr(app.state, "guard", None)
+    if guard is None:
+        return "none"
+    return "none" if (guard.open or guard.no_code) else "code"
+
+
 async def health(request: Request):
     return JSONResponse(
         {
@@ -68,6 +79,7 @@ async def health(request: Request):
             "hostname": socket.gethostname(),
             "runner": request.app.state.runner.kind,
             "namespaces": await namespace_tool_counts(),
+            "auth": auth_mode(request.app),
         }
     )
 
