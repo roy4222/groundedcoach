@@ -127,7 +127,9 @@ export default function RestTimer() {
   const [, setTick] = useState(0)
   const [panel, setPanel] = useState<HTMLElement | null>(null)
   const location = useLocation()
-  const queryExercise = new URLSearchParams(location.search).get('exercise')
+  // 動作在查詢字串（`/capture?exercise=`）或上傳頁的路徑（`/upload/<動作>`）
+  const queryExercise =
+    new URLSearchParams(location.search).get('exercise') ?? matchPath(PATHS.upload, location.pathname)?.params.exerciseId ?? null
   const running = state.phase === 'running'
   useWakeLock(running)
 

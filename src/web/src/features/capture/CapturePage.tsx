@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import type { z } from 'zod'
 import type { Limits } from '@contracts/limits'
-import { PATHS } from '@/app/paths'
+import { PATHS, toPath } from '@/app/paths'
 import { PreviewSlot } from '@/components/PreviewSlot'
 import { api } from '@/lib/api/client'
 import {
@@ -50,7 +50,7 @@ export default function CapturePage() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const exercise = params.get('exercise')
-  const uploadHref = `${PATHS.upload}${exercise ? `?exercise=${encodeURIComponent(exercise)}` : ''}`
+  const uploadHref = exercise ? toPath(PATHS.upload, { exerciseId: exercise }) : toPath(PATHS.upload)
   const supported = canRecordInPage()
   /** 有動作、瀏覽器能錄，才開相機（`?exercise=` 空字串也算沒有動作） */
   const active = supported && !!exercise

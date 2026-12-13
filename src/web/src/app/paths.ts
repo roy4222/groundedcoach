@@ -4,7 +4,7 @@ import { generatePath } from 'react-router'
  * 全站路徑：先全部列好，之後的畫面票不改這個檔。
  * 畫面之間用這裡的常數連結（`<Link to={toPath(PATHS.report, { sessionId })}>`），不互相 import。
  * 動作用查詢字串帶（`?exercise=bicep_curl`），路徑只放資料的代號；
- * 例外是「先選動作」的頁：路徑參數可省略，沒帶時顯示選動作畫面（`toPath(PATHS.live)` → `/live`）。
+ * 例外是「先選動作」的頁（即時、上傳）：路徑參數可省略，沒帶時顯示選動作畫面（`toPath(PATHS.live)` → `/live`）。
  */
 export const PATHS = {
   home: '/',
@@ -12,7 +12,8 @@ export const PATHS = {
   exercise: '/exercise/:exerciseId',
   setup: '/setup',
   capture: '/capture',
-  upload: '/upload',
+  /** 舊網址 `/upload?exercise=x` 由上傳頁轉到 `/upload/x` */
+  upload: '/upload/:exerciseId?',
   job: '/job/:jobId',
   /** 分析畫面（一組訓練的報告） */
   report: '/report/:sessionId',

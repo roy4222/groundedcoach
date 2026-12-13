@@ -41,3 +41,6 @@ src/features/zz-dummy/
 
 # ROY-676 e2e「加面板只加檔」暫時寫入的假面板（測試結束會刪；被中斷時別 commit）
 src/features/report/panels/zz_e2e_dummy.tsx
+
+# ROY-761 瀏覽器端姿勢來源的 wasm、模型、範例片（scripts/pose-assets.ts 放進來；不進 git）
+public/pose/

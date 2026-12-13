@@ -14,7 +14,7 @@ for (const { tag, viewport } of VIEWPORTS) {
       const clip = await testVideo(page, series.duration_sec)
 
       // 4. 選片上傳：動作帶過來、選檔、勾同意、進度到 100%
-      await page.goto('/upload?exercise=bicep_curl')
+      await page.goto('/upload/bicep_curl')
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Upload a set')
       await expect(page.getByTestId('exercise')).toContainText('bicep_curl')
       await expect(page.getByTestId('consent-notice').locator('li')).not.toHaveCount(0)
