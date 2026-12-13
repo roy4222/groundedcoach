@@ -17,22 +17,22 @@
 GroundedCoach 的做法：
 
 - **即時模式**（`/live`）：手機或筆電鏡頭拍你做動作，瀏覽器裡跑 MediaPipe 骨架、算角度、數次數、每下打分數；一組做完自動送給 AI 教練。
-- **上傳模式**（`/upload`）：選一支一組的影片，伺服器分析後出報告。
+- **上傳模式**（`/upload`）：先選動作，選好一支一組的影片就開始分析；同一頁看進度，好了自動開報告。
 - **每句建議都有根據**：規則來自 ACE、NASM、NSCA 等出處（[`docs/standards/`](docs/standards/)）。Coach 只能用查到的量測與規則寫句子；Verifier 逐句查核，查不過就改寫一次，再不過就換成「看不出來」的固定句。
 - **5 個動作，各有 3D 示範**：啞鈴彎舉、肩推、側平舉、高腳杯深蹲、划船。
 - 手機優先、中英雙語介面。
 
 ## 畫面
 
-截圖用 mock 假資料（右上角「假資料」）、桌面 1440×900。重拍：`node docs/readme/shoot.mjs`。
+截圖用 mock 假資料（右上角「假資料」）、桌面 1440×900；動作庫拍整頁，目錄照真後端的 5 個動作。重拍：`node docs/readme/shoot.mjs`。
 
-| 即時頁（範例片模式） | 動作頁 |
+| 即時頁（範例片模式） | 動作庫 |
 | --- | --- |
-| ![即時頁：瀏覽器骨架、每下分數、手肘角度曲線](docs/readme/live.png) | ![動作頁：3D 示範、要領、常見錯誤](docs/readme/exercises.png) |
-| 瀏覽器裡的骨架、每下小卡、手肘角度與曲線。影片：David Kimmerle（CC BY） | 3D 示範、要領、常見錯誤與出處 |
+| ![即時頁：瀏覽器骨架、每下分數、手肘角度曲線](docs/readme/live.png) | ![動作庫：5 個動作各有 3D 小人](docs/readme/exercises.png) |
+| 瀏覽器裡的骨架、每下小卡、手肘角度與曲線。影片：David Kimmerle（CC BY） | 5 個動作各有 3D 小人、拍攝角度、常見錯誤，直接進即時或上傳；深蹲即將推出 |
 | **上傳頁** | **報告頁** |
-| ![上傳頁：選影片、上傳前須知](docs/readme/upload.png) | ![報告頁：每下判定、角度曲線](docs/readme/report.png) |
-| 選一支一組的影片；上傳前先看資料怎麼用 | 每下的判定與角度曲線；mock 沒有影片，改顯示骨架動畫與關鍵幀 |
+| ![上傳頁：選影片、同頁看進度](docs/readme/upload.png) | ![報告頁：轉播 HUD，AI 教練每句標查核](docs/readme/report.png) |
+| 選好動作和影片就開始分析，進度在同一頁 | 轉播 HUD：檢查通過率、AI 教練每句標「已查核」、每一下的判定；mock 沒有影片，改顯示骨架動畫與關鍵幀 |
 
 ## 架構
 
@@ -104,6 +104,8 @@ flowchart TB
 | 建議根據率 | TBD | TBD：repo 裡還沒有這份量測紀錄 |
 | Pi 5 骨架速度 | 21.1 fps | [`experiments/X4c_pi_pose/RESULT.md`](experiments/X4c_pi_pose/RESULT.md)：Step 1 速度表 `MediaPipe full`、2 核 21.09 fps；Conclusion 的 Live mode model |
 | 計次平均誤差 | 1.00 下／組 | [`experiments/D2b2_pose_backend_compare/RESULT.md`](experiments/D2b2_pose_backend_compare/RESULT.md)：對答案的表 `mediapipe_full` MAE 1.00 |
+
+建議根據率的數字待補出處：repo 裡有量測紀錄之前一律寫 TBD。
 
 怎麼量：
 

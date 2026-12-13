@@ -1,5 +1,5 @@
 /**
- * 重拍 README 的截圖（ROY-777）：mock 模式、本機 dev server、桌面 1440×900，存成 docs/readme/*.png（每張 ≤ 400 KB）。
+ * 重拍 README 的截圖（ROY-777）：mock 模式、本機 dev server、桌面 1440×900（動作庫拍整頁），存成 docs/readme/*.png（每張 ≤ 400 KB）。
  *
  *   node docs/readme/shoot.mjs              自己開 dev server（埠 5779，可用 SHOOT_PORT 換），拍完關掉
  *   node docs/readme/shoot.mjs --base URL   用已經開著的 dev server（例 http://localhost:5173）
@@ -12,11 +12,11 @@
  *
  * - 影片只用 Kimmerle 的 CC BY 側面彎舉片（畫面上有署名「影片：David Kimmerle（CC BY）」）或 mock 骨架；不用其他人的影片。
  * - 報告頁：mock 沒有影片檔，畫面改顯示骨架動畫與關鍵幀（不用真人影片）。
- * - 動作庫：有 /exercises 就拍它；還沒有（動作庫頁還沒合進來）時改拍 /exercise/bicep_curl，並印一行說明。
+ * - 動作庫（/exercises）：mock 的目錄範例只有彎舉可用，這張改回真後端的目錄（照 src/groundedcoach/exercises 組），5 張卡都有 3D 小人。
  * - 結束碼：0 全部拍好；1 有一張失敗（訊息寫是哪一張）；2 用法錯誤。
  */
 import { spawn, spawnSync } from 'node:child_process'
-import { statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -27,6 +27,7 @@ const web = join(repo, 'src/web')
 const VIEWPORT = { width: 1440, height: 900 }
 const MAX_BYTES = 400 * 1024
 const SHOTS = ['live', 'exercises', 'upload', 'report']
+const FULL_PAGE = new Set(['exercises'])
 
 const args = process.argv.slice(2)
 let base = null
@@ -85,6 +86,21 @@ function compress(file) {
   return size
 }
 
+/** 真後端會回的動作目錄（同 src/groundedcoach/exercises/catalog.py 的 entries()、e2e/exercises.shared.ts）。 */
+function backendCatalog() {
+  const dir = join(repo, 'src/groundedcoach/exercises')
+  const ids = readdirSync(dir, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && existsSync(join(dir, d.name, 'rules.json')))
+    .map((d) => d.name)
+    .sort()
+  const entry = (id) => {
+    const file = join(dir, id, 'catalog.json')
+    if (existsSync(file)) return { id, ...JSON.parse(readFileSync(file, 'utf8')) }
+    return { id, name: { en: id, zh: id }, status: 'coming_soon', camera: null, cues: [], common_errors: [], rest_sec_by_level: null, motion_id: null }
+  }
+  return { exercises: ids.map(entry) }
+}
+
 /** 每張圖：瀏覽器設定（localStorage）＋怎麼走到要拍的畫面。 */
 const SCENES = {
   async live(page, origin) {
@@ -100,14 +116,16 @@ const SCENES = {
     await page.waitForTimeout(600)
   },
   async exercises(page, origin) {
+    // mock 的目錄範例只有彎舉可用；動作庫照真後端的目錄拍（5 個可用動作，各有 3D 小人），同 e2e/exercises.shared.ts
+    await page.route('**/api/exercises', (route) => route.fulfill({ json: backendCatalog() }))
     await page.goto(`${origin}/exercises`)
-    await page.waitForLoadState('networkidle')
-    if (new URL(page.url()).pathname !== '/exercises') {
-      console.log('shoot: /exercises not registered yet (library page not merged); shooting /exercise/bicep_curl instead')
-      await page.goto(`${origin}/exercise/bicep_curl`)
-      await page.waitForLoadState('networkidle')
-    }
-    await page.waitForTimeout(1500) // 3D 小人載入
+    const available = backendCatalog().exercises.filter((e) => e.status === 'available').length
+    await page.waitForFunction(
+      (n) => document.querySelectorAll('[data-figure] [data-testid="exercise-preview"][data-state="ready"]').length >= n,
+      available,
+      { timeout: 60_000 },
+    )
+    await page.waitForTimeout(800)
   },
   async upload(page, origin) {
     await page.goto(`${origin}/upload/bicep_curl`)
@@ -142,6 +160,12 @@ try {
       const file = join(here, `${name}.png`)
       try {
         await SCENES[name](page, origin)
+        // 動作庫整頁拍（寬 1440）：視窗拉到整頁高再拍，5 張卡和即將推出卡都完整、固定的左側導覽也到底；其他照視窗 1440×900
+        if (FULL_PAGE.has(name)) {
+          const height = await page.evaluate(() => document.documentElement.scrollHeight)
+          await page.setViewportSize({ width: VIEWPORT.width, height: Math.max(VIEWPORT.height, height) })
+          await page.waitForTimeout(500)
+        }
         await page.screenshot({ path: file })
         const size = compress(file)
         console.log(`ok: ${file} (${(size / 1024).toFixed(0)} KB)`)
