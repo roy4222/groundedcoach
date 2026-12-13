@@ -7,6 +7,8 @@ import {
   type Call,
   type Data,
   type JudgeCall,
+  OTHER_MAX,
+  clock,
   failures,
   flowCounts,
   judgeFor,
@@ -27,6 +29,8 @@ import { type Refresh, useAgentLog } from './useAgentLog'
  * 照實畫：Verifier 經 MCP 的次數是幾次就寫幾次（ROY-788 前是 0，旁邊標「程式內查核」）。
  * 即時那組（/agent-log/web-<set_key>，ROY-781）：只有稽核的列（每一下 Judge、Verifier 各一列），標題寫即時，
  * 每 2 秒自動更新（useAgentLog）；一般工作讀一次，行為不變。
+ * 不屬於任何工作的呼叫（/agent-log/other，ROY-789）：稽核 job_id 是 null 的最近幾列（例：存背景的 profile_save），
+ * 只有標題、次數與時間軸（時間是本地時間、多一欄參數鍵名）；沒有流程圖、花費、幾下、全程，不自動更新。
  */
 
 type T = Record<keyof (typeof strings)['en'], string>
@@ -76,7 +80,7 @@ const shortModel = (m: string) => m.replace(/-\d{8}$/, '')
 export default function AgentLogPage() {
   const t = useStrings(strings)
   const { jobId = '' } = useParams()
-  const { data, error, loading, reload, live, refresh, pause, resume } = useAgentLog(jobId)
+  const { data, error, loading, reload, live, other, refresh, pause, resume } = useAgentLog(jobId)
 
   return (
     // 外殼的 main 只有 40rem 寬；這頁有流程圖和寬表格，寬螢幕往兩邊撐開到內容區寬度（最寬 1320px），置中在 main 上。
@@ -94,7 +98,12 @@ export default function AgentLogPage() {
           </button>
         </div>
       )}
-      {data && <Log data={data} t={t} live={live} refresh={<AutoRefresh state={refresh} onPause={pause} onResume={resume} t={t} />} />}
+      {data &&
+        (other ? (
+          <OtherLog data={data} t={t} />
+        ) : (
+          <Log data={data} t={t} live={live} refresh={<AutoRefresh state={refresh} onPause={pause} onResume={resume} t={t} />} />
+        ))}
     </div>
   )
 }
@@ -125,6 +134,34 @@ function Log({ data, t, live, refresh }: { data: Data; t: T; live: boolean; refr
       <Timeline data={data} t={t} failed={s.failed} live={live} />
       <Verifier data={data} t={t} live={live} />
       <p className="text-xs text-(--gc-muted)">{live ? t.footer_live : t.footer}</p>
+    </>
+  )
+}
+
+/** 不屬於任何工作的呼叫（ROY-789）：標題、MCP 次數與失敗數、時間軸。流程圖、Verifier、花費、幾下、全程對它沒意義，不畫。 */
+function OtherLog({ data, t }: { data: Data; t: T }) {
+  const s = summary(data)
+  return (
+    <>
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-(--gc-border) pb-5">
+        <div>
+          <p className="font-num text-sm font-semibold uppercase tracking-[0.2em] text-(--gc-accent)">{t.eyebrow}</p>
+          <h1 className="font-num text-3xl font-bold leading-tight lg:text-4xl">{t.title_other}</h1>
+          <p className="mt-1 text-sm text-(--gc-muted)">{fill(t.subtitle_other, { n: OTHER_MAX })}</p>
+        </div>
+        <dl className="flex flex-wrap gap-2" data-testid="agent-log-summary">
+          <Stat value={String(s.mcp)} label={t.s_mcp} accent testId="summary-mcp" />
+          <Stat value={String(s.failed)} label={t.s_failed} tone={s.failed ? 'fail' : 'ok'} testId="summary-failed" />
+        </dl>
+      </header>
+      {data.calls.length ? (
+        <Timeline data={data} t={t} failed={s.failed} live={false} other />
+      ) : (
+        <p className="rounded-2xl border border-(--gc-border) bg-(--gc-panel)/60 p-5 text-sm text-(--gc-muted)" data-testid="other-empty">
+          {t.empty_other}
+        </p>
+      )}
+      <p className="text-xs text-(--gc-muted)">{t.footer_other}</p>
     </>
   )
 }
@@ -323,7 +360,7 @@ function Arrow() {
   )
 }
 
-function Timeline({ data, t, failed, live }: { data: Data; t: T; failed: number; live: boolean }) {
+function Timeline({ data, t, failed, live, other = false }: { data: Data; t: T; failed: number; live: boolean; other?: boolean }) {
   const lang = useLang()
   const judges = judgeFor(data)
   const llms = llmFor(data)
@@ -348,7 +385,7 @@ function Timeline({ data, t, failed, live }: { data: Data; t: T; failed: number;
         <div className="flex flex-wrap items-baseline gap-3">
           <h2 className="font-num text-2xl font-bold">{t.log_title}</h2>
           <span className="text-xs text-(--gc-muted)" data-testid="timeline-count">
-            {fill(t.log_rows, { n: rows.length })}
+            {fill(other ? t.log_rows_other : t.log_rows, { n: rows.length })}
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-4 text-xs text-(--gc-muted)">
@@ -360,10 +397,12 @@ function Timeline({ data, t, failed, live }: { data: Data; t: T; failed: number;
             <span className="size-2.5 rounded-full bg-(--gc-fix)" />
             {t.legend_fail}
           </span>
-          <span className={failed ? 'text-(--gc-fix)' : 'text-(--gc-ok)'}>{failed ? fill(t.legend_some, { n: failed }) : t.legend_none}</span>
+          <span className={failed ? 'text-(--gc-fix)' : 'text-(--gc-ok)'}>
+            {failed ? fill(other ? t.legend_some_other : t.legend_some, { n: failed }) : other ? t.legend_none_other : t.legend_none}
+          </span>
         </div>
       </div>
-      <p className="px-5 pt-2 text-xs text-(--gc-muted)">{live ? t.log_note_live : t.log_note}</p>
+      <p className="px-5 pt-2 text-xs text-(--gc-muted)">{other ? t.log_note_other : live ? t.log_note_live : t.log_note}</p>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[960px] border-separate border-spacing-0 text-sm">
           <thead>
@@ -371,7 +410,7 @@ function Timeline({ data, t, failed, live }: { data: Data; t: T; failed: number;
               <th scope="col" className="w-[96px] py-2 pl-8 pr-2 font-medium">{t.col_t}</th>
               <th scope="col" className="w-[130px] px-2 py-2 font-medium">{t.col_agent}</th>
               <th scope="col" className="px-2 py-2 font-medium">{t.col_call}</th>
-              <th scope="col" className="w-[210px] px-2 py-2 font-medium">{t.col_model}</th>
+              <th scope="col" className="w-[210px] px-2 py-2 font-medium">{other ? t.col_args : t.col_model}</th>
               <th scope="col" className="w-[80px] px-2 py-2 text-right font-medium">{t.col_ms}</th>
               <th scope="col" className="w-[260px] px-5 py-2 font-medium">{t.col_result}</th>
             </tr>
@@ -381,9 +420,9 @@ function Timeline({ data, t, failed, live }: { data: Data; t: T; failed: number;
               const judge = judges.get(c.seq)
               const llm = llms.get(c.seq) ?? []
               const llmBad = llm.find(llmFailed)
-              // 即時那組沒有決策模型的紀錄：Judge 的列不給展開（不寫「這一下沒有紀錄」誤導）
+              // 即時那組、不屬於任何工作的列沒有決策模型的紀錄：Judge 的列不給展開（不寫「這一下沒有紀錄」誤導）
               const detail =
-                c.namespace === 'judge' && c.rep !== null && (judge || !live) ? (
+                c.namespace === 'judge' && c.rep !== null && (judge || (!live && !other)) ? (
                   <JudgeDetail call={c} judge={judge} t={t} />
                 ) : llm.length ? (
                   <LlmDetail llm={llm} t={t} />
@@ -420,7 +459,16 @@ function Timeline({ data, t, failed, live }: { data: Data; t: T; failed: number;
                         ) : (
                           <span className="inline-block w-4" />
                         )}
-                        {c.t_ms === null ? '—' : `+${(c.t_ms / 1000).toFixed(1)} s`}
+                        {other ? (
+                          // 不屬於任何工作：沒有「從工作開始算」，寫本地時間（滑過看完整日期時間）
+                          <time dateTime={c.ts} title={new Date(c.ts).toLocaleString()}>
+                            {clock(c.ts)}
+                          </time>
+                        ) : c.t_ms === null ? (
+                          '—'
+                        ) : (
+                          `+${(c.t_ms / 1000).toFixed(1)} s`
+                        )}
                       </span>
                     </td>
                     <td className={cell}>
@@ -435,7 +483,13 @@ function Timeline({ data, t, failed, live }: { data: Data; t: T; failed: number;
                       <span className="ml-2 rounded bg-white/5 px-1.5 py-px text-[10px] uppercase text-(--gc-muted)">{c.kind}</span>
                       {step && <span className="ml-2 text-[11px] text-(--gc-muted)">{fill(t.called_by, { step })}</span>}
                     </td>
-                    <td className={`${cell} font-mono text-xs text-(--gc-muted)`}>{model ? shortModel(model) : '—'}</td>
+                    {other ? (
+                      <td className={`${cell} font-mono text-xs text-(--gc-muted)`} data-arg-keys>
+                        {c.arg_keys.length ? c.arg_keys.join(', ') : '—'}
+                      </td>
+                    ) : (
+                      <td className={`${cell} font-mono text-xs text-(--gc-muted)`}>{model ? shortModel(model) : '—'}</td>
+                    )}
                     <td className={`${cell} text-right font-num text-base tabular-nums`}>{dur(c.ms)}</td>
                     <td className={`${cell} px-5`}>
                       <OkMark

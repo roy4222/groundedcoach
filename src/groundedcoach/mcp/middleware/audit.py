@@ -9,12 +9,16 @@
 job_usage（ROY-762）：讀回同一個檔，給 GET /api/jobs/{job_id}/mcp 依 namespace 分組。
 job_calls（ROY-787）：同一個檔逐列讀回，給 GET /api/jobs/{job_id}/mcp/calls（參數只回鍵名）；
   即時那組（job_id＝web-<set_key>，ROY-781）也走這裡。
+unassigned_calls（ROY-789）：job_id 是 null 的列（例：設定頁存 Profile 的 profile_save），最近幾列、最新的在前，
+  給 GET /api/jobs/other/mcp/calls。
 """
 
 from __future__ import annotations
 
 import json
+import re
 import time
+from collections import deque
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -111,14 +115,24 @@ def install(main: FastMCP, state: MainState) -> None:
     main.add_middleware(AuditMiddleware(main, state, state.settings.runs_dir / AUDIT_FILE))
 
 
-def _job_rows(path: Path, job_id: str):
-    """稽核檔裡這個 job 的列（照檔案順序）。檔案不存在＝沒有；讀不出來的行（寫到一半、壞掉）跳過。"""
+_NULL_JOB = re.compile(r'"job_id"\s*:\s*null')
+
+
+def _job_rows(path: Path, job_id: str | None):
+    """稽核檔裡這個 job 的列（照檔案順序）。檔案不存在＝沒有；讀不出來的行（寫到一半、壞掉）跳過。
+
+    job_id 是 None：不屬於任何工作的列（job_id 是 null）。沒有這一欄的舊列只在整行都沒有 "job_id" 字樣時才算
+    （預篩看字串：參數裡帶了非 null 的 "job_id" 鍵的舊列會被篩掉；現有工具沒有這個參數）。
+    """
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except FileNotFoundError:
         return
     for line in lines:
-        if job_id not in line:  # 先用字串篩，檔案累積很多工作時不用每行都解析
+        # 先用字串篩，檔案累積很多工作時不用每行都解析
+        if job_id is not None and job_id not in line:
+            continue
+        if job_id is None and '"job_id"' in line and not _NULL_JOB.search(line):
             continue
         try:
             row = json.loads(line)
@@ -188,19 +202,36 @@ def job_calls(path: Path, job_id: str) -> list[dict]:
     """
     out: list[dict] = []
     for row in _job_rows(path, job_id):
-        kind, name = row.get("kind"), row.get("name")
-        if kind not in ("tool", "resource", "prompt") or not isinstance(name, str) or not name:
-            continue
-        args = row.get("args")
-        out.append({
-            "seq": len(out) + 1,
-            "ts": row.get("ts"),
-            "kind": kind,
-            "name": name,
-            "namespace": _namespace(row),
-            "ok": row.get("ok") is True,
-            "ms": round(_ms(row), 2),
-            "arg_keys": _arg_keys(args),
-            "rep": _rep(args),
-        })  # fmt: skip
+        if (call := _call(row)) is not None:
+            out.append({"seq": len(out) + 1, **call})
     return out
+
+
+def unassigned_calls(path: Path, limit: int) -> list[dict]:
+    """不屬於任何工作的呼叫（job_id 是 null，例：設定頁存 Profile 的 profile_save，ROY-789）：最近 limit 列。
+
+    跟 job_calls 同一個格式、同樣只回參數鍵名；順序反過來：最新的在前，seq 1 是最新的一列（連續）。
+    """
+    recent: deque[dict] = deque(maxlen=max(0, limit))
+    for row in _job_rows(path, None):
+        if (call := _call(row)) is not None:
+            recent.append(call)
+    return [{"seq": i, **call} for i, call in enumerate(reversed(recent), 1)]
+
+
+def _call(row: dict) -> dict | None:
+    """稽核的一列 → 合約 McpCall 的欄位（不含 seq 與時間換算）；kind 不是 tool／resource／prompt 回 None。"""
+    kind, name = row.get("kind"), row.get("name")
+    if kind not in ("tool", "resource", "prompt") or not isinstance(name, str) or not name:
+        return None
+    args = row.get("args")
+    return {
+        "ts": row.get("ts"),
+        "kind": kind,
+        "name": name,
+        "namespace": _namespace(row),
+        "ok": row.get("ok") is True,
+        "ms": round(_ms(row), 2),
+        "arg_keys": _arg_keys(args),
+        "rep": _rep(args),
+    }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '@/lib/api/client'
 import { useGet } from '@/lib/api/useGet'
-import { type Data, POLL_MS, hasNewRows, idleExpired, isLiveSet } from './stats'
+import { type Data, POLL_MS, hasNewRows, idleExpired, isLiveSet, isOther } from './stats'
 
 const PATH = '/api/jobs/{job_id}/mcp/calls'
 
@@ -12,6 +12,7 @@ export type Refresh = 'off' | 'on' | 'paused' | 'idle'
  * Agent 流程紀錄的資料。一般工作讀一次（同 useGet，行為不變）。即時那組（web-<set_key>，ROY-781）還在做：
  * 畫面出來後每 2 秒重讀，有新列才換畫面（不回到載入中）；分頁藏起來時不讀，回來馬上讀一次；離開這頁就停；
  * 連續 30 秒沒有新列就停（idle），按「繼續」再開。重讀失敗不蓋掉畫面，下一次再試。
+ * 不屬於任何工作的呼叫（other，ROY-789）：讀一次、不自動更新（存完背景點連結進來就是最新的；要看新的重新整理）。
  */
 export function useAgentLog(jobId: string) {
   const live = isLiveSet(jobId)
@@ -73,6 +74,7 @@ export function useAgentLog(jobId: string) {
     ...first,
     data,
     live,
+    other: isOther(jobId),
     refresh,
     pause: () => base && setStop({ base, why: 'paused' }),
     resume: () => setStop(null),

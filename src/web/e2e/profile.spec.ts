@@ -111,3 +111,62 @@ for (const viewport of SIZES) {
     })
   })
 }
+
+// ROY-789：存好背景後連到「不屬於任何工作的 MCP 呼叫」（/agent-log/other）；存不進去不給連結。
+test.describe('存好背景後的 MCP 紀錄連結', () => {
+  test.use({ viewport: { width: 1280, height: 800 } })
+
+  const fillValid = async (page: Page) => {
+    const form = page.getByRole('form', { name: 'Your background' })
+    await expect(form).toBeVisible()
+    await form.getByRole('radio', { name: 'Intermediate' }).check()
+    await form.getByRole('spinbutton', { name: 'Workouts per week' }).fill('3')
+    await form.getByRole('spinbutton', { name: 'Height (cm)' }).fill('172')
+    await form.getByRole('spinbutton', { name: 'Weight (kg)' }).fill('68.5')
+    return form
+  }
+
+  test('存好 → 出現「See the MCP log for this save」→ 點進去看到 profile_save 那列（mock 範例）', async ({ page }, testInfo) => {
+    const errors = noErrors(page)
+    await page.goto('/profile')
+    const form = await fillValid(page)
+    const link = page.getByTestId('profile-mcp-log')
+    await expect(link).toHaveCount(0) // 還沒存
+    await form.getByRole('button', { name: 'Save' }).click()
+    await expect(form.getByRole('status')).toHaveText('Saved.')
+    await expect(link).toHaveText('See the MCP log for this save →')
+    await page.screenshot({ path: testInfo.outputPath('profile-saved-link.png'), fullPage: true })
+    // 改了值：「已儲存」收掉，連結也收掉
+    await form.getByRole('spinbutton', { name: 'Workouts per week' }).fill('4')
+    await expect(link).toHaveCount(0)
+    await form.getByRole('button', { name: 'Save' }).click()
+    await expect(link).toBeVisible()
+
+    await link.click()
+    await expect(page).toHaveURL(/\/agent-log\/other$/)
+    await expect(page.getByTestId('agent-log')).toHaveAttribute('data-state', 'ready')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Other MCP calls (not part of an analysis)')
+    const rows = page.locator('tr[data-row]')
+    await expect(rows.first()).toContainText('profile_save')
+    await expect(rows.first().locator('[data-arg-keys]')).toHaveText('profile, user_id')
+    expect(errors).toEqual([])
+  })
+
+  test('存不進去（後端 500）、被擋（不合理的值）都不給連結', async ({ page }) => {
+    await page.route(PROFILE_PUT, (route) =>
+      route.request().method() === 'PUT'
+        ? route.fulfill({ status: 500, json: { error: { code: 'internal', message: 'profile could not be saved; see server log' } } })
+        : route.fallback(),
+    )
+    await page.goto('/profile')
+    const form = await fillValid(page)
+    await form.getByRole('button', { name: 'Save' }).click()
+    await expect(form.getByRole('status')).toContainText("Couldn't save")
+    await expect(page.getByTestId('profile-mcp-log')).toHaveCount(0)
+
+    await form.getByRole('spinbutton', { name: 'Height (cm)' }).fill('30')
+    await form.getByRole('button', { name: 'Save' }).click()
+    await expect(form.getByRole('status')).toHaveText('Not saved. Fix the fields marked below.')
+    await expect(page.getByTestId('profile-mcp-log')).toHaveCount(0)
+  })
+})
