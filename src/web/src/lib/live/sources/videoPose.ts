@@ -7,6 +7,7 @@
  * - 時間：影片用畫面的影片時間，倒回去（循環、拖回前面）就清空平滑與統計、呼叫 onReset 再推；鏡頭用 start 後經過的秒數。
  * - One Euro 平滑（oneEuro.ts）預設開，`smoothing: false` 關掉。模型預設 full。
  * - start 才要鏡頭權限、才載模型（兩件同時做）；stop 關掉鏡頭（或暫停影片）並釋放模型。
+ *   影片檔先只載到第一個畫面，模型載好、在第一個畫面暖機一次後才從頭播，開頭的畫面一幀都不跳過。
  * - start 等待中被 stop（例：React StrictMode 掛兩次）：那次 start 安靜 resolve、不推幀，也不碰後來的 start。
  */
 import type { PoseFrame } from '../types'
@@ -33,22 +34,41 @@ export const LIVE_CAMERA_CONSTRAINTS = {
   video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
 } as const satisfies MediaStreamConstraints
 
-/** 開、關媒體。`open` 等完非同步的步驟要先看 `alive()`：已經被 stop 就收掉自己開的，不動共用狀態。`close` 要能重複呼叫。 */
-type Media = { open(alive: () => boolean): Promise<void>; close(): void }
+/**
+ * 開、關媒體。`open` 等完非同步的步驟要先看 `alive()`：已經被 stop 就收掉自己開的，不動共用狀態。`close` 要能重複呼叫。
+ * `play`：有開頭的影片檔才有。`open` 只載到第一個畫面，模型載好、暖機完才呼叫 `play` 從頭播；鏡頭在 `open` 就開始。
+ */
+type Media = { open(alive: () => boolean): Promise<void>; play?(): Promise<void>; close(): void }
+
+/** 等第一個畫面解出來（readyState ≥ 2）；載不起來就丟錯。 */
+function firstFrame(video: HTMLVideoElement): Promise<void> {
+  if (video.readyState >= 2) return Promise.resolve()
+  return new Promise((resolve, reject) => {
+    const off = () => {
+      video.removeEventListener('loadeddata', ok)
+      video.removeEventListener('error', bad)
+    }
+    const ok = () => (off(), resolve())
+    const bad = () => (off(), reject(new Error(`video load failed: ${video.error?.message || `code ${video.error?.code ?? '?'}`}`)))
+    video.addEventListener('loadeddata', ok)
+    video.addEventListener('error', bad)
+  })
+}
 
 export function createVideoSource(opts: VideoSourceOptions = {}): VideoPoseSource {
   const video = opts.video ?? document.createElement('video')
   let objectUrl: string | null = null
   const base = mediaPoseSource(video, opts, 'media', {
     async open() {
-      Object.assign(video, { muted: true, playsInline: true })
+      Object.assign(video, { muted: true, playsInline: true, preload: 'auto' })
       if (opts.loop !== undefined) video.loop = opts.loop
       if (opts.src !== undefined) {
         objectUrl = typeof opts.src === 'string' ? null : URL.createObjectURL(opts.src)
         video.src = objectUrl ?? (opts.src as string)
       }
-      await video.play()
+      await firstFrame(video)
     },
+    play: () => video.play(),
     close() {
       video.pause()
       if (objectUrl) URL.revokeObjectURL(objectUrl)
@@ -116,6 +136,16 @@ function mediaPoseSource(video: HTMLVideoElement, opts: MediaPoseOptions, clock:
       throw opened.status === 'rejected' ? opened.reason : (loaded as PromiseRejectedResult).reason
     }
     const d = (detector = loaded.value)
+    if (media.play) {
+      // 影片檔：從頭播之前先在第一個畫面推論一次暖機（結果不推出去）。第一次推論要準備 GPU，要幾百毫秒；
+      // 以前邊播邊載模型、邊播邊暖機，這段的畫面全部跳過，範例片第 1 下一開始就舉，常常整下沒數到（ROY-764）。
+      try {
+        d.detect(video, performance.now())
+      } catch (error) {
+        stop()
+        throw error
+      }
+    }
     const t0 = performance.now()
     let last = -Infinity
     let id = 0
@@ -149,6 +179,15 @@ function mediaPoseSource(video: HTMLVideoElement, opts: MediaPoseOptions, clock:
     cancel = () => {
       video.cancelVideoFrameCallback(id)
       video.removeEventListener('ended', onEnded)
+    }
+    if (media.play) {
+      try {
+        await media.play()
+      } catch (error) {
+        if (!alive()) return // 播放等待中被 stop（pause 會讓 play 失敗）：安靜結束
+        stop()
+        throw error
+      }
     }
   }
 

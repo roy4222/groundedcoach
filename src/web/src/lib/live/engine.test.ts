@@ -25,6 +25,24 @@ describe('側面片夾具（Kimmerle CC BY，MediaPipe full，約 12 fps）', ()
   it('等真的放到底才結算：每一下「放到底」都通過', () => {
     expect(result.reps.map((r) => check(r, 'reach_bottom')?.outcome)).toEqual(Array(10).fill('ok'))
   })
+
+  // ROY-764：第 10 下在 34.12 秒放到底，片尾卡（找不到人）從 34.95 秒開始；平常要等放到底後 0.5 秒才結算，
+  // 片尾只要再早一點（或尾端掉幾幀），第 10 下就還在等、播完就被丟掉。
+  const endsAt = (sec: number) => clip.frames.map((f) => (f.t > sec ? { t: f.t, p: null } : f))
+
+  it('片子在最後一下剛放到底時就結束：還在播時不提早結算；播完收尾（final）照樣計入，結束點是最放開那一刻', () => {
+    const cut = endsAt(34.5)
+    expect(analyze('bicep_curl', cut, clip.w, clip.h).reps).toHaveLength(9)
+    const done = analyze('bicep_curl', cut, clip.w, clip.h, { final: true })
+    expect(done.reps).toHaveLength(10)
+    expect(done.reps[9].end).toBeCloseTo(34.117, 2)
+    expect(check(done.reps[9], 'reach_bottom')?.outcome).toBe('ok')
+  })
+
+  it('播完收尾不多算：還沒放回起點的那一下不算；已經結算過的不重複', () => {
+    expect(analyze('bicep_curl', endsAt(33.2), clip.w, clip.h, { final: true }).reps).toHaveLength(9)
+    expect(analyze('bicep_curl', clip.frames, clip.w, clip.h, { final: true }).reps).toHaveLength(10)
+  })
 })
 
 // ---- 合成序列：用幾何算出 33 點，讓主角度照設計的曲線走 ----

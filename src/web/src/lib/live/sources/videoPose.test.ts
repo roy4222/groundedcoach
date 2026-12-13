@@ -64,6 +64,28 @@ describe('createVideoSource', () => {
     expect(src.stats().delegate).toBe('GPU')
   })
 
+  it('影片檔：模型載好、先在第一個畫面暖機（第一次推論要幾百毫秒）才開始播，開頭的畫面不會在載模型時就播過去', async () => {
+    // ROY-764：以前一開始就播，模型載完、第一次推論又卡 0.4–0.6 秒，第一個有人的畫面常常已經舉到一半，第 1 下就沒數到
+    const video = new FakeVideo()
+    const log: string[] = []
+    video.play = vi.fn(async () => void log.push('play'))
+    let loaded: (d: PoseDetector) => void = () => {}
+    const detector = fakeDetector(() => [0.5, 0.5])
+    const detect = detector.detect
+    detector.detect = (v, ms) => (log.push(`detect@${v.currentTime}`), detect(v, ms))
+    const src = createVideoSource({ video: asVideo(video), src: '/clip.mp4', loadDetector: () => new Promise((r) => (loaded = r)) })
+    const frames: PoseFrame[] = []
+    const started = src.start((f) => frames.push(f))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(log).toEqual([]) // 模型還沒好：不播
+    loaded(detector)
+    await started
+    expect(log).toEqual(['detect@0', 'play']) // 先暖機（結果不推出去）再播
+    expect(frames).toEqual([])
+    video.show(0.04)
+    expect(frames.map((f) => f.t)).toEqual([0.04])
+  })
+
   it('One Euro 開關：同一段雜訊輸入，開的時候抖動比較小；關的時候原樣輸出', async () => {
     // 站著不動（0.5, 0.5）＋固定種子的雜訊，30 fps 跑 3 秒
     let seed = 7
