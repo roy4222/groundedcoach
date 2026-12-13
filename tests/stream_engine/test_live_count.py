@@ -83,7 +83,12 @@ def test_count_exactly_10_reps_at_real_intervals(runs, fps):
     reps = ctx.of_type("rep_counted")
     assert [e["count"] for e in reps] == list(range(1, REPS + 1))
     # 真的照時間間隔送：送幀沒有被引擎卡住（排定時間到實際送出的落後很小）
-    assert max(ctx.late) < 0.1, max(ctx.late)
+    late = sorted(ctx.late)
+    over = [round(x, 3) for x in ctx.late if x >= 0.1]
+    assert max(ctx.late) < 0.1, (
+        f"max={late[-1]:.3f} n={len(late)} p50={late[len(late) // 2]:.4f} "
+        f"p95={late[int(len(late) * 0.95)]:.4f} over_0.1={over} at={[i for i, x in enumerate(ctx.late) if x >= 0.1]}"
+    )
 
 
 # ---------------------------------------------------------------- 驗收 2
