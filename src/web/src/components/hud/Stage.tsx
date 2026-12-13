@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode, type Ref, type SyntheticEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref, type SyntheticEvent } from 'react'
 import { drawStage, type Bone, type Fit, type Keypoint, type Marker, type Size, type SkeletonKind } from './skeleton'
 
 /**
@@ -19,6 +19,7 @@ export function Stage(props: {
   src?: string
   videoRef?: Ref<HTMLVideoElement>
   className?: string
+  style?: CSSProperties
   children?: ReactNode
 }) {
   const { points, skeleton = 'mediapipe33', highlight, markers, mirror = false, fit = 'contain', mediaSize } = props
@@ -60,7 +61,7 @@ export function Stage(props: {
   }
   const cls = `${fit === 'contain' ? 'object-contain' : 'object-cover'}${mirror ? ' -scale-x-100' : ''}`
   return (
-    <div ref={boxRef} className={`relative overflow-hidden bg-(--gc-stage) ${props.className ?? ''}`}>
+    <div ref={boxRef} style={props.style} className={`relative overflow-hidden bg-(--gc-stage) ${props.className ?? ''}`}>
       <video ref={props.videoRef} src={props.src} playsInline muted onLoadedMetadata={onSize} onResize={onSize} className={`absolute inset-0 size-full ${cls}`} />
       <canvas ref={canvasRef} aria-hidden className="pointer-events-none absolute inset-0 size-full" />
       {props.children}

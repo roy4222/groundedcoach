@@ -95,6 +95,8 @@ for (const { tag, viewport } of [
     await page.goto(LIVE)
     const log = await record(page)
     await expect(page.getByTestId('live-consent')).toHaveCount(0) // 同意過：不再問
+    // Pi 串流的入口（P1-6）：在來源切換那一列，連到 /stream/<動作>
+    await expect(page.getByTestId('live-pi-link')).toHaveAttribute('href', '/stream/bicep_curl')
     await expect(page.getByTestId('live-rec')).toBeVisible()
 
     await expect.poll(() => posts.length, { timeout: 60_000 }).toBe(1)
@@ -109,18 +111,43 @@ for (const { tag, viewport } of [
     expect(posts[0].body).toContain('name="consent_cloud"\r\n\r\ntrue')
     expect(posts[0].body).toContain('name="lang"\r\n\r\nzh')
 
+    // 查核前：分數和小卡都標明是前端規則的即時估計（P0-3）
+    await expect(page.getByTestId('live-score')).toHaveAttribute('data-source', 'local')
+    await expect(page.getByTestId('live-score')).toContainText('即時估計（未查核）')
+    await expect(page.getByTestId('live-reps')).toContainText('前端規則估計，未查核')
     const coach = page.getByTestId('live-coach')
     await expect(coach).toContainText('AI 教練查核中')
     await expect(coach).toHaveAttribute('data-state', 'done', { timeout: 60_000 })
     await expect(coach.locator('[data-verdict="verified"]').first()).toBeVisible()
     await expect(coach).toContainText('後端已查核')
     await expect(coach.getByRole('link', { name: '看這組完整報告' })).toHaveAttribute('href', /^\/report\/demo-bicep-0001$/)
+    // 查核後（這組還沒開始下一下）：分數換成報告的檢查通過率，小卡換成報告每一下的結果，寫明以 AI 教練查核為準（P0-3）
+    const score = page.getByTestId('live-score')
+    await expect(score).toHaveAttribute('data-source', 'verified')
+    await expect(score).toContainText('檢查通過率（AI 教練查核）')
+    await expect(score).toContainText('%')
+    const cards = page.getByTestId('live-reps')
+    await expect(cards).toHaveAttribute('data-source', 'verified')
+    await expect(cards).toContainText('以 AI 教練查核為準')
+    await expect(cards.locator('[data-rep]').first()).toBeVisible()
+    await expect(cards).not.toContainText('100')
     const states = (await log()).coachStates
     expect(states.filter((s) => s !== 'uploading'), '面板依序：等待 → 查核中 → 查核結果').toEqual(['idle', 'running', 'done'])
 
     if (tag === '390x844') {
+      // 手機舞台（P2-10）：影片照比例整支放得下（不裁頭腳）；上面的按鈕列、下面的提示列都在影片畫面外，不蓋到人
+      const stage = (await page.locator('[data-testid="live-page"] video').boundingBox())!
+      const contentH = stage.width * (KIMMERLE.h / KIMMERLE.w)
+      expect(stage.height, '舞台比影片畫面高（上下留給按鈕列和提示列）').toBeGreaterThan(contentH)
+      const contentTop = stage.y + (stage.height - contentH) / 2
+      for (const chip of [page.getByRole('link', { name: '換動作' }), page.getByTestId('live-pi-link'), page.getByRole('button', { name: '骨架模型設定' })]) {
+        const b = (await chip.boundingBox())!
+        expect(b.y + b.height, '上面的按鈕列在影片畫面上方').toBeLessThanOrEqual(contentTop + 1)
+      }
+      const hint = (await page.getByTestId('live-hint').boundingBox())!
+      expect(hint.y, '下面的提示列在影片畫面下方').toBeGreaterThanOrEqual(contentTop + contentH - 1)
       // 手機第一個畫面：影片、分數標頭、第一句 AI 建議都在 844 高以內
-      for (const el of [page.locator('[data-testid="live-page"] video'), page.getByText('即時分數'), coach.locator('li').first()]) {
+      for (const el of [page.locator('[data-testid="live-page"] video'), page.getByTestId('live-score'), coach.locator('li').first()]) {
         const box = (await el.boundingBox())!
         expect(box.y + Math.min(box.height, 40), `${await el.evaluate((e) => e.tagName)} 要在第一個畫面`).toBeLessThan(844 - 56)
       }
