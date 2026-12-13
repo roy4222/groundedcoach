@@ -16,7 +16,7 @@ const FIXTURES = fileURLToPath(new URL('../../../contracts/fixtures/', import.me
 const read = (path: string) => JSON.parse(readFileSync(join(FIXTURES, path), 'utf8'))
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- 範例檔是任意 JSON，測試會隨意改 */
-export type Data = { session: any; series: any; report: any | null; catalog: any }
+export type Data = { session: any; series: any; report: any | null; catalog: any; mcp: any }
 
 export const SESSION_ID = 'demo-bicep-0001'
 
@@ -25,7 +25,8 @@ export function makeData(): Data {
   const series = read('series/bicep_curl_6reps.json')
   const report = read('report/all_verified.json')
   const catalog = read('catalog/exercises.json')
-  return { session, series, report, catalog }
+  const mcp = read('mcp_usage/done.json') // 這個工作用到的 MCP（ROY-762）
+  return { session, series, report, catalog, mcp }
 }
 
 /** 這一組第 n 下（session 的 reps）。 */
@@ -135,6 +136,8 @@ export async function mockApi(page: Page, data: Data, opts: { video?: boolean } 
         })
       }
     }
+    const mcp = /^\/api\/jobs\/([^/]+)\/mcp$/.exec(url.pathname)
+    if (mcp) return json({ ...data.mcp, job_id: decodeURIComponent(mcp[1]!) })
     if (url.pathname.startsWith(`${base}/keyframes/`))
       return route.fulfill({ status: 200, body: KEYFRAME_SVG, headers: { 'content-type': 'image/svg+xml' } })
     return json({ error: { code: 'not_found', message: `e2e mock 沒有 ${url.pathname}` } }, 404)
