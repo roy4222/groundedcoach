@@ -371,6 +371,52 @@ test('即時那組沒有決策模型的紀錄：照舊不寫花費、Judge 的�
   await expect(page.getByRole('button', { name: '展開細節' })).toHaveCount(0)
 })
 
+// ---- ROY-795：模型逾時的那一下（judge_calls.jsonl 的 model 是 null）標成失敗 -----------------------------
+
+const fixture = (f: string) =>
+  JSON.parse(readFileSync(new URL(`../../../contracts/fixtures/mcp_calls/${f}`, import.meta.url), 'utf8'))
+
+test('一般工作：第 6 下模型逾時（沒有模型）：那一下的 Judge 列標失敗、失敗數 1，展開看得到 timeout', async ({ page }) => {
+  const done = fixture('done.json')
+  const json = {
+    ...done,
+    judge: done.judge.map((j: Record<string, unknown>) =>
+      j.rep === 6 ? { ...j, model: null, cost_usd: null, outcome: 'timeout', error_type: 'TimeoutError' } : j,
+    ),
+  }
+  await page.route('**/api/jobs/*/mcp/calls', (route) => route.fulfill({ json }))
+  await page.addInitScript(() => localStorage.setItem('gc.settings.lang', '"zh"'))
+  await page.goto(`/agent-log/${JOB}`)
+  await expect(page.getByTestId('agent-log')).toHaveAttribute('data-state', 'ready')
+  const rep6 = page.locator('tr[data-row]').filter({ hasText: 'judge_ask_rep' }).filter({ hasText: '第 6 下' })
+  await expect(rep6).toHaveAttribute('data-failed', 'true')
+  await expect(page.locator('tr[data-failed]')).toHaveCount(1)
+  await expect(page.getByTestId('summary-failed')).toContainText('1')
+  await expect(rep6).toContainText('timeout')
+  await expect(page.locator('[data-flow-ns="judge"]')).toContainText('google/gemini-decision-1') // 別下的模型照舊
+  await rep6.getByRole('button', { name: '展開細節' }).click()
+  const detail = page.locator(`tr[data-detail="${await rep6.getAttribute('data-row')}"]`)
+  await expect(detail).toContainText('timeout · TimeoutError')
+  await expect(detail).not.toContainText('google/gemini-decision-1')
+})
+
+test('即時那組：第 2 下模型逾時（合約範例 live_timeout.json）：那一下的 Judge 列標失敗、失敗數 1；說明寫時間可能比上一列小', async ({ page }, info) => {
+  const json = fixture('live_timeout.json')
+  await page.route(`**/api/jobs/${SET}/mcp/calls`, (route) => route.fulfill({ json }))
+  await page.addInitScript(() => localStorage.setItem('gc.settings.lang', '"zh"'))
+  await page.goto(`/agent-log/${SET}`)
+  await expect(page.getByTestId('agent-log')).toHaveAttribute('data-state', 'ready')
+  const rows = page.locator('tr[data-row]')
+  await expect(rows).toHaveCount(4)
+  await expect(page.locator('tr[data-failed]')).toHaveCount(1)
+  await expect(page.locator('tr[data-row="3"]')).toHaveAttribute('data-failed', 'true')
+  await expect(page.locator('tr[data-row="3"]')).toContainText('第 2 下')
+  await expect(page.getByTestId('summary-failed')).toContainText('1')
+  await expect(page.getByTestId('timeline')).toContainText('稽核檔記下的結束先後')
+  await expect(page.getByTestId('timeline')).toContainText('時間可能比上一列小')
+  await page.screenshot({ path: info.outputPath('agent-log-live-timeout.png'), fullPage: true })
+})
+
 // ---- 不屬於任何工作的呼叫（ROY-789）：/agent-log/other，稽核 job_id 是 null 的最近幾列 ------------------
 
 /** 後端 build_other 的樣子：最新的在前（seq 1 是最新的），t_ms、step_id 是 null，參數只有鍵名。 */

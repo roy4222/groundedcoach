@@ -14,6 +14,7 @@ import {
   failures,
   flowCounts,
   judgeFor,
+  judgeModel,
   llmFailed,
   llmFor,
   mean,
@@ -207,6 +208,7 @@ function Flow({ data, t, live }: { data: Data; t: T; live: boolean }) {
   const co = nsStats(data, 'coach')
   const vf = nsStats(data, 'verifier')
   const coachLlm = data.llm.filter((l) => l.role === 'coach')
+  const jModel = judgeModel(data)
   const v = data.verifier
   const camera = [stageMs(data, 'upload'), stageMs(data, 'ingest')].filter((x): x is number => x !== null)
   return (
@@ -222,7 +224,7 @@ function Flow({ data, t, live }: { data: Data; t: T; live: boolean }) {
         <Arrow />
         <Box ns="judge" count={counts.judge} title={t.box_judge} sub={t.box_judge_sub} mcp>
           <Metric big={String(counts.judge)} unit={t.calls} small={`${t.mean} ${dur(jd.mean)} · ${t.stage} ${dur(stageMs(data, 'judge'))}`} />
-          {data.judge[0] && <ModelTag label={t.model} model={data.judge[0].model} />}
+          {jModel && <ModelTag label={t.model} model={jModel} />}
         </Box>
         <Arrow />
         <Box ns="coach" count={counts.coach} title={t.box_coach} sub={t.box_coach_sub} mcp>
@@ -558,7 +560,7 @@ function JudgeDetail({ call, judge, t }: { call: Call; judge: JudgeCall | undefi
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap gap-x-8 gap-y-2">
         <Kv k={t.d_tool} v={`${call.name} · ${fill(t.rep_n, { n: call.rep ?? '' })}`} mono />
-        {judge && <Kv k={t.d_model} v={judge.model} mono />}
+        {judge && <Kv k={t.d_model} v={judge.model ?? '—'} mono />}
         <Kv k={t.d_mcp_ms} v={dur(call.ms)} />
         {judge && <Kv k={t.d_model_ms} v={dur(judge.latency_ms)} />}
         {judge?.cost_usd != null && <Kv k={t.d_cost} v={`$${judge.cost_usd.toFixed(5)}`} />}

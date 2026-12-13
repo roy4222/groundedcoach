@@ -50,6 +50,9 @@ export function judgeFor(data: Data): Map<number, JudgeCall> {
   return out
 }
 
+/** 流程圖 Judge 格寫的模型：第一個有模型的紀錄。模型逾時、出錯那一下沒有模型（model 是 null，ROY-795）；都沒有是 null。 */
+export const judgeModel = (data: Data): string | null => data.judge.find((j) => j.model !== null)?.model ?? null
+
 /** Coach 取提示詞的列（prompt、namespace coach）→ 接著的語言模型呼叫（role coach）。照順序一對一，多出來的
  * （例：失敗後改用備援，多一列）都掛在最後一個取提示詞的列。key 是 call.seq。 */
 export function llmFor(data: Data): Map<number, LlmCall[]> {
@@ -68,7 +71,8 @@ export function llmFor(data: Data): Map<number, LlmCall[]> {
 /** 語言模型這次算失敗：有錯誤，或改用了備援模型。 */
 export const llmFailed = (l: LlmCall) => !l.ok || l.fallback_from !== null
 
-/** 要標顏色的列：MCP 回錯；決策模型不是 ok（逾時、失敗、改用規則判斷）；接著的語言模型失敗或改用備援。 */
+/** 要標顏色的列：MCP 回錯；決策模型不是 ok（逾時、失敗、改用規則判斷；逾時那一下 model 是 null，ROY-795）；
+ * 接著的語言模型失敗或改用備援。 */
 export function isFailed(call: Call, judge?: JudgeCall, llms: LlmCall[] = []): boolean {
   return !call.ok || (judge !== undefined && judge.outcome !== 'ok') || llms.some(llmFailed)
 }
@@ -88,8 +92,8 @@ export function nsStats(data: Data, ns: string) {
 }
 
 /** 時間軸：一列一次呼叫，照開始時間排；同時開始的照稽核順序（結束先後）。算不出時間的排最後。
- * 即時那組（ROY-792）照 seq（稽核順序＝呼叫的先後）排：它的 t_ms 是從只記到秒的稽核時間推的，下一下來得快時
- * 第 2 下的 Judge 會算得比第 1 下的 Verifier 早，照 t_ms 排順序就錯了。 */
+ * 即時那組（ROY-792）照 seq（稽核檔的順序＝結束的先後）排：它的 t_ms 是從只記到秒的稽核時間推的，下一下來得快時
+ * 第 2 下的 Judge 會算得比第 1 下的 Verifier 早，照 t_ms 排順序就錯了；所以時間欄可能比上一列小（ROY-795）。 */
 export function timeline(data: Data, bySeq = isLiveSet(data.job_id)): Call[] {
   if (bySeq) return [...data.calls].sort((a, b) => a.seq - b.seq)
   return [...data.calls].sort((a, b) => (a.t_ms ?? Infinity) - (b.t_ms ?? Infinity) || a.seq - b.seq)
