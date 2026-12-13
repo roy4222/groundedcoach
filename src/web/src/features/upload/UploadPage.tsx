@@ -319,7 +319,7 @@ function UploadScreen({ exercise }: { exercise: string }) {
           {clip && (
             <div className="flex flex-col gap-(--gc-space-1) text-(length:--gc-text-sm)" data-testid="picked">
               {clip.fromStore && <p className="text-(--gc-muted)">{t.pendingClip}</p>}
-              <p className="font-medium break-all">
+              <p className="font-medium wrap-anywhere">
                 {typeof clip.duration === 'number'
                   ? fill(t.pickedDuration, { name: clip.name, size: formatSize(clip.blob.size), sec: formatSec(clip.duration) })
                   : fill(t.picked, { name: clip.name, size: formatSize(clip.blob.size) })}
