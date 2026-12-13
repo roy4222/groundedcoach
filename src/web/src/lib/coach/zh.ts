@@ -87,13 +87,13 @@ export const ZH = {
     count: '計次',
     judge: '決策模型看關鍵幀',
     rest: '休息建議',
-    coach: 'LLM 寫報告',
+    coach: '教練寫報告',
     verify: '查核',
     rep_checks: '逐下檢查',
     report_fallback: '報告保底',
     persist: '存檔',
-    system1: '對照組（System 1）',
-    system1_compare: '對照組（System 1）',
+    system1: '對照組（不查核的基準）',
+    system1_compare: '對照組（不查核的基準）',
     retention: '清理過期檔案',
     done: '完成',
   },
@@ -215,10 +215,214 @@ export const ZH = {
 export type ZhKind = keyof typeof ZH
 
 /**
- * key → 顯示名稱。zh 查表；對不到（和 en）退回原文：呼叫端給的英文 label，沒有就是 key 本身。
+ * 英文介面的對照（P2-11）：呼叫端沒給英文 label 時用（例：AI 教練欄的依據一行只有代號）。
+ * 不在表上的代號由 labelOf 把底線換空格，英文介面不露 snake_case。
+ */
+export const EN: Partial<Record<ZhKind, Record<string, string>>> = {
+  metric: {
+    tempo_concentric_sec: 'lifting time',
+    tempo_eccentric_sec: 'lowering time',
+    rom_deg: 'range of motion',
+    rom_pct_of_first: 'range vs rep 1',
+    peak_velocity_deg_s: 'peak angular speed',
+    peak_velocity_pct_of_first: 'peak angular speed vs rep 1',
+    lr_diff_deg: 'left-right difference',
+    velocity_loss_pct: 'speed loss',
+    mean_rep_sec: 'average rep time',
+    upper_arm_range_deg: 'upper-arm swing angle',
+    trunk_swing_deg: 'body swing angle',
+    shoulder_shift_norm: 'shoulder shift',
+    elbow_hip_dx_norm_max: 'max elbow distance from body',
+    eccentric_sec: 'lowering time',
+    trunk_tilt_median: 'torso tilt (median)',
+    max_elbow_lift: 'elbow lift height',
+    shrug_norm: 'shrug amount',
+    min_thigh_angle: 'lowest thigh angle',
+    max_trunk_tilt: 'max forward lean',
+    hip_shoulder_rise_ratio: 'hip-to-shoulder rise ratio',
+    max_elbow_height: 'max elbow height',
+    shoulder_rise: 'shoulder rise',
+    elbow_range_deg: 'elbow angle change',
+    top_arm_raise: 'arm raise at the top',
+    wrist_level_diff: 'hand height difference',
+    lean_back_max_deg: 'max lean-back angle',
+    drift_forward_deg: 'forward drift angle',
+    min_knee: 'smallest knee angle',
+    trunk_shin_diff_deg: 'torso-shin angle difference',
+    knee_ankle_ratio_min: 'knee-to-ankle width ratio (min)',
+  },
+  angle: {
+    elbow_angle_left: 'Left elbow angle',
+    elbow_angle_right: 'Right elbow angle',
+    upper_arm_angle_left: 'Left upper arm angle',
+    upper_arm_angle_right: 'Right upper arm angle',
+    knee_angle_left: 'Left knee angle',
+    knee_angle_right: 'Right knee angle',
+    elbow_height_left: 'Left elbow height',
+    elbow_height_right: 'Right elbow height',
+    arm_raise_left: 'Left arm raise',
+    arm_raise_right: 'Right arm raise',
+    trunk_tilt: 'Torso lean',
+  },
+  reason: {
+    rule_model_disagree: 'Rule and decision model disagree',
+    model_uncertain: 'Decision model was unsure',
+    model_cannot_see: "Decision model couldn't see it",
+    rule_cannot_see: "Rule couldn't measure this rep",
+    claim_against_sources: 'Sentence points the other way from the measurements',
+    evidence_below_threshold: "Measured value didn't reach the threshold",
+    evidence_crosses_threshold: 'Measured value crossed the threshold, so it is not a strength',
+    reject_reason_as_rule: 'A reason for not counting a rep was used as a rule',
+    count_contradicted: "Rep count in the sentence doesn't match the count",
+    count_unsupported: 'Rep count in the sentence has no support',
+    count_unobservable: "Rep count couldn't be confirmed",
+    unobservable_topic_contradicted: "Sentence talks about something this video can't show",
+    unobservable_topic_unsupported: "Sentence talks about something this video can't show",
+    unobservable_topic_unobservable: "Sentence talks about something this video can't show",
+    view_contradicted: "Sentence doesn't match the camera angle",
+    view_unsupported: "This camera angle can't confirm the sentence",
+    view_unobservable: "This camera angle can't show this",
+    rule_exists_contradicted: "Rule in the sentence doesn't fit this exercise",
+    rule_exists_unsupported: "Rule in the sentence isn't one of this exercise's rules",
+    rule_exists_unobservable: "Rule in the sentence couldn't be measured this time",
+    evidence_contradicted: "Numbers in the sentence don't match the measurements",
+    evidence_unsupported: 'Sentence has no measured data attached',
+    evidence_unobservable: "Data the sentence relies on couldn't be measured",
+    praise_contradicted: "Some reps were flagged or not counted, so it can't be called perfect",
+    praise_unsupported: 'Praise has no support',
+    praise_unobservable: "What is praised can't be seen this time",
+    threshold_contradicted: 'Measured value points the other way from the sentence',
+    threshold_unsupported: "Measured value doesn't support the sentence",
+    threshold_unobservable: "Threshold couldn't be measured this time",
+    cross_model_contradicted: 'Rule and decision model point the other way from the sentence',
+    cross_model_unsupported: "Neither the rule nor the decision model supports the sentence",
+    cross_model_unobservable: "Neither the rule nor the decision model can see this",
+    not_in_candidates: "Sentence isn't one of the items allowed for this set",
+    not_verified: "This sentence hasn't been checked yet",
+    view_not_supported: "This camera angle can't show this",
+    overclaim_reps: 'Sentence claims more reps than were flagged',
+    praise_with_flags: 'Flagged reps cannot get praise only',
+  },
+  nullReason: {
+    view_not_supported: "this camera angle can't show it",
+    view_not_front: 'needs a front view',
+    joint_out_of_frame: 'a joint was out of frame',
+    low_confidence: 'body not clearly visible',
+    too_few_reps: 'too few reps',
+    compute_error: "couldn't compute",
+  },
+  cross: {
+    agree: 'Rule and model agree',
+    disagree: 'Rule and model disagree',
+    rule_only: 'Rule only',
+    model_only: 'Model only',
+    not_visible: "Can't see",
+    no_model_result: 'No model result',
+  },
+  choice: {
+    true: 'yes',
+    false: 'no',
+    cannot_tell: "can't tell",
+    in_frame: 'all in frame',
+    cut_off: 'cut off by the frame',
+    about_45: 'about 45°',
+    near_parallel: 'near parallel',
+    above_back: 'above the back',
+    level_with_back: 'level with the back',
+    below_back: 'below the back',
+    above_knee: 'above the knee',
+    level_with_knee: 'level with the knee',
+    below_knee: 'below the knee',
+    hips_first: 'hips first',
+    stays_down: 'shoulders stay down',
+    toward_ear: 'shrugs toward the ear',
+  },
+}
+
+/**
+ * 看不到的項目（報告 cannot_judge[].topic）裡不是規則代號的那些：rules.json 的 unobservable、決策模型沒對到規則的題目。
+ * 中文名稱同後端 verifier/templates.py 的 TOPIC_NAMES_ZH；`zh.test.ts` 會掃 6 個規則檔的 unobservable。
+ */
+export const TOPIC: Record<'zh' | 'en', Record<string, string>> = {
+  zh: {
+    wrist_flexion: '手腕彎曲',
+    grip_type: '握法',
+    scapular_elevation_detail: '肩胛上提的細節',
+    load_kg: '負重（公斤）',
+    spine_flexion: '脊椎彎曲',
+    lower_back_rounding: '下背拱起',
+    torso_rotation: '軀幹旋轉',
+    heel_lift: '腳跟離地',
+    toe_alignment: '腳尖方向',
+    knee_valgus_from_side: '從側面看膝蓋內夾',
+    dumbbell_rotation: '啞鈴轉動',
+    whole_body_in_frame: '全身入鏡',
+    arm_visible: '手臂看得到',
+    top_range: '舉到頂',
+    row_side_visible: '側面看得到划船動作',
+    lower_body_visible: '下半身看得到',
+    raise_visible: '側平舉看得到',
+    press_visible: '肩推看得到',
+  },
+  en: {
+    wrist_flexion: 'Wrist flexion',
+    grip_type: 'Grip type',
+    scapular_elevation_detail: 'Shoulder-blade elevation detail',
+    load_kg: 'Load (kg)',
+    spine_flexion: 'Spine flexion',
+    lower_back_rounding: 'Lower-back rounding',
+    torso_rotation: 'Torso rotation',
+    heel_lift: 'Heel lift',
+    toe_alignment: 'Toe direction',
+    knee_valgus_from_side: 'Knees caving in (from the side)',
+    dumbbell_rotation: 'Dumbbell rotation',
+    whole_body_in_frame: 'Whole body in frame',
+    arm_visible: 'Arm visible',
+    top_range: 'Reaching the top',
+    row_side_visible: 'Row visible from the side',
+    lower_body_visible: 'Lower body visible',
+    raise_visible: 'Raise visible',
+    press_visible: 'Press visible',
+  },
+}
+
+/** `trunk_swing_deg` → `trunk swing deg`：英文介面最後的退路，不露底線。 */
+const humanize = (key: string) => key.replace(/_+/g, ' ').trim()
+
+/**
+ * key → 顯示名稱。zh 查表；對不到退回原文：呼叫端給的英文 label，沒有就是 key 本身。
+ * en：呼叫端給的英文 label → 英文對照表（EN）→ key 底線換空格。
  */
 export function labelOf(kind: ZhKind, key: string, lang: Lang, fallback?: string | null): string {
   const table: Record<string, string> = ZH[kind]
   if (lang === 'zh' && Object.hasOwn(table, key)) return table[key]
+  if (lang === 'en' && fallback == null) {
+    const en = EN[kind]
+    return en && Object.hasOwn(en, key) ? en[key] : humanize(key)
+  }
   return fallback ?? key
+}
+
+/** 英文對照表有這個 key 才回（CheckRow 的原因一行：表上沒有時改寫「原因代號」）。 */
+export function enLabel(kind: ZhKind, key: string): string | undefined {
+  const en = EN[kind]
+  return en && Object.hasOwn(en, key) ? en[key] : undefined
+}
+
+/**
+ * 看不到的項目名稱：規則代號照規則表；其他照 TOPIC（中文不放英文，對不到寫「這一項」）；英文對不到時底線換空格。
+ * fallback 是呼叫端找到的英文 label（例：同名檢查列的 label），英文介面優先用它。
+ */
+export function topicLabel(topic: string, lang: Lang, fallback?: string | null): string {
+  if (lang === 'zh') {
+    if (Object.hasOwn(ZH.rule, topic)) return labelOf('rule', topic, 'zh')
+    return Object.hasOwn(TOPIC.zh, topic) ? TOPIC.zh[topic] : '這一項'
+  }
+  return fallback ?? (Object.hasOwn(TOPIC.en, topic) ? TOPIC.en[topic] : humanize(topic))
+}
+
+/** 步驟名（job 與 trace 的 stages[]）：中文照步驟 id 對表（後端多半只給 en），表上沒有才用後端的 zh，再沒有用 en。 */
+export function stageLabel(stage: { id: string; name: { en: string; zh?: string } }, lang: Lang): string {
+  if (lang !== 'zh') return stage.name.en
+  return Object.hasOwn(ZH.stage, stage.id) ? ZH.stage[stage.id as keyof typeof ZH.stage] : (stage.name.zh ?? stage.name.en)
 }

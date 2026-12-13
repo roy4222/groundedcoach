@@ -19,7 +19,7 @@ function Phase({ ctx }: PanelProps) {
   const value = key ? (nearestFrame(series, ctx.playhead.t)?.angles[key] ?? null) : null
   const active = phaseAt(series, ctx.playhead.t)
   const name = (p: (typeof PHASES)[number]) => labelOf('phase', p, lang, t[`phase_${p}`])
-  const angle = key ? labelOf('angle', key, lang, meta?.label ?? key) : ''
+  const angle = key ? labelOf('angle', key, lang, meta?.label) : ''
   return (
     <section data-testid="big-angle" data-phase-active={active ?? ''} data-value={value ?? ''}>
       <BigAngle value={value} label={fill(t.angleAtCursor, { angle })} phase={active ? name(active) : '—'} />

@@ -4,8 +4,9 @@ import { PATHS, toPath } from '@/app/paths'
 import { AngleCurve, type CurveBand } from '@/components/hud/AngleCurve'
 import { BigAngle, CheckList, Details, LiveReadout, NumberGrid, Panel, Phases, ScoreHeader, SectionTitle } from '@/components/hud/blocks'
 import { CoachColumn, type CoachLine } from '@/components/hud/CoachColumn'
-import { RepStrip } from '@/components/hud/RepStrip'
-import { coachLines } from '@/lib/coach/lines'
+import { RepStrip, type RepCard } from '@/components/hud/RepStrip'
+import { coachLines, passRate, repVerdicts } from '@/lib/coach/lines'
+import { stageLabel } from '@/lib/coach/zh'
 import { useLang, useStrings, type Lang } from '@/lib/i18n'
 import { EXERCISES } from '@/lib/live/exercises'
 import liveStrings from '@/lib/live/strings'
@@ -29,7 +30,8 @@ function statusLines(c: CoachState, t: T, lang: Lang): CoachLine[] {
     case 'running': {
       const st = c.job?.stages.find((s) => s.state === 'running')
       if (!st) return line('info', t.tagChecking, !c.job || c.job.state === 'queued' ? t.queued : t.working)
-      const step = (lang === 'zh' ? st.name.zh : undefined) ?? st.name.en
+      // 步驟名照步驟 id 對中文表（後端多半只給英文，P0-4）
+      const step = stageLabel(st, lang)
       return line('info', t.tagChecking, st.progress ? fill(t.stepProgress, { step, ...st.progress }) : fill(t.step, { step }))
     }
     case 'failed':
@@ -62,8 +64,26 @@ function localLines(reps: Rep[], t: T, tl: TL): CoachLine[] {
     })
 }
 
-/** 右側面板：即時分數 → AI 教練（查核過的建議或每下提示）→ 每下小卡 → 大角度與階段 → ①②③ → 曲線 → 細節。 */
-export function LivePanel({ exercise, snap, coach, consent }: { exercise: ExerciseId; snap: SessionSnapshot; coach: CoachState; consent: ReactNode }) {
+type Report = NonNullable<Extract<CoachState, { phase: 'done' }>['report']>
+
+/** 查核後的每下小卡（報告 reps[]）：✓＝沒問題、?＝無法判斷，要改的寫「1 項要改」＋規則名。 */
+function verifiedCards(report: Report, t: T, lang: Lang): RepCard[] {
+  return repVerdicts(report, lang).map((v) =>
+    v.status === 'fix'
+      ? { n: v.n, value: v.issues, unit: t.unitFix, segs: v.segs, note: v.names.join(t.checkSep) }
+      : { n: v.n, value: v.status === 'ok' ? '✓' : '?', segs: v.segs, note: v.status === 'ok' ? t.noteOk : t.noteUnsure },
+  )
+}
+
+/**
+ * 右側面板：分數 → AI 教練（查核過的建議或每下提示）→ 每下小卡 → 大角度與階段 → ①②③ → 曲線 → 細節。
+ * 分數和小卡分兩種來源，標示要看得出來（P0-3：前端規則每下 100、報告卻標要改，不能讓 100 看起來像最後判定）：
+ * - 前端規則（瀏覽器裡算的）：分數寫「即時估計（未查核）」，小卡上面寫「前端規則估計，未查核」。
+ * - AI 教練查核過的報告回來、這組還沒開始下一下（鏡頭：次數歸零；範例片：播完一輪）：分數換成報告的檢查通過率，
+ *   小卡換成報告每一下的結果，上面寫「以 AI 教練查核為準」。下一組開始動，就回到前端規則的即時估計。
+ */
+export function LivePanel(props: { exercise: ExerciseId; name?: string; snap: SessionSnapshot; coach: CoachState; consent: ReactNode; lapDone?: boolean }) {
+  const { exercise, snap, coach, consent } = props
   const t = useStrings(strings)
   const tl = useStrings(liveStrings)
   const lang = useLang()
@@ -74,6 +94,9 @@ export function LivePanel({ exercise, snap, coach, consent }: { exercise: Exerci
   const angleNow = a?.angle.at(-1) ?? null
   const phase = a?.phase ? tl[`phase_${a.phase}`] : undefined
   const score = reps.length ? Math.round(reps.reduce((s, r) => s + r.score, 0) / reps.length) : '—'
+  const report = coach.phase === 'done' ? coach.report : null
+  const final = report && (reps.length === 0 || props.lapDone) ? report : null
+  const rate = final ? passRate(final) : null
 
   const verified = useMemo(() => (coach.phase === 'done' && coach.report ? coachLines(coach.report, lang) : []), [coach, lang])
   const lines = [...statusLines(coach, t, lang), ...(verified.length ? verified : localLines(reps, t, tl))]
@@ -86,7 +109,19 @@ export function LivePanel({ exercise, snap, coach, consent }: { exercise: Exerci
   return (
     <Panel className="lg:h-full">
       {consent}
-      <ScoreHeader title={t[`ex_${exercise}`]} sub={fill(t.sub, { n: reps.length })} score={score} label={t.scoreLabel} />
+      <div data-testid="live-score" data-source={final ? 'verified' : 'local'}>
+        {final ? (
+          <ScoreHeader
+            title={props.name ?? t[`ex_${exercise}`]}
+            sub={fill(t.subVerified, { n: final.sections.overview.reps_counted })}
+            score={rate === null ? '—' : Math.round(rate * 100)}
+            unit={rate === null ? undefined : '%'}
+            label={t.scoreVerified}
+          />
+        ) : (
+          <ScoreHeader title={props.name ?? t[`ex_${exercise}`]} sub={fill(t.sub, { n: reps.length })} score={score} label={t.scoreLabel} />
+        )}
+      </div>
       <div data-testid="live-coach" data-state={coach.phase}>
         <CoachColumn lines={lines} right={verified.length ? t.rightVerified : t.rightLocal} />
         {coach.phase === 'done' && (
@@ -95,8 +130,13 @@ export function LivePanel({ exercise, snap, coach, consent }: { exercise: Exerci
           </Link>
         )}
       </div>
-      <div data-testid="live-reps">
-        <RepStrip reps={reps.map((r, i) => ({ n: i + 1, value: r.score, segs: r.checks.map((c) => c.outcome) }))} current={reps.length || undefined} />
+      <div data-testid="live-reps" data-source={final ? 'verified' : 'local'}>
+        <SectionTitle right={final ? t.repsVerified : t.repsLocal}>{t.reps}</SectionTitle>
+        {final ? (
+          <RepStrip reps={verifiedCards(final, t, lang)} />
+        ) : (
+          <RepStrip reps={reps.map((r, i) => ({ n: i + 1, value: r.score, segs: r.checks.map((c) => c.outcome) }))} current={reps.length || undefined} />
+        )}
       </div>
       <BigAngle value={angleNow} label={t[`angle_${exercise}`]} phase={phase} />
       <Phases names={cfg.phases.map((p) => tl[`phase_${p}`])} active={phase} />

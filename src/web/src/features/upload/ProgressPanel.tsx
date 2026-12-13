@@ -2,9 +2,10 @@ import { CircleAlert, CircleCheck, CircleDashed, CircleX, LoaderCircle, TimerOff
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { PATHS, toPath } from '@/app/paths'
-import { errorLabel, stageName, stateKey, type Stage } from '@/components/ProgressLog'
+import { errorLabel, stateKey, type Stage } from '@/components/ProgressLog'
 import progressStrings from '@/components/ProgressLog.strings'
 import type { Job } from '@/lib/api/useJob'
+import { stageLabel } from '@/lib/coach/zh'
 import { useLang, useStrings } from '@/lib/i18n'
 import { fill, stageSec, visibleStages } from './checks'
 import strings from './strings'
@@ -14,7 +15,8 @@ export type Phase = 'idle' | 'uploading' | 'analyzing' | 'done' | 'failed'
 
 /**
  * 同一頁的進度（取代整頁空白的「分析中」）：上傳進度條 → 每一步的狀態與秒數（跳過的步驟不列）→ 好了／失敗。
- * 步驟清單完全照 job 回應的 `stages[]` 畫，不寫死步驟名。children 放上傳失敗的原因（要用到上傳上限，由上傳頁給）。
+ * 步驟清單完全照 job 回應的 `stages[]` 畫；中文步驟名照步驟 id 對 lib/coach/zh.ts 的表（後端多半只給英文）。
+ * children 放上傳失敗的原因（要用到上傳上限，由上傳頁給）。
  */
 export function ProgressPanel(props: {
   phase: Phase
@@ -124,7 +126,7 @@ function Steps({ stages, paused }: { stages: Stage[]; paused: boolean }) {
         return (
           <li key={s.id} data-stage={s.id} data-state={s.state} className="flex items-center gap-(--gc-space-2) text-(length:--gc-text-sm)">
             <StepIcon stage={s} paused={paused} />
-            <span className="min-w-0 flex-1 break-words">{stageName(s, lang)}</span>
+            <span className="min-w-0 flex-1 break-words">{stageLabel(s, lang)}</span>
             <span className="sr-only">{tp[`state_${stateKey(s)}`]}</span>
             <span data-testid="stage-sec" className="font-num text-(length:--gc-text-base) tabular-nums text-(--gc-muted)">
               {sec !== null ? fill(t.sec, { sec }) : s.progress ? fill(tp.progress, s.progress) : ''}
@@ -147,7 +149,7 @@ function AnalysisFailed({ job, stage, onRetry }: { job: Job; stage: Stage | null
         <CircleAlert aria-hidden className="size-5 shrink-0" />
         {t.analysisFailed}
       </p>
-      {stage && <p data-testid="failed-step">{fill(t.failedAt, { step: stageName(stage, lang) })}</p>}
+      {stage && <p data-testid="failed-step">{fill(t.failedAt, { step: stageLabel(stage, lang) })}</p>}
       {error && <p data-testid="failed-reason">{fill(t.reason, { reason: errorLabel(error, tp) })}</p>}
       <p className="text-(--gc-muted)">{t.repick}</p>
       {onRetry && (

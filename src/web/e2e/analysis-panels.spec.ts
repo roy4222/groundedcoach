@@ -32,7 +32,9 @@ for (const viewport of SIZES) {
       await expect(page.getByTestId('rep-strip').locator('[data-rep]')).toHaveCount(data.session.reps.length)
       // 報告的狀態：第 4、5 下要改，其餘沒問題；第 7 下沒計入並寫原因
       const r5 = data.report.reps.find((r: { rep: number }) => r.rep === 5)
-      await expect(card(page, 5)).toContainText(`${r5.n_issues} 項要改：`)
+      // 大數字後面緊跟「項要改」（P1-9：不只一個「1」），下面一行是規則名
+      await expect(card(page, 5).locator('[data-unit]')).toHaveText('項要改')
+      await expect(card(page, 5)).toContainText(`${r5.n_issues}項要改`)
       await expect(card(page, 5)).toContainText('身體借力')
       await expect(card(page, 5)).not.toContainText(/fix/i)
       await expect(card(page, 1)).toContainText('沒問題')

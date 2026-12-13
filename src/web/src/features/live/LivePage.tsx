@@ -5,18 +5,21 @@
  * - 來源：鏡頭（預設）、範例影片（只有授權的 Kimmerle 彎舉側面片，`scripts/pose-assets.ts --sample` 放進 public/pose/samples）。
  * - 開發模式（e2e 用）：`?pose=<骨架點夾具網址>&speed=<倍速>&idle=<秒>` 改用重播骨架點來源，不開鏡頭、不載 MediaPipe。
  */
-import { ChevronLeft, Settings2, Square } from 'lucide-react'
+import { ChevronLeft, Radio, Settings2, Square, TriangleAlert } from 'lucide-react'
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
+import type { z } from 'zod'
+import type { Catalog } from '@contracts/catalog'
 import { PATHS, toPath } from '@/app/paths'
 import { useSetting } from '@/app/user'
 import { Figure as FigureCard } from '@/components/figure/Figure'
 import { ExercisePicker } from '@/components/figure/ExercisePicker'
 import { Stage } from '@/components/hud/Stage'
 import type { Bone, Marker } from '@/components/hud/skeleton'
+import { useGet } from '@/lib/api/useGet'
 import { cameraErrorKind } from '@/lib/camera/camera'
 import { emit } from '@/lib/events'
-import { useStrings } from '@/lib/i18n'
+import { useLang, useStrings } from '@/lib/i18n'
 import { LANDMARK } from '@/lib/live/engine'
 import { EXERCISES } from '@/lib/live/exercises'
 import type { ModelSize } from '@/lib/live/sources/landmarker'
@@ -27,6 +30,7 @@ import { setSetting } from '@/lib/settings'
 import { LivePanel } from './LivePanel'
 import { placeholderSegment, recordStream } from './recorder'
 import { LiveSession, type SessionSnapshot } from './session'
+import { isLowFps, statsText } from './stats'
 import strings, { fill } from './strings'
 import { useCoach } from './useCoach'
 
@@ -111,6 +115,10 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
   const sampleSent = useRef(false)
   const [sentOnce, setSentOnce] = useState(false)
   const { state: coach, submit } = useCoach(exercise)
+  // 動作名稱照目錄（P2-11：總覽、上傳、報告都用目錄的名稱）；目錄沒載到、或名稱就是代號時用字串檔
+  const lang = useLang()
+  const entry = useGet<z.output<typeof Catalog>>('/api/exercises').data?.exercises.find((e) => e.id === exercise)
+  const name = entry && entry.name[lang] !== exercise ? entry.name[lang] : t[`ex_${exercise}`]
 
   useEffect(() => {
     if (kind !== 'replay' && !video) return
@@ -151,6 +159,7 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
 
   const snap = useSyncExternalStore(session?.subscribe ?? NO_SUB, session?.getSnapshot ?? NO_SNAP)
   const reps = snap.analysis?.reps.length ?? 0
+  const lowFps = isLowFps(snap)
   const consentBar = <ConsentBar t={t} consent={consent} declined={declined} onDecline={() => setDeclined(true)} />
 
   // 一組結束時全域的休息倒數浮在底部：它設 `--gc-rest-space`（面板頂端離畫面底的距離），這頁的底收到它上方，
@@ -161,10 +170,10 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
       data-now={snap.now.toFixed(1)}
       className="fixed inset-x-0 top-0 bottom-[var(--gc-rest-space,var(--gc-nav-height))] z-20 flex flex-col overflow-y-auto bg-(--gc-page) text-(--gc-fg) lg:bottom-[var(--gc-rest-space,0px)] lg:left-(--gc-rail-w) lg:flex-row lg:overflow-hidden"
     >
-      <LiveStage session={session} exercise={exercise} side={snap.analysis?.side} mirror={kind === 'camera'} mediaSize={snap.size} videoRef={setVideo}>
+      <LiveStage session={session} exercise={exercise} side={snap.analysis?.side} mirror={kind === 'camera'} mediaSize={snap.size} wide={wide} videoRef={setVideo}>
         <div className="absolute top-3 left-3 flex max-w-[calc(100%-6rem)] flex-wrap items-center gap-2 lg:max-w-[calc(100%-13rem)]">
           <Link to={{ pathname: toPath(PATHS.live), search }} aria-label={t.changeExercise} className={`${CHIP} flex items-center gap-1 pl-1 text-sm hover:bg-(--gc-stage)`}>
-            <ChevronLeft aria-hidden className="size-4" /> {t[`ex_${exercise}`]}
+            <ChevronLeft aria-hidden className="size-4" /> {name}
           </Link>
           <span className="rounded-md bg-(--gc-fix) px-2 py-1 text-xs font-bold tracking-wider text-(--gc-stage)">{t.live}</span>
           {kind !== 'replay' && sample && (
@@ -176,6 +185,10 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
               ))}
             </div>
           )}
+          {/* Pi 串流（P1-6 的入口）：頁面在另一張票做，還沒合進來時點了會回首頁 */}
+          <Link to={`/stream/${exercise}`} data-testid="live-pi-link" className={`${CHIP} flex items-center gap-1 hover:bg-(--gc-stage)`}>
+            <Radio aria-hidden className="size-3.5" /> {t.piStream}
+          </Link>
           <button type="button" aria-label={t.gear} aria-expanded={gear} onClick={() => setGear(!gear)} className={`${CHIP} grid size-7 place-items-center p-0`}>
             <Settings2 aria-hidden className="size-4" />
           </button>
@@ -197,7 +210,14 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
                 </div>
               </>
             )}
-            <div className="font-num text-sm opacity-80">{statsText(t, snap)}</div>
+            <div data-testid="live-stats" className="font-num text-sm opacity-80">
+              {statsText(t, snap)}
+            </div>
+            {lowFps && (
+              <p data-testid="live-low-fps" role="status" className="mt-1 flex items-center gap-1 text-(--gc-fix)">
+                <TriangleAlert aria-hidden className="size-3.5 shrink-0" /> {t.lowFps}
+              </p>
+            )}
           </div>
         )}
         <div className="absolute top-3 right-3 flex flex-col items-end gap-1">
@@ -205,7 +225,8 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
           <span className={`${CHIP} py-0.5 text-[11px]`}>{t.figure}</span>
         </div>
         <StageMessage t={t} session={session} snap={snap} exercise={exercise} />
-        <div className="absolute bottom-3 left-3 flex flex-wrap items-center gap-2">
+        {/* 左下：結束這組、提示、錄影中；範例片的版權字寬螢幕放同一列最右邊，手機放到影片下面（P2-10：不再和提示疊在一起） */}
+        <div className="absolute inset-x-3 bottom-3 flex flex-wrap items-center gap-2">
           {kind !== 'sample' && (
             <button
               type="button"
@@ -224,10 +245,19 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
               <span className="size-2 animate-pulse rounded-full bg-(--gc-fix)" /> {t.recording}
             </span>
           )}
+          {kind === 'sample' && wide && (
+            <span data-testid="live-credit" className={`${CHIP} ml-auto text-[11px] opacity-80`}>
+              {t.sampleCredit}
+            </span>
+          )}
         </div>
-        {kind === 'sample' && <span className={`${CHIP} absolute right-3 bottom-3 text-[11px] opacity-80`}>{t.sampleCredit}</span>}
       </LiveStage>
-      <LivePanel exercise={exercise} snap={snap} coach={coach} consent={consentBar} />
+      {kind === 'sample' && !wide && (
+        <p data-testid="live-credit" className="shrink-0 bg-(--gc-stage) px-3 py-1 text-right text-[11px] opacity-80">
+          {t.sampleCredit}
+        </p>
+      )}
+      <LivePanel exercise={exercise} name={name} snap={snap} coach={coach} consent={consentBar} lapDone={kind === 'sample' && sentOnce} />
     </div>
   )
 }
@@ -237,10 +267,14 @@ const NO_SNAP = () => EMPTY
 const NO_FRAME = () => null
 const NO_SUB = () => () => {}
 
-function statsText(t: T, snap: SessionSnapshot) {
-  const { fps, msPerFrame, delegate } = snap.stats
-  if (snap.state === 'starting') return t.statsLoading
-  return fill(t.stats, { delegate: delegate ?? '—', fps: fps.toFixed(0), ms: msPerFrame == null ? '—' : msPerFrame.toFixed(0) })
+/**
+ * 手機的舞台高（P2-10）：影片照自己的比例整支放得下（object-contain、置中，不裁頭腳），上下再各留 3.5rem 給疊在上面的
+ * 按鈕列和提示列，人不會被它們蓋住；直式鏡頭太高時最多 65dvh。還不知道影片尺寸時先當 16:9。
+ * 留白不能再多：一組結束跳出休息倒數時，AI 教練的第二句要在第一個畫面裡（live.spec 390x844）。
+ */
+function stageHeight(media: { w: number; h: number } | null): string {
+  const ratio = media && media.w > 0 && media.h > 0 ? media.h / media.w : 9 / 16
+  return `min(calc(100vw * ${Number(ratio.toFixed(4))} + 7rem), 65dvh)`
 }
 
 /** 影片疊骨架：每一幀都重畫骨架，但只有這個元件跟著每幀重畫（面板每 0.15 秒）。 */
@@ -250,6 +284,7 @@ function LiveStage(props: {
   side: Side | undefined
   mirror: boolean
   mediaSize: { w: number; h: number } | null
+  wide: boolean
   videoRef: (v: HTMLVideoElement | null) => void
   children: ReactNode
 }) {
@@ -273,7 +308,8 @@ function LiveStage(props: {
       mirror={props.mirror}
       mediaSize={props.mediaSize ?? undefined}
       videoRef={props.videoRef}
-      className="aspect-video w-full shrink-0 lg:aspect-auto lg:h-full lg:w-auto lg:min-w-0 lg:flex-1"
+      style={props.wide ? undefined : { height: stageHeight(props.mediaSize) }}
+      className="w-full shrink-0 lg:h-full lg:w-auto lg:min-w-0 lg:flex-1"
     >
       {props.children}
     </Stage>

@@ -4,7 +4,7 @@ import { Report as ReportSchema } from '@contracts/report'
 import allVerified from '../../../../../contracts/fixtures/report/all_verified.json'
 import withRewritten from '../../../../../contracts/fixtures/report/with_rewritten.json'
 import withUndecidable from '../../../../../contracts/fixtures/report/with_undecidable.json'
-import { coachLines, passRate, type CoachLine } from './lines'
+import { coachLines, passCounts, passRate, repVerdicts, type CoachLine } from './lines'
 import { ZH } from './zh'
 
 type Report = z.infer<typeof ReportSchema>
@@ -127,7 +127,8 @@ describe('coachLines：順序', () => {
       text: 'Upper arm swing: seen on 1 rep(s)',
       basis: 'The fix list is full (max 2), so not listed as a fix',
     })
-    expect(line(lines, 's3').basis).toBe('eccentric_sec 0.74 s, threshold < 0.8 s (provisional)')
+    // 英文介面也不露代號（P2-11）：特徵名照英文對照表
+    expect(line(lines, 's3').basis).toBe('lowering time 0.74 s, threshold < 0.8 s (provisional)')
   })
 })
 
@@ -241,5 +242,31 @@ describe('passRate：檢查通過率', () => {
     for (const rep of r.reps) for (const c of rep.checks) c.outcome = 'undecidable'
     expect(passRate(r)).toBeNull()
     expect(passRate({ reps: [] })).toBeNull()
+  })
+})
+
+describe('passCounts：檢查通過率的分子分母（報告頁的說明一行照這個寫）', () => {
+  it('每一下的每條規則一項：通過、判得出（通過＋要改）、看不到（不算進分母）', () => {
+    // with_undecidable：6 下 × 4 條＝24 項；看不到 9 項（elbow_flare 6 下、trunk_swing 第 4～6 下），判得出 15 項、通過 13 項
+    expect(passCounts(parse(withUndecidable))).toEqual({ ok: 13, judged: 15, unseen: 9 })
+    const { ok, judged } = passCounts(parse(allVerified))
+    expect(ok / judged).toBe(passRate(parse(allVerified)))
+  })
+})
+
+describe('repVerdicts：每一下查核後的結果（即時頁、報告頁小卡）', () => {
+  it('狀態、幾項要改、要改的規則名（中文照對照表、同一下不重複）、每項檢查的色條', () => {
+    const v = repVerdicts(parse(withUndecidable), 'zh')
+    expect(v.map((x) => [x.n, x.status, x.issues])).toEqual([
+      [1, 'ok', 0],
+      [2, 'ok', 0],
+      [3, 'ok', 0],
+      [4, 'undecidable', 0],
+      [5, 'fix', 2],
+      [6, 'undecidable', 0],
+    ])
+    expect(v[4]!.names).toEqual(['上臂晃動', '下放太快'])
+    expect(v[4]!.segs).toEqual(['fix', 'unknown', 'unknown', 'fix'])
+    for (const x of v) expect(x.names.join(''), `第 ${x.n} 下`).not.toMatch(/[A-Za-z]/)
   })
 })
