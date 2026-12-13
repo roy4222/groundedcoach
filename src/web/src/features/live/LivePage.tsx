@@ -37,7 +37,14 @@ type T = Record<keyof typeof strings.en, string>
 const SAMPLES: Partial<Record<ExerciseId, string>> = {
   bicep_curl: '/pose/samples/bicep_curl_34side_dumbbell_kimmerle_yt-P8MNX2ocp2U.mp4',
 }
-const MODELS: ModelSize[] = ['lite', 'full', 'heavy']
+/**
+ * 齒輪選單只列實際有檔的模型：vite.config.ts 開 dev server、建置時掃 public/pose/models（scripts/pose-models.ts）。
+ * 部署版只放 lite＋full，heavy 不列（以前照樣列，選了就「開不起來：pose model missing」）。
+ */
+const MODELS = String(import.meta.env.VITE_POSE_MODELS ?? '')
+  .split(',')
+  .filter((m): m is ModelSize => m === 'lite' || m === 'full' || m === 'heavy')
+const DEFAULT_MODEL: ModelSize = MODELS.includes('full') || MODELS.length === 0 ? 'full' : MODELS[0]
 const CHIP = 'rounded-md bg-(--gc-stage)/70 px-2 py-1 text-xs backdrop-blur'
 const Figure = memo(FigureCard)
 
@@ -93,7 +100,7 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
   const sample = SAMPLES[exercise]
 
   const [kind, setKind] = useState<SourceKind>(replay ? 'replay' : 'camera')
-  const [model, setModel] = useState<ModelSize>('full')
+  const [model, setModel] = useState<ModelSize>(DEFAULT_MODEL)
   const [smoothing, setSmoothing] = useState(true)
   const [gear, setGear] = useState(false)
   const [video, setVideo] = useState<HTMLVideoElement | null>(null)
@@ -146,11 +153,13 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
   const reps = snap.analysis?.reps.length ?? 0
   const consentBar = <ConsentBar t={t} consent={consent} declined={declined} onDecline={() => setDeclined(true)} />
 
+  // 一組結束時全域的休息倒數浮在底部：它設 `--gc-rest-space`（面板頂端離畫面底的距離），這頁的底收到它上方，
+  // 不讓倒數蓋住面板的建議（倒數關掉就回到導覽列上方）。
   return (
     <div
       data-testid="live-page"
       data-now={snap.now.toFixed(1)}
-      className="fixed inset-x-0 top-0 bottom-(--gc-nav-height) z-20 flex flex-col overflow-y-auto bg-(--gc-page) text-(--gc-fg) lg:bottom-0 lg:left-(--gc-rail-w) lg:flex-row lg:overflow-hidden"
+      className="fixed inset-x-0 top-0 bottom-[var(--gc-rest-space,var(--gc-nav-height))] z-20 flex flex-col overflow-y-auto bg-(--gc-page) text-(--gc-fg) lg:bottom-[var(--gc-rest-space,0px)] lg:left-(--gc-rail-w) lg:flex-row lg:overflow-hidden"
     >
       <LiveStage session={session} exercise={exercise} side={snap.analysis?.side} mirror={kind === 'camera'} mediaSize={snap.size} videoRef={setVideo}>
         <div className="absolute top-3 left-3 flex max-w-[calc(100%-6rem)] flex-wrap items-center gap-2 lg:max-w-[calc(100%-13rem)]">

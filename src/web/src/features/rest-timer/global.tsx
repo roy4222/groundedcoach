@@ -97,19 +97,34 @@ const BUTTON =
 const PANEL =
   'fixed inset-x-(--gc-space-4) bottom-[calc(var(--gc-nav-height)+var(--gc-space-2))] z-20 mx-auto max-w-(--gc-content-max) rounded-(--gc-radius) border p-(--gc-space-3) shadow-lg lg:bottom-(--gc-space-4) lg:left-[calc(var(--gc-rail-w)+var(--gc-space-4))]'
 
+/** 倒數面板出現時，`<html>` 上的這個變數＝面板頂端離畫面底的距離（面板高＋它的 bottom）；沒有面板時不設。 */
+const REST_SPACE_VAR = '--gc-rest-space'
+
 /**
  * 倒數面板浮在導覽列上方：頁面最後放一塊和面板一樣高（再加上面板離導覽列的距離）的空白，
  * 捲到底時最後的內容（例：上傳鈕）在面板上方，不會被蓋住。
+ * 自己捲動的固定版面（即時頁）不在頁面流裡，空白推不動它：改讀 `--gc-rest-space` 把底往上收，讓出面板的位置。
  */
 function PanelSpace({ panel }: { panel: HTMLElement | null }) {
   const [h, setH] = useState(0)
   useLayoutEffect(() => {
-    if (!panel) return
-    const measure = () => setH(panel.offsetHeight)
+    // 倒數關掉再開時，state 裡可能還是上一個（已移除的）面板：等 ref 換成新的再量
+    if (!panel?.isConnected) return
+    const root = document.documentElement
+    const measure = () => {
+      setH(panel.offsetHeight)
+      root.style.setProperty(REST_SPACE_VAR, `${panel.offsetHeight + (parseFloat(getComputedStyle(panel).bottom) || 0)}px`)
+    }
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(panel)
-    return () => ro.disconnect()
+    // 跨過 1024 寬時面板的 bottom 會變（導覽列在底部／左側）
+    window.addEventListener('resize', measure)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('resize', measure)
+      root.style.removeProperty(REST_SPACE_VAR)
+    }
   }, [panel])
   return (
     <div

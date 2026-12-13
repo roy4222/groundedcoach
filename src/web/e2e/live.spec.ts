@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 
@@ -173,4 +173,75 @@ test('換動作：錄到一半的片段不上傳', async ({ page }) => {
   await page.waitForTimeout(500)
   expect(posts).toEqual([])
   await expect(page.getByTestId('live-coach')).toHaveAttribute('data-state', 'idle')
+})
+
+/**
+ * 一組結束時全域的休息倒數會跳出來：在手機上它不能蓋住面板的 AI 教練建議（ROY-764 後續）。
+ * 不捲動，就看一組結束後使用者手上那個畫面：
+ * 1. 第二句整句在即時頁看得到的範圍裡，四個角和中心點上面就是它自己，不是別的東西；
+ * 2. 休息倒數和即時頁不重疊（即時頁讓出倒數的位置），所以第三句以後捲上來也不會被蓋住。
+ */
+test('390x844：一組結束跳出休息倒數，AI 教練第二句看得到、沒有被蓋住', async ({ page }, info) => {
+  test.setTimeout(150_000)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await setup(page, { lang: 'zh', consentCloud: true })
+  await page.goto(LIVE)
+  const coach = page.getByTestId('live-coach')
+  await expect(coach).toHaveAttribute('data-state', 'done', { timeout: 90_000 })
+  const rest = page.getByTestId('rest-timer')
+  await expect(rest, '休息倒數照樣自動開始').toHaveAttribute('data-phase', 'running')
+  const second = coach.locator('li').nth(1)
+  await expect(second).toBeVisible()
+  await page.screenshot({ path: info.outputPath('live-rest-390x844.png') })
+
+  const covered = await second.evaluate((li) => {
+    const r = li.getBoundingClientRect()
+    const live = document.querySelector('[data-testid="live-page"]')!.getBoundingClientRect()
+    if (r.top < live.top || r.bottom > live.bottom) return [`outside live page: ${r.top}–${r.bottom} vs ${live.top}–${live.bottom}`]
+    const pts = [
+      [r.left + 4, r.top + 4],
+      [r.right - 4, r.top + 4],
+      [r.left + r.width / 2, r.top + r.height / 2],
+      [r.left + 4, r.bottom - 4],
+      [r.right - 4, r.bottom - 4],
+    ]
+    return pts
+      .filter(([x, y]) => !li.contains(document.elementFromPoint(x, y)))
+      .map(([x, y]) => {
+        const el = document.elementFromPoint(x, y)
+        return `${Math.round(x)},${Math.round(y)} → ${el?.closest('[data-testid]')?.getAttribute('data-testid') ?? el?.tagName}`
+      })
+  })
+  expect(covered, '第二句整句看得到、沒有被蓋住').toEqual([])
+
+  const restBox = (await rest.boundingBox())!
+  const liveBox = (await page.getByTestId('live-page').boundingBox())!
+  expect(liveBox.y + liveBox.height, '即時頁的底在休息倒數上方（讓出位置）').toBeLessThanOrEqual(restBox.y + 0.5)
+  // 面板裡最後的內容捲得到倒數上方
+  await page.getByTestId('live-page').evaluate((el) => el.scrollTo(0, el.scrollHeight))
+  const lastLine = coach.locator('li').last()
+  await lastLine.scrollIntoViewIfNeeded()
+  const lastBox = (await lastLine.boundingBox())!
+  expect(lastBox.y + lastBox.height, '最後一句捲得到倒數上方').toBeLessThanOrEqual(restBox.y)
+})
+
+/**
+ * 齒輪選單只列實際有檔的模型（部署版只放 lite＋full，heavy 超過 Workers 單檔 25 MiB）。
+ * 這個 worktree 的 public/pose/models 有什麼，選單就列什麼；列出來的每個都要真的下載得到（不是 SPA 的 index.html）。
+ */
+test('齒輪選單只列 public/pose/models 裡真的有檔的模型', async ({ page }) => {
+  const dir = join(import.meta.dirname, '../public/pose/models')
+  const files = existsSync(dir) ? readdirSync(dir) : []
+  const expected = ['lite', 'full', 'heavy'].filter((m) => files.includes(`pose_landmarker_${m}.task`))
+  await setup(page, { lang: 'zh' })
+  await page.goto('/live/bicep_curl')
+  await page.getByRole('button', { name: '骨架模型設定' }).click()
+  const gear = page.getByTestId('live-gear')
+  await expect(gear).toBeVisible()
+  const listed = (await gear.getByRole('button').allInnerTexts()).map((s) => s.trim()).filter((s) => ['lite', 'full', 'heavy'].includes(s))
+  expect(listed, `public/pose/models 有：${files.join(', ') || '（沒有）'}`).toEqual(expected)
+  for (const m of listed) {
+    const res = await page.request.head(`/pose/models/pose_landmarker_${m}.task`)
+    expect(res.ok() && !res.headers()['content-type']?.includes('text/html'), `${m} 要真的有檔`).toBe(true)
+  }
 })
