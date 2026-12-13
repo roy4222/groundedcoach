@@ -266,6 +266,70 @@ test('390x844：一組結束跳出休息倒數，Coach G 的總結看得到、�
 })
 
 /**
+ * ROY-781：進來先按 Start，倒數 3、2、1、GO 之後才開始數；Start 之前和暫停時的動作不算，計時也停。
+ * 重播骨架點平常不用按 Start，`&gate=1` 讓它照樣要按（1 倍速：倒數時夾具已經播到第 1 下，之後的下才算）。
+ */
+test('Start → 倒數 3、2、1、GO 才開始數；暫停時不數、計時停住，繼續後接著數', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setup(page, { lang: 'zh' })
+  await page.goto(`/live/bicep_curl?pose=${encodeURIComponent(POSE_URL)}&speed=1&gate=1`)
+  await expect(page.getByTestId('live-start-screen')).toBeVisible()
+  await expect(page.getByTestId('live-coach')).toHaveAttribute('data-kind', 'ready')
+  await expect(page.getByTestId('live-pause')).toBeDisabled()
+  await page.waitForTimeout(1500)
+  await expect(page.getByTestId('live-elapsed')).toHaveText('00:00')
+  // 倒數：記下每次出現的數字（0＝GO）
+  await page.evaluate(() => {
+    const w = window as unknown as { counts: string[] }
+    w.counts = []
+    new MutationObserver(() => {
+      const c = document.querySelector('[data-testid="live-countdown"]')?.getAttribute('data-count')
+      if (c != null && w.counts.at(-1) !== c) w.counts.push(c)
+    }).observe(document.querySelector('[data-testid="live-page"]')!, { subtree: true, childList: true, attributes: true })
+  })
+  await page.getByTestId('live-start').click()
+  await expect(page.getByTestId('live-start-screen')).toHaveCount(0)
+  await expect(page.getByTestId('live-countdown')).toHaveAttribute('data-count', '0', { timeout: 6000 })
+  expect(await page.evaluate(() => (window as unknown as { counts: string[] }).counts)).toEqual(['3', '2', '1', '0'])
+  await expect(page.getByTestId('live-countdown')).toContainText('GO!')
+  const cards = page.getByTestId('live-reps').locator('[data-rep]')
+  await expect(cards.first()).toBeVisible({ timeout: 20_000 })
+  // 暫停：計時和次數都停住
+  await page.getByTestId('live-pause').click()
+  await expect(page.getByTestId('live-paused')).toBeVisible()
+  await expect(page.getByTestId('live-coach')).toHaveAttribute('data-kind', 'paused')
+  const [elapsed, n] = [await page.getByTestId('live-elapsed').innerText(), await cards.count()]
+  await page.waitForTimeout(2500)
+  expect(await page.getByTestId('live-elapsed').innerText()).toBe(elapsed)
+  expect(await cards.count()).toBe(n)
+  await page.getByTestId('live-pause').click()
+  await expect(page.getByTestId('live-paused')).toHaveCount(0)
+})
+
+test('3D 小人小視窗：按 ＋／− 改大小、有上下限，重新整理後記得', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await setup(page, { lang: 'zh' })
+  await page.goto(LIVE)
+  const box = page.getByTestId('live-figure')
+  await expect(box).toHaveAttribute('data-size', '150')
+  await page.getByTestId('live-figure-bigger').click()
+  await expect(box).toHaveAttribute('data-size', '190')
+  for (let i = 0; i < 8; i++) if (await page.getByTestId('live-figure-bigger').isEnabled()) await page.getByTestId('live-figure-bigger').click()
+  await expect(box).toHaveAttribute('data-size', '380')
+  await expect(page.getByTestId('live-figure-bigger')).toBeDisabled()
+  // 拖右下角往上：縮小
+  const handle = (await page.getByTestId('live-figure-resize').boundingBox())!
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2 - 100, { steps: 5 })
+  await page.mouse.up()
+  await expect(box).toHaveAttribute('data-size', '280')
+  await page.reload()
+  await expect(page.getByTestId('live-figure')).toHaveAttribute('data-size', '280')
+})
+
+/**
  * 齒輪選單只列實際有檔的模型（部署版只放 lite＋full，heavy 超過 Workers 單檔 25 MiB）。
  * 這個 worktree 的 public/pose/models 有什麼，選單就列什麼；列出來的每個都要真的下載得到（不是 SPA 的 index.html）。
  */

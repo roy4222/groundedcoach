@@ -7,7 +7,8 @@
  * 做的時候可以暫停（影片、計時、計次、音樂都停）。重播骨架點（開發、e2e）不用按 Start。
  * - `/live` 沒帶動作：顯示選動作卡片。`/live/:exerciseId`：直播。換動作＝整個重掛（錄到一半的片段丟掉）。
  * - 來源：鏡頭（預設）、範例影片（只有授權的 Kimmerle 彎舉側面片，`scripts/pose-assets.ts --sample` 放進 public/pose/samples）。
- * - 開發模式（e2e 用）：`?pose=<骨架點夾具網址>&speed=<倍速>&idle=<秒>` 改用重播骨架點來源，不開鏡頭、不載 MediaPipe。
+ * - 開發模式（e2e 用）：`?pose=<骨架點夾具網址>&speed=<倍速>&idle=<秒>` 改用重播骨架點來源，不開鏡頭、不載 MediaPipe；
+ *   重播不用按 Start，加 `&gate=1` 才照樣要按（測 Start、倒數、暫停用）。
  */
 import { ChevronLeft, Pause, Play, Radio, RotateCcw, Settings2, Square, TriangleAlert } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
@@ -123,8 +124,8 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
   const consentRef = useRef(consent)
   const sampleSent = useRef(false)
   const [sentOnce, setSentOnce] = useState(false)
-  // Start → 3、2、1、GO → 開始做；暫停。重播骨架點（e2e）直接開始
-  const gated = kind !== 'replay'
+  // Start → 3、2、1、GO → 開始做；暫停。重播骨架點（e2e）直接開始，開發模式加 `&gate=1` 才照樣要按 Start
+  const gated = kind !== 'replay' || (import.meta.env.DEV && params.get('gate') === '1')
   const [phase, setPhase] = useState<'ready' | 'count' | 'go'>(gated ? 'ready' : 'go')
   const [count, setCount] = useState<number | null>(null)
   const [paused, setPaused] = useState(false)
