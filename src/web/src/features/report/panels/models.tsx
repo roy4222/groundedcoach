@@ -6,7 +6,8 @@ import strings from './coach.strings'
 import type { PanelDef, PanelProps } from './index'
 import { fill } from './top.strings'
 
-const sec = (ms: number) => (ms / 1000).toFixed(1)
+/** 秒數一位小數；不到 0.1 秒寫「<0.1」（不寫成 0.0 秒）。 */
+const sec = (ms: number) => (ms < 50 ? '<0.1' : (ms / 1000).toFixed(1))
 
 /**
  * 這次用到的模型與耗時（細節收合裡，Spec：評審看得到多代理架構真的在跑）：骨架、決策模型、LLM、查核方式，

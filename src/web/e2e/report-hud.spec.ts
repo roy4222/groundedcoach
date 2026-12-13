@@ -195,43 +195,43 @@ for (const viewport of [
 ]) {
   const tag = `${viewport.width}x${viewport.height}`
   test.describe(tag, () => {
-  test.use({ viewport })
-  test(`版面 ${tag}：左影片右面板（手機上下）；第一屏看得到影片、分數、第一句建議；細節平常收起來`, async ({ page }, info) => {
-    await zh(page)
-    const data = withReport('all_verified')
-    const errors = collectErrors(page)
-    await mockApi(page, data, { video: true })
-    await openAnalysis(page)
-    await videoReady(page)
-    const firstLine = page.getByTestId('coach').locator('li').first()
-    await expect(firstLine).toBeVisible()
-    const video = (await page.getByTestId('video').boundingBox())!
-    const score = (await page.getByTestId('score').boundingBox())!
-    const line = (await firstLine.boundingBox())!
-    const panel = (await page.getByTestId('panels').boundingBox())!
-    // 第一屏（不捲動）：三樣都整個在畫面裡，而且在底部導覽與休息那一條上面
-    const nav = await page.getByRole('navigation').boundingBox()
-    const bottom = viewport.width < 1024 ? Math.min(nav!.y, (await page.getByTestId('rest-dock').boundingBox())!.y) : viewport.height
-    for (const [name, b] of [['影片', video], ['分數', score], ['第一句建議', line]] as const) {
-      expect(b.y, name).toBeGreaterThanOrEqual(0)
-      expect(b.y + b.height, name).toBeLessThanOrEqual(bottom)
-    }
-    if (viewport.width >= 1024) {
-      expect(video.x + video.width).toBeLessThanOrEqual(panel.x + 1)
-      expect(Math.round(panel.width)).toBeLessThanOrEqual(440)
-    } else {
-      expect(video.y + video.height).toBeLessThanOrEqual(score.y)
-      expect(Math.abs(video.width / video.height - 16 / 9)).toBeLessThan(0.05)
-    }
-    // 細節平常收起來：檢查清單看不到；展開後看得到
-    await expect(page.getByTestId('checklist')).toBeHidden()
-    await page.screenshot({ path: info.outputPath(`report-hud-${tag}.png`) })
-    await page.getByTestId('details').locator('summary').click()
-    await expect(page.getByTestId('checklist')).toBeVisible()
-    await expect(page.getByTestId('models')).toContainText(data.report.meta.model)
-    await page.getByTestId('details').locator('summary').scrollIntoViewIfNeeded()
-    await page.screenshot({ path: info.outputPath(`report-hud-details-${tag}.png`) })
-    expect(errors).toEqual([])
-  })
+    test.use({ viewport })
+    test(`版面 ${tag}：左影片右面板（手機上下）；第一屏看得到影片、分數、第一句建議；細節平常收起來`, async ({ page }, info) => {
+      await zh(page)
+      const data = withReport('all_verified')
+      const errors = collectErrors(page)
+      await mockApi(page, data, { video: true })
+      await openAnalysis(page)
+      await videoReady(page)
+      const firstLine = page.getByTestId('coach').locator('li').first()
+      await expect(firstLine).toBeVisible()
+      const video = (await page.getByTestId('video').boundingBox())!
+      const score = (await page.getByTestId('score').boundingBox())!
+      const line = (await firstLine.boundingBox())!
+      const panel = (await page.getByTestId('panels').locator('xpath=..').boundingBox())!
+      // 第一屏（不捲動）：三樣都整個在畫面裡，而且在底部導覽與休息那一條上面
+      const nav = await page.getByRole('navigation').boundingBox()
+      const bottom = viewport.width < 1024 ? Math.min(nav!.y, (await page.getByTestId('rest-dock').boundingBox())!.y) : viewport.height
+      for (const [name, b] of [['影片', video], ['分數', score], ['第一句建議', line]] as const) {
+        expect(b.y, name).toBeGreaterThanOrEqual(0)
+        expect(b.y + b.height, name).toBeLessThanOrEqual(bottom)
+      }
+      if (viewport.width >= 1024) {
+        expect(video.x + video.width).toBeLessThanOrEqual(panel.x + 1)
+        expect(Math.round(panel.width)).toBe(440)
+      } else {
+        expect(video.y + video.height).toBeLessThanOrEqual(score.y)
+        expect(Math.abs(video.width / video.height - 16 / 9)).toBeLessThan(0.05)
+      }
+      // 細節平常收起來：檢查清單看不到；展開後看得到
+      await expect(page.getByTestId('checklist')).toBeHidden()
+      await page.screenshot({ path: info.outputPath(`report-hud-${tag}.png`) })
+      await page.getByTestId('details').locator('summary').click()
+      await expect(page.getByTestId('checklist')).toBeVisible()
+      await expect(page.getByTestId('models')).toContainText(data.report.meta.model)
+      await page.getByTestId('details').locator('summary').scrollIntoViewIfNeeded()
+      await page.screenshot({ path: info.outputPath(`report-hud-details-${tag}.png`) })
+      expect(errors).toEqual([])
+    })
   })
 }
