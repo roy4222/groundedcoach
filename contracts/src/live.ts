@@ -15,6 +15,7 @@ import {
   Count,
   DateTime,
   Id,
+  Lang,
   LocalizedText,
   Op,
   Ratio01,
@@ -85,8 +86,11 @@ export const LiveStats = z.strictObject(StatsShape).refine(statsRule, statsMsg);
 
 // ---------------------------------------------------------------- HTTP
 
-/** POST /api/live/sessions 的 body。 */
-export const LiveSessionCreate = z.strictObject({ exercise: Slug, user_id: UserId });
+/**
+ * POST /api/live/sessions 的 body。
+ * `lang`：這一場的報告用哪種語言寫（介面語言），值和上傳的 `lang` 一樣是 en｜zh；選填，沒給用後端預設（GC_LANG）。
+ */
+export const LiveSessionCreate = z.strictObject({ exercise: Slug, user_id: UserId, lang: Lang.optional() });
 
 /** POST、GET、DELETE /api/live/sessions 的回應。 */
 export const LiveSession = z
@@ -550,6 +554,7 @@ export const fixtures: FixtureManifest = {
   "bicep_curl_10reps.json": "LiveEventTimeline",
   "ws_resume_discarded.json": "LiveEventTimeline",
   "session_create.json": "LiveSessionCreate",
+  "session_create_zh.json": "LiveSessionCreate",
   "session_created.json": "LiveSession",
   "session_live.json": "LiveSession",
   "session_closed.json": "LiveSession",
@@ -568,4 +573,5 @@ export const fixtures: FixtureManifest = {
   "invalid/rep_count_skips.json": { schema: "LiveEventTimeline", expect: "count 要接著上一則加 1" },
   "invalid/ice_turn_without_credential.json": { schema: "IceServers", expect: "TURN 要有 username 和 credential" },
   "invalid/offer_without_candidates.json": { schema: "RtcOffer", expect: "要等 ICE 收集完再送整份" },
+  "invalid/session_create_bad_lang.json": { schema: "LiveSessionCreate", expect: "$.lang: Invalid option" },
 };

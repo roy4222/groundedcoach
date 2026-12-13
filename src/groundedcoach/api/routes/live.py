@@ -1,10 +1,12 @@
 """即時場次（ROY-619 D7b1）。
 
-POST   /api/live/sessions            body {"exercise", "user_id"} → 201 與場次狀態（含 live_id）
+POST   /api/live/sessions            body {"exercise", "user_id", "lang"?} → 201 與場次狀態（含 live_id）
 GET    /api/live/sessions/{live_id}  狀態、這一組幾下、stats（收到幀數、丟幀數、每秒幀數）
 DELETE /api/live/sessions/{live_id}  結束這一場（closed，原因 stopped），回結束後的狀態
 
 格式照 C1f（ROY-623）的 LiveSessionCreate、LiveSession。live_id 不存在、過期或那一場已結束都回 404。
+lang（選填）＝手機的介面語言，值和上傳的 lang 一樣只收 en｜zh；引擎產報告用它，沒帶用後端預設 GC_LANG
+（PM 第 3 輪：沒帶時中文介面拿到英文報告）。
 
 守門（D7a1）讀端點函式的 `gc_auth`：建立要示範碼（code）；之後的端點靠 live_id 本身驗證
 （live_id，瀏覽器的 WebSocket 帶不了標頭）。一次一場：再建立一場，舊的那一場收到 closed（superseded）。
@@ -22,6 +24,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
+from groundedcoach.api.settings import LANGS
 from groundedcoach.config import load_settings
 from groundedcoach.counting.rules import list_exercises
 from groundedcoach.errors import GCError
@@ -54,16 +57,18 @@ async def create_session(request: Request) -> JSONResponse:
         return _error(400, "bad_request", "body must be JSON")
     if not isinstance(body, dict):
         return _error(400, "bad_request", "body must be a JSON object")
-    if set(body) - {"exercise", "user_id"}:
-        return _error(400, "bad_request", "body accepts only exercise and user_id")
-    exercise, user_id = body.get("exercise"), body.get("user_id")
+    if set(body) - {"exercise", "user_id", "lang"}:
+        return _error(400, "bad_request", "body accepts only exercise, user_id and lang")
+    exercise, user_id, lang = body.get("exercise"), body.get("user_id"), body.get("lang")
     allowed = list_exercises(_exercises_dir(request.app))
     if exercise not in allowed:
         return _error(400, "bad_request", f"exercise must be one of: {', '.join(allowed)}")
     if not isinstance(user_id, str) or not USER_ID_RE.fullmatch(user_id):
         return _error(400, "bad_request", "user_id must match ^[a-z0-9_-]{3,64}$")
+    if "lang" in body and lang not in LANGS:  # 選填；帶了就要是 en｜zh（null、空字串都不收）
+        return _error(400, "bad_request", f"lang must be one of: {', '.join(LANGS)}")
     try:
-        session = await get_hub(request.app).create(exercise, user_id)
+        session = await get_hub(request.app).create(exercise, user_id, lang=lang)
     except GCError as e:  # 引擎或傳輸設定壞了：不動現在那一場
         return _misconfigured(e)
     return JSONResponse(session.public(), status_code=201)

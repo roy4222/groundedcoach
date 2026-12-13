@@ -58,6 +58,7 @@ class LiveContext:
     進得來的只有 C1f 的 `{"type": "end_set"}`（重複送只算一次是引擎的事）。
     `stats()` 回 C1f 的 {received, dropped, fps}，和 GET /api/live/sessions/{live_id} 的 stats 同一份。
     `t0` 是建立場次的 time.monotonic()（事件的 t 從這裡起算；沒給就取建立 ctx 的時間）。
+    `lang` 是建場次時手機帶的介面語言（en｜zh），報告用它寫；沒帶是 None，引擎退回後端預設 GC_LANG。
     """
 
     def __init__(
@@ -71,9 +72,11 @@ class LiveContext:
         emit: Callable[[dict], None],
         stats: Callable[[], dict],
         t0: float | None = None,
+        lang: str | None = None,
     ) -> None:
         self.exercise = exercise
         self.user_id = user_id
+        self.lang = lang
         self.ring = ring
         self.controls = controls
         self._slot = slot

@@ -3,6 +3,7 @@
  * （`contracts/api.md` §7「WebSocket（備援）」、`contracts/src/live.ts`），Pi 送畫面也是這一套。
  *
  * - HTTP：`POST /api/live/sessions`（帶示範碼）、`DELETE /api/live/sessions/{live_id}`（只認 live_id，不帶示範碼）。
+ *   建場次的 body 帶按下開始那一刻的介面語言（`lang`），後端產報告照它寫，和上傳一樣（PM 第 3 輪第 1 項）。
  *   後端網址與示範碼照 api client 的讀法：`currentSource()` 的 base()、headers()（設定頁的 apiBase、accessCode）。
  *   即時端點不在合約的 `endpoints`（`liveEndpoints` 另列），所以不經 `api.post`；回應照樣用合約的 schema 驗。
  * - 上行：一則二進位＝一張 JPEG（canvas.toBlob，長邊 480、每秒約 10 張）；文字＝LiveControl（ping、end_set）。
@@ -13,11 +14,12 @@
  */
 import type { z } from 'zod'
 import { ErrorResponse } from '@contracts/common'
-import { LiveEvent, LiveSession } from '@contracts/live'
+import { LiveEvent, LiveSession, type LiveSessionCreate } from '@contracts/live'
 import { TIMEOUT_MS } from '@/lib/api/client'
 import { ApiError, ContractError, issuePath } from '@/lib/api/errors'
 import { currentSource, type Source } from '@/lib/api/source'
 import { cameraErrorKind, type CameraErrorKind } from '@/lib/camera/camera'
+import { getSetting } from '@/lib/settings'
 import { INITIAL, reduce, type StreamState } from './state'
 
 export const FPS = 10
@@ -167,7 +169,8 @@ export class StreamConnection {
 
     this.source = currentSource()
     try {
-      const session = await liveCall(this.source, 'POST', '/api/live/sessions', { exercise: this.opts.exercise, user_id: this.opts.userId })
+      const body: z.input<typeof LiveSessionCreate> = { exercise: this.opts.exercise, user_id: this.opts.userId, lang: getSetting('lang') }
+      const session = await liveCall(this.source, 'POST', '/api/live/sessions', body)
       if (gen !== this.gen) {
         void this.remove(session.live_id)
         return

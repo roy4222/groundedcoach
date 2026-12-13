@@ -1,9 +1,9 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react'
-import { currentSource } from '@/lib/api/source'
 import { useLang, useStrings } from '@/lib/i18n'
 import { formatSec } from './format'
 import { containRect, frameAt } from './frames'
+import { createKeyframeLoader, type KeyframeLoader } from './keyframes'
 import { layers } from './layers'
 import { RATES, usePlayhead, type PlayheadStore } from './playhead'
 import strings from './strings'
@@ -25,6 +25,37 @@ const subscribeWide = (cb: () => void) => {
   return () => mq.removeEventListener('change', cb)
 }
 const useWide = () => useSyncExternalStore(subscribeWide, () => window.matchMedia(WIDE).matches)
+
+type Keyframe = AnalysisData['session']['keyframes'][number]
+
+/**
+ * 一張關鍵幀的縮圖。圖由 loader 取（真後端帶示範碼取、轉成 object URL；見 keyframes.ts），
+ * 取到之前（或取不到）是灰底的框，data-state 是 loading｜ready｜error。
+ */
+function KeyframeThumb({ loader, k, alt }: { loader: KeyframeLoader; k: Keyframe; alt: string }) {
+  const [got, setGot] = useState<{ id: string; src: string | null }>({ id: '', src: null })
+  useEffect(() => {
+    let alive = true
+    loader.load(k.id).then(
+      (src) => alive && setGot({ id: k.id, src }),
+      () => alive && setGot({ id: k.id, src: null }),
+    )
+    return () => {
+      alive = false
+    }
+  }, [loader, k.id])
+  const mine = got.id === k.id
+  return (
+    <img
+      src={mine && got.src ? got.src : undefined}
+      data-state={!mine ? 'loading' : got.src ? 'ready' : 'error'}
+      alt={alt}
+      width={k.w}
+      height={k.h}
+      className="h-14 w-auto rounded border border-white/70 bg-neutral-700 object-cover"
+    />
+  )
+}
 
 /** 左（手機是上）：影片＋疊在上面的畫布＋控制列。沒有影片時用內部時鐘播骨架，旁邊放這一下的關鍵幀。 */
 export function VideoStage({
@@ -52,6 +83,9 @@ export function VideoStage({
   const kf0 = session.keyframes[0]
   const [media, setMedia] = useState({ w: kf0?.w ?? 3, h: kf0?.h ?? 4 })
   const [enabled, setEnabled] = useState(() => new Set(layers.filter((l) => l.defaultOn).map((l) => l.id)))
+  // 關鍵幀的圖：一場一個 loader，離開畫面時收掉取圖用的 object URL（dispose 之後再要照樣取得到，StrictMode 重跑也沒事）
+  const keyframeLoader = useMemo(() => createKeyframeLoader(sessionId), [sessionId])
+  useEffect(() => () => keyframeLoader.dispose(), [keyframeLoader])
 
   useEffect(() => {
     store.attachVideo(videoEl)
@@ -104,8 +138,6 @@ export function VideoStage({
   const reps = session.reps
   const i = reps.findIndex((r) => r.rep === p.rep)
   const currentKeyframes = session.keyframes.filter((k) => k.rep === p.rep)
-  const kfUrl = (id: string) =>
-    `${currentSource().base()}/api/sessions/${encodeURIComponent(sessionId)}/keyframes/${encodeURIComponent(id)}`
 
   return (
     <div
@@ -156,13 +188,7 @@ export function VideoStage({
             {currentKeyframes.map((k) => (
               <li key={k.id}>
                 <button type="button" onClick={() => store.seek(k.t_sec)} title={t[`keyframe_${k.role}`]}>
-                  <img
-                    src={kfUrl(k.id)}
-                    alt={`${t.keyframes}: ${t[`keyframe_${k.role}`]}`}
-                    width={k.w}
-                    height={k.h}
-                    className="h-14 w-auto rounded border border-white/70 bg-neutral-700 object-cover"
-                  />
+                  <KeyframeThumb loader={keyframeLoader} k={k} alt={`${t.keyframes}: ${t[`keyframe_${k.role}`]}`} />
                 </button>
               </li>
             ))}

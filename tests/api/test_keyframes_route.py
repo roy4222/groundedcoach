@@ -8,6 +8,7 @@ app 用 D1e 的 create_app（端點檔自動註冊），經真的埠打 HTTP（t
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import http.client
 import json
@@ -15,9 +16,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
+import httpx
 import pytest
 
 from groundedcoach.api.app import create_app
+from groundedcoach.api.media_urls import signer_for
 from groundedcoach.api.routes import keyframes as route
 from groundedcoach.vision.keyframes import KeyframeObserver, purge
 from tests.api.conftest import LiveServer
@@ -150,3 +153,25 @@ def test_404_body_uses_contract_error_shape(served):
 def test_purged_keyframes_are_gone(served):
     assert purge("s1", served.runs) == 6
     assert raw_get(served.url, "/api/sessions/s1/keyframes/rep1_bottom")[0] == 404
+
+
+def test_keyframes_still_need_the_demo_code_not_open_not_signed(api_settings, monkeypatch):
+    """PM 第 3 輪第 2 項（/stream 報告的關鍵幀 401）修在前端：帶示範碼 fetch、轉 object URL。
+    端點本身不放寬：守門開著時，沒帶碼、碼錯、拿影片的簽名器簽關鍵幀路徑（端點是 code，不收簽名）都 401。"""
+    monkeypatch.setenv("GC_API_OPEN", "0")
+    monkeypatch.setenv("GC_API_KEYS", "kf-test-code-619")
+    settings = dataclasses.replace(api_settings, open=False)
+    drive(KeyframeObserver("s1", settings.runs_dir), synth_values(1))
+    assert route.get_keyframe.__dict__.get("gc_auth", "code") == "code"
+    app = create_app(settings)
+    path = "/api/sessions/s1/keyframes/rep1_bottom"
+    with LiveServer(app) as srv:
+        none = httpx.get(srv.url + path)
+        wrong = httpx.get(srv.url + path, headers={"Authorization": "Bearer nope"})
+        signed = httpx.get(srv.url + signer_for(app).sign(path))
+        ok = httpx.get(srv.url + path, headers={"Authorization": "Bearer kf-test-code-619"})
+    for r in (none, wrong, signed):
+        assert r.status_code == 401, r.text
+        assert r.json()["error"]["code"] == "unauthorized"
+    assert ok.status_code == 200 and ok.headers["content-type"] == "image/jpeg"
+    assert ok.content[:3] == b"\xff\xd8\xff"

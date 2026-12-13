@@ -821,6 +821,13 @@
               "pattern": "^[a-z0-9_-]{3,64}$"
             }
           ]
+        },
+        "lang": {
+          "type": "string",
+          "enum": [
+            "en",
+            "zh"
+          ]
         }
       },
       "required": [

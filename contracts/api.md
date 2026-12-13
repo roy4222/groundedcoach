@@ -112,7 +112,7 @@ WebSocket 的關閉碼（`WS_CLOSE_CODES`）：
 
 **WebRTC（主）**
 
-1. `POST /api/live/sessions`（body `{exercise, user_id}`）→ 201，拿到 `live_id`（`state` 是 waiting）。
+1. `POST /api/live/sessions`（body `{exercise, user_id, lang?}`）→ 201，拿到 `live_id`（`state` 是 waiting）。`lang` 選填（en｜zh，和上傳的 `lang` 一樣），這一場的報告用它寫；沒給用後端預設 `GC_LANG`。前端帶目前的介面語言。
 2. `GET /api/live/rtc/ice` → `iceServers`，原樣交給 `new RTCPeerConnection({iceServers})`。預設只有 STUN；TURN 金鑰先不建，直連不通再請 Boss 建，憑證由後端發短效的，金鑰不進前端。
 3. 先建 DataChannel `gc-events`，再加鏡頭軌（不收音），然後 `createOffer`、`setLocalDescription`，**等 `iceGatheringState` 變 complete** 才 `POST /api/live/rtc/offer`（body `{live_id, type, sdp, rotate}`，整份 SDP）→ `{type: "answer", sdp}`。aiortc 不支援 trickle，沒有 `a=candidate` 的 offer 會被擋。
 4. DataChannel 開了，後端先送 `hello`，之後的事件都走它；手機的 `ping`、`end_set` 也走它。

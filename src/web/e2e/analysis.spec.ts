@@ -154,6 +154,11 @@ for (const viewport of SIZES) {
       // 關鍵幀：目前這一下的 3 張
       await scrubTo(page, rep(data, 2).t_start + 0.2)
       await expect(page.getByTestId('keyframes').getByRole('img')).toHaveCount(3)
+      // 三張都真的載入（不是只有框）；/stream 的報告走同一條退路（ROY-619 PM 第 3 輪第 2 項，另見 report-stream.spec.ts）
+      await expect
+        .poll(() => page.getByTestId('keyframes').getByRole('img').evaluateAll((imgs) => imgs.map((i) => (i as HTMLImageElement).naturalWidth > 0)))
+        .toEqual([true, true, true])
+      expect(await inkTotal(page), '沒按播放也畫出這一刻的骨架').toBeGreaterThan(50)
       // 骨架動畫：按播放，內部時鐘往前走、畫布有內容且會變
       const before = await page.getByTestId('overlay').getAttribute('data-drawn')
       const t0 = await playheadT(page)

@@ -2,7 +2,7 @@
 
 傳輸（D7b2 WebRTC、D7b3 WebSocket）的用法：
 
-    session = await hub.create(exercise, user_id)   # 建立端點呼叫（要示範碼）
+    session = await hub.create(exercise, user_id, lang=lang)  # 建立端點呼叫（要示範碼）
     handle = await hub.attach(live_id, "ws")         # 接上只認 live_id；錯了丟 LiveError
     handle.push(frame)                               # 收流迴圈只做這件事：不等待、不運算
     async for ev in handle.events(): send(ev)        # 原樣轉送；第一則 hello，closed 或被換掉就結束
@@ -136,11 +136,14 @@ def _is_seconds(v: object) -> bool:
 class LiveSession:
     """一場即時。state 照 C1f：waiting（還沒接上）→ live ⇄ stalled ⇄ disconnected → closed。"""
 
-    def __init__(self, hub: LiveHub, live_id: str, exercise: str, user_id: str) -> None:
+    def __init__(
+        self, hub: LiveHub, live_id: str, exercise: str, user_id: str, lang: str | None = None
+    ) -> None:
         self.hub = hub
         self.live_id = live_id
         self.exercise = exercise
         self.user_id = user_id
+        self.lang = lang  # 報告用的語言；None＝後端預設（不在 C1f 的 LiveSession 回應裡）
         self.state = "waiting"
         self.close_reason: str | None = None
         self.transport: str | None = None
@@ -275,16 +278,17 @@ class LiveHub:
     # 改狀態的部分全部同步、中間不 await，所以在同一個 event loop 裡不用鎖也不會被插隊；
     # 只有收尾（等背景工作結束、叫傳輸關連線）會 await，而且有時限。
 
-    async def create(self, exercise: str, user_id: str) -> LiveSession:
+    async def create(self, exercise: str, user_id: str, lang: str | None = None) -> LiveSession:
         engine = self.engine_factory()  # 先建好新引擎；建不起來就不動現在那一場
         if not isinstance(engine, LiveEngine):
             raise GCError(f"live engine {engine!r} has no async run(ctx)")
         while self.current is not None:  # 舊的先收尾再 closed（superseded）；同時建兩場，後到的贏
             await self._close(self.current, "superseded")
-        s = LiveSession(self, secrets.token_urlsafe(16), exercise, user_id)  # 128 位元
+        s = LiveSession(self, secrets.token_urlsafe(16), exercise, user_id, lang)  # 128 位元
         ctx = LiveContext(
             exercise=exercise,
             user_id=user_id,
+            lang=lang,
             slot=s.slot,
             ring=s.ring,
             controls=s.controls,

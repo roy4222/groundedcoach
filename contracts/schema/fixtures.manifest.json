@@ -274,6 +274,12 @@
       "valid": true
     },
     {
+      "fixture": "fixtures/live_event/session_create_zh.json",
+      "schema_file": "schema/live_event.schema.json",
+      "def": "LiveSessionCreate",
+      "valid": true
+    },
+    {
       "fixture": "fixtures/live_event/session_created.json",
       "schema_file": "schema/live_event.schema.json",
       "def": "LiveSession",
@@ -397,6 +403,14 @@
       "def": "RtcOffer",
       "valid": false,
       "expect": "要等 ICE 收集完再送整份",
+      "json_schema_blocks": true
+    },
+    {
+      "fixture": "fixtures/live_event/invalid/session_create_bad_lang.json",
+      "schema_file": "schema/live_event.schema.json",
+      "def": "LiveSessionCreate",
+      "valid": false,
+      "expect": "$.lang: Invalid option",
       "json_schema_blocks": true
     },
     {

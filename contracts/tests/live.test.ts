@@ -18,7 +18,7 @@ import {
   WS_CLOSE_CODES,
 } from "../src/live.ts";
 import { ERROR_CODES } from "../src/errors.ts";
-import { Slug } from "../src/common.ts";
+import { Lang, Slug } from "../src/common.ts";
 import { UserId } from "../src/user_profile.ts";
 import { formatIssues, parse } from "../scripts/lib.ts";
 
@@ -217,4 +217,20 @@ test("和 C1c 共用：user_id、exercise 用同一個 UserId、Slug；「即時
   assert.ok(used.length >= 3, `只找到 ${used.length} 個錯誤代碼`);
   const table: Record<string, { status: number | null }> = ERROR_CODES;
   for (const [status, code] of used) assert.equal(table[code]?.status, status, `${status} ${code} 不在代碼表或狀態碼不同`);
+});
+
+test("建場次可以帶介面語言 lang（ROY-619 PM 第 3 輪）：選填、值和上傳的 lang 一樣是 en｜zh；沒帶照舊", () => {
+  const create = schemas.LiveSessionCreate;
+  assert.equal(create.shape.lang.unwrap(), Lang);
+  assert.deepEqual(reasons(create, load("session_create.json")), [], "沒帶 lang 的舊 body 照樣過");
+  const zh = load("session_create_zh.json");
+  assert.equal(zh.lang, "zh");
+  assert.deepEqual(reasons(create, zh), []);
+  assert.deepEqual(reasons(create, { ...zh, lang: "en" }), []);
+  for (const bad of ["jp", "", null, "ZH"])
+    assert.ok(reasons(create, { ...zh, lang: bad }).some((x) => x.startsWith("$.lang:")), `lang ${JSON.stringify(bad)} 要擋`);
+  const doc = JSON.parse(readFileSync(join(ROOT, "schema", "live_event.schema.json"), "utf8"));
+  const def = doc.$defs.LiveSessionCreate;
+  assert.deepEqual(def.properties.lang.enum, ["en", "zh"]);
+  assert.deepEqual([...def.required].sort(), ["exercise", "user_id"], "匯出檔裡 lang 不是必填");
 });

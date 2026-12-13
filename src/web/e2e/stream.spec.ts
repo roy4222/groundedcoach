@@ -133,7 +133,8 @@ test('中文 390 寬：建場次、送 JPEG、骨架、即時次數、結束這�
   await expect.poll(() => be.sockets.length).toBe(1)
   expect(be.posts).toHaveLength(1)
   expect(be.posts[0].auth).toBe(`Bearer ${CODE}`)
-  expect(be.posts[0].body).toEqual({ exercise: 'bicep_curl', user_id: expect.stringMatching(/^[a-z0-9_-]{3,64}$/) })
+  // 建場次帶介面語言：報告照它寫（PM 第 3 輪第 1 項：沒帶時中文介面拿到英文報告）
+  expect(be.posts[0].body).toEqual({ exercise: 'bicep_curl', user_id: expect.stringMatching(/^[a-z0-9_-]{3,64}$/), lang: 'zh' })
   expect(be.frames.count, 'hello 前不送畫面').toBe(0)
 
   be.send(hello())
@@ -245,6 +246,7 @@ test.describe('1440×900', () => {
 
     await page.getByRole('button', { name: 'Start' }).click()
     await expect.poll(() => be.sockets.length).toBe(1)
+    expect(be.posts[0].body.lang, '英文介面建場次帶 en').toBe('en')
     be.send(hello())
     await expect(page.getByTestId('stream-status')).toHaveText('Live')
     be.send({ type: 'keypoints', kp: KP, timing: null })

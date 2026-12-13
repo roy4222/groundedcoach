@@ -4,7 +4,7 @@ import type { JobCreated, UPLOAD_FIELDS } from '@contracts/job'
 import type { Lang } from '@/lib/i18n'
 import { checkResponse, findEndpoint, type ResolvedEndpoint } from './contract'
 import { ApiError, ContractError } from './errors'
-import { currentSource, type Mode } from './source'
+import { currentSource, type Mode, type Source } from './source'
 
 /** 超過這麼久沒有回應就當「連不上」（展示時後端掛了要馬上知道，好切模式）。 */
 export const TIMEOUT_MS = 10_000
@@ -118,6 +118,54 @@ export const api = {
   get: <T = unknown>(path: string, opts: RequestOptions = {}) => request<T>('GET', path, opts),
   post: <T = unknown>(path: string, opts: RequestOptions & { body?: unknown } = {}) => request<T>('POST', path, opts),
   put: <T = unknown>(path: string, opts: RequestOptions & { body?: unknown } = {}) => request<T>('PUT', path, opts),
+}
+
+/**
+ * 取一個不是 JSON 的檔（例：關鍵幀 JPEG），帶這個來源的守門標頭，回 Blob。`<img src>` 帶不了 Authorization：
+ * 真後端要示範碼的圖用這個取，再轉成 object URL（PM 第 3 輪第 2 項）。回應不是 JSON，不照合約驗；
+ * 失敗丟 ApiError（代碼照合約的錯誤格式；連不上是 unreachable）。path 不含 base；source 沒給用目前的模式。
+ */
+export async function getBlob(path: string, opts: { signal?: AbortSignal; timeoutMs?: number; source?: Source } = {}): Promise<Blob> {
+  opts.signal?.throwIfAborted()
+  const source = opts.source ?? currentSource()
+  const url = source.base() + path
+  const timeoutMs = opts.timeoutMs ?? TIMEOUT_MS
+  const ctl = new AbortController()
+  const timer = setTimeout(() => ctl.abort(), timeoutMs)
+  const cancel = () => ctl.abort()
+  opts.signal?.addEventListener('abort', cancel)
+  const started = performance.now()
+  let status: number | null = null
+  let ok = false
+  try {
+    let res: Response
+    try {
+      res = await (source.fetch ?? fetch)(url, { method: 'GET', headers: source.headers(), signal: ctl.signal })
+      status = res.status
+    } catch (cause) {
+      if (opts.signal?.aborted) throw cause // 呼叫的人自己取消，不算連不上
+      const why = ctl.signal.aborted ? `超過 ${timeoutMs / 1000} 秒沒回應` : '網路錯誤'
+      throw new ApiError('unreachable', `連不上：GET ${url}（${source.mode}，${why}）`, null, { cause })
+    }
+    if (!res.ok) {
+      let data: unknown
+      try {
+        data = JSON.parse(await res.text())
+      } catch {
+        data = undefined
+      }
+      const err = ErrorResponse.safeParse(data)
+      if (err.success) throw new ApiError(err.data.error.code, err.data.error.message, res.status)
+      throw new ApiError(`http_${res.status}`, `HTTP ${res.status}`, res.status)
+    }
+    const blob = await res.blob()
+    ok = true
+    return blob
+  } finally {
+    clearTimeout(timer)
+    opts.signal?.removeEventListener('abort', cancel)
+    record({ method: 'GET', path, mode: source.mode, status, ok, ms: performance.now() - started, at: Date.now() })
+  }
 }
 
 /** POST /api/jobs 的欄位（影片另外傳）；鍵名只能是合約 UPLOAD_FIELDS 裡有的。 */
