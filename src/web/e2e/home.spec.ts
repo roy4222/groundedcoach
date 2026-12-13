@@ -122,3 +122,29 @@ test('紀錄讀不到（後端回 502）：最近幾組顯示錯誤代碼與重�
   await expect(page.getByRole('alert')).toHaveCount(0)
   await expect(page.getByTestId('recent-set')).toHaveCount(4)
 })
+
+/**
+ * ROY-783：Coach G 在首頁打招呼。第一次使用時請使用者花一分鐘填資料，可以按「之後再說」（記在這個瀏覽器，重新整理不再問）；
+ * 之後就是「今天練什麼？」。不是對話框，不擋畫面。
+ */
+test('Coach G：第一次請你填資料，按「之後再說」就不再問；「去填」進 /profile', async ({ page }) => {
+  await page.goto('/')
+  const coach = page.getByTestId('home-coach')
+  await expect(coach).toHaveAttribute('data-kind', 'profile-ask')
+  await expect(coach.getByTestId('coach-g')).toBeVisible()
+  await expect(coach.getByTestId('coach-text')).toHaveText('Take a minute to tell me about yourself, so my tips fit you better.')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await coach.getByRole('button', { name: 'Maybe later' }).click()
+  await expect(coach).toHaveAttribute('data-kind', 'hello')
+  await expect(coach.getByTestId('coach-text')).toHaveText('What are we training today?')
+  await page.reload()
+  await expect(page.getByTestId('home-coach')).toHaveAttribute('data-kind', 'hello')
+
+  // 換一個新的瀏覽器狀態：按「去填」進 /profile，回首頁也不再問
+  await page.evaluate(() => localStorage.removeItem('gc.coach.profileAsk'))
+  await page.reload()
+  await page.getByTestId('home-coach').getByRole('link', { name: 'Fill it in' }).click()
+  await expect(page).toHaveURL(/\/profile$/)
+  await page.goto('/')
+  await expect(page.getByTestId('home-coach')).toHaveAttribute('data-kind', 'hello')
+})
