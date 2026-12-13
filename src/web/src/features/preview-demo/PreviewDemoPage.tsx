@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useLang, useStrings } from '@/lib/i18n'
 import ExercisePreview, { type PreviewEngine, type PreviewMode } from '@/preview/ExercisePreview'
+import { ruleName } from './rule-name'
 import strings from './strings'
 
 /**
@@ -71,8 +72,8 @@ function PreviewDemo({ move, initialMode, showFps }: { move: string; initialMode
               {errors.map((e) => (
                 <li key={e.id} className="text-(length:--gc-text-sm)">
                   <span className="font-medium">{e.name[lang]}</span>{' '}
-                  <span className="text-(--gc-muted)">
-                    · {t.errorRule} <code>{e.rule_id}</code>
+                  <span className="text-(--gc-muted)" data-rule={e.rule_id}>
+                    · {t.errorRule} {ruleName(e.rule_id, lang, e.name[lang])}
                   </span>
                 </li>
               ))}
