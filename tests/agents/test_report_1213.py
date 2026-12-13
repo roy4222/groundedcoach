@@ -376,3 +376,66 @@ def test_zh_rewrite_with_english_is_not_kept(tmp_path):
     assert {"topic": "count_contradicted", "reason": zh} in out["cannot_judge"]
     overview = out["sections"]["overview"]["sentence_id"]
     assert next(c for c in out["claims"] if c["id"] == overview)["text"] == zh
+
+
+# ---- 6. 審查第 1 輪 P1-1：「做得好」的檢查名稱不能是缺點的名字 ------------------------------
+
+
+def _passing_session(rules: dict, rid: str, n: int = 3) -> dict:
+    """只有 rid 這條規則、每一下都在門檻內（rule_checks 說 ok）的 session。"""
+    fc = next(f for f in rules["form_checks"] if f["id"] == rid)
+    view = (fc.get("applicable_views") or fc.get("required_view") or ["side"])[0]
+    ok = fc["value"] / 2 if fc["op"] in (">", ">=") else fc["value"] + 1
+    check = {"rule_id": rid, "status": "ok", "reason": None, "feature": fc["feature"],
+             "op": fc["op"], "threshold": fc["value"], "value": ok, "triggered_by": None}  # fmt: skip
+    reps = [
+        {
+            "rep": i,
+            "counted": True,
+            "reject_reason": None,
+            "view": view,
+            "flags": [],
+            fc["feature"]: ok,
+            "rule_checks": [check],
+        }  # fmt: skip
+        for i in range(1, n + 1)
+    ]
+    summary = {"reps_counted": n, "reps_rejected": 0, "duration_sec": 6.0, "dominant_view": view}
+    return {"session_id": "s_pass", "user_id": "demo_user", "exercise": rules["exercise"],
+            "summary": summary, "reps": reps}  # fmt: skip
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_did_well_built_in_sentence_of_every_rule_has_no_fix_cue(lang):
+    """每個動作資料夾的每條規則：每下都通過時，「做得好」的內建句不含 _fix_cues 的任何片段，
+    而且 Coach 的檢查收得下它（例：深蹲每下都蹲夠深，不能寫「通過「蹲得不夠深」這項檢查」）。"""
+    from groundedcoach.agents.claims import _fix_cues, normalize_rules
+    from groundedcoach.agents.coach import check_text
+    from groundedcoach.config import EXERCISES_DIR
+    from groundedcoach.verifier.templates import check_name
+
+    bad = []
+    for path in sorted(EXERCISES_DIR.glob("*/rules.json")):
+        rules = load(path)
+        for fc in rules["form_checks"]:
+            rid = fc["id"]
+            draft = build_candidates(
+                _passing_session(rules, rid), rules, None, f_policy(), None, lang=lang
+            )
+            good = draft.did_well
+            where = f"{path.parent.name}:{rid}"
+            if good is None or good.rule_id != rid:
+                bad.append((where, "did_well not on this rule", good and good.rule_id))
+                continue
+            if check_name(rid, lang) is None:  # 新規則要在 CHECK_NAMES 補中性名稱
+                bad.append((where, "no neutral name in CHECK_NAMES", None))
+            cues = _fix_cues(normalize_rules(rules), rid)
+            hits = [c for c in cues if c.casefold() in good.default_text.casefold()]
+            problem = check_text(good, good.default_text, draft)
+            if hits or problem:
+                bad.append((where, good.default_text, hits or problem))
+    assert bad == []
+
+
+def f_policy() -> dict:
+    return fx()["policy"]

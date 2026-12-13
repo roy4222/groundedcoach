@@ -17,7 +17,8 @@
 - 只計入的下（counted）會產生候選；check_ids 照 `r<第幾下>:<rule_id>`，對得上 D6b5 每下×每條規則的檢查列。
 - 做得好的（ROY-759）：只能指到每一下都「通過」的規則。`passing` 是通過的檢查列 id（D6b5 檢查列
   outcome＝ok：規則沒觸發、和決策模型的裁定也能講）；給了就照它挑，沒給（None）只看規則。
-  句子說「通過這項檢查」，不用規則檔的訊息（那是要改的提醒，放在做得好會自相矛盾）。
+  句子說「通過「檢查名稱」這項檢查」，名稱用 verifier/templates.py 的 CHECK_NAMES（中性的名稱），
+  不用規則檔的訊息、也不用缺點的名字（那是要改的提醒，放在做得好會自相矛盾）。
 - 句子照 lang：中文報告的項目名稱用 verifier/templates.py 的 TOPIC_NAMES_ZH，不放英文代號。
 
 `rules` 可以是規則檔（exercises/<動作>/rules.json，`form_checks[].id`）或 standards resource 的內容
@@ -52,7 +53,7 @@ from groundedcoach.schema.coach import (
     Section,
 )
 from groundedcoach.verifier.checks.c4_rule_exists import REJECT_REASONS
-from groundedcoach.verifier.templates import UNNAMED_TOPIC_ZH, topic_name
+from groundedcoach.verifier.templates import UNNAMED_TOPIC_ZH, check_name, topic_name
 
 LANGS = ("en", "zh")
 SCHEMA_VERSION = "1.1"  # 合約 C1 的 SCHEMA_VERSION（測試會對匯出檔的 const）
@@ -1347,9 +1348,10 @@ def _did_well(
         finds = sorted(by_rule[rule.id], key=lambda f: f.rep)
         values = [f.num for f in finds]
         worst = min(finds, key=lambda f: abs(f.num - rule.value))  # 最接近門檻的那一下
-        name = topic_name(rule.id, lang)
+        name = check_name(rule.id, lang)  # 中性的檢查名稱，不是缺點的名字（審查第 1 輪 P1-1）
         if lang == "en":
-            text = f"All {n} counted reps met this cue: the {name} check passed."
+            which = f"the {name} check" if name else "this check"
+            text = f"All {n} counted reps met this cue: {which} passed."
         elif name:
             text = f"{n} 下都通過「{name}」這項檢查。"
         else:
@@ -1367,7 +1369,7 @@ def _did_well(
             basis=_basis("rule", _rule_basis(rule, worst.num, None)),
             certainty="suggestion" if rule.value_status == "proposed" else "firm",
             facts={
-                "check_passed": name or UNNAMED_TOPIC_ZH,  # 通過的那項檢查（不是要改的訊息）
+                "check_passed": name,  # 通過的那項檢查（中性名稱，不是要改的訊息；沒有是 null）
                 "reps": [f.rep for f in finds],
                 "measure": _measure(rule.feature, lang),
                 "limit": rule.primary.show(),

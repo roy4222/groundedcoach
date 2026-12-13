@@ -116,6 +116,36 @@ TOPIC_NAMES_ZH: dict[str, str] = {
 }
 UNNAMED_TOPIC_ZH = "這一項"
 
+# 「做得好」說「通過哪一項檢查」用的中性名稱（ROY-759 審查第 1 輪 P1-1）：TOPIC_NAMES_ZH 是用缺點命名的
+# （蹲得不夠深、上身太直），放進「通過「X」」會自相矛盾，所以另一張表；cannot_judge 照用上面那張。
+CHECK_NAMES: dict[str, dict[str, str]] = {
+    "upper_arm_swing": {"en": "upper arm stability", "zh": "上臂穩定"},
+    "trunk_swing": {"en": "body stability", "zh": "身體穩定"},
+    "elbow_flare": {"en": "elbow position", "zh": "手肘位置"},
+    "eccentric_fast": {"en": "lowering speed", "zh": "下放速度"},
+    "torso_upright": {"en": "torso angle", "zh": "上身角度"},
+    "short_pull": {"en": "pull height", "zh": "拉的高度"},
+    "shrug": {"en": "shoulder position", "zh": "肩膀位置"},
+    "depth_shallow": {"en": "squat depth", "zh": "深蹲深度"},
+    "trunk_lean": {"en": "torso angle", "zh": "上身角度"},
+    "hip_rise_first": {"en": "hip and chest timing", "zh": "起身順序"},
+    "trunk_shin_parallel": {"en": "torso and shin angle", "zh": "軀幹和小腿角度"},
+    "knee_valgus": {"en": "knee alignment", "zh": "膝蓋方向"},
+    "raise_too_high": {"en": "raise height", "zh": "舉的高度"},
+    "momentum": {"en": "body control", "zh": "身體控制"},
+    "elbow_bend_changes": {"en": "elbow bend", "zh": "手肘彎度"},
+    "no_lockout": {"en": "lockout at the top", "zh": "推到頂"},
+    "uneven_arms": {"en": "left-right balance", "zh": "左右平衡"},
+    "lean_back": {"en": "torso posture", "zh": "上身姿勢"},
+    "drift_forward": {"en": "dumbbell position", "zh": "啞鈴位置"},
+}
+
+
+def check_name(rule_id: str, lang: str) -> str | None:
+    """「做得好」裡那項檢查的中性名稱；表上沒有回 None（呼叫端改說「這項檢查」，不點名）。"""
+    return (CHECK_NAMES.get(rule_id) or {}).get(lang)
+
+
 # 中文句子裡不該出現的英文字（2 個字母以上；2D 這種數字加單一字母不算）
 _LATIN_WORD = re.compile(r"[A-Za-z]{2,}")
 
