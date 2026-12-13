@@ -132,13 +132,15 @@ test('切到背景再回來：剩餘秒數照時間差算，不是暫停；歸�
   const restSec = await curlBeginnerRest(page)
   const t0 = new Date('2026-12-18T10:00:00Z').getTime()
   await page.clock.install({ time: t0 })
+  // 裝好就停住（ROY-767）：之後的時間只照測試推，跟頁面載入多久無關。
+  // 停在 t0＋1 秒：pauseAt 只能往後跳，停在 t0 會因為已經過了幾毫秒而丟錯。
+  await page.clock.pauseAt(t0 + 1000)
   await page.goto(NO_DIALOG_PAGE)
   await emitSetEnd(page)
   await expect(page.getByTestId('rest-timer')).toHaveAttribute('data-phase', 'running')
   await expect(remaining(page)).toHaveAttribute('data-sec', String(restSec))
 
-  // 停住時鐘，切到背景；背景 30 秒內計時器一次都不跑（手機鎖屏時 JS 被暫停）
-  await page.clock.pauseAt(t0 + 1000)
+  // 切到背景；背景 30 秒內計時器一次都不跑（手機鎖屏時 JS 被暫停）
   const before = Number(await remaining(page).getAttribute('data-sec'))
   await setVisible(page, false)
   await page.clock.setSystemTime(t0 + 31_000)
