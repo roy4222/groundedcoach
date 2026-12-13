@@ -23,5 +23,7 @@ gh pr checks <PR 編號>       # 看 CI（.github/workflows/backend.yml，跑的
 ## 查核（Verifier，ROY-673）
 
 - 流程第 60 站 `agents/stations/60_verify.py`：Coach 草稿的每一句都用規則查（`verifier/checks/`）；不過、而且錯在文字本身（次數、講到看不到的項目、稱讚）就請語言模型改寫一次（提示詞經 MCP 取 `verifier_rewrite`；規則代號、證據這類程式填的欄位錯了，改文字救不了，直接換固定句），再查還不過、或改寫帶了事實裡沒有的數字，就換成固定句（`verifier/templates.py`）。
+- 規則查過了，還要看句子引用的每條檢查（`check_ids`）在裁定表上能不能講（`can_say`）；有一條不能講就不算過，直接換固定句。這和合約 Report 的規則是同一條（ROY-759）。
+- 固定句、改寫的句子照報告的 `lang`；中文報告的固定句用 `TOPIC_NAMES_ZH` 稱呼項目，改寫或 Coach 的句子帶英文字就不收。
 - 改寫失敗的句子整句移到報告的 `removed`（原句不改），固定句放 `cannot_judge`；概況句也一樣，合約必填的概況段改指一句新 id（`<原 id>_undecidable`）的固定句。`summary`、`next_set_tip` 照合約跟著換成查核後的概況句、下一組句。不是 verified 的句子各寫一列 `runs/verification_log.csv`（19 欄，mode＝system2）。
 - 建議根據率：`uv run python -m groundedcoach.verifier.grounding <報告檔>`。分母只算 `to_fix`、`did_well` 兩段裡 type 是 form 或 tempo 的句子（次數句、稱讚句、概況、下一組建議都不算；`removed`、`cannot_judge` 也不算）；分子是其中帶 `rule_id` 或模型機率（`basis.model`）、而且 `evidence` 不是空的句子。不是 100% 結束碼 1；出站時不是 100% 這個工作失敗。

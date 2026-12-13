@@ -6,6 +6,8 @@
   這裡每句只呼叫一次；逾時、出錯、client 沒有 achat_json ⇒ 回 text=None，交給固定句。
 - 可引用事實＝這一組的 summary、規則門檻、句子引用的那幾下在表上的值。改寫的句子出現事實裡沒有的
   數字 ⇒ 視為沒過（unknown_numbers）。裁定仍是規則式的，語言模型不判對錯。
+- 改寫照報告的語言：程式接的那則訊息寫明要用哪種語言（ROY-759）；中文報告的改寫帶英文字，
+  verifier_agent 當成沒過。
 """
 
 from __future__ import annotations
@@ -34,6 +36,11 @@ REQUEST_HEADER = (
     "Rewrite the sentence once so that it only states the facts below. "
     'Use no number that is not in the facts. Reply as JSON {"text": "..."}.'
 )
+# 改寫要用的語言（和 Coach 的提示詞同一種說法）；接在 REQUEST_HEADER 同一行後面
+LANG_LINE = {
+    "en": "Write the sentence in English.",
+    "zh": "Write the sentence in Traditional Chinese as used in Taiwan (繁體中文), with no English words.",
+}
 
 # 前面只排除數字與小數點（不從數字中間起算）；不用 \w：它也吃中日文字與英文字母，
 # 「擺了25度」的 25、「rep7」的 7 會漏掉
@@ -177,10 +184,11 @@ class Rewriter:
             "reason": verdict.detail,
             "facts": facts,
         }
+        header = f"{REQUEST_HEADER} {LANG_LINE.get(self.lang, LANG_LINE['en'])}"
         messages = _messages(prompt) + [
             {
                 "role": "user",
-                "content": REQUEST_HEADER + "\n" + json.dumps(request, ensure_ascii=False),
+                "content": header + "\n" + json.dumps(request, ensure_ascii=False),
             }
         ]
         remaining = deadline - loop.time()

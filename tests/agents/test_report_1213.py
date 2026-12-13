@@ -1,0 +1,378 @@
+"""ROY-759：12/13 真後端那一份報告的三個 bug（固定句自相矛盾、已查核的句子引用不能講的檢查、
+中文報告混英文）。
+
+夾具 tests/fixtures/coach/side_curl_1213.json 是那一場的事實：session（側面片、10 下）、決策模型
+逐下的答案（upper_arm_swing 每下都沒把握 → can_say=false）、休息建議、當時 Coach 語言模型的原始輸出。
+報告走真的 50 Coach → 60 Verify → 62 逐下檢查三站（流程總管＋記憶體內的 MCP），語言模型是
+X16 的 FakeClient，照當時的輸出回答。合約用 contracts/scripts/validate.ts（Zod，和前端驗的同一份）。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+import re
+import shutil
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastmcp import Client, FastMCP
+
+from groundedcoach.agents import JobContext, McpCaller, job_state, run_stations
+from groundedcoach.agents.claims import build_candidates
+from groundedcoach.agents.orchestrator import load_stations
+from groundedcoach.agents.verifier_agent import verify_report
+from groundedcoach.config import EXERCISES_DIR, Settings
+from groundedcoach.counting.rules import load_exercise
+from groundedcoach.llm.client import FakeClient
+from tests.agents.coach_data import FIX, ROOT, RULES, load
+from tests.api.conftest import needs_zod, zod_errors
+
+FIXTURE = FIX / "side_curl_1213.json"
+QUESTIONS = ROOT / "src/groundedcoach/exercises/bicep_curl/questions.json"
+STATIONS = ROOT / "src/groundedcoach/agents/stations"
+JOB = "job-roy759"
+
+# 3 個以上連續英文單字（規則代號、模型名稱這類帶底線、斜線、數字的代號不算字）
+_EN_RUN = re.compile(r"[A-Za-z][A-Za-z'’]*(?:[ ,;:\-]+[A-Za-z][A-Za-z'’]*){2,}")
+
+
+def fx() -> dict:
+    return load(FIXTURE)
+
+
+def judge_by_rep(f: dict) -> dict[int, list[dict]]:
+    return {int(k): v for k, v in f["judge_results"].items()}
+
+
+def rule_messages() -> list[str]:
+    """規則檔每條規則「要改」的訊息（兩種語言），切成逗號、分號隔開的片段。"""
+    out = []
+    for fc in load(RULES)["form_checks"]:
+        for msg in fc["message"].values():
+            out += [p.strip() for p in re.split(r"[，,；;。.]", msg) if len(p.strip()) >= 4]
+    return out
+
+
+def sentences(report: dict) -> list[str]:
+    """報告裡給人讀的句子（含被拿掉、不顯示的句子）。"""
+    out = [report["summary"], report["next_set_tip"], report["sections"]["next_set"]["rest_basis"]]
+    out += [c["text"] for c in report["claims"] + report["removed"]]
+    out += [c["reason"] for c in report["cannot_judge"]]
+    return out
+
+
+def english_runs(report: dict) -> list[str]:
+    return [m.group(0) for s in sentences(report) for m in _EN_RUN.finditer(s)]
+
+
+def cited_cannot_say(report: dict) -> list[tuple[str, str]]:
+    """合約 Report 的規則（Python 版，CI 沒有 node 也驗得到）：不是 undecidable 的句子，
+    引用的檢查 can_say 不能是 false。回違規的（句子 id, 檢查 id）。"""
+    rows = {c["check_id"]: c for rep in report["reps"] for c in rep["checks"]}
+    return [
+        (c["id"], cid)
+        for c in report["claims"]
+        if c["verifier"]["status"] != "undecidable"
+        for cid in c["check_ids"]
+        if rows.get(cid, {}).get("cross_check", {}).get("can_say") is False
+    ]
+
+
+def did_well(report: dict) -> dict | None:
+    sid = report["sections"]["did_well"]
+    return next((c for c in report["claims"] if c["id"] == sid), None)
+
+
+# ---- 走三站 ------------------------------------------------------------------------------
+
+
+def _mcp(f: dict) -> FastMCP:
+    main = FastMCP("main")
+    session = FastMCP("session")
+    profile = FastMCP("profile")
+    standards = FastMCP("standards")
+    coach = FastMCP("coach")
+    verifier = FastMCP("verifier")
+
+    @session.tool(name="get_session", annotations={"readOnlyHint": True})
+    def get_session(session_id: str) -> dict:
+        return f["session"]
+
+    @profile.tool(name="get_policy", annotations={"readOnlyHint": True})
+    def get_policy(user_id: str, exercise: str) -> dict:
+        return f["policy"]
+
+    @standards.resource("gc://rules/{exercise}", mime_type="application/json")
+    def rules(exercise: str) -> str:
+        return RULES.read_text(encoding="utf-8")
+
+    @coach.prompt(name="report")
+    def report(session_id: str, user_id: str, lang: str = "en") -> str:
+        return f"Write the report sentences in {lang}."
+
+    @verifier.prompt(name="rewrite")
+    def rewrite(session_id: str, claim_text: str, reason_code: str) -> str:
+        return "Rewrite the sentence."
+
+    for name, sub in (
+        ("session", session),
+        ("profile", profile),
+        ("standards", standards),
+        ("coach", coach),
+        ("verifier", verifier),
+    ):
+        main.mount(sub, namespace=name)
+    return main
+
+
+def run_report(tmp_path: Path, monkeypatch, f: dict, lang: str, coach_reply: Any) -> dict:
+    """50 Coach → 60 Verify → 62 逐下檢查；回最後的 ctx.report。coach_reply 是 None：不叫語言模型。"""
+    monkeypatch.setenv("GC_RUNS_DIR", str(tmp_path / "runs"))
+    stations = tmp_path / "stations"
+    stations.mkdir(exist_ok=True)
+    for name in ("50_coach.py", "60_verify.py", "62_rep_checks.py"):
+        shutil.copy(STATIONS / name, stations / name)
+    runs = tmp_path / "llm"
+    coach_client = (
+        None
+        if coach_reply is None
+        else FakeClient(json_reply=lambda m, model: coach_reply, settings=Settings(runs_dir=runs))
+    )
+    rewrite_client = FakeClient(
+        json_reply=lambda m, model: {"text": "Rewritten."}, settings=Settings(runs_dir=runs)
+    )
+    coach = next(s.station for s in load_stations(stations) if s.station.name == "coach")
+    coach.client = coach_client
+
+    async def main() -> tuple[JobContext, list]:
+        async with Client(_mcp(f)) as c:
+            ctx = JobContext(
+                job_id=JOB,
+                user_id=f["session"]["user_id"],
+                session_id=f["session"]["session_id"],
+                exercise="bicep_curl",
+                lang=lang,
+                mcp=McpCaller(c, job_id=JOB),
+                data={
+                    "session": f["session"],
+                    "rules": load(RULES),
+                    "questions": load(QUESTIONS),
+                    "judge_results": judge_by_rep(f),
+                    "rest_advice": f["rest_advice"],
+                    "llm_client": rewrite_client,
+                },
+            )
+            records = await run_stations(ctx, stations_dir=stations, mode="sequential")
+            return ctx, records
+
+    ctx, records = asyncio.run(main())
+    assert job_state(records) == "done", [(r.name, r.status, r.error) for r in records]
+    assert [r.name for r in records] == ["coach", "verify", "rep_checks"]
+    return ctx.report
+
+
+@pytest.fixture
+def report_zh(tmp_path, monkeypatch) -> dict:
+    f = fx()
+    return run_report(tmp_path, monkeypatch, f, "zh", f["coach_reply"])
+
+
+# ---- 1. 12/13 的事實 → 報告通過合約 ------------------------------------------------------
+
+
+@needs_zod
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_1213_report_passes_the_contract(tmp_path, monkeypatch, lang):
+    f = fx()
+    reply = f["coach_reply"] if lang == "zh" else None
+    report = run_report(tmp_path, monkeypatch, f, lang, reply)
+    print(
+        "claims",
+        [(c["id"], c["section"], c["verifier"]["status"], c["text"]) for c in report["claims"]],
+    )
+    assert zod_errors("Report", report, tmp_path / "zod") == []
+
+
+def test_1213_verified_sentences_cite_only_checks_that_can_be_said(report_zh):
+    assert cited_cannot_say(report_zh) == []
+
+
+# ---- 2. 「做得好」不含任何要改的規則訊息 ------------------------------------------------------
+
+
+def test_1213_did_well_has_no_fix_message(report_zh):
+    good = did_well(report_zh)
+    assert good is not None
+    hits = [m for m in rule_messages() if m.lower() in good["text"].lower()]
+    assert hits == [], good["text"]
+
+
+def _agreeing_upper_arm(f: dict) -> dict:
+    """同一場，但決策模型每下都很確定上臂沒晃（none 0.9）：上臂晃動這條每下都通過。"""
+    f = copy.deepcopy(f)
+    for rows in f["judge_results"].values():
+        for r in rows:
+            if r["question_id"] == "upper_arm_swing":
+                r["choice"] = "none"
+                r["probabilities"] = {
+                    "none": 0.9,
+                    "slight": 0.05,
+                    "large": 0.03,
+                    "cannot_tell": 0.02,
+                }
+                r["confidence"] = 0.9
+                r["verdict"] = "none"
+    return f
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_did_well_from_a_passing_rule_is_not_its_fix_message(tmp_path, monkeypatch, lang):
+    """有一條規則每下都通過時，「做得好」指到它，但句子不能是那條規則「要改」的訊息。"""
+    report = run_report(tmp_path, monkeypatch, _agreeing_upper_arm(fx()), lang, None)
+    good = did_well(report)
+    assert good is not None and good["rule_id"] == "upper_arm_swing", good
+    assert good["verifier"]["status"] == "verified"
+    hits = [m for m in rule_messages() if m.lower() in good["text"].lower()]
+    assert hits == [], good["text"]
+    assert cited_cannot_say(report) == []
+
+
+@needs_zod
+def test_did_well_from_a_passing_rule_passes_the_contract(tmp_path, monkeypatch):
+    report = run_report(tmp_path, monkeypatch, _agreeing_upper_arm(fx()), "zh", None)
+    assert zod_errors("Report", report, tmp_path / "zod") == []
+
+
+# ---- 3. 引用 can_say=false 檢查的句子不會是 verified ------------------------------------------
+
+
+def test_sentence_citing_a_cannot_say_check_is_not_verified():
+    """12/13 的「做得好」：只看規則挑出上臂晃動（每下都沒觸發），但決策模型每下都沒把握
+    （can_say=false）。直接交給查核：不能標 verified。"""
+    f = fx()
+    draft = build_candidates(
+        f["session"], load(RULES), judge_by_rep(f), f["policy"], f["rest_advice"], lang="zh"
+    )
+    assert draft.did_well is not None and draft.did_well.rule_id == "upper_arm_swing"
+    rules = load_exercise("bicep_curl", EXERCISES_DIR)
+    out = asyncio.run(
+        verify_report(
+            draft.to_report(), f["session"], rules, rewriter=None, judge_results=judge_by_rep(f)
+        )
+    ).report
+    s = next(c for c in out["claims"] + out["removed"] if c["id"] == draft.did_well.id)
+    assert s["verifier"]["status"] == "undecidable", s["verifier"]
+    assert s["verifier"]["reason_code"] == "model_uncertain"
+    assert out["sections"]["did_well"] is None
+
+
+# ---- 4. 中文報告沒有一句含 3 個以上連續英文單字 ---------------------------------------------
+
+
+def test_1213_zh_report_has_no_english_sentences(report_zh):
+    print("sentences", sentences(report_zh))
+    assert english_runs(report_zh) == []
+
+
+def test_1213_zh_next_set_tip_and_removed_sentences_are_chinese(report_zh):
+    """當時英文的兩句：下一組那句（固定句）、被拿掉的那句（語言模型照提示詞的英文例句寫）。"""
+    assert not re.search(r"[A-Za-z]{2,}", report_zh["next_set_tip"]), report_zh["next_set_tip"]
+    for c in report_zh["removed"]:
+        assert not re.search(r"[A-Za-z]{2,}", c["text"]), c["text"]
+    assert not any(re.search(r"[A-Za-z]{2,}", c["reason"]) for c in report_zh["cannot_judge"])
+
+
+# ---- 5. 英文從哪來：從源頭照報告語言輸出 ----------------------------------------------------
+
+
+def test_zh_cannot_judge_templates_have_no_english_or_numbers():
+    """「下一組」那句英文是 verifier/templates.py 的固定句：每個原因代碼都要有中文句。"""
+    from groundedcoach.verifier.outcome import REASON_CODES
+    from groundedcoach.verifier.templates import CROSS_CHECK_CODES, TEMPLATES_ZH, template_for
+
+    codes = set(REASON_CODES) | set(CROSS_CHECK_CODES)
+    assert codes <= set(TEMPLATES_ZH), sorted(codes - set(TEMPLATES_ZH))
+    for code in codes:
+        for topic in ("trunk_swing", "made_up_topic"):
+            text = template_for(code, topic=topic, view="34", lang="zh")
+            assert not re.search(r"[A-Za-z0-9]", text), (code, text)
+    assert template_for("rule_model_disagree", topic="trunk_swing", lang="zh") == (
+        "「身體擺動」判斷不了：規則和決策模型的結果不一致。"
+    )
+
+
+def test_every_topic_in_the_exercise_folders_has_a_chinese_name():
+    """中文報告點名的項目（規則、看不到的項目、不對到規則的題、關節）都要有中文名字。"""
+    from groundedcoach.config import EXERCISES_DIR
+    from groundedcoach.verifier.templates import TOPIC_NAMES_ZH
+
+    missing = []
+    for folder in sorted(p for p in EXERCISES_DIR.iterdir() if (p / "rules.json").is_file()):
+        rules = load(folder / "rules.json")
+        ids = [fc["id"] for fc in rules["form_checks"]] + list(rules.get("unobservable") or [])
+        ids += [j for fc in rules["form_checks"] for j in fc.get("required_joints") or []]
+        qpath = folder / "questions.json"
+        if qpath.is_file():
+            ids += [q["id"] for q in load(qpath)["questions"] if q.get("maps_to_rule") is None]
+        missing += [f"{folder.name}:{i}" for i in ids if i not in TOPIC_NAMES_ZH]
+    assert [m for m in missing if not m.endswith((":nose", ":ear"))] == []
+    for name in TOPIC_NAMES_ZH.values():
+        assert not re.search(r"[A-Za-z0-9]", name), name
+
+
+def test_zh_coach_sentence_with_english_falls_back_to_the_built_in_sentence():
+    """被拿掉的那句是 Coach 語言模型寫的（照提示詞的英文例句 "try to ..."）：中文報告不收英文。"""
+    from groundedcoach.agents.coach import apply_llm_output, check_text
+
+    f = fx()
+    draft = build_candidates(
+        f["session"], load(RULES), judge_by_rep(f), f["policy"], f["rest_advice"], lang="zh"
+    )
+    fix = draft.to_fix[0]
+    bad = "第 4、9 下Try to keep the body still and move only the elbows."
+    assert check_text(fix, bad, draft) == "not_in_report_language:Try"
+    applied = apply_llm_output(draft, f["coach_reply"])
+    assert fix.text == fix.default_text == "身體不要擺，只動手肘（第 4、9 下）。"
+    assert draft.next_set_sentence.text == "下一組：身體不要擺，只動手肘。先休息 125 秒。"
+    assert {"code": "text_rejected", "message": f"{fix.id}: not_in_report_language:Try",
+            "rule_id": "trunk_swing"} in applied.errors  # fmt: skip
+
+
+def test_zh_did_well_with_the_fix_message_falls_back():
+    """做得好的句子用了規則「要改」的訊息（12/13 語言模型照抄的那句）：退回內建的句子。"""
+    from groundedcoach.agents.coach import check_text
+
+    f = _agreeing_upper_arm(fx())
+    draft = build_candidates(
+        f["session"], load(RULES), judge_by_rep(f), f["policy"], f["rest_advice"], lang="zh"
+    )
+    good = draft.did_well
+    assert good is not None and good.rule_id == "upper_arm_swing"
+    problem = check_text(good, "10 下都做到：上臂晃動過大，手肘貼緊身體。", draft)
+    assert problem is not None and problem.startswith("fix_cue_in_did_well:")
+    assert check_text(good, good.default_text, draft) is None
+
+
+def test_zh_rewrite_with_english_is_not_kept(tmp_path):
+    """中文報告：改寫回來的句子帶英文（數字、查核都對）也不收，換中文固定句。"""
+    from tests.fixtures.verifier import d6b3
+
+    report = d6b3.draft()
+    report["lang"] = "zh"
+    fixed = "You completed 6 reps in this set."  # 英文報告會收的改寫（test_verifier_agent 驗收 2）
+
+    async def rewriter(claim, verdict, facts):
+        from groundedcoach.verifier.rewrite import RewriteAttempt
+
+        return RewriteAttempt(fixed, None, 1)
+
+    out = asyncio.run(verify_report(report, d6b3.session(), d6b3.rules(), rewriter=rewriter)).report
+    s1 = next(c for c in out["claims"] + out["removed"] if c["id"] == "s1")
+    assert s1["verifier"]["status"] == "undecidable"
+    assert "not_in_report_language" in s1["verifier"]["reason"]
+    zh = "這組的次數沒辦法從影片確認。"
+    assert {"topic": "count_contradicted", "reason": zh} in out["cannot_judge"]
+    overview = out["sections"]["overview"]["sentence_id"]
+    assert next(c for c in out["claims"] if c["id"] == overview)["text"] == zh

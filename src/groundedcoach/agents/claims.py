@@ -2,7 +2,8 @@
 
 介面（ROY-654 定）：
 
-    build_candidates(session, rules, judge_results, policy, rest_advice=None, lang="en") -> CoachDraft
+    build_candidates(session, rules, judge_results, policy, rest_advice=None, lang="en",
+                     passing=None) -> CoachDraft
 
 - 四段：這組概況、要改的（新手最多 2 個、其他最多 3 個）、做得好的（最多 1 個）、下一組建議（含休息秒數）；
   看不到的項目另放 cannot_judge，不佔名額；被名額擠掉的放 omitted，不是消失。
@@ -14,6 +15,10 @@
   欄位不在、或值沒越過門檻 → 這一下不當證據，記在 errors。
 - 決策模型的答案只並列放進 basis（kind=both），不在這裡判定規則和模型誰對（D6b4）。
 - 只計入的下（counted）會產生候選；check_ids 照 `r<第幾下>:<rule_id>`，對得上 D6b5 每下×每條規則的檢查列。
+- 做得好的（ROY-759）：只能指到每一下都「通過」的規則。`passing` 是通過的檢查列 id（D6b5 檢查列
+  outcome＝ok：規則沒觸發、和決策模型的裁定也能講）；給了就照它挑，沒給（None）只看規則。
+  句子說「通過這項檢查」，不用規則檔的訊息（那是要改的提醒，放在做得好會自相矛盾）。
+- 句子照 lang：中文報告的項目名稱用 verifier/templates.py 的 TOPIC_NAMES_ZH，不放英文代號。
 
 `rules` 可以是規則檔（exercises/<動作>/rules.json，`form_checks[].id`）或 standards resource 的內容
 （`gc://standards/rules/{exercise}`，`rules[].rule_id`）。
@@ -33,7 +38,7 @@ import math
 import re
 import sys
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TypeGuard
@@ -47,6 +52,7 @@ from groundedcoach.schema.coach import (
     Section,
 )
 from groundedcoach.verifier.checks.c4_rule_exists import REJECT_REASONS
+from groundedcoach.verifier.templates import UNNAMED_TOPIC_ZH, topic_name
 
 LANGS = ("en", "zh")
 SCHEMA_VERSION = "1.1"  # 合約 C1 的 SCHEMA_VERSION（測試會對匯出檔的 const）
@@ -113,6 +119,9 @@ _UNIT_WORD = {
     "en": {"_deg": "degrees", "_sec": "seconds", "_norm": "torso lengths", "_pct": "percent"},
     "zh": {"_deg": "度", "_sec": "秒", "_norm": "倍軀幹長", "_pct": "%"},
 }
+# 休息建議沒有給依據文字時的說法（level、value_status 是代號，中文報告換成字）
+_LEVEL_ZH = {"beginner": "新手", "intermediate": "中階", "advanced": "進階"}
+_VALUE_STATUS_ZH = {"proposed": "提案值", "source": "有出處的值"}
 
 
 class ClaimsError(GCError, ValueError):
@@ -542,6 +551,7 @@ class CoachSentence:
     facts: dict[str, Any] = field(default_factory=dict)
     allowed_numbers: tuple[float, ...] = ()
     reps: list[int] = field(default_factory=list)
+    banned: tuple[str, ...] = ()  # 這句不能出現的話（做得好的：規則「要改」的訊息，ROY-759）
 
     def __post_init__(self) -> None:
         if not self.default_text:
@@ -612,8 +622,12 @@ def _measure(feature: str, lang: str) -> str:
 
 
 def _message(rule: Rule, lang: str) -> str:
-    """規則檔內建的訊息，去掉句尾標點（組句時再加）。"""
-    msg = rule.message.get(lang) or rule.message.get("en") or _humanize(rule.id)
+    """規則檔內建的訊息，去掉句尾標點（組句時再加）。中文報告不退回英文訊息（ROY-759）。"""
+    msg = rule.message.get(lang)
+    if not msg and lang == "zh":
+        name = topic_name(rule.id, lang)
+        msg = f"留意「{name}」" if name else f"留意{UNNAMED_TOPIC_ZH}"
+    msg = msg or rule.message.get("en") or _humanize(rule.id)
     return msg.rstrip(" .。")
 
 
@@ -1072,6 +1086,7 @@ def build_candidates(
     policy: Mapping[str, Any] | None,
     rest_advice: Mapping[str, Any] | None = None,
     lang: str = "en",
+    passing: Collection[str] | None = None,
 ) -> CoachDraft:
     if lang not in LANGS:
         raise ClaimsError(f"lang must be one of {LANGS}, got {lang!r}")
@@ -1125,7 +1140,9 @@ def build_candidates(
     has_flags = bool(rejected) or any(
         f.status in ("flagged", "bad") for fs in by_rule.values() for f in fs
     )
-    good = _did_well(rs, by_rule, counted, pol, view, lang)
+    good = _did_well(rs, by_rule, counted, pol, view, lang, passing)
+    if good is not None:
+        good.banned = _fix_cues(rs, good.rule_id)
 
     # ---- 概況、下一組 ----
     overview = {
@@ -1307,8 +1324,10 @@ def _did_well(
     pol: Policy,
     view: str,
     lang: str,
+    passing: Collection[str] | None = None,
 ) -> CoachSentence | None:
-    """只能指到一條全程沒觸發、這個視角看得到的規則；沒有就用次數的事實；0 下就沒有。"""
+    """只能指到一條全程沒觸發、這個視角看得到、每一下的檢查都通過（passing）的規則；
+    沒有就用次數的事實；0 下就沒有。句子不用規則檔的訊息（那是要改的提醒）。"""
     n = len(counted)
     if n == 0:
         return None
@@ -1318,6 +1337,7 @@ def _did_well(
         if len(finds) == n
         and all(f.status == "ok" for f in finds)
         and (not rs.rules[rid].views or view in rs.rules[rid].views)
+        and (passing is None or all(f"r{f.rep}:{rid}" in passing for f in finds))
     ]
     if eligible:
         eligible.sort(
@@ -1327,11 +1347,13 @@ def _did_well(
         finds = sorted(by_rule[rule.id], key=lambda f: f.rep)
         values = [f.num for f in finds]
         worst = min(finds, key=lambda f: abs(f.num - rule.value))  # 最接近門檻的那一下
-        msg = _message(rule, lang)
+        name = topic_name(rule.id, lang)
         if lang == "en":
-            text = f"All {n} counted reps met this cue: {_lc_first(msg)}."
+            text = f"All {n} counted reps met this cue: the {name} check passed."
+        elif name:
+            text = f"{n} 下都通過「{name}」這項檢查。"
         else:
-            text = f"{n} 下都做到：{msg}。"
+            text = f"{n} 下都通過這項檢查。"
         return CoachSentence(
             id="",
             section="did_well",
@@ -1345,16 +1367,14 @@ def _did_well(
             basis=_basis("rule", _rule_basis(rule, worst.num, None)),
             certainty="suggestion" if rule.value_status == "proposed" else "firm",
             facts={
-                "cue": msg,
+                "check_passed": name or UNNAMED_TOPIC_ZH,  # 通過的那項檢查（不是要改的訊息）
                 "reps": [f.rep for f in finds],
                 "measure": _measure(rule.feature, lang),
                 "limit": rule.primary.show(),
                 "values": [_plain(v) for v in values],
                 "reps_counted": n,
             },
-            allowed_numbers=_numbers(
-                [f.rep for f in finds], [n], values, [rule.value], _numbers_in(msg)
-            ),
+            allowed_numbers=_numbers([f.rep for f in finds], [n], values, [rule.value]),
             reps=[f.rep for f in finds],
         )
     text = (
@@ -1390,7 +1410,9 @@ def _cannot_judge(
     def add(topic: str, code: str, rule: Rule | None = None) -> None:
         assert code in CANNOT_JUDGE_CODES
         views = "/".join(names.get(v, v) for v in (rule.views if rule else ()))
-        text = tmpl[code].format(topic=_humanize(topic), views=views, view=names.get(view, view))
+        name = topic_name(topic, lang)
+        label = name if lang == "en" else (f"「{name}」" if name else UNNAMED_TOPIC_ZH)
+        text = tmpl[code].format(topic=label, views=views, view=names.get(view, view))
         text = text[:1].upper() + text[1:]
         out.append({"topic": topic, "reason_code": code, "reason": text})
 
@@ -1464,10 +1486,16 @@ def _next_set(
     if _is_num(secs) and secs >= 0:
         reason = (rest or {}).get("reason")
         basis = (rest or {}).get("basis") or {}
-        text = (reason.get(lang) or reason.get("en")) if isinstance(reason, Mapping) else None
+        text = reason.get(lang) if isinstance(reason, Mapping) else None  # 只用報告語言的那句
         if not text:
             status = basis.get("value_status") or "proposed"
-            text = f"Rest advice for level {basis.get('level') or 'unknown'} ({status} value)."
+            level = basis.get("level") or "unknown"
+            text = (
+                f"Rest advice for level {level} ({status} value)."
+                if lang == "en"
+                else f"依你的程度（{_LEVEL_ZH.get(level, '未知')}）給的休息建議"
+                f"（{_VALUE_STATUS_ZH.get(status, '提案值')}）。"
+            )
         return {"focus_rule_id": focus_id, "rest_sec": _plain(secs), "rest_basis": str(text)}
     why = (
         "No rest advice for this set (the rest-advice step gave no seconds)."
@@ -1514,6 +1542,17 @@ def _next_set_sentence(
         # 緊接秒、分鐘的數字一律要等於休息秒數（coach.check_text），規則訊息的數字不能拿來當秒數
         allowed_numbers=_numbers([rest] if rest is not None else [], _numbers_in(cue)),
     )
+
+
+def _fix_cues(rs: RuleSet, own: str | None) -> tuple[str, ...]:
+    """做得好的句子不能出現的話：每條規則「要改」的整句訊息（各語言），加上它自己指到的那條規則
+    訊息裡逗號、分號切開的片段（4 個字以上，例「上臂晃動過大」）。"""
+    out: set[str] = set()
+    for r in rs.rules.values():
+        for msg in r.message.values():
+            parts = [msg, *(re.split(r"[，,；;。.]", msg) if r.id == own else ())]
+            out.update(p.strip(" .。") for p in parts if len(p.strip(" .。")) >= 4)
+    return tuple(sorted(out))
 
 
 def _forbidden_codes(rs: RuleSet, reps: Sequence[Mapping[str, Any]]) -> frozenset[str]:

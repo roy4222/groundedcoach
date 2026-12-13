@@ -11,6 +11,11 @@
 裁定永遠是規則式的（verifier/rules_verifier.verify_claim、outcome.to_status，D6b1）；語言模型只在
 改寫時被叫，每句最多一次，多句改寫用 asyncio 同時跑。每句的 verifier 欄照合約 C1 步驟 2：
 status、inner_verdict（第一次查核的四值裁定）、check、reason、reason_code、original_text。
+
+標 verified（或 rewritten）之前，句子引用的每條檢查（check_ids，`r<第幾下>:<規則>`）都要能講
+（D6b4 裁定表的 can_say）：有一條不能講就不算過，改文字也救不了，直接換固定句（ROY-759）。
+這和合約 Report 的規則是同一條（contracts/src/report.ts：verified 的句子不能拿 can_say=false 的列當根據）。
+固定句、改寫的句子都照報告的 lang；中文報告的改寫帶英文字就不收（ROY-759）。
 """
 
 from __future__ import annotations
@@ -19,6 +24,7 @@ import asyncio
 import copy
 import math
 import os
+import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
@@ -26,10 +32,12 @@ from typing import Any, Literal
 
 from groundedcoach.counting.rules import ExerciseRules
 from groundedcoach.errors import GCError
+from groundedcoach.verifier.arbitration import combine, cross_check
+from groundedcoach.verifier.checks import form_check
 from groundedcoach.verifier.outcome import reason_code, to_status
 from groundedcoach.verifier.rewrite import RewriteAttempt, build_facts, unknown_numbers
 from groundedcoach.verifier.rules_verifier import ClaimVerdict, verify_claim
-from groundedcoach.verifier.templates import template_for, topic_id
+from groundedcoach.verifier.templates import latin_words, template_for, topic_id
 
 FinalStatus = Literal["verified", "rewritten", "undecidable"]
 RewriteFn = Callable[[dict, ClaimVerdict, dict], Awaitable[RewriteAttempt]]
@@ -40,6 +48,9 @@ VERIFIED_BY = "verifier"
 # C7 門檻、D6b4 交叉查核）改文字也會得到同樣的裁定，不叫語言模型，直接換固定句。
 TEXT_FIXABLE_CHECKS = ("count", "unobservable_topic", "praise")
 DEFAULT_REWRITE_TIMEOUT_S = 20.0
+# 引用的檢查不能講時，verifier.check 寫這個（和 C8 同一張裁定表，原因代碼也同一套）
+CITED_CHECK = "cross_model"
+_CHECK_ID = re.compile(r"^r(\d+):(.+)$")  # 合約 CheckId：r<第幾下>:<規則代號>
 
 
 @dataclass(frozen=True)
@@ -141,6 +152,47 @@ def _fixable_by_text(verdict: ClaimVerdict) -> bool:
     return not (verdict.check == "unobservable_topic" and verdict.detail.startswith("joint "))
 
 
+def _cited_checks(
+    claim: dict, verdict: ClaimVerdict, session: dict, rules: ExerciseRules, judge_results: Any
+) -> ClaimVerdict:
+    """查核過了（supported）還要看：check_ids 引用的每條檢查都能講（can_say）。
+
+    每條照 D6b4 的 cross_check 判（和 62 站寫報告 reps[] 的檢查列同一個函式）；有不能講的 ⇒
+    換成最嚴重那條的裁定與原因代碼（combine_order）。規則不在規則檔、格式不對的 check_id 不在這裡管
+    （C4 與合約各自會擋）。句子的方向（做得好、要改）交給 C7、C8，這裡只看能不能講。
+    """
+    if verdict.verdict != "supported":
+        return verdict
+    blocked = []
+    for cid in claim.get("check_ids") or []:
+        m = _CHECK_ID.match(str(cid))
+        fc = form_check(rules, m.group(2)) if m else None
+        if m is None or fc is None:
+            continue
+        cc = cross_check(int(m.group(1)), fc, session, rules, judge_results)
+        if not cc.can_say:
+            blocked.append((cid, cc))
+    worst = combine([cc for _, cc in blocked])
+    if worst is None:
+        return verdict
+    cid = next(c for c, cc in blocked if cc is worst)
+    return ClaimVerdict(
+        verdict.claim_id,
+        worst.verdict,
+        CITED_CHECK,
+        f"cites {cid} that cannot be said: {worst.detail}",
+        worst.reason_code,
+    )
+
+
+def check_claim(
+    claim: dict, session: dict, rules: ExerciseRules, judge_results: Any = None
+) -> ClaimVerdict:
+    """一句的裁定：規則式查核（C1–Cn），過了再看引用的檢查能不能講。"""
+    verdict = verify_claim(claim, session, rules, judge_results=judge_results)
+    return _cited_checks(claim, verdict, session, rules, judge_results)
+
+
 async def _settle(
     claim: dict,
     verdict: ClaimVerdict,
@@ -148,6 +200,7 @@ async def _settle(
     rules: ExerciseRules,
     rewriter: RewriteFn | None,
     judge_results: Any,
+    lang: str = "en",
 ) -> SentenceOutcome:
     sid = str(claim.get("id") or "")
     original = str(claim.get("text") or "")
@@ -171,12 +224,13 @@ async def _settle(
     recheck: ClaimVerdict | None = None
     if attempt.text is not None:
         bad = unknown_numbers(attempt.text, facts)
+        foreign = latin_words(attempt.text) if lang == "zh" else []
         if bad:
             problem = f"numbers_not_in_facts {', '.join(bad)}"
+        elif foreign:
+            problem = f"not_in_report_language {foreign[0]}"
         else:
-            recheck = verify_claim(
-                {**claim, "text": attempt.text}, session, rules, judge_results=judge_results
-            )
+            recheck = check_claim({**claim, "text": attempt.text}, session, rules, judge_results)
             if recheck.verdict != "supported":
                 problem = f"recheck {recheck.check} {recheck.verdict}"
     if attempt.text is not None and problem is None:
@@ -191,7 +245,7 @@ async def _settle(
     view = (session.get("summary") or {}).get("dominant_view")
     return SentenceOutcome(
         status="undecidable",
-        final_text=template_for(reason_code(verdict), topic=topic, view=view),
+        final_text=template_for(reason_code(verdict), topic=topic, view=view, lang=lang),
         recheck=recheck,
         problem=problem,
         llm_calls=attempt.llm_calls,
@@ -234,12 +288,13 @@ async def verify_report(
 ) -> VerifyResult:
     """回一份新的報告（不改傳進來的 report）與每句的經過。"""
     out = copy.deepcopy(report)
+    lang = "zh" if out.get("lang") == "zh" else "en"  # 固定句照報告的語言
     claims: list[dict] = list(out.get("claims") or [])
-    verdicts = [verify_claim(c, session, rules, judge_results=judge_results) for c in claims]
+    verdicts = [check_claim(c, session, rules, judge_results) for c in claims]
     outcomes = list(
         await asyncio.gather(
             *(
-                _settle(c, v, session, rules, rewriter, judge_results)
+                _settle(c, v, session, rules, rewriter, judge_results, lang)
                 for c, v in zip(claims, verdicts, strict=True)
             )
         )

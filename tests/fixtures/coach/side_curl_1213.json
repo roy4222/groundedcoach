@@ -1,0 +1,2182 @@
+{
+ "_note": "ROY-759：12/13 真後端分析 CC BY 側面彎舉示範片那一場的事實，精簡成最小輸入（不含影像與路徑）。session、決策模型逐下的答案、休息建議照當時的值；coach_reply 是當時 Coach 語言模型的原始輸出。",
+ "policy": {
+  "user_id": "demo_user",
+  "exercise": "bicep_curl",
+  "level": "beginner",
+  "max_to_fix": 2,
+  "tone": "plain",
+  "report_min_severity": "medium",
+  "escalate_joints": [],
+  "cautions": [
+   {
+    "text": "Learn the movement with a light weight before adding load.",
+    "basis": "level:beginner"
+   }
+  ],
+  "rest_multiplier": 1.2,
+  "fallback": true,
+  "value_status": "proposed"
+ },
+ "session": {
+  "session_id": "s_1213_side_curl",
+  "user_id": "demo_user",
+  "exercise": "bicep_curl",
+  "model": {
+   "pose": "mediapipe_full"
+  },
+  "summary": {
+   "reps_counted": 10,
+   "reps_rejected": 0,
+   "duration_sec": 35.077,
+   "dominant_view": "34",
+   "mean_keypoint_conf": 0.843
+  },
+  "framing": {
+   "ok": true
+  },
+  "unobservable": [
+   "wrist_flexion",
+   "grip_type",
+   "scapular_elevation_detail",
+   "load_kg"
+  ],
+  "keyframes": [
+   {
+    "id": "rep1_bottom",
+    "rep": 1,
+    "role": "bottom"
+   },
+   {
+    "id": "rep1_mid",
+    "rep": 1,
+    "role": "mid"
+   },
+   {
+    "id": "rep1_top",
+    "rep": 1,
+    "role": "top"
+   },
+   {
+    "id": "rep2_bottom",
+    "rep": 2,
+    "role": "bottom"
+   },
+   {
+    "id": "rep2_mid",
+    "rep": 2,
+    "role": "mid"
+   },
+   {
+    "id": "rep2_top",
+    "rep": 2,
+    "role": "top"
+   },
+   {
+    "id": "rep3_bottom",
+    "rep": 3,
+    "role": "bottom"
+   },
+   {
+    "id": "rep3_mid",
+    "rep": 3,
+    "role": "mid"
+   },
+   {
+    "id": "rep3_top",
+    "rep": 3,
+    "role": "top"
+   },
+   {
+    "id": "rep4_bottom",
+    "rep": 4,
+    "role": "bottom"
+   },
+   {
+    "id": "rep4_mid",
+    "rep": 4,
+    "role": "mid"
+   },
+   {
+    "id": "rep4_top",
+    "rep": 4,
+    "role": "top"
+   },
+   {
+    "id": "rep5_bottom",
+    "rep": 5,
+    "role": "bottom"
+   },
+   {
+    "id": "rep5_mid",
+    "rep": 5,
+    "role": "mid"
+   },
+   {
+    "id": "rep5_top",
+    "rep": 5,
+    "role": "top"
+   },
+   {
+    "id": "rep6_bottom",
+    "rep": 6,
+    "role": "bottom"
+   },
+   {
+    "id": "rep6_mid",
+    "rep": 6,
+    "role": "mid"
+   },
+   {
+    "id": "rep6_top",
+    "rep": 6,
+    "role": "top"
+   },
+   {
+    "id": "rep7_bottom",
+    "rep": 7,
+    "role": "bottom"
+   },
+   {
+    "id": "rep7_mid",
+    "rep": 7,
+    "role": "mid"
+   },
+   {
+    "id": "rep7_top",
+    "rep": 7,
+    "role": "top"
+   },
+   {
+    "id": "rep8_bottom",
+    "rep": 8,
+    "role": "bottom"
+   },
+   {
+    "id": "rep8_mid",
+    "rep": 8,
+    "role": "mid"
+   },
+   {
+    "id": "rep8_top",
+    "rep": 8,
+    "role": "top"
+   },
+   {
+    "id": "rep9_bottom",
+    "rep": 9,
+    "role": "bottom"
+   },
+   {
+    "id": "rep9_mid",
+    "rep": 9,
+    "role": "mid"
+   },
+   {
+    "id": "rep9_top",
+    "rep": 9,
+    "role": "top"
+   },
+   {
+    "id": "rep10_bottom",
+    "rep": 10,
+    "role": "bottom"
+   },
+   {
+    "id": "rep10_mid",
+    "rep": 10,
+    "role": "mid"
+   },
+   {
+    "id": "rep10_top",
+    "rep": 10,
+    "role": "top"
+   }
+  ],
+  "reps": [
+   {
+    "rep": 1,
+    "counted": true,
+    "reject_reason": null,
+    "side": "right",
+    "view": "34",
+    "visible_joints": [
+     "right_shoulder",
+     "right_elbow",
+     "right_wrist",
+     "right_hip"
+    ],
+    "flags": [
+     "eccentric_fast"
+    ],
+    "trunk_swing_deg": 2.929,
+    "upper_arm_range_deg": 10.61,
+    "shoulder_shift_norm": 0.068,
+    "eccentric_sec": 0.125,
+    "rule_checks": [
+     {
+      "rule_id": "upper_arm_swing",
+      "status": "ok",
+      "reason": null,
+      "feature": "upper_arm_range_deg",
+      "op": ">",
+      "threshold": 35.0,
+      "value": 10.61,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "trunk_swing",
+      "status": "ok",
+      "reason": null,
+      "feature": "trunk_swing_deg",
+      "op": ">",
+      "threshold": 10.0,
+      "value": 2.929,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "elbow_flare",
+      "status": "unobservable",
+      "reason": "view_not_supported",
+      "feature": "elbow_hip_dx_norm_max",
+      "op": ">",
+      "threshold": 0.35,
+      "value": null,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "eccentric_fast",
+      "status": "flagged",
+      "reason": null,
+      "feature": "eccentric_sec",
+      "op": "<",
+      "threshold": 0.8,
+      "value": 0.125,
+      "triggered_by": "primary"
+     }
+    ]
+   },
+   {
+    "rep": 2,
+    "counted": true,
+    "reject_reason": null,
+    "side": "right",
+    "view": "34",
+    "visible_joints": [
+     "right_shoulder",
+     "right_elbow",
+     "right_wrist",
+     "right_hip"
+    ],
+    "flags": [
+     "eccentric_fast"
+    ],
+    "trunk_swing_deg": 3.125,
+    "upper_arm_range_deg": 10.994,
+    "shoulder_shift_norm": 0.075,
+    "eccentric_sec": 0.709,
+    "rule_checks": [
+     {
+      "rule_id": "upper_arm_swing",
+      "status": "ok",
+      "reason": null,
+      "feature": "upper_arm_range_deg",
+      "op": ">",
+      "threshold": 35.0,
+      "value": 10.994,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "trunk_swing",
+      "status": "ok",
+      "reason": null,
+      "feature": "trunk_swing_deg",
+      "op": ">",
+      "threshold": 10.0,
+      "value": 3.125,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "elbow_flare",
+      "status": "unobservable",
+      "reason": "view_not_supported",
+      "feature": "elbow_hip_dx_norm_max",
+      "op": ">",
+      "threshold": 0.35,
+      "value": null,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "eccentric_fast",
+      "status": "flagged",
+      "reason": null,
+      "feature": "eccentric_sec",
+      "op": "<",
+      "threshold": 0.8,
+      "value": 0.709,
+      "triggered_by": "primary"
+     }
+    ]
+   },
+   {
+    "rep": 3,
+    "counted": true,
+    "reject_reason": null,
+    "side": "right",
+    "view": "34",
+    "visible_joints": [
+     "right_shoulder",
+     "right_elbow",
+     "right_wrist",
+     "right_hip"
+    ],
+    "flags": [
+     "eccentric_fast"
+    ],
+    "trunk_swing_deg": 3.561,
+    "upper_arm_range_deg": 13.507,
+    "shoulder_shift_norm": 0.071,
+    "eccentric_sec": 0.25,
+    "rule_checks": [
+     {
+      "rule_id": "upper_arm_swing",
+      "status": "ok",
+      "reason": null,
+      "feature": "upper_arm_range_deg",
+      "op": ">",
+      "threshold": 35.0,
+      "value": 13.507,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "trunk_swing",
+      "status": "ok",
+      "reason": null,
+      "feature": "trunk_swing_deg",
+      "op": ">",
+      "threshold": 10.0,
+      "value": 3.561,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "elbow_flare",
+      "status": "unobservable",
+      "reason": "view_not_supported",
+      "feature": "elbow_hip_dx_norm_max",
+      "op": ">",
+      "threshold": 0.35,
+      "value": null,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "eccentric_fast",
+      "status": "flagged",
+      "reason": null,
+      "feature": "eccentric_sec",
+      "op": "<",
+      "threshold": 0.8,
+      "value": 0.25,
+      "triggered_by": "primary"
+     }
+    ]
+   },
+   {
+    "rep": 4,
+    "counted": true,
+    "reject_reason": null,
+    "side": "right",
+    "view": "34",
+    "visible_joints": [
+     "right_shoulder",
+     "right_elbow",
+     "right_wrist",
+     "right_hip"
+    ],
+    "flags": [
+     "trunk_swing",
+     "eccentric_fast"
+    ],
+    "trunk_swing_deg": 3.04,
+    "upper_arm_range_deg": 14.519,
+    "shoulder_shift_norm": 0.102,
+    "eccentric_sec": 0.751,
+    "rule_checks": [
+     {
+      "rule_id": "upper_arm_swing",
+      "status": "ok",
+      "reason": null,
+      "feature": "upper_arm_range_deg",
+      "op": ">",
+      "threshold": 35.0,
+      "value": 14.519,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "trunk_swing",
+      "status": "flagged",
+      "reason": null,
+      "feature": "shoulder_shift_norm",
+      "op": ">",
+      "threshold": 0.1,
+      "value": 0.102,
+      "triggered_by": "or:shoulder_shift_norm"
+     },
+     {
+      "rule_id": "elbow_flare",
+      "status": "unobservable",
+      "reason": "view_not_supported",
+      "feature": "elbow_hip_dx_norm_max",
+      "op": ">",
+      "threshold": 0.35,
+      "value": null,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "eccentric_fast",
+      "status": "flagged",
+      "reason": null,
+      "feature": "eccentric_sec",
+      "op": "<",
+      "threshold": 0.8,
+      "value": 0.751,
+      "triggered_by": "primary"
+     }
+    ]
+   },
+   {
+    "rep": 5,
+    "counted": true,
+    "reject_reason": null,
+    "side": "right",
+    "view": "34",
+    "visible_joints": [
+     "right_shoulder",
+     "right_elbow",
+     "right_wrist",
+     "right_hip"
+    ],
+    "flags": [
+     "eccentric_fast"
+    ],
+    "trunk_swing_deg": 2.976,
+    "upper_arm_range_deg": 13.046,
+    "shoulder_shift_norm": 0.095,
+    "eccentric_sec": 0.667,
+    "rule_checks": [
+     {
+      "rule_id": "upper_arm_swing",
+      "status": "ok",
+      "reason": null,
+      "feature": "upper_arm_range_deg",
+      "op": ">",
+      "threshold": 35.0,
+      "value": 13.046,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "trunk_swing",
+      "status": "ok",
+      "reason": null,
+      "feature": "trunk_swing_deg",
+      "op": ">",
+      "threshold": 10.0,
+      "value": 2.976,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "elbow_flare",
+      "status": "unobservable",
+      "reason": "view_not_supported",
+      "feature": "elbow_hip_dx_norm_max",
+      "op": ">",
+      "threshold": 0.35,
+      "value": null,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "eccentric_fast",
+      "status": "flagged",
+      "reason": null,
+      "feature": "eccentric_sec",
+      "op": "<",
+      "threshold": 0.8,
+      "value": 0.667,
+      "triggered_by": "primary"
+     }
+    ]
+   },
+   {
+    "rep": 6,
+    "counted": true,
+    "reject_reason": null,
+    "side": "right",
+    "view": "34",
+    "visible_joints": [
+     "right_shoulder",
+     "right_elbow",
+     "right_wrist",
+     "right_hip"
+    ],
+    "flags": [
+     "eccentric_fast"
+    ],
+    "trunk_swing_deg": 3.127,
+    "upper_arm_range_deg": 10.512,
+    "shoulder_shift_norm": 0.099,
+    "eccentric_sec": 0.709,
+    "rule_checks": [
+     {
+      "rule_id": "upper_arm_swing",
+      "status": "ok",
+      "reason": null,
+      "feature": "upper_arm_range_deg",
+      "op": ">",
+      "threshold": 35.0,
+      "value": 10.512,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "trunk_swing",
+      "status": "ok",
+      "reason": null,
+      "feature": "trunk_swing_deg",
+      "op": ">",
+      "threshold": 10.0,
+      "value": 3.127,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "elbow_flare",
+      "status": "unobservable",
+      "reason": "view_not_supported",
+      "feature": "elbow_hip_dx_norm_max",
+      "op": ">",
+      "threshold": 0.35,
+      "value": null,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "eccentric_fast",
+      "status": "flagged",
+      "reason": null,
+      "feature": "eccentric_sec",
+      "op": "<",
+      "threshold": 0.8,
+      "value": 0.709,
+      "triggered_by": "primary"
+     }
+    ]
+   },
+   {
+    "rep": 7,
+    "counted": true,
+    "reject_reason": null,
+    "side": "right",
+    "view": "34",
+    "visible_joints": [
+     "right_shoulder",
+     "right_elbow",
+     "right_wrist",
+     "right_hip"
+    ],
+    "flags": [
+     "eccentric_fast"
+    ],
+    "trunk_swing_deg": 2.833,
+    "upper_arm_range_deg": 9.308,
+    "shoulder_shift_norm": 0.078,
+    "eccentric_sec": 0.667,
+    "rule_checks": [
+     {
+      "rule_id": "upper_arm_swing",
+      "status": "ok",
+      "reason": null,
+      "feature": "upper_arm_range_deg",
+      "op": ">",
+      "threshold": 35.0,
+      "value": 9.308,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "trunk_swing",
+      "status": "ok",
+      "reason": null,
+      "feature": "trunk_swing_deg",
+      "op": ">",
+      "threshold": 10.0,
+      "value": 2.833,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "elbow_flare",
+      "status": "unobservable",
+      "reason": "view_not_supported",
+      "feature": "elbow_hip_dx_norm_max",
+      "op": ">",
+      "threshold": 0.35,
+      "value": null,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "eccentric_fast",
+      "status": "flagged",
+      "reason": null,
+      "feature": "eccentric_sec",
+      "op": "<",
+      "threshold": 0.8,
+      "value": 0.667,
+      "triggered_by": "primary"
+     }
+    ]
+   },
+   {
+    "rep": 8,
+    "counted": true,
+    "reject_reason": null,
+    "side": "right",
+    "view": "34",
+    "visible_joints": [
+     "right_shoulder",
+     "right_elbow",
+     "right_wrist",
+     "right_hip"
+    ],
+    "flags": [
+     "eccentric_fast"
+    ],
+    "trunk_swing_deg": 3.031,
+    "upper_arm_range_deg": 10.609,
+    "shoulder_shift_norm": 0.074,
+    "eccentric_sec": 0.709,
+    "rule_checks": [
+     {
+      "rule_id": "upper_arm_swing",
+      "status": "ok",
+      "reason": null,
+      "feature": "upper_arm_range_deg",
+      "op": ">",
+      "threshold": 35.0,
+      "value": 10.609,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "trunk_swing",
+      "status": "ok",
+      "reason": null,
+      "feature": "trunk_swing_deg",
+      "op": ">",
+      "threshold": 10.0,
+      "value": 3.031,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "elbow_flare",
+      "status": "unobservable",
+      "reason": "view_not_supported",
+      "feature": "elbow_hip_dx_norm_max",
+      "op": ">",
+      "threshold": 0.35,
+      "value": null,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "eccentric_fast",
+      "status": "flagged",
+      "reason": null,
+      "feature": "eccentric_sec",
+      "op": "<",
+      "threshold": 0.8,
+      "value": 0.709,
+      "triggered_by": "primary"
+     }
+    ]
+   },
+   {
+    "rep": 9,
+    "counted": true,
+    "reject_reason": null,
+    "side": "right",
+    "view": "34",
+    "visible_joints": [
+     "right_shoulder",
+     "right_elbow",
+     "right_wrist",
+     "right_hip"
+    ],
+    "flags": [
+     "trunk_swing",
+     "eccentric_fast"
+    ],
+    "trunk_swing_deg": 3.365,
+    "upper_arm_range_deg": 11.143,
+    "shoulder_shift_norm": 0.109,
+    "eccentric_sec": 0.584,
+    "rule_checks": [
+     {
+      "rule_id": "upper_arm_swing",
+      "status": "ok",
+      "reason": null,
+      "feature": "upper_arm_range_deg",
+      "op": ">",
+      "threshold": 35.0,
+      "value": 11.143,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "trunk_swing",
+      "status": "flagged",
+      "reason": null,
+      "feature": "shoulder_shift_norm",
+      "op": ">",
+      "threshold": 0.1,
+      "value": 0.109,
+      "triggered_by": "or:shoulder_shift_norm"
+     },
+     {
+      "rule_id": "elbow_flare",
+      "status": "unobservable",
+      "reason": "view_not_supported",
+      "feature": "elbow_hip_dx_norm_max",
+      "op": ">",
+      "threshold": 0.35,
+      "value": null,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "eccentric_fast",
+      "status": "flagged",
+      "reason": null,
+      "feature": "eccentric_sec",
+      "op": "<",
+      "threshold": 0.8,
+      "value": 0.584,
+      "triggered_by": "primary"
+     }
+    ]
+   },
+   {
+    "rep": 10,
+    "counted": true,
+    "reject_reason": null,
+    "side": "right",
+    "view": "34",
+    "visible_joints": [
+     "right_shoulder",
+     "right_elbow",
+     "right_wrist",
+     "right_hip"
+    ],
+    "flags": [
+     "eccentric_fast"
+    ],
+    "trunk_swing_deg": 3.522,
+    "upper_arm_range_deg": 10.255,
+    "shoulder_shift_norm": 0.092,
+    "eccentric_sec": 0.584,
+    "rule_checks": [
+     {
+      "rule_id": "upper_arm_swing",
+      "status": "ok",
+      "reason": null,
+      "feature": "upper_arm_range_deg",
+      "op": ">",
+      "threshold": 35.0,
+      "value": 10.255,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "trunk_swing",
+      "status": "ok",
+      "reason": null,
+      "feature": "trunk_swing_deg",
+      "op": ">",
+      "threshold": 10.0,
+      "value": 3.522,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "elbow_flare",
+      "status": "unobservable",
+      "reason": "view_not_supported",
+      "feature": "elbow_hip_dx_norm_max",
+      "op": ">",
+      "threshold": 0.35,
+      "value": null,
+      "triggered_by": null
+     },
+     {
+      "rule_id": "eccentric_fast",
+      "status": "flagged",
+      "reason": null,
+      "feature": "eccentric_sec",
+      "op": "<",
+      "threshold": 0.8,
+      "value": 0.584,
+      "triggered_by": "primary"
+     }
+    ]
+   }
+  ]
+ },
+ "judge_results": {
+  "1": [
+   {
+    "rep": 1,
+    "question_id": "arm_visible",
+    "kind": "visibility",
+    "choice": "true",
+    "probabilities": {
+     "true": 0.7973027921111938,
+     "false": 0.202697207889
+    },
+    "confidence": 0.7973027921111938,
+    "verdict": "true",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep1_bottom",
+     "rep1_mid",
+     "rep1_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 1,
+    "question_id": "whole_body_in_frame",
+    "kind": "form",
+    "choice": "in_frame",
+    "probabilities": {
+     "in_frame": 0.8902008824601078,
+     "cut_off": 0.09483040928815177,
+     "cannot_tell": 0.01496870825174046
+    },
+    "confidence": 0.8902008824601078,
+    "verdict": "in_frame",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep1_bottom",
+     "rep1_mid",
+     "rep1_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 1,
+    "question_id": "upper_arm_swing",
+    "kind": "form",
+    "choice": "none",
+    "probabilities": {
+     "none": 0.6189494756187854,
+     "slight": 0.2541127863334306,
+     "large": 0.09538177333283315,
+     "cannot_tell": 0.031555964714950833
+    },
+    "confidence": 0.6189494756187854,
+    "verdict": "cannot_tell",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep1_bottom",
+     "rep1_mid",
+     "rep1_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "upper_arm_swing"
+   },
+   {
+    "rep": 1,
+    "question_id": "torso_swing",
+    "kind": "form",
+    "choice": "none",
+    "probabilities": {
+     "none": 0.8495866112824089,
+     "slight": 0.10100945959003745,
+     "large": 0.034601283508166825,
+     "cannot_tell": 0.014802645619386934
+    },
+    "confidence": 0.8495866112824089,
+    "verdict": "none",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep1_bottom",
+     "rep1_mid",
+     "rep1_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "trunk_swing"
+   },
+   {
+    "rep": 1,
+    "question_id": "top_range",
+    "kind": "form",
+    "choice": "partial",
+    "probabilities": {
+     "full": 0.12046533876789664,
+     "partial": 0.8341402527079836,
+     "cannot_tell": 0.04539440852411961
+    },
+    "confidence": 0.8341402527079836,
+    "verdict": "partial",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep1_bottom",
+     "rep1_mid",
+     "rep1_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 1,
+    "question_id": "elbow_flare",
+    "kind": "form",
+    "choice": null,
+    "probabilities": {},
+    "confidence": null,
+    "verdict": null,
+    "judgeable": false,
+    "reason": null,
+    "used_frames": [
+     "rep1_bottom",
+     "rep1_mid",
+     "rep1_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "elbow_flare"
+   }
+  ],
+  "2": [
+   {
+    "rep": 2,
+    "question_id": "arm_visible",
+    "kind": "visibility",
+    "choice": "true",
+    "probabilities": {
+     "true": 0.8056580745641727,
+     "false": 0.194341925436
+    },
+    "confidence": 0.8056580745641727,
+    "verdict": "true",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep2_bottom",
+     "rep2_mid",
+     "rep2_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 2,
+    "question_id": "whole_body_in_frame",
+    "kind": "form",
+    "choice": "in_frame",
+    "probabilities": {
+     "in_frame": 0.9340588458120812,
+     "cut_off": 0.055370269827508325,
+     "cannot_tell": 0.010570884360410468
+    },
+    "confidence": 0.9340588458120812,
+    "verdict": "in_frame",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep2_bottom",
+     "rep2_mid",
+     "rep2_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 2,
+    "question_id": "upper_arm_swing",
+    "kind": "form",
+    "choice": "none",
+    "probabilities": {
+     "none": 0.4348157834818634,
+     "slight": 0.4307364155623238,
+     "large": 0.11281119609622939,
+     "cannot_tell": 0.02163660485958332
+    },
+    "confidence": 0.4348157834818634,
+    "verdict": "cannot_tell",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep2_bottom",
+     "rep2_mid",
+     "rep2_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "upper_arm_swing"
+   },
+   {
+    "rep": 2,
+    "question_id": "torso_swing",
+    "kind": "form",
+    "choice": "none",
+    "probabilities": {
+     "none": 0.7580611483495009,
+     "slight": 0.1749024665923186,
+     "large": 0.04673368922168719,
+     "cannot_tell": 0.02030269583649342
+    },
+    "confidence": 0.7580611483495009,
+    "verdict": "none",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep2_bottom",
+     "rep2_mid",
+     "rep2_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "trunk_swing"
+   },
+   {
+    "rep": 2,
+    "question_id": "top_range",
+    "kind": "form",
+    "choice": "partial",
+    "probabilities": {
+     "full": 0.43146868937444877,
+     "partial": 0.5409466513330694,
+     "cannot_tell": 0.027584659292481745
+    },
+    "confidence": 0.5409466513330694,
+    "verdict": "cannot_tell",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep2_bottom",
+     "rep2_mid",
+     "rep2_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 2,
+    "question_id": "elbow_flare",
+    "kind": "form",
+    "choice": null,
+    "probabilities": {},
+    "confidence": null,
+    "verdict": null,
+    "judgeable": false,
+    "reason": null,
+    "used_frames": [
+     "rep2_bottom",
+     "rep2_mid",
+     "rep2_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "elbow_flare"
+   }
+  ],
+  "3": [
+   {
+    "rep": 3,
+    "question_id": "arm_visible",
+    "kind": "visibility",
+    "choice": "true",
+    "probabilities": {
+     "true": 0.7707362037316423,
+     "false": 0.229263796268
+    },
+    "confidence": 0.7707362037316423,
+    "verdict": "true",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep3_bottom",
+     "rep3_mid",
+     "rep3_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 3,
+    "question_id": "whole_body_in_frame",
+    "kind": "form",
+    "choice": "in_frame",
+    "probabilities": {
+     "in_frame": 0.9145862807985203,
+     "cut_off": 0.07466240067377171,
+     "cannot_tell": 0.010751318527708099
+    },
+    "confidence": 0.9145862807985203,
+    "verdict": "in_frame",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep3_bottom",
+     "rep3_mid",
+     "rep3_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 3,
+    "question_id": "upper_arm_swing",
+    "kind": "form",
+    "choice": "none",
+    "probabilities": {
+     "none": 0.4041672690969976,
+     "slight": 0.3724137530938559,
+     "large": 0.2041834665227902,
+     "cannot_tell": 0.01923551128635628
+    },
+    "confidence": 0.4041672690969976,
+    "verdict": "cannot_tell",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep3_bottom",
+     "rep3_mid",
+     "rep3_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "upper_arm_swing"
+   },
+   {
+    "rep": 3,
+    "question_id": "torso_swing",
+    "kind": "form",
+    "choice": "none",
+    "probabilities": {
+     "none": 0.6749284123485496,
+     "slight": 0.2388076725913013,
+     "large": 0.06984156123862988,
+     "cannot_tell": 0.0164223538215192
+    },
+    "confidence": 0.6749284123485496,
+    "verdict": "cannot_tell",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep3_bottom",
+     "rep3_mid",
+     "rep3_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "trunk_swing"
+   },
+   {
+    "rep": 3,
+    "question_id": "top_range",
+    "kind": "form",
+    "choice": "partial",
+    "probabilities": {
+     "full": 0.3594171699333475,
+     "partial": 0.6283327592157204,
+     "cannot_tell": 0.012250070850932127
+    },
+    "confidence": 0.6283327592157204,
+    "verdict": "cannot_tell",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep3_bottom",
+     "rep3_mid",
+     "rep3_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 3,
+    "question_id": "elbow_flare",
+    "kind": "form",
+    "choice": null,
+    "probabilities": {},
+    "confidence": null,
+    "verdict": null,
+    "judgeable": false,
+    "reason": null,
+    "used_frames": [
+     "rep3_bottom",
+     "rep3_mid",
+     "rep3_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "elbow_flare"
+   }
+  ],
+  "4": [
+   {
+    "rep": 4,
+    "question_id": "arm_visible",
+    "kind": "visibility",
+    "choice": "true",
+    "probabilities": {
+     "true": 0.8202950824908888,
+     "false": 0.179704917509
+    },
+    "confidence": 0.8202950824908888,
+    "verdict": "true",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep4_bottom",
+     "rep4_mid",
+     "rep4_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 4,
+    "question_id": "whole_body_in_frame",
+    "kind": "form",
+    "choice": "in_frame",
+    "probabilities": {
+     "in_frame": 0.9158693590891557,
+     "cut_off": 0.07614646990245552,
+     "cannot_tell": 0.007984171008388686
+    },
+    "confidence": 0.9158693590891557,
+    "verdict": "in_frame",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep4_bottom",
+     "rep4_mid",
+     "rep4_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 4,
+    "question_id": "upper_arm_swing",
+    "kind": "form",
+    "choice": "none",
+    "probabilities": {
+     "none": 0.522948157360171,
+     "slight": 0.3444340868918931,
+     "large": 0.11763927575498029,
+     "cannot_tell": 0.014978479992955573
+    },
+    "confidence": 0.522948157360171,
+    "verdict": "cannot_tell",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep4_bottom",
+     "rep4_mid",
+     "rep4_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "upper_arm_swing"
+   },
+   {
+    "rep": 4,
+    "question_id": "torso_swing",
+    "kind": "form",
+    "choice": "none",
+    "probabilities": {
+     "none": 0.7716040907389747,
+     "slight": 0.1629778591953374,
+     "large": 0.05192984184880676,
+     "cannot_tell": 0.013488208216881048
+    },
+    "confidence": 0.7716040907389747,
+    "verdict": "none",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep4_bottom",
+     "rep4_mid",
+     "rep4_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "trunk_swing"
+   },
+   {
+    "rep": 4,
+    "question_id": "top_range",
+    "kind": "form",
+    "choice": "full",
+    "probabilities": {
+     "full": 0.5348652151651716,
+     "partial": 0.43546732483883993,
+     "cannot_tell": 0.029667459995988396
+    },
+    "confidence": 0.5348652151651716,
+    "verdict": "cannot_tell",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep4_bottom",
+     "rep4_mid",
+     "rep4_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 4,
+    "question_id": "elbow_flare",
+    "kind": "form",
+    "choice": null,
+    "probabilities": {},
+    "confidence": null,
+    "verdict": null,
+    "judgeable": false,
+    "reason": null,
+    "used_frames": [
+     "rep4_bottom",
+     "rep4_mid",
+     "rep4_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "elbow_flare"
+   }
+  ],
+  "5": [
+   {
+    "rep": 5,
+    "question_id": "arm_visible",
+    "kind": "visibility",
+    "choice": "true",
+    "probabilities": {
+     "true": 0.8255968827729327,
+     "false": 0.174403117227
+    },
+    "confidence": 0.8255968827729327,
+    "verdict": "true",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep5_bottom",
+     "rep5_mid",
+     "rep5_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 5,
+    "question_id": "whole_body_in_frame",
+    "kind": "form",
+    "choice": "in_frame",
+    "probabilities": {
+     "in_frame": 0.8325876075345544,
+     "cut_off": 0.14714274683476575,
+     "cannot_tell": 0.020269645630679883
+    },
+    "confidence": 0.8325876075345544,
+    "verdict": "in_frame",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep5_bottom",
+     "rep5_mid",
+     "rep5_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 5,
+    "question_id": "upper_arm_swing",
+    "kind": "form",
+    "choice": "none",
+    "probabilities": {
+     "none": 0.42353317070467744,
+     "slight": 0.38538354520263995,
+     "large": 0.16800616208440203,
+     "cannot_tell": 0.023077122008280566
+    },
+    "confidence": 0.42353317070467744,
+    "verdict": "cannot_tell",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep5_bottom",
+     "rep5_mid",
+     "rep5_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "upper_arm_swing"
+   },
+   {
+    "rep": 5,
+    "question_id": "torso_swing",
+    "kind": "form",
+    "choice": "none",
+    "probabilities": {
+     "none": 0.7689915970161929,
+     "slight": 0.16387304123375246,
+     "large": 0.052819788720020314,
+     "cannot_tell": 0.014315573030034306
+    },
+    "confidence": 0.7689915970161929,
+    "verdict": "none",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep5_bottom",
+     "rep5_mid",
+     "rep5_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "trunk_swing"
+   },
+   {
+    "rep": 5,
+    "question_id": "top_range",
+    "kind": "form",
+    "choice": "full",
+    "probabilities": {
+     "full": 0.5014006280479795,
+     "partial": 0.4739493723827652,
+     "cannot_tell": 0.024649999569255267
+    },
+    "confidence": 0.5014006280479795,
+    "verdict": "cannot_tell",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep5_bottom",
+     "rep5_mid",
+     "rep5_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 5,
+    "question_id": "elbow_flare",
+    "kind": "form",
+    "choice": null,
+    "probabilities": {},
+    "confidence": null,
+    "verdict": null,
+    "judgeable": false,
+    "reason": null,
+    "used_frames": [
+     "rep5_bottom",
+     "rep5_mid",
+     "rep5_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "elbow_flare"
+   }
+  ],
+  "6": [
+   {
+    "rep": 6,
+    "question_id": "arm_visible",
+    "kind": "visibility",
+    "choice": "true",
+    "probabilities": {
+     "true": 0.7795728350015082,
+     "false": 0.220427164998
+    },
+    "confidence": 0.7795728350015082,
+    "verdict": "true",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep6_bottom",
+     "rep6_mid",
+     "rep6_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 6,
+    "question_id": "whole_body_in_frame",
+    "kind": "form",
+    "choice": "in_frame",
+    "probabilities": {
+     "in_frame": 0.9087819335803663,
+     "cut_off": 0.0794221158780885,
+     "cannot_tell": 0.011795950541545249
+    },
+    "confidence": 0.9087819335803663,
+    "verdict": "in_frame",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep6_bottom",
+     "rep6_mid",
+     "rep6_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 6,
+    "question_id": "upper_arm_swing",
+    "kind": "form",
+    "choice": "none",
+    "probabilities": {
+     "none": 0.45744971779557486,
+     "slight": 0.4064988544942639,
+     "large": 0.1047274148210662,
+     "cannot_tell": 0.03132401288909508
+    },
+    "confidence": 0.45744971779557486,
+    "verdict": "cannot_tell",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep6_bottom",
+     "rep6_mid",
+     "rep6_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "upper_arm_swing"
+   },
+   {
+    "rep": 6,
+    "question_id": "torso_swing",
+    "kind": "form",
+    "choice": "none",
+    "probabilities": {
+     "none": 0.6812894185108403,
+     "slight": 0.24743806705764237,
+     "large": 0.05441550267876935,
+     "cannot_tell": 0.01685701175274799
+    },
+    "confidence": 0.6812894185108403,
+    "verdict": "cannot_tell",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep6_bottom",
+     "rep6_mid",
+     "rep6_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "trunk_swing"
+   },
+   {
+    "rep": 6,
+    "question_id": "top_range",
+    "kind": "form",
+    "choice": "partial",
+    "probabilities": {
+     "full": 0.43425268899792796,
+     "partial": 0.5326301825685416,
+     "cannot_tell": 0.03311712843353055
+    },
+    "confidence": 0.5326301825685416,
+    "verdict": "cannot_tell",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep6_bottom",
+     "rep6_mid",
+     "rep6_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 6,
+    "question_id": "elbow_flare",
+    "kind": "form",
+    "choice": null,
+    "probabilities": {},
+    "confidence": null,
+    "verdict": null,
+    "judgeable": false,
+    "reason": null,
+    "used_frames": [
+     "rep6_bottom",
+     "rep6_mid",
+     "rep6_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "elbow_flare"
+   }
+  ],
+  "7": [
+   {
+    "rep": 7,
+    "question_id": "arm_visible",
+    "kind": "visibility",
+    "choice": "true",
+    "probabilities": {
+     "true": 0.8002795168144693,
+     "false": 0.199720483186
+    },
+    "confidence": 0.8002795168144693,
+    "verdict": "true",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep7_bottom",
+     "rep7_mid",
+     "rep7_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 7,
+    "question_id": "whole_body_in_frame",
+    "kind": "form",
+    "choice": "in_frame",
+    "probabilities": {
+     "in_frame": 0.9257158254529205,
+     "cut_off": 0.06380436816149802,
+     "cannot_tell": 0.01047980638558154
+    },
+    "confidence": 0.9257158254529205,
+    "verdict": "in_frame",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep7_bottom",
+     "rep7_mid",
+     "rep7_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 7,
+    "question_id": "upper_arm_swing",
+    "kind": "form",
+    "choice": "slight",
+    "probabilities": {
+     "none": 0.4137914776232247,
+     "slight": 0.4452164142829041,
+     "large": 0.11657108602451889,
+     "cannot_tell": 0.024421022069352167
+    },
+    "confidence": 0.4452164142829041,
+    "verdict": "cannot_tell",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep7_bottom",
+     "rep7_mid",
+     "rep7_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "upper_arm_swing"
+   },
+   {
+    "rep": 7,
+    "question_id": "torso_swing",
+    "kind": "form",
+    "choice": "none",
+    "probabilities": {
+     "none": 0.7237935072745879,
+     "slight": 0.19635224670282658,
+     "large": 0.06252781830633473,
+     "cannot_tell": 0.017326427716250804
+    },
+    "confidence": 0.7237935072745879,
+    "verdict": "none",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep7_bottom",
+     "rep7_mid",
+     "rep7_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "trunk_swing"
+   },
+   {
+    "rep": 7,
+    "question_id": "top_range",
+    "kind": "form",
+    "choice": "partial",
+    "probabilities": {
+     "full": 0.42592259733742505,
+     "partial": 0.549892160510352,
+     "cannot_tell": 0.024185242152223046
+    },
+    "confidence": 0.549892160510352,
+    "verdict": "cannot_tell",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep7_bottom",
+     "rep7_mid",
+     "rep7_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 7,
+    "question_id": "elbow_flare",
+    "kind": "form",
+    "choice": null,
+    "probabilities": {},
+    "confidence": null,
+    "verdict": null,
+    "judgeable": false,
+    "reason": null,
+    "used_frames": [
+     "rep7_bottom",
+     "rep7_mid",
+     "rep7_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "elbow_flare"
+   }
+  ],
+  "8": [
+   {
+    "rep": 8,
+    "question_id": "arm_visible",
+    "kind": "visibility",
+    "choice": "true",
+    "probabilities": {
+     "true": 0.7693064374118685,
+     "false": 0.230693562588
+    },
+    "confidence": 0.7693064374118685,
+    "verdict": "true",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep8_bottom",
+     "rep8_mid",
+     "rep8_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 8,
+    "question_id": "whole_body_in_frame",
+    "kind": "form",
+    "choice": "in_frame",
+    "probabilities": {
+     "in_frame": 0.9053492428990889,
+     "cut_off": 0.081786303303165,
+     "cannot_tell": 0.012864453797746032
+    },
+    "confidence": 0.9053492428990889,
+    "verdict": "in_frame",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep8_bottom",
+     "rep8_mid",
+     "rep8_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 8,
+    "question_id": "upper_arm_swing",
+    "kind": "form",
+    "choice": "none",
+    "probabilities": {
+     "none": 0.4558536710786389,
+     "slight": 0.42020527144866315,
+     "large": 0.10787894856479764,
+     "cannot_tell": 0.016062108907900333
+    },
+    "confidence": 0.4558536710786389,
+    "verdict": "cannot_tell",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep8_bottom",
+     "rep8_mid",
+     "rep8_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "upper_arm_swing"
+   },
+   {
+    "rep": 8,
+    "question_id": "torso_swing",
+    "kind": "form",
+    "choice": "none",
+    "probabilities": {
+     "none": 0.748369336088659,
+     "slight": 0.18126539589836313,
+     "large": 0.059398679868857225,
+     "cannot_tell": 0.010966588144120723
+    },
+    "confidence": 0.748369336088659,
+    "verdict": "none",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep8_bottom",
+     "rep8_mid",
+     "rep8_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "trunk_swing"
+   },
+   {
+    "rep": 8,
+    "question_id": "top_range",
+    "kind": "form",
+    "choice": "partial",
+    "probabilities": {
+     "full": 0.40991858306134954,
+     "partial": 0.5693968059778596,
+     "cannot_tell": 0.02068461096079092
+    },
+    "confidence": 0.5693968059778596,
+    "verdict": "cannot_tell",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep8_bottom",
+     "rep8_mid",
+     "rep8_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 8,
+    "question_id": "elbow_flare",
+    "kind": "form",
+    "choice": null,
+    "probabilities": {},
+    "confidence": null,
+    "verdict": null,
+    "judgeable": false,
+    "reason": null,
+    "used_frames": [
+     "rep8_bottom",
+     "rep8_mid",
+     "rep8_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "elbow_flare"
+   }
+  ],
+  "9": [
+   {
+    "rep": 9,
+    "question_id": "arm_visible",
+    "kind": "visibility",
+    "choice": "true",
+    "probabilities": {
+     "true": 0.7821606585087711,
+     "false": 0.217839341491
+    },
+    "confidence": 0.7821606585087711,
+    "verdict": "true",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep9_bottom",
+     "rep9_mid",
+     "rep9_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 9,
+    "question_id": "whole_body_in_frame",
+    "kind": "form",
+    "choice": "in_frame",
+    "probabilities": {
+     "in_frame": 0.9225106199605917,
+     "cut_off": 0.0696133370498315,
+     "cannot_tell": 0.007876042989576894
+    },
+    "confidence": 0.9225106199605917,
+    "verdict": "in_frame",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep9_bottom",
+     "rep9_mid",
+     "rep9_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 9,
+    "question_id": "upper_arm_swing",
+    "kind": "form",
+    "choice": "none",
+    "probabilities": {
+     "none": 0.42112842760897107,
+     "slight": 0.394053156234584,
+     "large": 0.1558417524291429,
+     "cannot_tell": 0.02897666372730202
+    },
+    "confidence": 0.42112842760897107,
+    "verdict": "cannot_tell",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep9_bottom",
+     "rep9_mid",
+     "rep9_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "upper_arm_swing"
+   },
+   {
+    "rep": 9,
+    "question_id": "torso_swing",
+    "kind": "form",
+    "choice": "none",
+    "probabilities": {
+     "none": 0.7316435406490961,
+     "slight": 0.18606064991715132,
+     "large": 0.06666593239831232,
+     "cannot_tell": 0.015629877035440234
+    },
+    "confidence": 0.7316435406490961,
+    "verdict": "none",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep9_bottom",
+     "rep9_mid",
+     "rep9_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "trunk_swing"
+   },
+   {
+    "rep": 9,
+    "question_id": "top_range",
+    "kind": "form",
+    "choice": "partial",
+    "probabilities": {
+     "full": 0.38803373975491084,
+     "partial": 0.5636862207639036,
+     "cannot_tell": 0.04828003948118554
+    },
+    "confidence": 0.5636862207639036,
+    "verdict": "cannot_tell",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep9_bottom",
+     "rep9_mid",
+     "rep9_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 9,
+    "question_id": "elbow_flare",
+    "kind": "form",
+    "choice": null,
+    "probabilities": {},
+    "confidence": null,
+    "verdict": null,
+    "judgeable": false,
+    "reason": null,
+    "used_frames": [
+     "rep9_bottom",
+     "rep9_mid",
+     "rep9_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "elbow_flare"
+   }
+  ],
+  "10": [
+   {
+    "rep": 10,
+    "question_id": "arm_visible",
+    "kind": "visibility",
+    "choice": "true",
+    "probabilities": {
+     "true": 0.7894967207718004,
+     "false": 0.210503279228
+    },
+    "confidence": 0.7894967207718004,
+    "verdict": "true",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep10_bottom",
+     "rep10_mid",
+     "rep10_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 10,
+    "question_id": "whole_body_in_frame",
+    "kind": "form",
+    "choice": "in_frame",
+    "probabilities": {
+     "in_frame": 0.9101434882932555,
+     "cut_off": 0.08173031665194302,
+     "cannot_tell": 0.008126195054801435
+    },
+    "confidence": 0.9101434882932555,
+    "verdict": "in_frame",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep10_bottom",
+     "rep10_mid",
+     "rep10_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 10,
+    "question_id": "upper_arm_swing",
+    "kind": "form",
+    "choice": "none",
+    "probabilities": {
+     "none": 0.43010124795037524,
+     "slight": 0.3818255922890087,
+     "large": 0.16746650089945025,
+     "cannot_tell": 0.02060665886116588
+    },
+    "confidence": 0.43010124795037524,
+    "verdict": "cannot_tell",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep10_bottom",
+     "rep10_mid",
+     "rep10_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "upper_arm_swing"
+   },
+   {
+    "rep": 10,
+    "question_id": "torso_swing",
+    "kind": "form",
+    "choice": "none",
+    "probabilities": {
+     "none": 0.6661581237611257,
+     "slight": 0.23468082675625163,
+     "large": 0.0867321942123631,
+     "cannot_tell": 0.012428855270259524
+    },
+    "confidence": 0.6661581237611257,
+    "verdict": "cannot_tell",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep10_bottom",
+     "rep10_mid",
+     "rep10_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "trunk_swing"
+   },
+   {
+    "rep": 10,
+    "question_id": "top_range",
+    "kind": "form",
+    "choice": "partial",
+    "probabilities": {
+     "full": 0.40298864750071217,
+     "partial": 0.579464157937163,
+     "cannot_tell": 0.01754719456212478
+    },
+    "confidence": 0.579464157937163,
+    "verdict": "cannot_tell",
+    "judgeable": true,
+    "reason": null,
+    "used_frames": [
+     "rep10_bottom",
+     "rep10_mid",
+     "rep10_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": null
+   },
+   {
+    "rep": 10,
+    "question_id": "elbow_flare",
+    "kind": "form",
+    "choice": null,
+    "probabilities": {},
+    "confidence": null,
+    "verdict": null,
+    "judgeable": false,
+    "reason": null,
+    "used_frames": [
+     "rep10_bottom",
+     "rep10_mid",
+     "rep10_top"
+    ],
+    "model": "google/gemini-decision-1-20261111",
+    "maps_to_rule": "elbow_flare"
+   }
+  ]
+ },
+ "rest_advice": {
+  "session_id": "s_1213_side_curl",
+  "seconds": 125,
+  "basis": {
+   "level": "beginner",
+   "velocity_loss_pct": 39.266,
+   "value_status": "proposed",
+   "source": "https://doi.org/10.1249/MSS.0b013e3181915670"
+  },
+  "reason": {
+   "en": "Rest 125 s. Base 75 s for this exercise; guideline range 60–120 s. Speed dropped 39.3% within the set: +30 s. × 1.2 for your level (beginner).",
+   "zh": "建議休息 125 秒。這個動作的基本休息 75 秒（指引範圍 60–120 秒）。這組速度掉了 39.3%，多休息 30 秒。依你的程度（新手）乘 1.2。"
+  }
+ },
+ "coach_reply": {
+  "overview": "這組從斜側面拍攝，計入 10 下，沒有被拒絕的次數。",
+  "sentences": [
+   {
+    "id": "s2",
+    "rule_id": "trunk_swing",
+    "reps": [
+     4,
+     9
+    ],
+    "text": "第 4、9 下Try to keep the body still and move only the elbows."
+   },
+   {
+    "id": "s3",
+    "rule_id": "upper_arm_swing",
+    "reps": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     7,
+     8,
+     9,
+     10
+    ],
+    "text": "10 下都做到：上臂晃動過大，手肘貼緊身體。"
+   }
+  ],
+  "next_set": {
+   "rule_id": "trunk_swing",
+   "text": "下一組：Try to keep the body still and move only the elbows. Rest for 125 seconds first."
+  }
+ }
+}
