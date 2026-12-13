@@ -1,5 +1,5 @@
-import { ArrowRight, CircleAlert, CircleCheck, Server } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { ArrowRight, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Server } from 'lucide-react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { useLang, useStrings } from '@/lib/i18n'
 import raw from './fixture.json'
 import strings from './strings'
@@ -39,7 +39,7 @@ type Fixture = {
   judge_model: string
   coach_model: string
   calls: Call[]
-  llm_call: { t_start_s: number; model: string; latency_ms: number; prompt_tokens: number; completion_tokens: number; cost_usd: number; schema_ok: boolean; error: string | null }
+  llm_call: { t_start_s: number; model: string; provider: string; latency_ms: number; prompt_tokens: number; completion_tokens: number; cost_usd: number; schema_ok: boolean; error: string | null; finish_reason: string; prompt_ref: string; fallback_from: string | null }
   verifier: { t_start_s: number; ms: number; mcp_calls: number; passed: Sentence[]; blocked: Sentence[]; cannot_judge: { topic: string; reason: string }[] }
   stages: { id: string; ms: number; state: string; t_start_s: number | null }[]
 }
@@ -267,8 +267,8 @@ function Metric({ big, unit, small, muted }: { big: string; unit?: string; small
 function ModelTag({ label, model }: { label: string; model: string }) {
   return (
     <p className="mt-2 rounded-md bg-black/30 px-2 py-1 text-[11px] leading-snug">
-      <span className="text-(--gc-muted)">{label}：</span>
-      <span className="break-all font-mono">{shortModel(model)}</span>
+      <span className="text-(--gc-muted)">{label} </span>
+      <span className="whitespace-nowrap font-mono">{shortModel(model)}</span>
     </p>
   )
 }
@@ -292,13 +292,15 @@ type Row = {
   result: ReactNode
   fail: boolean
   dashed?: boolean
+  /** 有填才能展開（點整列） */
+  detail?: ReactNode
 }
 
 function Timeline() {
   const t = useStrings(strings)
   const lang = useLang()
   const rows: Row[] = fx.calls.map((c, i) => ({
-    key: `c${i}`,
+    key: c.namespace === 'judge' && c.rep !== undefined ? `judge-r${c.rep}` : `c${i}`,
     t: c.t_start_s,
     agent: AGENT[c.namespace] ?? c.namespace,
     ns: c.namespace,
@@ -307,13 +309,14 @@ function Timeline() {
         <span className="font-mono">{c.name}</span>
         {c.rep !== undefined && <span className="ml-1.5 text-(--gc-muted)">（{fill(t.rep_n, { n: c.rep })}）</span>}
         <span className="ml-2 rounded bg-white/5 px-1.5 py-px text-[10px] uppercase text-(--gc-muted)">{c.kind}</span>
-        <span className="block text-[11px] text-(--gc-muted)">{fill(t.called_by, { step: lang === 'zh' ? (STEP_ZH[c.step_id] ?? c.step_name) : c.step_name })}</span>
+        <span className="ml-2 text-[11px] text-(--gc-muted)">{fill(t.called_by, { step: lang === 'zh' ? (STEP_ZH[c.step_id] ?? c.step_name) : c.step_name })}</span>
       </>
     ),
     model: c.model,
     ms: c.ms,
-    result: c.answers ? <Answers answers={c.answers} ok={!failed(c)} okLabel={t.ok} failLabel={t.failed} naLabel={t.not_judgeable} /> : <OkMark ok={!failed(c)} label={failed(c) ? t.failed : t.ok} />,
+    result: <OkMark ok={!failed(c)} label={`${failed(c) ? t.failed : t.ok}${c.answers ? ` · ${fill(t.answers_n, { n: c.answers.length })}` : ''}`} />,
     fail: failed(c),
+    detail: c.answers ? <JudgeDetail c={c} /> : undefined,
   }))
   const L = fx.llm_call
   rows.push({
@@ -327,6 +330,7 @@ function Timeline() {
     result: <OkMark ok={!L.error} label={fill(t.llm_result, { in: L.prompt_tokens, out: L.completion_tokens })} />,
     fail: !!L.error,
     dashed: true,
+    detail: <LlmDetail />,
   })
   const v = fx.verifier
   rows.push({
@@ -337,7 +341,7 @@ function Timeline() {
     call: (
       <>
         <span className="italic text-(--gc-muted)">{t.verifier_row}</span>
-        <span className="block text-[11px] text-(--gc-status-unknown)">{t.in_process}</span>
+        <span className="ml-2 text-[11px] text-(--gc-status-unknown)">{t.in_process}</span>
       </>
     ),
     ms: v.ms,
@@ -350,13 +354,22 @@ function Timeline() {
         <span className="text-(--gc-fix)">
           {t.blocked} {v.blocked.length}
         </span>
-        <span className="block text-[11px] text-(--gc-muted)">{v.blocked.map((s) => s.reason_code).filter((x, i, a) => x && a.indexOf(x) === i).join(', ')}</span>
+        <span className="ml-2 font-mono text-[11px] text-(--gc-muted)">{v.blocked.map((s) => s.reason_code).filter((x, i, a) => x && a.indexOf(x) === i).join(', ')}</span>
       </span>
     ),
     fail: false,
     dashed: true,
   })
   rows.sort((a, b) => a.t - b.t || a.ms - b.ms)
+  // 預設展開哪幾列：網址 ?open=judge-r3,llm（截圖用）；點整列切換。
+  const [open, setOpen] = useState<Set<string>>(() => new Set((new URLSearchParams(window.location.search).get('open') ?? '').split(',').filter(Boolean)))
+  const toggle = (key: string) =>
+    setOpen((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
 
   return (
     <section className="rounded-2xl border border-(--gc-border) bg-(--gc-panel)/60">
@@ -378,30 +391,69 @@ function Timeline() {
       <table className="w-full border-separate border-spacing-0 text-sm">
         <thead>
           <tr className="text-left text-xs text-(--gc-muted)">
-            <th className="w-[84px] px-5 py-2 font-medium">{t.col_t}</th>
+            <th className="w-[96px] py-2 pl-8 pr-2 font-medium">{t.col_t}</th>
             <th className="w-[130px] px-2 py-2 font-medium">{t.col_agent}</th>
             <th className="px-2 py-2 font-medium">{t.col_call}</th>
             <th className="w-[230px] px-2 py-2 font-medium">{t.col_model}</th>
             <th className="w-[80px] px-2 py-2 text-right font-medium">{t.col_ms}</th>
-            <th className="w-[380px] px-5 py-2 font-medium">{t.col_result}</th>
+            <th className="w-[300px] px-5 py-2 font-medium">{t.col_result}</th>
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => (
-            <tr key={r.key} className={r.fail ? 'bg-(--gc-status-fix-bg)' : r.dashed ? 'bg-white/[0.025]' : ''}>
-              <td className="border-t border-(--gc-border) px-5 py-2 align-top font-num text-base tabular-nums text-(--gc-muted)">+{r.t.toFixed(1)} s</td>
-              <td className="border-t border-(--gc-border) px-2 py-2 align-top">
-                <span className="flex items-center gap-2 font-semibold" style={{ color: NS_COLOR[r.ns] }}>
-                  <span className="size-2 shrink-0 rounded-full" style={{ background: NS_COLOR[r.ns] }} />
-                  {r.agent}
-                </span>
-              </td>
-              <td className="border-t border-(--gc-border) px-2 py-2 align-top">{r.call}</td>
-              <td className="border-t border-(--gc-border) px-2 py-2 align-top font-mono text-xs text-(--gc-muted)">{r.model ? shortModel(r.model) : '—'}</td>
-              <td className="border-t border-(--gc-border) px-2 py-2 text-right align-top font-num text-base tabular-nums">{dur(r.ms)}</td>
-              <td className="border-t border-(--gc-border) px-5 py-2 align-top">{r.result}</td>
-            </tr>
-          ))}
+          {rows.map((r) => {
+            const isOpen = open.has(r.key)
+            const cell = 'border-t border-(--gc-border) px-2 py-1.5 align-middle'
+            return (
+              <Fragment key={r.key}>
+                <tr
+                  data-row={r.key}
+                  onClick={r.detail ? () => toggle(r.key) : undefined}
+                  className={`${r.fail ? 'bg-(--gc-status-fix-bg)' : isOpen ? 'bg-white/[0.06]' : r.dashed ? 'bg-white/[0.025]' : ''} ${r.detail ? 'cursor-pointer hover:bg-white/[0.05]' : ''}`}
+                >
+                  <td className={`${cell} pl-3 font-num text-base tabular-nums text-(--gc-muted)`}>
+                    <span className="flex items-center gap-1">
+                      {r.detail ? (
+                        <button
+                          type="button"
+                          aria-expanded={isOpen}
+                          aria-label={t.expand}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            toggle(r.key)
+                          }}
+                          className="rounded text-(--gc-accent)"
+                        >
+                          {isOpen ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+                        </button>
+                      ) : (
+                        <span className="inline-block w-4" />
+                      )}
+                      +{r.t.toFixed(1)} s
+                    </span>
+                  </td>
+                  <td className={cell}>
+                    <span className="flex items-center gap-2 font-semibold" style={{ color: NS_COLOR[r.ns] }}>
+                      <span className="size-2 shrink-0 rounded-full" style={{ background: NS_COLOR[r.ns] }} />
+                      {r.agent}
+                    </span>
+                  </td>
+                  <td className={`${cell} whitespace-nowrap`}>{r.call}</td>
+                  <td className={`${cell} font-mono text-xs text-(--gc-muted)`}>{r.model ? shortModel(r.model) : '—'}</td>
+                  <td className={`${cell} text-right font-num text-base tabular-nums`}>{dur(r.ms)}</td>
+                  <td className={`${cell} pr-5 pl-5`}>{r.result}</td>
+                </tr>
+                {r.detail && isOpen && (
+                  <tr>
+                    <td colSpan={6} className="px-5 pb-3 pt-1" style={{ background: 'rgb(255 255 255 / 0.06)' }}>
+                      <div className="rounded-xl border-l-4 bg-black/30 px-4 py-3" style={{ borderColor: NS_COLOR[r.ns] }}>
+                        {r.detail}
+                      </div>
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
+            )
+          })}
         </tbody>
       </table>
     </section>
@@ -417,16 +469,69 @@ function OkMark({ ok, label }: { ok: boolean; label: string }) {
   )
 }
 
-function Answers({ answers, ok, okLabel, failLabel, naLabel }: { answers: Answer[]; ok: boolean; okLabel: string; failLabel: string; naLabel: string }) {
+function Kv({ k, v, mono }: { k: string; v: ReactNode; mono?: boolean }) {
   return (
-    <div className="flex flex-wrap items-center gap-1">
-      <OkMark ok={ok} label={ok ? okLabel : failLabel} />
-      {answers.map((a) => (
-        <span key={a.q} className="rounded bg-white/5 px-1.5 py-px font-mono text-[10.5px] text-(--gc-muted)">
-          {a.q}=<span className={a.choice === null ? '' : 'text-(--gc-fg)'}>{a.choice ?? naLabel}</span>
-          {a.p !== null && <span> {a.p.toFixed(2)}</span>}
-        </span>
-      ))}
+    <div className="flex flex-col">
+      <span className="text-[11px] uppercase tracking-wide text-(--gc-muted)">{k}</span>
+      <span className={`text-sm text-(--gc-fg) ${mono ? 'font-mono' : 'font-num text-lg leading-tight'}`}>{v}</span>
+    </div>
+  )
+}
+
+/** 展開一次 judge_ask_rep：MCP 呼叫、模型、耗時、花費，和 6 題的回答與機率。 */
+function JudgeDetail({ c }: { c: Call }) {
+  const t = useStrings(strings)
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap gap-x-8 gap-y-2">
+        <Kv k={t.d_tool} v={`${c.name} · ${fill(t.rep_n, { n: c.rep ?? '' })}`} mono />
+        <Kv k={t.d_model} v={c.model ?? '—'} mono />
+        <Kv k={t.d_mcp_ms} v={dur(c.ms)} />
+        {c.model_latency_ms !== undefined && <Kv k={t.d_model_ms} v={dur(c.model_latency_ms)} />}
+        {c.cost_usd !== undefined && <Kv k={t.d_cost} v={`$${c.cost_usd.toFixed(5)}`} />}
+        <Kv k={t.d_outcome} v={<span className={failed(c) ? 'text-(--gc-fix)' : 'text-(--gc-ok)'}>{c.outcome ?? (c.ok ? 'ok' : 'error')}</span>} />
+      </div>
+      <p className="text-xs text-(--gc-muted)">{t.d_answers}</p>
+      <div className="grid grid-cols-6 gap-2">
+        {(c.answers ?? []).map((a) => (
+          <div key={a.q} className="rounded-lg border border-(--gc-border) bg-(--gc-panel) px-3 py-2">
+            <p className="truncate font-mono text-[11px] text-(--gc-muted)">{a.q}</p>
+            <p className={`font-num text-xl font-bold leading-tight ${a.choice === null ? 'text-(--gc-muted)' : ''}`}>{a.choice ?? t.not_judgeable}</p>
+            {a.p !== null ? (
+              <div className="mt-1 flex items-center gap-2">
+                <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
+                  <span className="block h-full rounded-full" style={{ width: `${Math.round(a.p * 100)}%`, background: NS_COLOR.judge }} />
+                </span>
+                <span className="font-num text-sm tabular-nums">{a.p.toFixed(2)}</span>
+              </div>
+            ) : (
+              <p className="mt-1 text-[11px] text-(--gc-muted)">{t.d_not_asked}</p>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+/** 展開 Coach 的語言模型呼叫（OpenRouter，不經 MCP）。 */
+function LlmDetail() {
+  const t = useStrings(strings)
+  const L = fx.llm_call
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap gap-x-8 gap-y-2">
+        <Kv k={t.d_model} v={L.model} mono />
+        <Kv k={t.d_provider} v={L.provider} mono />
+        <Kv k={t.d_model_ms} v={dur(L.latency_ms)} />
+        <Kv k={t.d_tokens} v={`${L.prompt_tokens} → ${L.completion_tokens}`} />
+        <Kv k={t.d_cost} v={`$${L.cost_usd.toFixed(5)}`} />
+        <Kv k={t.d_finish} v={L.finish_reason} mono />
+        <Kv k={t.d_schema} v={<span className={L.schema_ok ? 'text-(--gc-ok)' : 'text-(--gc-fix)'}>{L.schema_ok ? 'ok' : 'fail'}</span>} />
+        <Kv k={t.d_prompt} v={L.prompt_ref} mono />
+        <Kv k={t.d_fallback} v={L.fallback_from ?? t.d_none} mono />
+      </div>
+      <p className="text-xs text-(--gc-muted)">{t.d_llm_note}</p>
     </div>
   )
 }
