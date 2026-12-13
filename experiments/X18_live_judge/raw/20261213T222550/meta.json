@@ -1,0 +1,397 @@
+{
+ "started_at": "2026-12-13T22:25:50+08:00",
+ "machine": "Mac16,10 macOS 26.2 arm64",
+ "commit": "e9a51d18+dirty",
+ "python": "3.13.12",
+ "video": {
+  "name": "bicep_curl_34side_dumbbell_kimmerle_yt-P8MNX2ocp2U.mp4",
+  "sha256": "a1e1e0db220f199240566e5601725c04fb85998d149aab4f547bb6c5556e9d5f"
+ },
+ "session": {
+  "session_id": "bicep_curl_34side_dumbbell_kimmerle_yt-P-20261213T142543-56f9",
+  "summary": {
+   "reps_counted": 10,
+   "reps_rejected": 0,
+   "duration_sec": 35.077,
+   "dominant_view": "34",
+   "mean_keypoint_conf": 0.843
+  },
+  "model": {
+   "pose": "mediapipe_full",
+   "onnx": "mediapipe/pose_landmarker_full.task",
+   "threads": null
+  },
+  "rule_checks": {
+   "1": {
+    "upper_arm_swing": "ok",
+    "trunk_swing": "ok",
+    "elbow_flare": "unobservable",
+    "eccentric_fast": "flagged"
+   },
+   "2": {
+    "upper_arm_swing": "ok",
+    "trunk_swing": "ok",
+    "elbow_flare": "unobservable",
+    "eccentric_fast": "flagged"
+   },
+   "3": {
+    "upper_arm_swing": "ok",
+    "trunk_swing": "ok",
+    "elbow_flare": "unobservable",
+    "eccentric_fast": "flagged"
+   },
+   "4": {
+    "upper_arm_swing": "ok",
+    "trunk_swing": "flagged",
+    "elbow_flare": "unobservable",
+    "eccentric_fast": "flagged"
+   },
+   "5": {
+    "upper_arm_swing": "ok",
+    "trunk_swing": "ok",
+    "elbow_flare": "unobservable",
+    "eccentric_fast": "flagged"
+   },
+   "6": {
+    "upper_arm_swing": "ok",
+    "trunk_swing": "ok",
+    "elbow_flare": "unobservable",
+    "eccentric_fast": "flagged"
+   },
+   "7": {
+    "upper_arm_swing": "ok",
+    "trunk_swing": "ok",
+    "elbow_flare": "unobservable",
+    "eccentric_fast": "flagged"
+   },
+   "8": {
+    "upper_arm_swing": "ok",
+    "trunk_swing": "ok",
+    "elbow_flare": "unobservable",
+    "eccentric_fast": "flagged"
+   },
+   "9": {
+    "upper_arm_swing": "ok",
+    "trunk_swing": "flagged",
+    "elbow_flare": "unobservable",
+    "eccentric_fast": "flagged"
+   },
+   "10": {
+    "upper_arm_swing": "ok",
+    "trunk_swing": "ok",
+    "elbow_flare": "unobservable",
+    "eccentric_fast": "flagged"
+   }
+  },
+  "keyframes": [
+   {
+    "id": "rep1_bottom",
+    "rep": 1,
+    "role": "bottom",
+    "t_sec": 2.961,
+    "w": 768,
+    "h": 432,
+    "sha256": "44aa419a8707300f0368c1e4132159b7bd9c62cc410d8bc3563d07ccd2dba7e6"
+   },
+   {
+    "id": "rep1_mid",
+    "rep": 1,
+    "role": "mid",
+    "t_sec": 2.628,
+    "w": 768,
+    "h": 432,
+    "sha256": "5a6c6e2f19918d8e2bd0c1d4d7954e4f5fe724e67701eb661afbb2d6ca8c0d5e"
+   },
+   {
+    "id": "rep1_top",
+    "rep": 1,
+    "role": "top",
+    "t_sec": 3.378,
+    "w": 768,
+    "h": 432,
+    "sha256": "78b8070eea57913b105ed1af7ca93882531fff1099c07d0d562ef6856ce6d78d"
+   },
+   {
+    "id": "rep2_bottom",
+    "rep": 2,
+    "role": "bottom",
+    "t_sec": 5.964,
+    "w": 768,
+    "h": 432,
+    "sha256": "45ab9402b55459ee224bc20cce53fd8f7d35a76f27e6257ddc10a0c09472e5a8"
+   },
+   {
+    "id": "rep2_mid",
+    "rep": 2,
+    "role": "mid",
+    "t_sec": 4.963,
+    "w": 768,
+    "h": 432,
+    "sha256": "c61b1630b783ea3710a5fc9443977c258ba8a7f1e0df7b8485b61e515d4dbaa8"
+   },
+   {
+    "id": "rep2_top",
+    "rep": 2,
+    "role": "top",
+    "t_sec": 7.09,
+    "w": 768,
+    "h": 432,
+    "sha256": "578aeadba6fac6277bd9d830c659d56dfd7903a8edb3ff8c06c9dab2eece8ca6"
+   },
+   {
+    "id": "rep3_bottom",
+    "rep": 3,
+    "role": "bottom",
+    "t_sec": 9.551,
+    "w": 768,
+    "h": 432,
+    "sha256": "b9583cdfa3da479362153730b11b2bb2d6562a603f12a41f354c0e231fa2c72d"
+   },
+   {
+    "id": "rep3_mid",
+    "rep": 3,
+    "role": "mid",
+    "t_sec": 8.467,
+    "w": 768,
+    "h": 432,
+    "sha256": "1da21a5f5d463dbb380d1101f81a3f18ceef884fccd34fb415220edcf13404e5"
+   },
+   {
+    "id": "rep3_top",
+    "rep": 3,
+    "role": "top",
+    "t_sec": 10.677,
+    "w": 768,
+    "h": 432,
+    "sha256": "ecc11f74664f12f6946fd77a12f684bf140970ab40ab0d50ac720106ffd74b03"
+   },
+   {
+    "id": "rep4_bottom",
+    "rep": 4,
+    "role": "bottom",
+    "t_sec": 13.18,
+    "w": 768,
+    "h": 432,
+    "sha256": "579c575cbacb278224701376779cd7b8ab447264e25da632ceab97aadc47302c"
+   },
+   {
+    "id": "rep4_mid",
+    "rep": 4,
+    "role": "mid",
+    "t_sec": 11.762,
+    "w": 768,
+    "h": 432,
+    "sha256": "9e5db355d985b6b0302c00693421e31c2af4afbb708ea8e36bb48b36ec6a6551"
+   },
+   {
+    "id": "rep4_top",
+    "rep": 4,
+    "role": "top",
+    "t_sec": 14.348,
+    "w": 768,
+    "h": 432,
+    "sha256": "b17f56011000c22a60321bf8fa8e5d0fab8d21e25a6c99284512f6933f0c701f"
+   },
+   {
+    "id": "rep5_bottom",
+    "rep": 5,
+    "role": "bottom",
+    "t_sec": 16.516,
+    "w": 768,
+    "h": 432,
+    "sha256": "921d7925c3eb92b6a6927d18f0d7cb43623bf2ae70e2cf15db618d0e44fcda14"
+   },
+   {
+    "id": "rep5_mid",
+    "rep": 5,
+    "role": "mid",
+    "t_sec": 15.557,
+    "w": 768,
+    "h": 432,
+    "sha256": "9e8d0fe8a556974a7328c427bf88357e9cae84903ce5dbb84a5d733033807dcc"
+   },
+   {
+    "id": "rep5_top",
+    "rep": 5,
+    "role": "top",
+    "t_sec": 17.809,
+    "w": 768,
+    "h": 432,
+    "sha256": "36d03b1bca8271137fcd77aa7ee143fa52de6e43c6220b3a0e1292574f04441b"
+   },
+   {
+    "id": "rep6_bottom",
+    "rep": 6,
+    "role": "bottom",
+    "t_sec": 19.561,
+    "w": 768,
+    "h": 432,
+    "sha256": "54f41c54a2fee4dd8ae20a70cc9994b5e604c577b9abf4dade96fb0fe3912402"
+   },
+   {
+    "id": "rep6_mid",
+    "rep": 6,
+    "role": "mid",
+    "t_sec": 18.894,
+    "w": 768,
+    "h": 432,
+    "sha256": "3e8fc742c8ca8fa8f4253c97c949cca0d2d7f796167d9aa0728bae0faba1bd4d"
+   },
+   {
+    "id": "rep6_top",
+    "rep": 6,
+    "role": "top",
+    "t_sec": 21.146,
+    "w": 768,
+    "h": 432,
+    "sha256": "3cc7d50bcf686872e62df452d3a9e0a7d83a42bb42262976c5ed281e05437b69"
+   },
+   {
+    "id": "rep7_bottom",
+    "rep": 7,
+    "role": "bottom",
+    "t_sec": 22.856,
+    "w": 768,
+    "h": 432,
+    "sha256": "926acb0dc2e2273a30dc9ce6f0333222ea8969a85bce1fb94c4a9e388c56df27"
+   },
+   {
+    "id": "rep7_mid",
+    "rep": 7,
+    "role": "mid",
+    "t_sec": 22.147,
+    "w": 768,
+    "h": 432,
+    "sha256": "186453c8318eedebcac09cb9bd0919c9d1ab82a466eed025d64d3c7fc9dda0c0"
+   },
+   {
+    "id": "rep7_top",
+    "rep": 7,
+    "role": "top",
+    "t_sec": 24.233,
+    "w": 768,
+    "h": 432,
+    "sha256": "dd4e0db0466d60d0396d00131eec4863df5ab2289fbedf09587537e459873b52"
+   },
+   {
+    "id": "rep8_bottom",
+    "rep": 8,
+    "role": "bottom",
+    "t_sec": 25.984,
+    "w": 768,
+    "h": 432,
+    "sha256": "cd7e76a0b1d875cab95346852926beeed8880ee5826dbc175fcf59b5191adeab"
+   },
+   {
+    "id": "rep8_mid",
+    "rep": 8,
+    "role": "mid",
+    "t_sec": 25.234,
+    "w": 768,
+    "h": 432,
+    "sha256": "dc9ca6f7c23de6e6dd311f08ba74c9a46a95c081ab99f25151d9f76d04572056"
+   },
+   {
+    "id": "rep8_top",
+    "rep": 8,
+    "role": "top",
+    "t_sec": 27.361,
+    "w": 768,
+    "h": 432,
+    "sha256": "5ce24dcc5565dd515ac5a499f7a5665a1ee7d9b2137ea7dd88b894e7c973be0f"
+   },
+   {
+    "id": "rep9_bottom",
+    "rep": 9,
+    "role": "bottom",
+    "t_sec": 29.446,
+    "w": 768,
+    "h": 432,
+    "sha256": "61662e23b4e96f44a43aa763f6590ed916926b82e4b7cff94f6fabb0230dc76d"
+   },
+   {
+    "id": "rep9_mid",
+    "rep": 9,
+    "role": "mid",
+    "t_sec": 28.362,
+    "w": 768,
+    "h": 432,
+    "sha256": "5c53991805c01824da5bf2bb7602971634f00516187fa6e60802abd2541917c7"
+   },
+   {
+    "id": "rep9_top",
+    "rep": 9,
+    "role": "top",
+    "t_sec": 30.447,
+    "w": 768,
+    "h": 432,
+    "sha256": "57ba2b1052f9e2ad3d4204a140bf59404b75475afcae6843c528aeb5805ff288"
+   },
+   {
+    "id": "rep10_bottom",
+    "rep": 10,
+    "role": "bottom",
+    "t_sec": 32.741,
+    "w": 768,
+    "h": 432,
+    "sha256": "c2ebc01ca77b12282bcd9e5083b04e8a1c16f2941eac23fa945a7fcd8d840e70"
+   },
+   {
+    "id": "rep10_mid",
+    "rep": 10,
+    "role": "mid",
+    "t_sec": 31.448,
+    "w": 768,
+    "h": 432,
+    "sha256": "68197b29c4ed29c608debef12e2a00b173fe04df5446dd96ad3c3dda0cf6330f"
+   },
+   {
+    "id": "rep10_top",
+    "rep": 10,
+    "role": "top",
+    "t_sec": 33.617,
+    "w": 768,
+    "h": 432,
+    "sha256": "1cfd6ed42399264451e102a89d8eb38e09e2cdc202b982a6cf91bba0a047da02"
+   }
+  ]
+ },
+ "questions": [
+  "arm_visible",
+  "whole_body_in_frame",
+  "upper_arm_swing",
+  "torso_swing",
+  "top_range"
+ ],
+ "models": {
+  "gemini": "google/gemini-decision-1",
+  "jev": "typesafe/jev-1.14",
+  "clef": "cloudflare/clef-flash",
+  "gpt": "openai/gpt-6-luna-decisions"
+ },
+ "frames": {
+  "1": [
+   "bottom"
+  ],
+  "3": [
+   "bottom",
+   "mid",
+   "top"
+  ]
+ },
+ "settings": {
+  "timeout_s": 10.0,
+  "retries": 0,
+  "fallback": null,
+  "pins": {
+   "clef": "cloudflare"
+  },
+  "cache": "refresh",
+  "mcp": "in-memory fastmcp.Client(build_main()), same as agents/runner.open_mcp"
+ },
+ "env_dropped": [],
+ "job_id": "x18-20261213T222550",
+ "total_cost_usd": 0.02442477800000001,
+ "stopped": null,
+ "estimated_cost_usd": 0.04479999999999999
+}

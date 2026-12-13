@@ -1,0 +1,4 @@
+{"model": "gemini", "wall_ms": 860.8, "ok": true, "http_status": 200, "input_tokens": 1816, "cost_usd": 0.0001816, "provider": "Google AI Studio", "served_model": "google/gemini-decision-1-20261111"}
+{"model": "jev", "wall_ms": 277.9, "ok": true, "http_status": 200, "input_tokens": 1887, "cost_usd": 7.9254e-05, "provider": "TypeSafe", "served_model": "typesafe/jev-1.14-20261014"}
+{"model": "clef", "wall_ms": 293.3, "ok": true, "http_status": 200, "input_tokens": 1219, "cost_usd": 4.6322e-05, "provider": "Cloudflare", "served_model": "cloudflare/clef-flash"}
+{"model": "gpt", "wall_ms": 368.0, "ok": true, "http_status": 200, "input_tokens": 1348, "cost_usd": 0.0001348, "provider": "OpenAI", "served_model": "openai/gpt-6-luna-decisions-20261006"}

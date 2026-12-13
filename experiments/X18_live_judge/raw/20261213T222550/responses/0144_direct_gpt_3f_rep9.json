@@ -1,0 +1,139 @@
+{
+ "key": "eeb5ed2ccf46d078a2e2e6dca91580fdbce91964966120dfea1406991d5d5e4c",
+ "status": 200,
+ "latency_ms": 458,
+ "request": {
+  "api_url": "https://openrouter.ai/api/alpha/decisions",
+  "model": "openai/gpt-6-luna-decisions",
+  "state": [
+   "3 keyframes (bottom, mid, top) of rep 9 of a bicep curl set, in time order. Answer each question about this rep as a whole.",
+   {
+    "type": "image_url",
+    "sha256": "6077825b9bd45bfe36d5912f170885f40482be9444b37fbc775e38261ac7c719"
+   },
+   {
+    "type": "image_url",
+    "sha256": "65a72759a27b2100d83e34b00bccdbecdd4b5fe10cfe8b91514da91cb744ce3a"
+   },
+   {
+    "type": "image_url",
+    "sha256": "44c889c6be95cf27326be212514a91d623b6cad76b22d2ef6a135395787a71e9"
+   }
+  ],
+  "questions": {
+   "arm_visible": {
+    "type": "noul",
+    "instructions": "Pick the lifting arm nearest the camera. In every frame, are its shoulder, elbow and wrist, and the hip on the same side, all inside the image and not hidden behind the body or an object?",
+    "criteria": {
+     "true": "All four points of that arm are visible in every frame",
+     "false": "At least one of the four points is cut off by the image edge or hidden in at least one frame"
+    }
+   },
+   "whole_body_in_frame": {
+    "type": "choice",
+    "instructions": "Are the person's head and both feet inside the image in every frame?",
+    "criteria": {
+     "in_frame": "The head and both feet are inside the image in every frame",
+     "cut_off": "The head or a foot is cut off by the image edge in at least one frame",
+     "cannot_tell": "The frames are too dark, blurry or blocked to decide"
+    }
+   },
+   "upper_arm_swing": {
+    "type": "choice",
+    "instructions": "Watch the upper arm (shoulder to elbow) of the lifting arm across the frames. Does the elbow move away from the side of the torso (forward, up or back) during the rep?",
+    "criteria": {
+     "none": "The elbow stays beside the torso; the upper arm stays about vertical",
+     "slight": "The elbow drifts a little; the upper arm turns less than about 35 degrees",
+     "large": "The elbow clearly swings forward, up or back; the upper arm turns about 35 degrees or more",
+     "cannot_tell": "The upper arm is not clear enough in these frames to judge"
+    }
+   },
+   "torso_swing": {
+    "type": "choice",
+    "instructions": "Watch the torso (shoulders to hips) across the frames. Does the person lean back or rock the body to help lift the weight?",
+    "criteria": {
+     "none": "The torso stays still and upright in every frame",
+     "slight": "The torso moves a little, less than about 10 degrees",
+     "large": "The torso clearly leans back or rocks, about 10 degrees or more, to help lift",
+     "cannot_tell": "The torso is not clear enough in these frames to judge"
+    }
+   },
+   "top_range": {
+    "type": "choice",
+    "instructions": "Look at the frame where the dumbbell is highest. How far is the weight curled up?",
+    "criteria": {
+     "full": "The dumbbell is close to the shoulder; the elbow is bent well past a right angle, under about 70 degrees between upper arm and forearm",
+     "partial": "The curl stops short of that; the angle between upper arm and forearm stays above about 70 degrees",
+     "cannot_tell": "No frame clearly shows the highest point of the curl"
+    }
+   }
+  },
+  "provider": {
+   "data_collection": "deny"
+  }
+ },
+ "response": {
+  "model": "openai/gpt-6-luna-decisions-20261006",
+  "answers": {
+   "arm_visible": {
+    "type": "noul",
+    "noul": 0.01
+   },
+   "whole_body_in_frame": {
+    "type": "choice",
+    "choice": "in_frame",
+    "probabilities": {
+     "in_frame": 1,
+     "cut_off": 0,
+     "cannot_tell": 0
+    },
+    "confidence": 1
+   },
+   "upper_arm_swing": {
+    "type": "choice",
+    "choice": "none",
+    "probabilities": {
+     "none": 0.5,
+     "slight": 0.32,
+     "large": 0.16,
+     "cannot_tell": 0.02
+    },
+    "confidence": 0.33
+   },
+   "torso_swing": {
+    "type": "choice",
+    "choice": "none",
+    "probabilities": {
+     "none": 0.88,
+     "slight": 0.11,
+     "large": 0.01,
+     "cannot_tell": 0
+    },
+    "confidence": 0.84
+   },
+   "top_range": {
+    "type": "choice",
+    "choice": "full",
+    "probabilities": {
+     "full": 0.73,
+     "partial": 0.26,
+     "cannot_tell": 0.01
+    },
+    "confidence": 0.6
+   }
+  },
+  "usage": {
+   "input_tokens": 2026,
+   "output_tokens": 0,
+   "cost": 0.0002026,
+   "is_byok": false,
+   "cost_details": {
+    "upstream_inference_cost": 0.0002026,
+    "upstream_inference_prompt_cost": 0.0002026,
+    "upstream_inference_completions_cost": 0
+   }
+  },
+  "id": "gen-dec-1797172028-dyZbyqhSXluodRrwKIH7",
+  "provider": "OpenAI"
+ }
+}
