@@ -255,6 +255,27 @@ def test_every_station_call_goes_through_the_main_server_audit(tmp_path):
     assert {r["kind"] for r in mine} == {"tool", "resource", "prompt"}
 
 
+def test_verify_checks_every_sentence_through_mcp(tmp_path):
+    """ROY-788：上傳分析跑完，稽核檔裡這一組有 verifier 的列（之前是 0：查核在程序內直接呼叫）。
+
+    每一句查一次 verifier_check_claim（這條路改寫關掉，沒有改寫後再查），args 只有鍵名。
+    """
+    ctx, records = in_process(build_main())
+    assert job_state(records) == "done", [(r.name, r.status, r.error) for r in records]
+    rows = [json.loads(line) for line in (tmp_path / "runs" / "mcp_audit.jsonl").open()]
+    verifier = [r for r in rows if r["job_id"] == "job_inproc" and r["namespace"] == "verifier"]
+    print("verifier rows:", len(verifier), verifier[:1])
+    assert len(verifier) > 0
+    assert len(verifier) == len(ctx.data["verifier_outcomes"])  # 草稿每一句一次
+    assert {(r["kind"], r["name"], r["ok"]) for r in verifier} == {
+        ("tool", "verifier_check_claim", True)
+    }
+    for r in verifier:  # audit=redact_args：只有鍵名，沒有句子、模型結果的值
+        assert r["args"] == sorted(r["args"]) and {"session_id", "judge_results"} <= set(r["args"])
+    verify = next(r for r in records if r.name == "verify")
+    assert [c.name for c in verify.tool_calls].count("verifier_check_claim") == len(verifier)
+
+
 @pytest.mark.parametrize("mode", ["sequential", "parallel"])
 def test_judge_time_parallel_vs_sequential_with_stub_delay(monkeypatch, tmp_path, mode):
     # 和 scripts/e2e_slice.sh 同樣 200 ms：judge 寫呼叫紀錄的檔案鎖搶不到時每次等 50 ms，

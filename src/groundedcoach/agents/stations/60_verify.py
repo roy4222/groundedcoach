@@ -4,6 +4,11 @@
   ctx.data["session"]，沒有就經唯讀 MCP 呼叫 `session_get_session`；規則用 ctx.data["rules"]，
   沒有就讀動作外掛資料夾的 rules.json（GC_EXERCISES_DIR），門檻換成 session.model.pose 那個後端的
   （calibration.json 的 by_backend，ROY-714）。決策模型結果放 ctx.data["judge_results"]。
+- 查核（ROY-788）：每一句（含改寫後再查）經 ctx.mcp_readonly 呼叫 `verifier_check_claim`，帶這句的
+  欄位、段落、引用的檢查和決策模型的結果（judge_rows 攤平），session 用 session 檔的代號
+  （session.session_id；即時模式和這個工作的代號不同）。裁定和程序內直接呼叫 check_claim 的一樣。
+  MCP 呼叫失敗（逾時、工具錯誤、沒連上）⇒ 站失敗、工作失敗，和取 session 失敗一樣；不會有沒查過
+  的句子出去。回來的裁定不是四值之一 ⇒ StationError(bad_verdict)。
 - 改寫：提示詞經 ctx.mcp_readonly 取 `verifier_rewrite`；語言模型 client 用 ctx.data["llm_client"]
   （測試放假的；放 None＝沒有語言模型），沒放就建預設的（X16 的 achat_json，金鑰由程式自己載入）。
 - 輸出：ctx.report 換成查核後的報告（meta.verified_by＝verifier）；ctx.data["verifier_outcomes"]、
@@ -24,8 +29,10 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from groundedcoach.agents.base import JobContext, Station, StationError
+from groundedcoach.agents.base import JobContext, ReadOnlyMcpCaller, Station, StationError
+from groundedcoach.agents.runner import tool_data
 from groundedcoach.agents.verifier_agent import (
+    CheckFn,
     VerifierSettingsError,
     load_verifier_settings,
     verify_report,
@@ -36,13 +43,17 @@ from groundedcoach.counting.calibration import rules_for_session
 from groundedcoach.counting.rules import ExerciseRules, load_exercise
 from groundedcoach.errors import GCError
 from groundedcoach.verifier.grounding import grounding
+from groundedcoach.verifier.judge_results import judge_rows
+from groundedcoach.verifier.outcome import STATUS_OF_VERDICT
 from groundedcoach.verifier.rewrite import REWRITE_PROMPT, Rewriter
+from groundedcoach.verifier.rules_verifier import ClaimVerdict
 from groundedcoach.verifier.vlog import append_row
 
 logger = logging.getLogger(__name__)
 
 VLOG_NAME = "verification_log.csv"
-MCP_TIMEOUT_S = 10.0  # 唯讀 MCP 工具（session_get_session）一次最多等幾秒
+MCP_TIMEOUT_S = 10.0  # 唯讀 MCP 工具（session_get_session、verifier_check_claim）一次最多等幾秒
+CHECK_TOOL = "verifier_check_claim"
 
 
 def _structured(result: Any) -> Any:
@@ -86,6 +97,42 @@ def _rules(ctx: JobContext, session: dict) -> ExerciseRules:
         raise StationError("unknown_exercise", "exercise rules could not be loaded") from exc
 
 
+def _mcp_checker(mcp: ReadOnlyMcpCaller, session_id: str, judge_results: Any) -> CheckFn:
+    """一句 → 經 MCP 的 verifier_check_claim 拿裁定。claim_id 用這句自己的 id（工具固定回 mcp）。"""
+    rows = None if judge_results is None else judge_rows(judge_results)
+
+    async def check(claim: dict) -> ClaimVerdict:
+        args = {
+            "session_id": session_id,
+            "claim_text": str(claim.get("text") or ""),
+            "claim_type": claim.get("type"),
+            "evidence": claim.get("evidence") or [],
+            "rule_id": claim.get("rule_id"),
+            "joint": claim.get("joint"),
+            "section": claim.get("section"),
+            "check_ids": list(claim.get("check_ids") or []),
+            "judge_results": rows,
+        }
+        out = tool_data(await mcp.call_tool(CHECK_TOOL, args, timeout=MCP_TIMEOUT_S))
+        if (
+            not isinstance(out, dict)
+            or out.get("verdict") not in STATUS_OF_VERDICT
+            or not isinstance(out.get("check"), str)
+            or not isinstance(out.get("detail"), str)
+        ):
+            raise StationError("bad_verdict", f"{CHECK_TOOL} did not return a verdict")
+        code = out.get("reason_code")
+        return ClaimVerdict(
+            str(claim.get("id") or ""),
+            out["verdict"],
+            out["check"],
+            out["detail"],
+            code if isinstance(code, str) else None,
+        )
+
+    return check
+
+
 def _append_rows(path: Path, rows: list[dict]) -> None:
     for row in rows:
         append_row(path, row)
@@ -123,6 +170,13 @@ class VerifyStation(Station):
             ) from exc
         session = await _session(ctx)
         rules = _rules(ctx, session)
+        if ctx.mcp_readonly is None:
+            raise StationError("mcp_unavailable", "MCP client is not connected")
+        # 經 MCP 查要用 session 檔的代號：即時模式的 session 是別的工作做的（options.start_from_session）
+        file_id = session.get("session_id") or ctx.session_id
+        if not isinstance(file_id, str) or not file_id:
+            raise StationError("no_session", "session has no session_id to check against")
+        checker = _mcp_checker(ctx.mcp_readonly, file_id, ctx.data.get("judge_results"))
         rewriter = None
         if settings.rewrite:
             client = ctx.data["llm_client"] if "llm_client" in ctx.data else _default_client()
@@ -143,6 +197,7 @@ class VerifyStation(Station):
             rules,
             rewriter=rewriter,
             judge_results=ctx.data.get("judge_results"),
+            checker=checker,
         )
         ctx.report.clear()
         ctx.report.update(result.report)

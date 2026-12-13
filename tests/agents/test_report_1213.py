@@ -28,7 +28,10 @@ from groundedcoach.agents.orchestrator import load_stations
 from groundedcoach.agents.verifier_agent import verify_report
 from groundedcoach.config import EXERCISES_DIR, Settings
 from groundedcoach.counting.rules import load_exercise
+from groundedcoach.counting.session import write_session
 from groundedcoach.llm.client import FakeClient
+from groundedcoach.mcp.servers.verifier import check_claim as real_check_claim
+from groundedcoach.verifier.rewrite import Rewriter
 from tests.agents.coach_data import FIX, ROOT, RULES, load
 from tests.api.conftest import needs_zod, zod_errors
 
@@ -120,6 +123,9 @@ def _mcp(f: dict, real_profile: FastMCP | None = None) -> FastMCP:
     def rewrite(session_id: str, claim_text: str, reason_code: str) -> str:
         return "Rewrite the sentence."
 
+    # 查核經 MCP（ROY-788）：真的 verifier_check_claim，讀 GC_RUNS_DIR/sessions 的 session 檔
+    verifier.tool(name="check_claim", annotations={"readOnlyHint": True})(real_check_claim)
+
     for name, sub in (
         ("session", session),
         ("profile", real_profile or profile),
@@ -138,9 +144,12 @@ def run_report(
     lang: str,
     coach_reply: Any,
     real_profile: FastMCP | None = None,
+    keep: dict | None = None,
 ) -> dict:
-    """50 Coach → 60 Verify → 62 逐下檢查；回最後的 ctx.report。coach_reply 是 None：不叫語言模型。"""
+    """50 Coach → 60 Verify → 62 逐下檢查；回最後的 ctx.report。coach_reply 是 None：不叫語言模型。
+    keep 給了就放進 ctx、records。"""
     monkeypatch.setenv("GC_RUNS_DIR", str(tmp_path / "runs"))
+    write_session(f["session"], tmp_path / "runs")  # 正式流程由分析那一站寫這個檔
     stations = tmp_path / "stations"
     stations.mkdir(exist_ok=True)
     for name in ("50_coach.py", "60_verify.py", "62_rep_checks.py"):
@@ -181,6 +190,8 @@ def run_report(
     ctx, records = asyncio.run(main())
     assert job_state(records) == "done", [(r.name, r.status, r.error) for r in records]
     assert [r.name for r in records] == ["coach", "verify", "rep_checks"]
+    if keep is not None:
+        keep.update(ctx=ctx, records=records)
     return ctx.report
 
 
@@ -204,6 +215,49 @@ def test_1213_report_passes_the_contract(tmp_path, monkeypatch, lang):
         [(c["id"], c["section"], c["verifier"]["status"], c["text"]) for c in report["claims"]],
     )
     assert zod_errors("Report", report, tmp_path / "zod") == []
+
+
+class _Prompts:
+    """和 _mcp 的 verifier_rewrite 同一句提示詞（直接呼叫那條不經 MCP）。"""
+
+    async def get_prompt(self, name, arguments=None):
+        from types import SimpleNamespace as NS
+
+        text = "Rewrite the sentence."
+        return NS(messages=[NS(role="user", content=NS(type="text", text=text))])
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_1213_verify_through_mcp_matches_the_direct_call(tmp_path, monkeypatch, lang):
+    """ROY-788：12/13 那一場經 60 Verifier 查核，每一句都經 MCP 的 verifier_check_claim（帶模型結果、
+    引用的檢查）；報告和每句經過，和程序內直接呼叫 verify_report 一模一樣：同樣放行、擋下、原因。"""
+    from tests.agents.test_verifier_agent import capture_verify_report
+
+    calls = capture_verify_report(monkeypatch)
+    f = fx()
+    keep: dict = {}
+    report = run_report(
+        tmp_path, monkeypatch, f, lang, f["coach_reply"] if lang == "zh" else None, keep=keep
+    )
+    ((draft, session, rules, kw, via_mcp),) = calls
+    verify = next(r for r in keep["records"] if r.name == "verify")
+    checks = [c for c in verify.tool_calls if c.name == "verifier_check_claim"]
+    rechecks = sum(o.recheck is not None for o in via_mcp.outcomes)
+    assert len(checks) == len(draft["claims"]) + rechecks > 0 and all(c.ok for c in checks)
+    print("statuses", [(o.sentence_id, o.status, o.reason_code) for o in via_mcp.outcomes])
+
+    client = FakeClient(
+        json_reply=lambda m, model: {"text": "Rewritten."},
+        settings=Settings(runs_dir=tmp_path / "llm_direct"),
+    )
+    rw = Rewriter(_Prompts(), client, session_id=session["session_id"], lang=lang, timeout_s=20.0)
+    direct = asyncio.run(
+        verify_report(draft, session, rules, rewriter=rw, judge_results=kw["judge_results"])
+    )
+    assert via_mcp.report == direct.report
+    assert via_mcp.outcomes == direct.outcomes
+    no_reps = [{k: v for k, v in r.items() if k != "reps"} for r in (report, direct.report)]
+    assert no_reps[0] == no_reps[1]  # 62 之後只換了 reps
 
 
 def test_1213_verified_sentences_cite_only_checks_that_can_be_said(report_zh):

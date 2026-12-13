@@ -73,6 +73,7 @@ node contracts/mcp/check.mjs --strict                # 範例檔或 returns 的 
 - 逐幀序列只走 HTTP `GET /api/sessions/{session_id}/series`，不做 MCP tool。
 - standards 的 URI 一律 `gc://standards/<rules|questions|sources>/{exercise}`，不用 `rules://standards/{exercise}`。網址寫法等 Boss 拍板；改的話開合約變更。
 - `verifier_check_claim` 的前四個參數沿用期中（`mcp_server/server.py:70`），另加選填 `rule_id`、`joint`、`required_view`（PM 12/11）；回傳還沒有合約 schema（`returns: null`），由 D6b4 補。`verifier_rewrite` 加選填 `allowed_facts`（PM 12/11）。
+- `verifier_check_claim` 再加選填 `section`、`check_ids`、`judge_results`（ROY-788）：上傳分析的 60 Verifier 逐句經這個工具查核，裁定和程序內直接呼叫 `rules_verifier.check_claim` 的一樣；三個都不給時和之前一樣。工具標 `audit: redact_args`：每一句都帶整組模型結果（10 下約 24 KB），稽核只記參數鍵名。
 - `vision_analyze_set` 加選填 `session_id`（PM 12/11）：上傳工作帶 API 給的代號，vision 照它存檔，網頁查 `GET /api/sessions/{session_id}` 才找得到。格式 `^[A-Za-z0-9_-]+$`（拿來當檔名）。`gc://standards/sources/{exercise}` 的格式由 ROY-605 定。
 - `rep_row`、`keyframe`、`track` 預期是 C1 匯出檔裡的 `$defs`（RepRow、Keyframe、Track）。C1 合併後 check 會自動比對；名字不同就開合約變更改這裡。
 

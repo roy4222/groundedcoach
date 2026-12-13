@@ -18,6 +18,8 @@ from fastmcp import Client, FastMCP
 
 from groundedcoach.agents import JobContext, McpCaller, job_state, run_stations
 from groundedcoach.agents.verifier_agent import verify_report
+from groundedcoach.counting.session import write_session
+from groundedcoach.mcp.servers.verifier import check_claim as real_check_claim
 from groundedcoach.schema import VLOG_FIELDS
 from groundedcoach.verifier.rewrite import Rewriter
 from tests.fixtures.verifier import d6b3
@@ -255,6 +257,9 @@ def _mcp_server(prompt_text: str, session_delay_s: float = 0.0) -> FastMCP:
     def rewrite(session_id: str, claim_text: str, reason_code: str) -> str:
         return f"{prompt_text} [{reason_code}]"
 
+    # 查核經 MCP（ROY-788）：真的 verifier_check_claim，讀 GC_RUNS_DIR/sessions 的 session 檔
+    verifier.tool(name="check_claim", annotations={"readOnlyHint": True})(real_check_claim)
+
     session = FastMCP("session")
 
     @session.tool(name="get_session", annotations={"readOnlyHint": True})
@@ -270,6 +275,7 @@ def _mcp_server(prompt_text: str, session_delay_s: float = 0.0) -> FastMCP:
 @pytest.fixture
 def job(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("GC_RUNS_DIR", str(tmp_path / "runs"))
+    write_session(d6b3.session(), tmp_path / "runs")  # 正式流程由分析那一站寫這個檔
     stations = tmp_path / "stations"
     stations.mkdir()
     (stations / "50_coach.py").write_text(textwrap.dedent(COACH_STATION), encoding="utf-8")
@@ -390,6 +396,88 @@ def test_job_fails_when_grounding_is_not_100(job, tmp_path):
     verify = next(r for r in records if r.name == "verify")
     assert (verify.status, verify.error_code) == ("failed", "grounding_below_100")
     assert verify.error == "grounded 0/1; ungrounded s2"  # s3 改不好已移到 removed，不算分母
+    assert job_state(records) == "failed"
+
+
+def capture_verify_report(monkeypatch) -> list[tuple]:
+    """60 站呼叫 verify_report 時記下（呼叫前的草稿、session、rules、其他參數、結果）。"""
+    import copy
+
+    from groundedcoach.agents import verifier_agent
+
+    calls: list[tuple] = []
+
+    async def spy(report, session, rules, **kw):
+        draft = copy.deepcopy(report)
+        result = await verify_report(report, session, rules, **kw)
+        calls.append((draft, session, rules, kw, result))
+        return result
+
+    monkeypatch.setattr(verifier_agent, "verify_report", spy)  # 從檔案重新載入的站
+    monkeypatch.setattr(_verify_station_module(), "verify_report", spy)  # 已經 import 的站
+    return calls
+
+
+def test_verify_through_mcp_gives_the_same_report_as_the_direct_call(job, tmp_path, monkeypatch):
+    """ROY-788：每一句（含改寫後再查）經 MCP 的 verifier_check_claim 查；報告與每句經過，和程序內
+    直接呼叫 verify_report（同一份草稿、session、rules）一模一樣：同樣放行、擋下、原因。"""
+    calls = capture_verify_report(monkeypatch)
+    replies = {d6b3.BAD_COUNT: FIXED_COUNT}
+    ctx, records = job(with_verify=True, client=d6b3.fake_llm(tmp_path, replies))
+    assert job_state(records) == "done", [r.error for r in records]
+    ((draft, session, rules, kw, via_mcp),) = calls
+    assert kw["checker"] is not None
+    assert {o.status for o in via_mcp.outcomes} == {"verified", "rewritten", "undecidable"}
+    verify = next(r for r in records if r.name == "verify")
+    checks = [c for c in verify.tool_calls if c.name == "verifier_check_claim"]
+    rechecks = sum(o.recheck is not None for o in via_mcp.outcomes)
+    assert len(checks) == len(draft["claims"]) + rechecks and rechecks > 0
+    assert all(c.ok for c in checks)
+
+    client = d6b3.fake_llm(tmp_path, replies)
+    rw = Rewriter(Prompts(), client, session_id=d6b3.SESSION_ID, lang="en", timeout_s=20.0)
+    direct = asyncio.run(
+        verify_report(draft, session, rules, rewriter=rw, judge_results=kw["judge_results"])
+    )
+    assert via_mcp.report == direct.report
+    assert via_mcp.outcomes == direct.outcomes
+    assert ctx.report == direct.report
+
+
+PERSIST_STATION = """
+class _Persist:
+    name = "persist"
+    display_name = "Persist"
+    required = True
+
+    async def run(self, ctx):
+        ctx.data["persisted"] = True
+
+
+station = _Persist()
+"""
+
+
+def test_check_tool_failure_fails_the_station_and_nothing_goes_out(job, tmp_path):
+    """ROY-788：verifier_check_claim 失敗（session 檔不見＝工具錯誤）時和取 session 失敗一樣：
+    站失敗、工作失敗，後面存報告的站不跑。沒查過的句子不會因為 MCP 壞掉而出去。"""
+    (tmp_path / "runs" / "sessions" / f"{d6b3.SESSION_ID}.json").unlink()
+    (tmp_path / "stations" / "70_persist.py").write_text(PERSIST_STATION, encoding="utf-8")
+    ctx, records = job(with_verify=True, client=None)
+    verify = next(r for r in records if r.name == "verify")
+    assert (verify.status, verify.error_code) == ("failed", "tool_error")
+    assert d6b3.SESSION_ID not in verify.error  # 工具的訊息帶參數值，不進事件
+    persist = next(r for r in records if r.name == "persist")
+    assert (persist.status, persist.error_code) == ("skipped", "upstream_failed")
+    assert "persisted" not in ctx.data and job_state(records) == "failed"
+    assert ctx.report["meta"]["verified_by"] is None  # 還是 Coach 草稿，沒有標查核過
+
+
+def test_check_tool_answer_without_a_verdict_fails_the_station(job, monkeypatch):
+    monkeypatch.setattr(_verify_station_module(), "tool_data", lambda res: {"verdict": "maybe"})
+    ctx, records = job(with_verify=True, client=None)
+    verify = next(r for r in records if r.name == "verify")
+    assert (verify.status, verify.error_code) == ("failed", "bad_verdict")
     assert job_state(records) == "failed"
 
 
