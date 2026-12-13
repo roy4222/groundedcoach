@@ -55,6 +55,22 @@ export interface PreviewEngineOptions {
   createRenderer?: (canvas: HTMLCanvasElement) => RendererLike;
 }
 
+/**
+ * 沒有 GPU（瀏覽器用軟體渲染：SwiftShader、llvmpipe）時每秒最多畫幾張。
+ * 軟體渲染整個 CPU 在畫小人，會拖慢同一頁的影片、骨架和測試；動作照時間播，降幀只是比較不順。
+ */
+const SOFTWARE_MAX_FPS = 12;
+const SOFTWARE_RENDERER = /swiftshader|llvmpipe|softpipe|software/i;
+
+/** 讀 WebGL 的顯示卡字串，判斷是不是軟體渲染；讀不到就當有 GPU。 */
+function isSoftwareRenderer(renderer: RendererLike): boolean {
+  const gl = (renderer as { getContext?: () => WebGLRenderingContext | null }).getContext?.();
+  if (!gl) return false;
+  const info = gl.getExtension('WEBGL_debug_renderer_info') as { UNMASKED_RENDERER_WEBGL: number } | null;
+  const name = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '';
+  return typeof name === 'string' && SOFTWARE_RENDERER.test(name);
+}
+
 /** 跟 preview-dev.html 的頁面底色一致，第一張畫好前不會閃。 */
 const BACKGROUND_COLOR = 0xf1f0ec;
 const MAX_PIXEL_RATIO = 2;
@@ -90,6 +106,8 @@ export class PreviewEngine {
   private poseOverride: Partial<JointRotations> = {};
   private canvas: HTMLCanvasElement | null = null;
   private renderer: RendererLike | null = null;
+  /** 兩張之間至少隔幾毫秒；0＝每幀都畫（有 GPU）。 */
+  private minFrameMs = 0;
   /** 有沒有算進 <html data-preview-engines>（建 WebGL 失敗時沒算，dispose 也不能減）。 */
   private counted = false;
   private cleanups: (() => void)[] = [];
@@ -248,6 +266,7 @@ export class PreviewEngine {
     if (this.disposed) throw new Error('PreviewEngine 已經 dispose，不能再 mount');
     if (this.renderer) throw new Error('PreviewEngine 已經 mount 過了');
     this.renderer = this.options.createRenderer?.(canvas) ?? new WebGLRenderer({ canvas, antialias: true });
+    this.minFrameMs = isSoftwareRenderer(this.renderer) ? 1000 / SOFTWARE_MAX_FPS : 0;
     this.canvas = canvas;
     changeEngineCount(canvas.ownerDocument, +1);
     this.counted = true;
@@ -361,6 +380,8 @@ export class PreviewEngine {
   }
 
   private readonly onFrame = (timestamp: number): void => {
+    // 軟體渲染：離上一張不到 minFrameMs 就跳過；經過時間留到下一張一起算，動作照時間播。
+    if (this.minFrameMs > 0 && this.lastTimestamp !== null && timestamp - this.lastTimestamp < this.minFrameMs - 0.5) return;
     const dt =
       this.lastTimestamp === null ? 0 : Math.min(Math.max((timestamp - this.lastTimestamp) / 1000, 0), MAX_FRAME_DT);
     this.lastTimestamp = timestamp;
