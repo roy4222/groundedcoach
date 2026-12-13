@@ -103,7 +103,8 @@ function toFrame(t: number, body: Record<Joint, Pt>, visible: Side): PoseFrame {
   return { t, p }
 }
 
-function synth(exercise: ExerciseId, keys: Key[], visible: Side = 'right'): PoseFrame[] {
+/** angleNoise：每幀加在主角度上的雜訊（°） */
+function synth(exercise: ExerciseId, keys: Key[], visible: Side = 'right', angleNoise = () => 0): PoseFrame[] {
   const times = keys.reduce<number[]>((acc, k, i) => [...acc, i ? acc[i - 1] + k.sec : 0], [])
   const frames: PoseFrame[] = []
   for (let i = 0; i <= Math.round(times.at(-1)! * FPS); i++) {
@@ -112,10 +113,26 @@ function synth(exercise: ExerciseId, keys: Key[], visible: Side = 'right'): Pose
     while (k < keys.length - 1 && times[k] < t) k++
     const u = Math.min(1, Math.max(0, (t - times[k - 1]) / (times[k] - times[k - 1] || 1)))
     const mix = (f: keyof Pose) => keys[k - 1][f] + (keys[k][f] - keys[k - 1][f]) * u
-    frames.push(toFrame(t, BODY[exercise]({ angle: mix('angle'), lean: mix('lean'), arm: mix('arm') }), visible))
+    const pose = { angle: mix('angle') + angleNoise(), lean: mix('lean'), arm: mix('arm') }
+    frames.push(toFrame(t, BODY[exercise](pose), visible))
   }
   return frames
 }
+
+/** 固定種子的亂數（mulberry32），回 [-1, 1) */
+function seeded(seed: number): () => number {
+  let s = seed >>> 0
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0
+    let x = Math.imul(s ^ (s >>> 15), s | 1)
+    x ^= x + Math.imul(x ^ (x >>> 7), x | 61)
+    return (((x ^ (x >>> 14)) >>> 0) / 4294967296) * 2 - 1
+  }
+}
+
+/** 每個點的 x、y 各加 ±px 像素的雜訊 */
+const shake = (frames: PoseFrame[], px: number, rand: () => number) =>
+  frames.map((f) => ({ ...f, p: f.p!.map(([x, y, vis]): Landmark => [x + (rand() * px) / W, y + (rand() * px) / H, vis]) }))
 
 /** 在起點停 0.6 s；每一下：1.0 s 走到 top、downSec（預設 1.5 s）回起點、停 1.0 s。第一下到位在 1.6 s、回到起點 3.1 s。 */
 function sequence(rest: Pose, tops: (Pose & { downSec?: number })[]): Key[] {
@@ -195,6 +212,38 @@ describe('上臂晃動', () => {
     const reps = analyze(exercise, frames, W, H).reps
     expect(reps).toHaveLength(1)
     expect(reps[0].checks.map((x) => x.outcome)).not.toContain('unknown')
+  })
+})
+
+describe('即時重算：每次拿累積的幀整段重算', () => {
+  it('彎舉 8 下、30 fps、每個點 ±6 px 雜訊：每個前綴的次數不會變少，已結算那一下的 end 不變', () => {
+    const rest = { angle: 170, lean: 0, arm: 5 }
+    const frames = shake(synth('bicep_curl', sequence(rest, Array(8).fill({ angle: 45, lean: 0, arm: 5 }))), 6, seeded(757))
+    let prev: Rep[] = []
+    let countDrops = 0
+    let endChanges = 0
+    for (let n = 1; n <= frames.length; n++) {
+      const reps = analyze('bicep_curl', frames.slice(0, n), W, H).reps
+      if (reps.length < prev.length) countDrops++
+      endChanges += reps.filter((r, i) => i < prev.length && r.end !== prev[i].end).length
+      prev = reps
+    }
+    expect({ countDrops, endChanges, reps: prev.length }).toEqual({ countDrops: 0, endChanges: 0, reps: 8 })
+  })
+})
+
+describe('深蹲：站久了再快速蹲下', () => {
+  it.each([1, 2, 4])('先站 %i 秒（175°，±0.5° 雜訊）再 0.4 秒蹲到 85°：「慢慢蹲」要改', (standSec) => {
+    const stand = { angle: 175, lean: 10, arm: 0 }
+    const keys = [{ sec: 0, ...stand }, { sec: standSec, ...stand }, { sec: 0.4, angle: 85, lean: 25, arm: 0 }, { sec: 1.0, ...stand }, { sec: 1.0, ...stand }]
+    const rand = seeded(standSec)
+    const reps = analyze('goblet_squat', synth('goblet_squat', keys, 'right', () => rand() * 0.5), W, H).reps
+    expect(reps).toHaveLength(1)
+    // 下蹲時間從真的開始蹲算（0.4 s；平滑窗讓起點、最低點各可能偏 1 幀），不是從站著時幾秒前的雜訊尖峰算
+    const descent = check(reps[0], 'slow_descent')
+    expect(descent?.outcome).toBe('fix')
+    expect(descent?.value).toBeGreaterThanOrEqual(0.4 - 1e-9)
+    expect(descent?.value).toBeLessThanOrEqual(0.4 + 2 / FPS + 1e-9)
   })
 })
 

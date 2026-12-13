@@ -27,6 +27,8 @@ const MIN_SAMPLES = 3
 /** settling：活動量比最大值少這麼多，或離最大值超過這麼久，就以最大值那刻結算 */
 const SETTLE_DROP = 8
 const SETTLE_SEC = 0.5
+/** 起點：進 active 前，活動量還在 rest 期間最大值減這麼多（°）以內的最後一刻 */
+const START_TOL = 3
 
 type Pt = [number, number]
 
@@ -132,15 +134,11 @@ function countReps(
   // 一回到 rest 門檻就結算的話，結束點還沒真的放到底，每一下都會被判「放到底沒過」；所以要等 settling。
   const reps: Rep[] = []
   let state: 'unknown' | 'rest' | 'active' | 'settling' = 'unknown'
-  let iStart = 0 // 起點：在 rest 時最「放開」的那一刻
+  let iStart = 0 // 起點：進 active 前最後一刻「活動量 ≥ rest 期間最大值 − START_TOL」（站久了不會停在雜訊尖峰）
   let iTop = 0 // 頂點：active 期間活動量最小的那一刻
-  let iPeak = 0 // settling 期間最「放開」的那一刻＝這一下的結束、下一下的起點
+  let iPeak = 0 // settling 期間最「放開」的那一刻＝這一下的結束
   let best = Infinity
-  let peak = -Infinity
-  const markStart = (v: number, i: number) => {
-    peak = v
-    iStart = i
-  }
+  let peak = -Infinity // rest／settling 期間活動量的最大值
   const markTop = (v: number, i: number) => {
     best = v
     iTop = i
@@ -150,15 +148,17 @@ function countReps(
     iPeak = i
   }
   angle.forEach((a, i) => {
-    if (a == null) return
+    // 只跑前後平滑窗都齊的幀：尾端的值下次重算還會變，拿來結算的話次數會來回跳
+    if (a == null || i >= angle.length - SMOOTH_HALF) return
     const v = activity(cfg, a)
     if (state === 'unknown') {
-      if (v > cfg.rest) {
-        state = 'rest'
-        markStart(v, i)
-      }
+      if (v <= cfg.rest) return
+      state = 'rest'
+      peak = v
+      iStart = i
     } else if (state === 'rest') {
-      if (v >= peak) markStart(v, i)
+      peak = Math.max(peak, v)
+      if (v >= peak - START_TOL) iStart = i
       if (v < cfg.active) {
         state = 'active'
         markTop(v, i)
@@ -173,7 +173,7 @@ function countReps(
       if (v > peak) markPeak(v, i)
       if (v < peak - SETTLE_DROP || frames[i].t - frames[iPeak].t > SETTLE_SEC || v < cfg.active) {
         reps.push(makeRep(cfg, frames, { angle, arm, lean }, iStart, iTop, iPeak))
-        iStart = iPeak // peak 留著：下一下的起點只會往更「放開」的那一刻移
+        iStart = iPeak // 直接進 active 就從這裡算；回 rest 的話 peak 留著，起點照 START_TOL 往後移
         state = v < cfg.active ? 'active' : 'rest'
         if (state === 'active') markTop(v, i)
       }
