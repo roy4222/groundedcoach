@@ -40,4 +40,4 @@ function Checklist({ ctx }: PanelProps) {
   )
 }
 
-export default { id: 'checklist', order: 80, zone: 'details', when: (ctx) => ctx.report !== null, Component: Checklist } satisfies PanelDef
+export default { id: 'checklist', order: 130, zone: 'details', when: (ctx) => ctx.report !== null, Component: Checklist } satisfies PanelDef

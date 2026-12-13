@@ -5,6 +5,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { collectErrors, makeData, mockApi, openAnalysis, SESSION_ID, videoReady, type Data } from './analysis.fixtures.ts'
 
 // ROY-762（T5）：報告頁改版成轉播 HUD（左影片、右面板；AI 教練含小提醒；細節收合）。
+// ROY-782（總結頁）：主畫面改成分數＋一段總結＋做得好／要改＋每一下；AI 教練的原句與查核、細節都收進「進階」（預設收起來）。
 // 資料都是合約範例檔，經前端照合約驗過才進畫面；「格式有誤」那支用合約的 invalid 範例檔，畫面不繞過驗證。
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- 範例檔是任意 JSON，測試會隨意改 */
@@ -18,6 +19,9 @@ function withReport(name: string): Data {
 }
 
 const zh = (page: Page) => page.addInitScript(() => localStorage.setItem('gc.settings.lang', JSON.stringify('zh')))
+
+/** AI 教練的原句收在「進階」裡（ROY-782）：打開。 */
+const openAdvanced = (page: Page) => page.getByTestId('details').locator('summary').click()
 
 /** AI 教練欄每一句：段名（第一個 span）、句子、查核標記、有沒有劃掉。 */
 const coachLines = (page: Page) =>
@@ -72,6 +76,7 @@ test.describe('AI 教練（中文）', () => {
     const errors = collectErrors(page)
     await mockApi(page, data)
     await openAnalysis(page)
+    await openAdvanced(page)
     await expect(page.getByTestId('coach').locator('li').first()).toBeVisible()
     const lines = await coachLines(page)
     expect(sectionsOf(lines.map((l) => l.tag))).toEqual(['要改', '小提醒', '這組', '做得好', '下一組'])
@@ -89,6 +94,12 @@ test.describe('AI 教練（中文）', () => {
     expect(n).toBeLessThan(total)
     await mockApi(page, data)
     await openAnalysis(page)
+    // 總結（ROY-782）：要改的句子被拿掉（to_fix 是空的），最上面那一段照檢查清單一樣講得到要改的（不靠語言模型的句子）：
+    // 身體借力錯最多下（第 4–6 下）排第一；只在 omitted 裡的「下放太快」也列在要改的點
+    await expect(page.getByTestId('summary')).toContainText('不過身體站穩，只動手肘。')
+    await expect(page.locator('[data-point="fix"]')).toHaveCount(2)
+    await expect(page.locator('[data-point="fix"][data-rule="eccentric_fast"]')).toContainText('放下時慢一點，控制住')
+    await openAdvanced(page)
     const lines = await coachLines(page)
     const minor = lines.filter((l) => l.tag === '小提醒')
     expect(minor.map((l) => `${l.tag}：${l.text}`)).toEqual([`小提醒：下放太快，${total} 下裡有 ${n} 下`])
@@ -102,6 +113,10 @@ test.describe('AI 教練（中文）', () => {
     const data = withReport('with_undecidable')
     await mockApi(page, data)
     await openAnalysis(page)
+    // 主畫面不標查核（ROY-782）：查核結果只在「進階」
+    await expect(page.getByTestId('summary')).toBeVisible()
+    for (const id of ['summary', 'points', 'rep-list']) await expect(page.getByTestId(id)).not.toContainText(/查核|攔下/)
+    await openAdvanced(page)
     const s2 = data.report.claims.find((c: any) => c.id === 's2')
     expect(s2.verifier.status).toBe('undecidable')
     const blocked = page.getByTestId('coach').locator('li[data-verdict="blocked"]')
@@ -169,28 +184,51 @@ test.describe('AI 教練（中文）', () => {
     expect(copied).toContain('Report')
   })
 
-  test('通過率：判得出的檢查裡通過的比例；分母是 0 時顯示「—」和「看不到」', async ({ page }) => {
+  test('分數（ROY-782）：每一下滿分 100、錯一項扣 5 分、整組取平均；通過率搬進進階；每一下都看不清楚時是「—」', async ({ page }) => {
     const ok = withReport('all_verified')
+    const reps = ok.report.reps.map((r: any) => r.checks.filter((c: any) => c.outcome !== 'undecidable'))
+    const scores = reps.filter((judged: any[]) => judged.length).map((judged: any[]) => 100 - 5 * judged.filter((c) => c.outcome === 'fix').length)
+    const want = Math.round(scores.reduce((a: number, b: number) => a + b, 0) / scores.length)
     const checks = ok.report.reps.flatMap((r: any) => r.checks).filter((c: any) => c.outcome !== 'undecidable')
-    const want = Math.round((100 * checks.filter((c: any) => c.outcome === 'ok').length) / checks.length)
+    const rate = Math.round((100 * checks.filter((c: any) => c.outcome === 'ok').length) / checks.length)
     await mockApi(page, ok)
     await openAnalysis(page)
     await expect(page.getByTestId('score')).toHaveAttribute('data-score', String(want))
-    await expect(page.getByTestId('score')).toContainText(`${want}%`)
-    await expect(page.getByTestId('score')).toContainText('檢查通過率')
+    await expect(page.getByTestId('score')).toContainText(`${want}分`)
+    await expect(page.getByTestId('score')).toContainText('這組分數')
+    await expect(page.getByTestId('pass-rate')).toBeHidden()
+    await openAdvanced(page)
+    await expect(page.getByTestId('pass-rate')).toHaveAttribute('data-rate', String(rate))
+    await expect(page.getByTestId('pass-rate')).toContainText(`${rate}%`)
 
     await page.unrouteAll()
     await mockApi(page, nothingJudged())
     await openAnalysis(page)
-    await expect(page.getByTestId('coach').locator('li').first()).toBeVisible()
+    await expect(page.getByTestId('summary')).toHaveAttribute('data-mode', 'unseen')
     const score = page.getByTestId('score')
     await expect(score).toHaveAttribute('data-score', '')
-    await expect(score.locator('header > div').last()).toHaveText(/^—\s*看不到$/)
-    await expect(score).not.toContainText('%')
+    await expect(score.locator('header > div').last()).toHaveText(/^—\s*沒有分數$/)
+    await openAdvanced(page)
+    await expect(page.getByTestId('pass-rate')).toHaveAttribute('data-rate', '')
+    await expect(page.getByTestId('pass-rate')).toContainText('看不到')
+    await expect(page.getByTestId('pass-rate')).not.toContainText('%')
   })
 })
 
-// 證據截圖：桌面 1440×900、手機 390×844（中文、有影片）。手機第一屏要看得到影片、分數、第一句建議。
+// ROY-782 驗收：主畫面沒有任何查核字樣或記號。「進階」收起時，連收合鈕的標題也不能有（查核結果只在進階裡面）。
+for (const lang of ['zh', 'en'] as const)
+  test(`主畫面沒有查核字樣（${lang}）：進階收起時，整個面板的文字不含查核、verif、check`, async ({ page }) => {
+    await page.addInitScript((l) => localStorage.setItem('gc.settings.lang', JSON.stringify(l)), lang)
+    // 有被查核攔下、改寫過的句子的那一份：進階裡的 AI 教練欄會寫「查核攔下」，主畫面一個字都不能露
+    await mockApi(page, withReport('with_undecidable'))
+    await openAnalysis(page)
+    await expect(page.getByTestId('summary')).toBeVisible()
+    expect(await page.getByTestId('details').locator('details').evaluate((d) => (d as HTMLDetailsElement).open)).toBe(false)
+    const text = await page.getByTestId('panels').innerText()
+    expect(text).not.toMatch(/查核|verif|check/i)
+  })
+
+// 證據截圖：桌面 1440×900、手機 390×844（中文、有影片）。手機第一屏要看得到影片、分數、總結那一段（ROY-782）。
 for (const viewport of [
   { width: 1440, height: 900 },
   { width: 390, height: 844 },
@@ -198,14 +236,14 @@ for (const viewport of [
   const tag = `${viewport.width}x${viewport.height}`
   test.describe(tag, () => {
     test.use({ viewport })
-    test(`版面 ${tag}：左影片右面板（手機上下）；第一屏看得到影片、分數、第一句建議；細節平常收起來`, async ({ page }, info) => {
+    test(`版面 ${tag}：左影片右面板（手機上下）；第一屏看得到影片、分數、總結；進階平常收起來`, async ({ page }, info) => {
       await zh(page)
       const data = withReport('all_verified')
       const errors = collectErrors(page)
       await mockApi(page, data, { video: true })
       await openAnalysis(page)
       await videoReady(page)
-      const firstLine = page.getByTestId('coach').locator('li').first()
+      const firstLine = page.getByTestId('summary')
       await expect(firstLine).toBeVisible()
       const video = (await page.getByTestId('video').boundingBox())!
       const score = (await page.getByTestId('score').boundingBox())!
@@ -214,7 +252,7 @@ for (const viewport of [
       // 第一屏（不捲動）：三樣都整個在畫面裡，而且在底部導覽與休息那一條上面
       const nav = await page.getByRole('navigation').boundingBox()
       const bottom = viewport.width < 1024 ? Math.min(nav!.y, (await page.getByTestId('rest-dock').boundingBox())!.y) : viewport.height
-      for (const [name, b] of [['影片', video], ['分數', score], ['第一句建議', line]] as const) {
+      for (const [name, b] of [['影片', video], ['分數', score], ['總結', line]] as const) {
         expect(b.y, name).toBeGreaterThanOrEqual(0)
         expect(b.y + b.height, name).toBeLessThanOrEqual(bottom)
       }
@@ -225,8 +263,9 @@ for (const viewport of [
         expect(video.y + video.height).toBeLessThanOrEqual(score.y)
         expect(Math.abs(video.width / video.height - 16 / 9)).toBeLessThan(0.05)
       }
-      // 細節平常收起來：檢查清單看不到；展開後看得到
+      // 進階平常收起來：AI 原句、檢查清單看不到；展開後看得到
       await expect(page.getByTestId('checklist')).toBeHidden()
+      await expect(page.getByTestId('coach')).toBeHidden()
       await page.screenshot({ path: info.outputPath(`report-hud-${tag}.png`) })
       await page.getByTestId('details').locator('summary').click()
       await expect(page.getByTestId('checklist')).toBeVisible()

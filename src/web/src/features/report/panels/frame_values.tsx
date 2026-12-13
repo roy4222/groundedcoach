@@ -41,4 +41,4 @@ function FrameValues({ ctx }: PanelProps) {
   )
 }
 
-export default { id: 'frame_values', order: 70, zone: 'details', when: (ctx) => ctx.series !== null, Component: FrameValues } satisfies PanelDef
+export default { id: 'frame_values', order: 180, zone: 'details', when: (ctx) => ctx.series !== null, Component: FrameValues } satisfies PanelDef
