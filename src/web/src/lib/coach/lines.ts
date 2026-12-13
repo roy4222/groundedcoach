@@ -29,16 +29,43 @@ const num = (v: number) => String(Number(v.toFixed(Math.abs(v) >= 10 ? 1 : 2)))
 /** check_id 是 r<第幾下>:<rule_id>：數涵蓋幾下（同一下只算一次）。 */
 const repCount = (checkIds: string[]) => new Set(checkIds.map((id) => id.slice(0, id.indexOf(':')))).size
 
-/** 檢查通過率：判得出的檢查（outcome 是 ok 或 fix）裡 ok 的比例；一條都判不出時是 null（畫面顯示「—」）。 */
-export function passRate(report: Pick<Report, 'reps'>): number | null {
+/**
+ * 檢查通過率的分子分母：每一下的每條規則是一項檢查（reps[].checks[]）。
+ * ok＝通過、judged＝判得出的（ok＋要改）、unseen＝看不到（undecidable，不算進分母）。
+ */
+export function passCounts(report: Pick<Report, 'reps'>): { ok: number; judged: number; unseen: number } {
   let ok = 0
   let judged = 0
+  let unseen = 0
   for (const c of report.reps.flatMap((r) => r.checks)) {
-    if (c.outcome === 'undecidable') continue
+    if (c.outcome === 'undecidable') {
+      unseen++
+      continue
+    }
     judged++
     if (c.outcome === 'ok') ok++
   }
+  return { ok, judged, unseen }
+}
+
+/** 檢查通過率：判得出的檢查（outcome 是 ok 或 fix）裡 ok 的比例；一條都判不出時是 null（畫面顯示「—」）。 */
+export function passRate(report: Pick<Report, 'reps'>): number | null {
+  const { ok, judged } = passCounts(report)
   return judged ? ok / judged : null
+}
+
+/** 每一下查核後的結果（報告 reps[]，只有計入的下）：小卡用。names 是要改的規則名（同一下不重複）。 */
+export type RepVerdict = { n: number; status: 'ok' | 'fix' | 'undecidable'; issues: number; names: string[]; segs: ('ok' | 'fix' | 'unknown')[] }
+
+export function repVerdicts(report: Pick<Report, 'reps'>, lang: Lang): RepVerdict[] {
+  const seg = { ok: 'ok', fix: 'fix', undecidable: 'unknown' } as const
+  return report.reps.map((r) => ({
+    n: r.rep,
+    status: r.status,
+    issues: r.n_issues,
+    names: [...new Set(r.checks.filter((c) => c.outcome === 'fix').map((c) => labelOf('rule', c.rule_id, lang, c.label)))],
+    segs: r.checks.map((c) => seg[c.outcome]),
+  }))
 }
 
 /**

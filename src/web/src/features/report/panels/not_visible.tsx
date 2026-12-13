@@ -1,6 +1,6 @@
 import { EyeOff } from 'lucide-react'
 import { SectionTitle } from '@/components/hud/blocks'
-import { labelOf } from '@/lib/coach/zh'
+import { topicLabel } from '@/lib/coach/zh'
 import { useLang, useStrings } from '@/lib/i18n'
 import strings from './coach.strings'
 import type { PanelDef, PanelProps } from './index'
@@ -11,8 +11,8 @@ function NotVisible({ ctx }: PanelProps) {
   const lang = useLang()
   const report = ctx.report
   if (!report) return null
-  const label = (topic: string) =>
-    labelOf('rule', topic, lang, report.reps.flatMap((r) => r.checks).find((c) => c.rule_id === topic)?.label ?? topic.replace(/_/g, ' '))
+  // 項目名：規則代號照規則表，骨架點量不到的（手腕彎曲、握法、負重…）照 TOPIC 表；中文介面不露英文（P0-4）
+  const label = (topic: string) => topicLabel(topic, lang, report.reps.flatMap((r) => r.checks).find((c) => c.rule_id === topic)?.label)
   return (
     <section data-testid="not-visible">
       <SectionTitle right={<EyeOff aria-hidden className="size-4" />}>{t.nvTitle}</SectionTitle>

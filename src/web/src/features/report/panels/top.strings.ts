@@ -5,6 +5,7 @@ export default defineStrings({
   en: {
     passRate: 'Check pass rate',
     passRateNone: 'Not visible',
+    passRateNote: 'Each rule on each rep is one check: {ok} passed ÷ {judged} that could be judged. {unseen} not visible are left out.',
     counted: '{n} counted',
     rejected: '{n} not counted',
     view_front: 'Front view',
@@ -17,7 +18,7 @@ export default defineStrings({
     repPosition: 'Rep {n} / {total}',
     repNone: 'Rep — / {total}',
     note_ok: 'All checks OK',
-    note_fix: '{n} to fix: {names}',
+    unit_fix: 'to fix',
     note_undecidable: "Can't tell",
     note_pending: 'Checking…',
     note_unavailable: 'No result',
@@ -43,6 +44,7 @@ export default defineStrings({
   zh: {
     passRate: '檢查通過率',
     passRateNone: '看不到',
+    passRateNote: '每一下的每條規則算一項檢查：通過 {ok} 項 ÷ 判得出的 {judged} 項；看不到的 {unseen} 項不算。',
     counted: '計入 {n} 下',
     rejected: '沒算 {n} 下',
     view_front: '正面拍',
@@ -55,7 +57,7 @@ export default defineStrings({
     repPosition: '第 {n} 下／共 {total} 下',
     repNone: '第 — 下／共 {total} 下',
     note_ok: '沒問題',
-    note_fix: '{n} 項要改：{names}',
+    unit_fix: '項要改',
     note_undecidable: '無法判斷',
     note_pending: '檢查中…',
     note_unavailable: '沒有結果',

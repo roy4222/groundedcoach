@@ -17,8 +17,8 @@ function rejectText(t: T, lang: Lang, code: string | null): string {
 }
 
 /**
- * 每一下一張小卡（報告的 reps[]）：大數字是幾項要改（✓＝沒問題、?＝無法判斷、×＝沒計入），
- * 下面一行寫「1 項要改：下放太快」或沒計入的原因，不寫「Fix 1」。報告還沒到是等待色。點了影片跳到那一下。
+ * 每一下一張小卡（報告的 reps[]）：大數字是幾項要改，緊跟著小字「項要改」（✓＝沒問題、?＝無法判斷、×＝沒計入），
+ * 下面一行寫要改的規則名（下放太快）或沒計入的原因，不寫「Fix 1」。報告還沒到是等待色。點了影片跳到那一下。
  */
 function repCards(session: Session, report: Report | null, reportState: string, t: T, lang: Lang): RepCard[] {
   const byRep = new Map(report?.reps.map((r) => [r.rep, r]))
@@ -30,7 +30,7 @@ function repCards(session: Session, report: Report | null, reportState: string, 
     if (rc.status === 'ok') return { n: r.rep, value: '✓', segs, note: t.note_ok }
     if (rc.status === 'undecidable') return { n: r.rep, value: '?', segs, note: t.note_undecidable }
     const names = [...new Set(rc.checks.filter((c) => c.outcome === 'fix').map((c) => labelOf('rule', c.rule_id, lang, c.label)))]
-    return { n: r.rep, value: rc.n_issues, segs, note: fill(t.note_fix, { n: rc.n_issues, names: names.join(lang === 'zh' ? '、' : ', ') }) }
+    return { n: r.rep, value: rc.n_issues, unit: t.unit_fix, segs, note: names.join(lang === 'zh' ? '、' : ', ') }
   })
 }
 
