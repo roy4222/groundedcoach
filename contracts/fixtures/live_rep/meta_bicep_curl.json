@@ -1,0 +1,11 @@
+{
+  "set_key": "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
+  "exercise": "bicep_curl",
+  "rep": 3,
+  "view": null,
+  "rules": [
+    { "rule_id": "upper_arm_swing", "value": 10.6, "flagged": false },
+    { "rule_id": "trunk_swing", "value": 2.9, "flagged": false },
+    { "rule_id": "eccentric_fast", "value": 0.7, "flagged": true }
+  ]
+}
