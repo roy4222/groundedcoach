@@ -3,7 +3,7 @@
 流程（一律經 MCP 的唯讀呼叫器，一次報告裡 tool、resource、prompt 三種都有呼叫紀錄）：
 
     session_get_session（tool）          這一組的數據
-    profile_get_policy（tool）           個人化策略（名額、口吻、要優先報的關節、提醒句）
+    profile_get_policy（tool）           個人化策略（名額、口吻、要優先報的關節、提醒句；帶報告的 lang）
     gc://standards/rules/{exercise}      規則（resource）
     coach_report（prompt）               給語言模型的 system 訊息；meta.prompt_ref 寫進報告
 
@@ -487,8 +487,10 @@ async def write_report(
     exercise = exercise or (session.get("exercise") if isinstance(session, Mapping) else None)
     if not exercise:
         raise StationError("coach_input_invalid", "no exercise in the job or the session")
+    # 提醒句照報告的語言（ROY-759 P1-2）；不帶 lang 時 policy 照使用者背景的語言
     policy = _data(
-        await mcp.call_tool(POLICY_TOOL, {"user_id": user_id, "exercise": exercise}), POLICY_TOOL
+        await mcp.call_tool(POLICY_TOOL, {"user_id": user_id, "exercise": exercise, "lang": lang}),
+        POLICY_TOOL,
     )
     rules = await _read_json_resource(mcp, RULES_URI.format(exercise=exercise), "rules")
     system_text, prompt_ref = await _system_prompt(mcp, session_id, user_id, lang)

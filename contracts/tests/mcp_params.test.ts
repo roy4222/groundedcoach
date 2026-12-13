@@ -82,3 +82,18 @@ test("verifier_rewrite 參數補齊：allowed_facts 是選填字串（MCP 的 pr
   ok(e, { ...base, allowed_facts: '["rep 3: upper_arm_swing_deg 41"]' }); // JSON 陣列也是用字串傳
   blocked(e, { ...base, allowed_facts: ["rep 3: upper_arm_swing_deg 41"] });
 });
+
+test("profile_get_policy 加選填 lang（ROY-759）：不給照背景的語言；只收 en、zh", () => {
+  const e = entry("profile", "tools", "get_policy");
+  const lang = param(e, "lang");
+  assert.deepEqual([lang.type, lang.required], ["string", false]);
+  assert.equal(param(e, "user_id").required, true);
+  assert.equal(param(e, "exercise").required, true);
+
+  const base = { user_id: "demo_injured", exercise: "bicep_curl" };
+  ok(e, base); // 舊的呼叫方式（10_profile 站、休息建議）照樣可以
+  ok(e, { ...base, lang: "zh" });
+  ok(e, { ...base, lang: "en" });
+  for (const bad of ["fr", "", "zh-TW", "ZH"]) blocked(e, { ...base, lang: bad });
+  blocked(e, { ...base, lang: 1 });
+});

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import json
 import re
 import shutil
 from pathlib import Path
@@ -88,7 +89,8 @@ def did_well(report: dict) -> dict | None:
 # ---- 走三站 ------------------------------------------------------------------------------
 
 
-def _mcp(f: dict) -> FastMCP:
+def _mcp(f: dict, real_profile: FastMCP | None = None) -> FastMCP:
+    """real_profile：真的 profile server（背景、policy 照 GC_DATA_DIR 的檔）；沒給用回夾具 policy 的假站。"""
     main = FastMCP("main")
     session = FastMCP("session")
     profile = FastMCP("profile")
@@ -101,7 +103,7 @@ def _mcp(f: dict) -> FastMCP:
         return f["session"]
 
     @profile.tool(name="get_policy", annotations={"readOnlyHint": True})
-    def get_policy(user_id: str, exercise: str) -> dict:
+    def get_policy(user_id: str, exercise: str, lang: str | None = None) -> dict:
         return f["policy"]
 
     @standards.resource("gc://rules/{exercise}", mime_type="application/json")
@@ -118,7 +120,7 @@ def _mcp(f: dict) -> FastMCP:
 
     for name, sub in (
         ("session", session),
-        ("profile", profile),
+        ("profile", real_profile or profile),
         ("standards", standards),
         ("coach", coach),
         ("verifier", verifier),
@@ -127,7 +129,14 @@ def _mcp(f: dict) -> FastMCP:
     return main
 
 
-def run_report(tmp_path: Path, monkeypatch, f: dict, lang: str, coach_reply: Any) -> dict:
+def run_report(
+    tmp_path: Path,
+    monkeypatch,
+    f: dict,
+    lang: str,
+    coach_reply: Any,
+    real_profile: FastMCP | None = None,
+) -> dict:
     """50 Coach → 60 Verify → 62 逐下檢查；回最後的 ctx.report。coach_reply 是 None：不叫語言模型。"""
     monkeypatch.setenv("GC_RUNS_DIR", str(tmp_path / "runs"))
     stations = tmp_path / "stations"
@@ -147,7 +156,7 @@ def run_report(tmp_path: Path, monkeypatch, f: dict, lang: str, coach_reply: Any
     coach.client = coach_client
 
     async def main() -> tuple[JobContext, list]:
-        async with Client(_mcp(f)) as c:
+        async with Client(_mcp(f, real_profile)) as c:
             ctx = JobContext(
                 job_id=JOB,
                 user_id=f["session"]["user_id"],
@@ -439,3 +448,26 @@ def test_did_well_built_in_sentence_of_every_rule_has_no_fix_cue(lang):
 
 def f_policy() -> dict:
     return fx()["policy"]
+
+
+# ---- 7. 審查第 1 輪 P1-2：英文背景、有傷病，中文報告的提醒句也要是中文 ------------------------
+
+
+def test_zh_report_with_english_profile_and_shoulder_injury_has_no_english(tmp_path, monkeypatch):
+    """背景 lang＝en、肩傷（escalate_joints 有 shoulder），報告 lang＝zh：要改的句子後面由程式補的
+    提醒句照報告的語言（Coach 讀 policy 時帶 lang）。profile、policy 用真的 profile server。"""
+    from groundedcoach.mcp.servers.profile import make_server
+
+    data = tmp_path / "data"
+    monkeypatch.setenv("GC_DATA_DIR", str(data))
+    profile = {**load(ROOT / "tests/fixtures/persona/user_profile/demo_injured.json"), "lang": "en"}
+    path = data / "users" / "demo_injured" / "profile.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps(profile, ensure_ascii=False), encoding="utf-8")
+    f = fx()
+    f["session"]["user_id"] = "demo_injured"
+    report = run_report(tmp_path, monkeypatch, f, "zh", None, real_profile=make_server())
+    fix = [c for c in report["claims"] + report["removed"] if c["section"] == "to_fix"]
+    print("to_fix", [(c["verifier"]["status"], c["text"]) for c in fix])
+    assert fix and all("肩膀不要聳起或往前推；肩痛就停下來。" in c["text"] for c in fix)
+    assert english_runs(report) == []

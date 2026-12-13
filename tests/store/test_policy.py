@@ -404,3 +404,54 @@ def test_real_profile_server_mounts_the_policy_plugin(data_dir: Path) -> None:
             return copy.deepcopy(res.structured_content)
 
     assert asyncio.run(run()) == persona("policy", "demo_injured")
+
+
+# ── ROY-759（審查第 1 輪 P1-2）：提醒句照呼叫端給的 lang 挑，沒給照背景 ─────────────────────
+
+SHOULDER_EN = "Do not shrug or roll your shoulders forward; stop if your shoulder hurts."
+SHOULDER_ZH = "肩膀不要聳起或往前推；肩痛就停下來。"
+
+
+def test_without_lang_cautions_follow_the_profile_language(data_dir: Path) -> None:
+    """不帶 lang：和以前一樣，照背景的 lang（en 背景 → 英文；zh 背景 → 中文）。"""
+    seed_profile(data_dir, {**persona("user_profile", "demo_injured"), "lang": "en"})
+    en = policy.get_policy("demo_injured", "goblet_squat")
+    assert [c["text"] for c in en["cautions"]] == [SHOULDER_EN]
+    seed_profile(data_dir, persona("user_profile", "demo_injured"))  # 背景 lang＝zh
+    assert policy.get_policy("demo_injured", "bicep_curl") == persona("policy", "demo_injured")
+
+
+def test_lang_picks_the_caution_language_over_the_profile(data_dir: Path) -> None:
+    """英文背景＋肩傷，報告是中文：帶 lang=zh 就拿中文提醒句；其他欄位和不帶時一樣。"""
+    seed_profile(data_dir, {**persona("user_profile", "demo_injured"), "lang": "en"})
+    zh = policy.get_policy("demo_injured", "goblet_squat", lang="zh")
+    assert [c["text"] for c in zh["cautions"]] == [SHOULDER_ZH]
+    en = policy.get_policy("demo_injured", "goblet_squat", lang="en")
+    assert [c["text"] for c in en["cautions"]] == [SHOULDER_EN]
+    same = policy.get_policy("demo_injured", "goblet_squat")
+    assert {k: v for k, v in zh.items() if k != "cautions"} == {
+        k: v for k, v in same.items() if k != "cautions"
+    }
+    with pytest.raises(GCError):
+        policy.get_policy("demo_injured", "goblet_squat", lang="fr")
+
+
+def test_profile_get_policy_lang_over_mcp(data_dir: Path, tmp_path: Path) -> None:
+    """MCP：lang 是選填參數；不帶照背景，帶 zh 拿中文，不認得的語言擋。"""
+    seed_profile(data_dir, {**persona("user_profile", "demo_injured"), "lang": "en"})
+    main = build_profile_main(tmp_path)
+    args = {"user_id": "demo_injured", "exercise": "goblet_squat"}
+
+    async def run() -> tuple[Any, Any, Any]:
+        async with Client(main) as client:
+            plain = await client.call_tool("profile_get_policy", args)
+            zh = await client.call_tool("profile_get_policy", {**args, "lang": "zh"})
+            bad = await client.call_tool(
+                "profile_get_policy", {**args, "lang": "fr"}, raise_on_error=False
+            )
+            return plain, zh, bad
+
+    plain, zh, bad = asyncio.run(run())
+    assert [c["text"] for c in plain.structured_content["cautions"]] == [SHOULDER_EN]
+    assert [c["text"] for c in zh.structured_content["cautions"]] == [SHOULDER_ZH]
+    assert bad.is_error
