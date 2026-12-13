@@ -43,7 +43,7 @@ NAMESPACE = "vision"
 server = FastMCP("vision")
 
 # C1 合約（contracts/src/common.ts 的 SCHEMA_VERSION）；合約改版時測試會紅
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "1.1"
 USER_ID_PATTERN = r"^[a-z0-9_-]{3,64}$"  # 命名表 analyze_set.user_id 的 pattern（C1c UserProfile）
 SESSION_ID_PATTERN = r"^[A-Za-z0-9_-]+$"  # 命名表 analyze_set.session_id 的 pattern（拿來當檔名）
 _SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")

@@ -15,6 +15,7 @@ import pytest
 from groundedcoach import contracts
 from groundedcoach.agents.claims import (
     PENDING_VERIFIER,
+    SCHEMA_VERSION,
     ClaimsError,
     CoachDraft,
     build_candidates,
@@ -568,7 +569,8 @@ def test_report_without_llm_passes_the_contract(rules, judge, pol, make):
     report = d.to_report()
     assert_report_ok(report, d)
     assert report["meta"] == {
-        "source": "coach", "verified_by": None, "prompt_ref": None, "llm_fallback": True
+        "source": "coach", "verified_by": None, "prompt_ref": None, "llm_fallback": True,
+        "model": None,
     }  # fmt: skip
     assert report["policy"] == {
         "level": policy(pol)["level"],
@@ -676,6 +678,29 @@ def test_basis_uses_the_condition_that_fired(rules):
     assert (upper.basis["rule"]["value"], upper.basis["rule"]["triggered_by"]) == (38.5, "primary")
 
 
+def test_or_trigger_without_top_level_primary_value_gives_null(rules):
+    """或條件觸發、數據列頂層也沒有主條件值：basis.rule.value 是 null，不拿 rule_checks 的值頂替。
+
+    D2d（PM 12/11）：flagged 那筆記的是觸發的條件（shoulder_shift_norm 0.12），不是主條件的值。
+    """
+    s = contract_session()
+    for row in s["reps"]:
+        if row["rep"] in (4, 5):  # 同上一條：trunk_swing 只剩第 6 下由「或」條件觸發
+            for rc in row["rule_checks"]:
+                if rc["rule_id"] == "trunk_swing":
+                    rc.update(status="ok", triggered_by=None, value=8.0)
+            row["trunk_swing_deg"] = 8.0
+            row["flags"] = [f for f in row["flags"] if f != "trunk_swing"]
+        if row["rep"] == 6:
+            row["trunk_swing_deg"] = None  # 主條件的值量不到
+    d = build(s, rules, [], policy("advanced"), rest())
+    trunk = next(c for c in d.to_fix if c.rule_id == "trunk_swing")
+    rb = trunk.basis["rule"]
+    assert (rb["feature"], rb["value"], rb["triggered_by"]) == (
+        "trunk_swing_deg", None, "or:shoulder_shift_norm",
+    )  # fmt: skip
+
+
 def test_did_well_basis_value_is_the_rep_closest_to_the_limit(rules):
     rows = [legacy_row(i, trunk_swing_deg=v) for i, v in ((1, 3.0), (2, 8.5), (3, 6.0))]
     d = build(legacy_session(rows), rules, [], policy("beginner"))
@@ -761,3 +786,11 @@ def test_every_built_in_text_passes_the_sentence_checks(rules, judge, pol, lang)
 def test_numbers_in_reads_digits_and_number_words(text, want):
     got = [(h.text, h.value, h.unit) for h in numbers_in(text)]
     assert got == [(t, float(v), u) for t, v, u in want]
+
+
+def test_schema_version_follows_the_contract():
+    """合約 C1 升版（ROY-727：1.0 → 1.1）時，D6a 寫的 schema_version 要跟著改，不然報告整份驗不過。"""
+    schema = json.loads(
+        (contracts.contracts_dir() / "schema/report.schema.json").read_text("utf-8")
+    )
+    assert SCHEMA_VERSION == schema["$defs"]["Report"]["properties"]["schema_version"]["const"]

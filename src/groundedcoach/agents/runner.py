@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from fastmcp import FastMCP
 
 DATA_KEYS: tuple[str, ...] = (
+    "ingest",  # 05_ingest：轉檔前後的影片資訊（mode、source、output、ms）
     "profile",
     "policy",
     "rules",

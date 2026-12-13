@@ -33,6 +33,7 @@ from groundedcoach.config import REPO_ROOT
 from groundedcoach.errors import GCError
 from tests.api import fake_report_store
 from tests.api.conftest import (
+    LAUNCH,
     ApiProcess,
     LiveServer,
     contract_errors,
@@ -214,15 +215,21 @@ def test_traversal_job_id_404_without_reading_files(api_settings, monkeypatch):
 
 
 def test_refuses_to_start_without_open_flag_or_security(tmp_path):
-    env_open = {"GC_API_OPEN": "0"}
-    p = ApiProcess(tmp_path / "runs", tmp_path / "api.log", **env_open).start(wait=False)
-    try:
-        rc = p.proc.wait(timeout=30)
-    finally:
-        p.stop()
-    lines = [ln for ln in p.log().splitlines() if ln.strip()]
-    assert rc != 0
-    assert "Traceback" not in p.log()
+    # 守門模組（ROY-672）已經在 repo 裡：子程序先把它擋掉（sys.modules 設 None＝找不到）再啟動
+    p = ApiProcess(tmp_path / "runs", tmp_path / "api.log", GC_API_OPEN="0")
+    block = "import sys; sys.modules['groundedcoach.api.security'] = None; "
+    out = subprocess.run(
+        [sys.executable, "-c", block + LAUNCH],
+        env=p.env,
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    log = out.stdout + out.stderr
+    lines = [ln for ln in log.splitlines() if ln.strip()]
+    assert out.returncode != 0
+    assert "Traceback" not in log
     assert lines[-1] == (  # 原因只有一行（別的模組 import 時印的東西不算在內）
         "groundedcoach.api: refusing to start: groundedcoach.api.security not found "
         "and GC_API_OPEN is not 1"
@@ -240,13 +247,20 @@ def test_security_hook_installed_when_present(api_settings, monkeypatch):
 
 
 def test_broken_security_module_refuses_start(api_settings, monkeypatch):
+    # 前面的測試 create_app 過，守門模組已在 sys.modules，_find_hook 直接拿快取、走不到
+    # import_module；先拿掉（monkeypatch 事後放回），才真的測到「存在但壞掉」。
+    monkeypatch.delitem(sys.modules, app_mod.SECURITY_HOOK, raising=False)
+    tried = []
+
     def boom(name):
+        tried.append(name)
         raise ImportError("broken security module")
 
     monkeypatch.setattr(app_mod.importlib.util, "find_spec", lambda name: object())
     monkeypatch.setattr(app_mod.importlib, "import_module", boom)
-    with pytest.raises(ImportError):
+    with pytest.raises(ImportError, match="broken security module"):
         app_mod.load_hooks(api_settings)
+    assert tried == [app_mod.SECURITY_HOOK]  # 擋下啟動的是守門模組本身，不是後面的掛點
 
 
 # ---- 4：重啟後報告不變、還在跑的 job 變 failed（interrupted）----

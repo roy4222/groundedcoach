@@ -1,0 +1,2 @@
+label=fixed_clip sha256=63191d7b42913d969932821437d067adc89590e1de7788c62c7cbe5dce6b9d37 width=1080 height=1920 fps=30.00 frames=1276 duration_s=42.53
+label=fixed_clip_720p sha256=e81d678a3b192a4cdd4dd744b0778bb19b4c07c30a7a8abfba25af73995766c6 width=720 height=1280 fps=30.00 frames=1276 duration_s=42.53

@@ -433,6 +433,7 @@ def test_report_fallback_fills_the_contract_example_marked_fixture(run):
     assert contracts.validate("report", report) == []
     assert report["meta"]["source"] == "fixture"
     assert report["meta"]["verified_by"] is None
+    assert report["meta"]["model"] is None  # 沒有語言模型寫，不能留範例檔的模型 id
     assert (report["session_id"], report["user_id"], report["exercise"]) == (
         "s_test",
         "demo_novice",

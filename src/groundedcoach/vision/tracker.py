@@ -2,11 +2,23 @@
 
 第一幀全幀推論；之後裁「上一次可信的人」附近的正方形再推論，倒影在 crop 外就不會被抓到。
 參數全是 proposed 值，放 TrackerConfig。
+
+框照「最近 hold_sec 秒內可信的點」的範圍算，不是只看當幀（ROY-731）：
+- 信心掉下去的點（被擋住、打馬賽克）不代表人變小：腿暫時看不到時框不會縮到上半身、把腿裁掉。
+- 一下動作的站直和蹲到底都在框裡：蹲到底時框不跟著縮，站起來頭、腳也不會被裁掉；
+  模型在裁掉腳的框裡「很有信心」地把腳放錯位置時，前幾秒真的腳仍在框裡，下一幀就找得回來。
+- 每個點在這段時間的位置照名次去掉最外側 trim_pct %（至少 3 個樣本時，上下至少各去掉 1 個）：
+  一兩幀抓錯的點（例如抓到框邊的倒影）撐不大框，剛鎖定、樣本還少時也一樣。
+- 一個點在這段時間可信不到 min_samples 幀（例如側面時遠側的耳朵偶爾過門檻）：不拿它的舊位置，
+  只在這幀可信時用這幀的位置（同改前）。一幀抓錯不會把框撐住 hold_sec 秒。
+- 畫面大小變了（換一支片）：舊的像素座標不能用，框和記住的點全部重來。
+- 代價：人走動時，框在 hold_sec 內會涵蓋走過的範圍（比較大），之後再縮回來。
 """
 
 from __future__ import annotations
 
 import time
+from collections import deque
 from dataclasses import dataclass
 
 import numpy as np
@@ -25,6 +37,9 @@ class TrackerConfig:
     jump_max: float = 1.0  # 軀幹中心相鄰位移 > jump_max × 軀幹長 ⇒ 視為丟失（proposed）
     lost_frames: int = 15  # 連續丟失幾幀放棄 crop 回全幀；0 ⇒ 永遠全幀、不建 crop（proposed）
     box_ema: float = 0.5  # 新 box = ema × 舊 + (1 − ema) × 量到的
+    hold_sec: float = 3.0  # 框涵蓋最近幾秒的可信點（約一下）；≤ 0 ⇒ 只看當幀＝改前（proposed）
+    trim_pct: float = 5.0  # 每個點在 hold_sec 內的位置，照名次上下各去掉幾 %（proposed）
+    min_samples: int = 3  # 一個點在 hold_sec 內至少可信幾幀才用它的舊位置；不夠只用這幀（proposed）
 
 
 def _torso(kp: np.ndarray, w: int, h: int) -> tuple[np.ndarray, float, float]:
@@ -62,6 +77,11 @@ class PrimaryPersonTracker:
         self._last_center: np.ndarray | None = None
         self._lost = 0
         self._frame_hw: tuple[int, int] = (0, 0)
+        self._track_hw: tuple[int, int] | None = (
+            None  # _box、_last_center、_recent 是哪個畫面大小的像素
+        )
+        # (t_sec, (17,2) 像素 y,x；不可信＝nan)
+        self._recent: deque[tuple[float, np.ndarray]] = deque()
 
     @property
     def crop_box(self) -> tuple[float, float, float, float] | None:
@@ -103,7 +123,7 @@ class PrimaryPersonTracker:
             kp[:, 0] = (kp_c[:, 0] * (y1 - y0) + y0) / h
             kp[:, 1] = (kp_c[:, 1] * (x1 - x0) + x0) / w
         kp = kp.astype(np.float32)
-        self._update(kp, w, h)
+        self._update(kp, w, h, t_sec)
         out_kp = self.smoother.push(kp) if self.smoother is not None else kp
         return FramePose(
             frame_idx=frame_idx,
@@ -115,10 +135,13 @@ class PrimaryPersonTracker:
             pose_ms=float(pose_ms),
         )
 
-    def _update(self, kp: np.ndarray, w: int, h: int) -> None:
+    def _update(self, kp: np.ndarray, w: int, h: int, t_sec: float) -> None:
         cfg = self.cfg
         if cfg.lost_frames <= 0:
             return
+        if self._track_hw != (h, w):  # 畫面大小變了（換一支片）：舊的像素座標不能用
+            self._reset()
+            self._track_hw = (h, w)
         center, torso_len, conf = _torso(kp, w, h)
         ok = conf >= cfg.conf_min and torso_len > 0
         if ok and self._last_center is not None:
@@ -126,18 +149,49 @@ class PrimaryPersonTracker:
         if not ok:
             self._lost += 1
             if self._lost >= cfg.lost_frames:
-                self._box = None
-                self._last_center = None
-                self._lost = 0
+                self._reset()
             return
         self._lost = 0
         self._last_center = center
         good = kp[:, 2] >= cfg.conf_min
-        ys, xs = kp[good, 0] * h, kp[good, 1] * w
-        long_side = max(ys.max() - ys.min(), xs.max() - xs.min())
-        side = max(cfg.expand * long_side, 1.5 * torso_len)
-        measured = np.array([(ys.max() + ys.min()) / 2, (xs.max() + xs.min()) / 2, side])
+        yx = np.stack([kp[:, 0] * h, kp[:, 1] * w], axis=1)
+        if self._recent and not t_sec >= self._recent[-1][0]:  # 時間倒退（換一支片）或不是數字
+            self._recent.clear()
+        self._recent.append((t_sec, np.where(good[:, None], yx, np.nan)))
+        while len(self._recent) > 1 and not self._recent[0][0] >= t_sec - cfg.hold_sec:
+            self._recent.popleft()  # 這幀一定留著
+        (y0, x0), (y1, x1) = self._extent(np.where(good[:, None], yx, np.nan))
+        side = max(cfg.expand * max(y1 - y0, x1 - x0), 1.5 * torso_len)
+        measured = np.array([(y0 + y1) / 2, (x0 + x1) / 2, side])
         if self._box is None:
             self._box = measured
         else:
             self._box = cfg.box_ema * self._box + (1 - cfg.box_ema) * measured
+
+    def _reset(self) -> None:
+        """回全幀、重新鎖定：框、上一個軀幹中心、記住的點全部清掉。"""
+        self._box = None
+        self._last_center = None
+        self._lost = 0
+        self._recent.clear()
+
+    def _extent(self, cur: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """最近 hold_sec 秒可信的點涵蓋的範圍：((y0, x0), (y1, x1)) 像素。cur＝這幀 (17,2)，不可信＝nan。
+
+        每個點照名次上下各去掉 trim_pct %（無條件進位；不到 3 個樣本不去掉，最多去到剩中位數）。
+        樣本不到 min_samples 的點（剛鎖定時看幀數）只在這幀可信時用這幀的位置。
+        呼叫前這幀可信的點已在 _recent 裡，且軀幹有點可信 ⇒ 至少有一個點、結果不是 nan。
+        """
+        cfg = self.cfg
+        pts = np.stack([p for _, p in self._recent])  # (幀, 17, 2)
+        n = (~np.isnan(pts[:, :, 0])).sum(axis=0)  # 每個點可信過幾幀
+        srt = np.sort(pts, axis=0)  # nan 排最後
+        cut = np.where(n >= 3, np.ceil(n * max(cfg.trim_pct, 0.0) / 100), 0).astype(int)
+        cut = np.minimum(cut, np.maximum(n - 1, 0) // 2)
+        lo_i = np.broadcast_to(cut[None, :, None], (1, *srt.shape[1:]))
+        hi_i = np.broadcast_to(np.maximum(n - 1 - cut, 0)[None, :, None], (1, *srt.shape[1:]))
+        lo = np.take_along_axis(srt, lo_i, axis=0)[0]  # (17, 2)
+        hi = np.take_along_axis(srt, hi_i, axis=0)[0]
+        held = (n >= min(max(cfg.min_samples, 1), len(pts)))[:, None]
+        lo, hi = np.where(held, lo, cur), np.where(held, hi, cur)
+        return np.nanmin(lo, axis=0), np.nanmax(hi, axis=0)

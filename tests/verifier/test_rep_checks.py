@@ -399,7 +399,8 @@ def test_rule_part_label_unit_source_and_keyframes(rules):
 
 @pytest.mark.parametrize("exercise", ["bicep_curl", "squat", "shoulder_press"])
 def test_every_rule_feature_gets_a_contract_unit(exercise):
-    """規則檔還沒寫單位：照特徵名推，兩個動作的每條規則都要推得出合理的單位。"""
+    """規則檔多半還沒寫單位：照特徵名推，每條規則都要推得出合理的單位。
+    名字推不出來的（肩推 0.2.0 的 top_arm_raise，會落到 ratio）由規則檔寫 unit。"""
     want = {
         "upper_arm_range_deg": "deg",
         "trunk_swing_deg": "deg",
@@ -410,7 +411,7 @@ def test_every_rule_feature_gets_a_contract_unit(exercise):
         "trunk_shin_diff_deg": "deg",
         "hip_shoulder_rise_ratio": "ratio",
         "knee_ankle_ratio_min": "ratio",
-        "max_elbow": "deg",
+        "top_arm_raise": "deg",
         "wrist_level_diff": "torso_len",
         "lean_back_max_deg": "deg",
         "drift_forward_deg": "deg",

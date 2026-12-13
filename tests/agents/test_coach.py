@@ -209,9 +209,12 @@ def test_job_with_coach_station_gives_a_contract_report(servers_dir, stations_di
     assert rec.name == "coach" and rec.status == "done", rec.error
     report = ctx.report
     assert_contract(report)
+    (answered_by,) = {m for m, _ in client.json_calls}  # FakeClient 記下實際叫的那顆
     assert report["meta"] == {
-        "source": "coach", "verified_by": None, "prompt_ref": "coach_report_v1", "llm_fallback": False
+        "source": "coach", "verified_by": None, "prompt_ref": "coach_report_v1", "llm_fallback": False,
+        "model": answered_by,
     }  # fmt: skip
+    assert isinstance(answered_by, str) and answered_by
     assert report["policy"] == {"level": "beginner", "max_to_fix": 2}
     assert report["sections"]["next_set"]["rest_sec"] == 90
     # 句子是語言模型寫的（照內建訊息改寫）
@@ -359,6 +362,7 @@ def test_llm_failure_still_gives_a_report(servers_dir, stations_dir, tmp_path, b
     report = ctx.report
     assert_contract(report)
     assert report["meta"]["llm_fallback"] is True
+    assert report["meta"]["model"] is None  # 沒用語言模型寫：model 是 null（合約 C1 1.1）
     assert any(e["code"] == "llm_failed" for e in report["errors"])
     draft = ctx.data["coach_draft"]
     assert [c["text"] for c in report["claims"]] == [s.default_text for s in draft.sentences()]
@@ -415,8 +419,9 @@ def test_without_rest_advice_or_judge_results(servers_dir, stations_dir, tmp_pat
 
 
 class _Reply:
-    def __init__(self, data):
+    def __init__(self, data, model="stub-model"):
         self.data = data
+        self.model = model  # X16 的 LLMJsonResult 一定有 model（實際回答的那顆）
 
 
 class _StubClient:
@@ -454,6 +459,7 @@ def test_reps_that_are_not_integers_count_as_changed(servers_dir, stations_dir, 
     rejected = [e for e in ctx.report["errors"] if e["code"] == "text_rejected"]
     assert [e["message"].split(": ")[1] for e in rejected] == ["changed_reps"]
     assert ctx.report["meta"]["llm_fallback"] is False
+    assert ctx.report["meta"]["model"] == "stub-model"  # 只退一句，其他句仍是模型寫的
 
 
 @pytest.mark.parametrize(

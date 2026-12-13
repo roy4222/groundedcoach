@@ -12,6 +12,7 @@
   GC_MCP_STUB_DELAY_MS=<整數>   沒設＝0；假元件回應前先等這麼多毫秒（D1f 量平行與依序）
 
 打開時每個元件的 meta 都帶 stub：假站 true、真的 false（MCP client 從 _meta 也看得到）。
+假站的呼叫回應也帶 meta.stub＝true（工具、resource、prompt 都有），D1d 照它填 mcp_call 事件的 stub。
 關掉時這張完全不動主 server（不補也不標；沒帶 stub＝真的）。
 假站另帶 owner_ticket 與 stub_example（回的是哪個範例）；找不到範例時回空物件並帶
 stub_no_example，範例檔壞掉另帶 stub_example_error（不擋啟動）。
@@ -282,7 +283,10 @@ class StubTool(Tool):
         problems = [f"{e.json_path}: {e.message}" for e in validator.iter_errors(arguments or {})]
         if problems:
             raise ToolError(f"{self.stub_label} 的參數不合命名表：" + "；".join(problems))
-        return self.convert_result(copy.deepcopy(self.stub_data))
+        result = self.convert_result(copy.deepcopy(self.stub_data))
+        # 回應的 meta 也標 stub（resource、prompt 的回應本來就帶元件 meta）：D1d 照它填 mcp_call 事件的 stub
+        result.meta = {**(result.meta or {}), "stub": True}
+        return result
 
 
 class StubResource(Resource):

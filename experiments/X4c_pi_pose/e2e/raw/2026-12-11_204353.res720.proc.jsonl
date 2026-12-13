@@ -1,0 +1,2 @@
+{"video": "fixed_clip", "backend": "mediapipe:full", "cores": "4", "loadavg_before": "4.06 2.06 1.12", "throttled_before": "0x0", "reps": "5", "stats": {"wall_s": 75.24, "cpu_pct": 150.0, "rss_mb": 442.9, "cores": 4, "rc": 0}}
+{"video": "fixed_clip_720p", "backend": "mediapipe:full", "cores": "4", "loadavg_before": "2.41 1.98 1.16", "throttled_before": "0x0", "reps": "4", "stats": {"wall_s": 65.44, "cpu_pct": 128.9, "rss_mb": 391.9, "cores": 4, "rc": 0}}

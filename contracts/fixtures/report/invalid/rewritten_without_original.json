@@ -106,7 +106,7 @@
   "cannot_judge": [{"topic": "elbow_flare", "reason": "Elbow flare needs a front view; this video is a three-quarter view."}, {"topic": "grip_type", "reason": "The pose model has no finger points."}],
   "next_set_tip": "Next set: keep your elbows pinned and your torso still. Rest 90 seconds first.",
   "lang": "en",
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "session_id": "demo-bicep-0001",
   "user_id": "demo-user",
   "exercise": "bicep_curl",
@@ -204,7 +204,7 @@
   ],
   "omitted": [{"rule_id": "upper_arm_swing", "check_ids": ["r5:upper_arm_swing"], "reason": "over_quota"}],
   "errors": [],
-  "meta": {"source": "coach", "verified_by": "verifier", "prompt_ref": "coach_report_v2", "llm_fallback": false},
+  "meta": {"source": "coach", "verified_by": "verifier", "prompt_ref": "coach_report_v2", "llm_fallback": false, "model": "qwen/qwen4-35b-a3b"},
   "policy": {"level": "beginner", "max_to_fix": 2},
   "sections": {
     "overview": {"sentence_id": "s1", "reps_counted": 6, "reps_rejected": 1, "view": "34", "duration_sec": 21.0, "framing_ok": true},

@@ -1,5 +1,5 @@
 [
-  {"type": "hello", "seq": 1, "t": 0.4, "live_id": "9f2c4e6a8b0d1f3e5a7c9e1b3d5f7a90", "exercise": "bicep_curl", "transport": "webrtc", "resumed": false, "set": 1, "count": 0, "schema_version": "1.0"},
+  {"type": "hello", "seq": 1, "t": 0.4, "live_id": "9f2c4e6a8b0d1f3e5a7c9e1b3d5f7a90", "exercise": "bicep_curl", "transport": "webrtc", "resumed": false, "set": 1, "count": 0, "schema_version": "1.1"},
   {"type": "rep_counted", "seq": 2, "t": 2.0, "set": 1, "count": 1, "timing": null},
   {"type": "rep_counted", "seq": 3, "t": 4.0, "set": 1, "count": 2, "timing": null},
   {"type": "cue", "seq": 4, "t": 4.05, "set": 1, "reps": [1, 2], "severity": "major", "rule_id": "trunk_swing", "feature": "trunk_swing_deg", "op": ">", "threshold": 10, "value": 13.4, "unit": "deg", "text": {"en": "Keep your body still; move only at the elbow", "zh": "身體不要擺，只動手肘"}, "rep": 2, "n_in_set": 1, "timing": null},

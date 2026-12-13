@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Is every expected MCP sub-server mounted in the running backend?
+
+    scripts/health --url http://127.0.0.1:8080 [--expect a,b,c] [--commit <sha>]
+
+Calls GET <url>/api/health and prints the commit, the host and one line per namespace with its
+tool count. Expected namespaces: --expect, else GC_HEALTH_EXPECT, else every NAMESPACE declared in
+the sub-server folder (GC_MCP_SERVERS_DIR, default src/groundedcoach/mcp/servers next to this
+script). A "200" alone proves nothing, so every expected name is checked against the answer:
+  name     mounted: /api/health lists it (0 tools is fine: coach has only prompts, standards only
+           resource templates)
+  name:N   mounted with at least N tools. Use it for a sub-server mounted through a proxy: when it
+           goes away, FastMCP 4.0.3 keeps the name and silently drops its tools, without an error.
+--commit: the running commit must start with it (or it with the running one).
+
+Exit: 0 everything expected is there (and the commit matches); 1 something is missing, has too
+few tools, or the commit differs; 2 unreachable, not 200, not the expected JSON, a bad --url, or
+nothing to check (a bad expect item, an empty list, a missing sub-server folder). Standard library
+only, so the host's python3 runs it without a venv.
+"""
+
+from __future__ import annotations
+
+import argparse
+import http.client
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+SERVERS_DIR = REPO / "src" / "groundedcoach" / "mcp" / "servers"
+_NAMESPACE = re.compile(r"""^NAMESPACE\s*=\s*["']([a-z][a-z0-9_]*)["']""", re.MULTILINE)
+_EXPECT_ITEM = re.compile(r"^([a-z][a-z0-9_]*)(?::([0-9]+))?$")  # D1a's namespace rule, then :N
+
+
+def declared_namespaces(servers_dir: Path) -> list[str]:
+    """NAMESPACE of every servers/<name>.py (files starting with _ are not servers)."""
+    found = []
+    for path in sorted(servers_dir.glob("*.py")):
+        if path.name.startswith("_"):
+            continue
+        m = _NAMESPACE.search(path.read_text(encoding="utf-8"))
+        if m:
+            found.append(m.group(1))
+    return found
+
+
+def _split(text: str) -> list[str]:
+    return [x.strip() for x in text.split(",") if x.strip()]
+
+
+def _tilde(path: Path) -> str:
+    """The path with the home directory as ~ (output may be pasted into a PR; no user names)."""
+    home = str(Path.home())
+    text = str(path)
+    return "~" + text[len(home) :] if text == home or text.startswith(home + os.sep) else text
+
+
+def parse_expect(items: list[str]) -> list[tuple[str, int]]:
+    """`name` -> (name, 0); `name:N` -> (name, N). Raises ValueError naming the bad item."""
+    out = []
+    for item in items:
+        m = _EXPECT_ITEM.match(item)
+        if not m:
+            raise ValueError(item)
+        out.append((m.group(1), int(m.group(2) or 0)))
+    return out
+
+
+def expected(args: argparse.Namespace) -> tuple[list[str], str]:
+    """The expected items and where they came from. ValueError when there is nothing to check:
+    then "health: OK" would prove nothing (an empty list, a mistyped sub-server folder)."""
+    if args.expect is not None:
+        items, source = _split(args.expect), "--expect"
+    elif os.environ.get("GC_HEALTH_EXPECT"):  # set but empty = not set (.env.example has it so)
+        items, source = _split(os.environ["GC_HEALTH_EXPECT"]), "GC_HEALTH_EXPECT"
+    else:
+        servers = Path(os.environ.get("GC_MCP_SERVERS_DIR") or SERVERS_DIR).expanduser()
+        shown = _tilde(servers)
+        if not servers.is_dir():
+            raise ValueError(f"no sub-server folder {shown} (GC_MCP_SERVERS_DIR)")
+        items, source = declared_namespaces(servers), f"NAMESPACE in {shown}/*.py"
+    if not items:
+        raise ValueError(f"nothing to check: the expected list from {source} is empty")
+    return items, source
+
+
+class Unusable(Exception):
+    """The health endpoint cannot be checked (exit 2); the reason was already printed."""
+
+
+def fetch(url: str, timeout: float) -> dict:
+    """GET <url>/api/health; prints one line and raises Unusable when it cannot be used."""
+    target = url.rstrip("/") + "/api/health"
+    try:
+        with urllib.request.urlopen(target, timeout=timeout) as resp:
+            status, body = resp.status, resp.read()
+    except urllib.error.HTTPError as e:
+        status, body = e.code, b""
+    except (urllib.error.URLError, OSError) as e:
+        reason = getattr(e, "reason", e)
+        print(f"health: cannot reach {target}: {reason}")
+        raise Unusable from None
+    except (ValueError, http.client.HTTPException) as e:  # no scheme, bad port, broken reply
+        print(f"health: cannot use {target!r}: {type(e).__name__}: {e}")
+        raise Unusable from None
+    print(f"health: GET {target} -> {status}")
+    if status != 200:
+        raise Unusable
+    try:
+        data = json.loads(body)
+    except ValueError:
+        print("health: the response is not JSON")
+        raise Unusable from None
+    if not isinstance(data, dict) or not isinstance(data.get("namespaces"), dict):
+        print("health: the response has no 'namespaces' object (namespace -> tool count)")
+        raise Unusable
+    return data
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="scripts/health", description=__doc__.splitlines()[0])
+    p.add_argument("--url", required=True, help="backend base URL, e.g. http://127.0.0.1:8080")
+    p.add_argument("--expect", help="comma list of namespaces that must be mounted")
+    p.add_argument("--commit", help="the commit the backend must run (prefix match)")
+    p.add_argument("--timeout", type=float, default=10.0, help="seconds (default 10)")
+    args = p.parse_args(argv)
+    try:
+        items, source = expected(args)
+    except ValueError as e:
+        print(f"health: {e}", file=sys.stderr)
+        return 2
+    try:
+        want = parse_expect(items)
+    except ValueError as e:
+        print(
+            f"health: bad expect item {str(e)!r} in {source} (use name or name:N, name like judge)",
+            file=sys.stderr,
+        )
+        return 2
+
+    try:
+        data = fetch(args.url, args.timeout)
+    except Unusable:
+        return 2
+
+    commit = str(data.get("commit") or "unknown")
+    host = data.get("hostname") or data.get("host") or "unknown"
+    print(
+        f"commit: {commit}  host: {host}  version: {data.get('version', '?')}  "
+        f"runner: {data.get('runner', '?')}"
+    )
+    counts = {str(k): v for k, v in data["namespaces"].items()}
+    for ns in sorted(counts):
+        print(f"namespace {ns}: {counts[ns]} tools")
+
+    print(f"expect: {', '.join(items)}  (from {source})")
+    problems = 0
+    for ns, least in want:
+        n = counts.get(ns)
+        if n is None:
+            print(f"missing: {ns} (not mounted)")
+        elif not isinstance(n, int) or isinstance(n, bool):
+            print(f"missing: {ns} (tool count is {n!r}, not a number)")
+        elif n < least:
+            print(f"missing: {ns} ({n} tools, want at least {least})")
+        else:
+            continue
+        problems += 1
+    if args.commit:
+        a, b = args.commit.strip().lower(), commit.lower()
+        if not (a and (a.startswith(b) or b.startswith(a)) and min(len(a), len(b)) >= 7):
+            print(f"commit differs: running {commit}, expected {args.commit}")
+            problems += 1
+    print("health: OK" if problems == 0 else f"health: FAIL ({problems} problem(s))")
+    return 0 if problems == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

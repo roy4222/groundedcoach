@@ -126,7 +126,8 @@ def test_stage_record_fields(write_station, run_job):
         assert d["started_at"].endswith("Z")
         assert len(d["tool_calls"]) == 1
         call = d["tool_calls"][0]
-        assert set(call) == {"kind", "name", "ms", "ok"}
+        assert set(call) == {"kind", "name", "ms", "ok", "stub"}
+        assert call["stub"] is False  # 回應沒標 stub＝真的
         assert call["kind"] == "tool" and call["name"] == "slow_read" and call["ok"] is True
         assert isinstance(call["ms"], int) and call["ms"] >= 200
     assert run.ctx.stages == run.records
@@ -507,6 +508,29 @@ def test_readonly_caller_blocks_write_tools_before_they_reach_the_server(server,
             assert probe.calls["write_session"] == 1
 
     asyncio.run(main())
+
+
+def test_stub_mark_in_the_response_meta_goes_into_record_and_event(write_station, run_job):
+    """ROY-727：MCP 回應的 meta 標了 stub（D1c 假站），紀錄和 mcp_call 事件的 stub 都是 true。"""
+    write_station(
+        "10_fetch.py",
+        """
+await ctx.mcp.call_tool("stub_read", {})
+await ctx.mcp.call_tool("slow_read", {"tag": "x"})
+await ctx.mcp.read_resource("stubbed://bicep_curl")
+await ctx.mcp.read_resource("rules://bicep_curl")
+await ctx.mcp.get_prompt("stub_prompt")
+await ctx.mcp.get_prompt("coach_prompt", {"lang": "en"})
+""",
+    )
+    run = run_job(mode="sequential")
+    (rec,) = run.records
+    assert rec.status == "done", rec.error
+    want = [True, False, True, False, True, False]
+    assert [c.stub for c in rec.tool_calls] == want
+    calls = [e for e in run.events if e["phase"] == "mcp_call"]
+    assert [e["stub"] for e in calls] == want
+    assert all(e["stub"] is None for e in run.events if e["phase"] != "mcp_call")
 
 
 def test_readonly_denial_fails_the_station_and_is_logged(write_station, run_job, probe):
