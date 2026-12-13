@@ -28,16 +28,31 @@ PROB_TOL = 0.02  # 決策模型的機率只到小數兩位（C1 合約）
 
 
 def _close(said, real, field_name: str, tol_deg: float, tol_rel: float) -> bool:
+    """said 是語言模型寫的，什麼型別都可能：型別對不上回 False，不丟例外（ROY-791）。"""
     if real is None or said is None:
         return said is real
     if isinstance(real, bool) or isinstance(said, bool):
         return said is real
     if isinstance(real, list):
-        return said in real if isinstance(said, str) else sorted(said) == sorted(real)
+        if isinstance(said, str):
+            return said in real
+        try:  # 清單混了不能比大小的型別（例 [1, "a"]）⇒ sorted 丟 TypeError
+            return isinstance(said, list) and sorted(said) == sorted(real)
+        except TypeError:
+            return False
     if isinstance(real, str) or isinstance(said, str):
         return said == real
+    if not (_is_num(said) and _is_num(real)):  # 清單、物件不拿去比
+        return False
     tol = tol_deg if field_name in ANGLE_FIELDS else tol_rel * abs(real)
-    return abs(float(said) - float(real)) <= tol
+    return _near(said, real, tol)
+
+
+def _near(said: float, real: float, tol: float) -> bool:
+    try:
+        return abs(float(said) - float(real)) <= tol
+    except OverflowError:  # 超大整數轉不成 float
+        return False
 
 
 def _is_scalar_extra_field(rows: dict, rep: object, fld: object) -> bool:
@@ -86,7 +101,7 @@ def _check_special(rows: dict, rep, fld: str, said, ctx: CheckContext) -> CheckR
             ok = said == real
         else:
             real = probs.get(option or str(res.get("choice")))
-            ok = _is_num(said) and _is_num(real) and abs(said - real) <= PROB_TOL
+            ok = _is_num(said) and _is_num(real) and _near(said, real, PROB_TOL)
     if not ok:
         return "contradicted", f"rep {rep} {fld}: claimed {said!r}, table {real!r}"
     return None
@@ -107,7 +122,7 @@ def _check_evidence(claim: dict, ctx: CheckContext) -> CheckResult | None:
         # dict、list 這類值（metrics、rule_checks、時間序列）不認，免得不可信的 evidence 弄壞查核。
         if fld not in MIDTERM_FIELDS and not _is_scalar_extra_field(rows, rep, fld):
             return "contradicted", f"unknown field {fld!r}"
-        if rep not in rows:
+        if isinstance(rep, list | dict) or rep not in rows:  # list、dict 不能當表的鍵
             return "contradicted", f"rep {rep} not in table"
         real = rows[rep][fld]
         if not _close(said, real, fld, ctx.tol_deg, ctx.tol_rel):
