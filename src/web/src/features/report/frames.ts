@@ -76,6 +76,16 @@ export function repAt<T extends Span>(reps: readonly T[], t: number): T | null {
   return found ?? reps[0] ?? null
 }
 
+/**
+ * 分析畫面一打開要停的時間：最早開始的那一下「計入的」；都沒計入就用最早的那一下；沒有下數是 0。
+ * 影片前幾秒常是片頭（全黑的 logo），停在 0 秒看不到人。
+ */
+export function firstRepStart(reps: readonly (Span & { counted?: boolean })[]): number {
+  const counted = reps.filter((r) => r.counted !== false)
+  const pool = counted.length ? counted : reps
+  return pool.length ? Math.min(...pool.map((r) => r.t_start)) : 0
+}
+
 /** t 落在哪個階段（上升／頂點／下放／底部）；不在任何一下裡時回 null。 */
 export function phaseAt(series: Series, t: number): Series['reps'][number]['phases'][number]['name'] | null {
   for (const r of series.reps) {

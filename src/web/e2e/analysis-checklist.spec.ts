@@ -54,7 +54,9 @@ async function expectRow(page: Page, c: any) {
   else await expect(r.locator('[data-rule-value]')).toContainText(num(c.rule.value))
   await expect(r.locator('[data-threshold]')).toContainText(`${c.rule.op} `)
   await expect(r.locator('[data-threshold]')).toContainText(num(c.rule.threshold))
-  if (c.rule.value_status === 'proposed') await expect(r.locator('[data-value-status="proposed"]')).toHaveText(/proposed|提案值/)
+  // 門檻還沒校正要明講（不是沒填的佔位字），也不能藏起來
+  if (c.rule.value_status === 'proposed')
+    await expect(r.locator('[data-value-status="proposed"]')).toHaveText(/^(Provisional threshold, not yet calibrated|暫定門檻，尚未校正)$/)
   // 被「或」條件觸發：列上是主條件的值（沒過門檻也是要改），要寫是哪個條件觸發的
   const or = /^or:(.+)$/.exec(c.rule.triggered_by ?? '')
   if (or) await expect(r.locator('[data-or-trigger]')).toContainText(or[1]!)
@@ -231,4 +233,121 @@ test('報告還沒到：檢查清單與建議不顯示，其他面板照常', as
   await expect(page.locator('[data-panel="checklist"]')).toHaveCount(0)
   await expect(page.locator('[data-panel="advice"]')).toHaveCount(0)
   await expect(page.locator('[data-panel="not_visible"]')).toHaveCount(0)
+})
+
+/** 把元素的頂端捲到黏在上方的影片正下方（截圖用：不被影片擋住）。 */
+const scrollBelowVideo = (el: Locator) =>
+  el.evaluate((node) => {
+    const stage = document.querySelector('[data-testid="video-stage"]')!.getBoundingClientRect()
+    window.scrollBy(0, node.getBoundingClientRect().top - stage.bottom - 8)
+  })
+
+/** 這份報告裡某條規則 outcome＝fix 的列。 */
+const fixIds = (report: any, rule: string): string[] =>
+  report.reps.flatMap((x: any) => x.checks).filter((c: any) => c.rule_id === rule && c.outcome === 'fix').map((c: any) => c.check_id)
+
+/** 要改的是空的（那幾句拿掉），omitted 換成給的這幾條。 */
+function emptyToFix(omitted: (report: any) => any[]): Data {
+  const data = withReport('all_verified')
+  const r = data.report
+  const dropped = new Set(r.sections.to_fix)
+  r.claims = r.claims.filter((c: any) => !dropped.has(c.id))
+  r.sections.to_fix = []
+  r.omitted = omitted(r)
+  for (const o of r.omitted) expect(o.check_ids.length).toBeGreaterThan(0)
+  return data
+}
+
+/** PM 看到的情況：新手預設最低嚴重度 medium，低嚴重度的 eccentric_fast 進 omitted，要改的是空的，每下卻標要改。 */
+const minorOnly = () => emptyToFix((r) => [{ rule_id: 'eccentric_fast', check_ids: fixIds(r, 'eccentric_fast'), reason: 'below_min_severity' }])
+/** 小問題＋名額滿了沒寫進去的（後者不是小問題）。 */
+const mixed = () =>
+  emptyToFix((r) => [
+    { rule_id: 'eccentric_fast', check_ids: fixIds(r, 'eccentric_fast'), reason: 'below_min_severity' },
+    { rule_id: 'trunk_swing', check_ids: fixIds(r, 'trunk_swing'), reason: 'over_quota' },
+  ])
+
+test('嚴重度低沒寫進建議的（below_min_severity）列在「其他小問題」；要改的是空的時說「沒有大問題要改」；點了切到那一下、標亮那一列', async ({ page }, info) => {
+  const data = minorOnly()
+  const errors = collectErrors(page)
+  await mockApi(page, data)
+  await openAnalysis(page)
+  const toFix = advice(page).locator('[data-advice-section="to_fix"]')
+  await expect(toFix).not.toContainText('Nothing to fix in this set.')
+  await expect(toFix).toContainText('Nothing major to fix in this set.')
+  await expect(toFix.locator('[data-omitted="more"]')).toHaveCount(0)
+  const minor = toFix.locator('[data-omitted="minor"]')
+  await expect(minor.getByRole('heading')).toHaveText('Other minor issues')
+  await expect(minor.locator('[data-omitted-rule]')).toHaveCount(1)
+  const ecc = data.report.omitted[0]
+  const eccRow = data.report.reps.flatMap((x: any) => x.checks).find((c: any) => c.check_id === ecc.check_ids[0])
+  const item = minor.locator('[data-omitted-rule="eccentric_fast"]')
+  await expect(item).toContainText(eccRow.label)
+  await expect(item.locator('[data-omitted-reason]')).toHaveText("Minor at your level, so it isn't in the advice.")
+  await expect(item.locator('[data-omitted-link]')).toHaveCount(ecc.check_ids.length)
+  // 小問題不是 AI 說出口的句子：不算進句子、也不算進句子的根據連結
+  await expect(toFix.locator('[data-sentence]')).toHaveCount(0)
+  await expect(minor.locator('[data-check-link]')).toHaveCount(0)
+  await scrollBelowVideo(toFix)
+  await page.screenshot({ path: info.outputPath('omitted-minor-en.png') })
+
+  const id = ecc.check_ids[0]
+  await item.locator(`[data-omitted-link="${id}"]`).click()
+  await expect(page.getByTestId('checklist')).toHaveAttribute('data-rep', String(eccRow.rep))
+  await expect(row(page, id)).toHaveAttribute('data-highlighted', 'true')
+  await expect(row(page, id)).toHaveAttribute('data-outcome', 'fix')
+  expect(errors).toEqual([])
+})
+
+test('名額滿了沒寫進建議的（over_quota）不是小問題：另列「其他也要改的」，也不說「沒有大問題」', async ({ page }) => {
+  await mockApi(page, mixed())
+  await openAnalysis(page)
+  const toFix = advice(page).locator('[data-advice-section="to_fix"]')
+  await expect(toFix).not.toContainText(/Nothing (major )?to fix/)
+  const more = toFix.locator('[data-omitted="more"]')
+  await expect(more.getByRole('heading')).toHaveText('Also to fix')
+  await expect(more.locator('[data-omitted-rule]')).toHaveCount(1)
+  await expect(more.locator('[data-omitted-rule="trunk_swing"] [data-omitted-reason]')).toHaveText('Left out to keep the advice short.')
+  const minor = toFix.locator('[data-omitted="minor"]')
+  await expect(minor.locator('[data-omitted-rule]')).toHaveCount(1)
+  await expect(minor.locator('[data-omitted-rule="eccentric_fast"]')).toBeVisible()
+})
+
+test('「其他小問題」「其他也要改的」中文', async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem('gc.settings.lang', JSON.stringify('zh')))
+  await mockApi(page, minorOnly())
+  await openAnalysis(page)
+  const toFix = advice(page).locator('[data-advice-section="to_fix"]')
+  await expect(toFix).not.toContainText('這組沒有要改的。')
+  await expect(toFix).toContainText('這組沒有大問題要改。')
+  await expect(toFix.locator('[data-omitted="minor"]').getByRole('heading')).toHaveText('其他小問題')
+  await expect(toFix.locator('[data-omitted-rule="eccentric_fast"] [data-omitted-reason]')).toHaveText('依你的程度這是小問題，沒寫進建議。')
+  await scrollBelowVideo(toFix)
+  await page.screenshot({ path: info.outputPath('omitted-minor-zh.png') })
+
+  await mockApi(page, mixed())
+  await openAnalysis(page)
+  await expect(toFix.locator('[data-omitted="more"]').getByRole('heading')).toHaveText('其他也要改的')
+  await expect(toFix.locator('[data-omitted-rule="trunk_swing"] [data-omitted-reason]')).toHaveText('為了讓建議簡短，沒寫進建議。')
+})
+
+test('要改的有句子時，omitted 列在句子下面；不認得的原因照原樣列出代號，不留空', async ({ page }) => {
+  const data = withReport('all_verified')
+  expect(data.report.sections.to_fix.length).toBeGreaterThan(0)
+  const id = fixIds(data.report, 'eccentric_fast')[0]!
+  data.report.omitted = [{ rule_id: 'eccentric_fast', check_ids: [id], reason: 'some_new_reason' }]
+  await mockApi(page, data)
+  await openAnalysis(page)
+  const toFix = advice(page).locator('[data-advice-section="to_fix"]')
+  await expect(toFix.locator('[data-sentence]')).toHaveCount(data.report.sections.to_fix.length)
+  await expect(toFix.locator('[data-omitted="more"] [data-omitted-reason]')).toHaveText('Reason code: some_new_reason')
+})
+
+test('沒有 omitted 時不顯示這一塊', async ({ page }) => {
+  const data = withReport('all_verified')
+  data.report.omitted = []
+  await mockApi(page, data)
+  await openAnalysis(page)
+  await expect(advice(page).locator('[data-advice-section="to_fix"] [data-sentence]').first()).toBeVisible()
+  await expect(advice(page).locator('[data-omitted]')).toHaveCount(0)
 })
