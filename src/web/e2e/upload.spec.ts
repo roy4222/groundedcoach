@@ -264,3 +264,17 @@ test('上傳中離開這頁：中止上傳，不會被轉到分析中畫面', as
   await expect(page).toHaveURL(/\/settings$/)
   expect(aborted).toHaveLength(1)
 })
+
+test('舊網址 /upload?exercise=x 轉到 /upload/x；動作照路徑上的（ROY-769）', async ({ page }) => {
+  await page.goto('/upload?exercise=bicep_curl')
+  await expect(page).toHaveURL(/\/upload\/bicep_curl$/)
+  await expect(page.getByTestId('exercise')).toContainText('bicep_curl')
+
+  // 不是預設動作（彎舉）的也照路徑：證明讀的是路徑參數，不是退回預設
+  await page.goto('/upload?exercise=lateral_raise')
+  await expect(page).toHaveURL(/\/upload\/lateral_raise$/)
+  await expect(page.getByTestId('exercise')).toContainText('lateral_raise')
+  await page.goto('/upload/goblet_squat')
+  await expect(page).toHaveURL(/\/upload\/goblet_squat$/)
+  await expect(page.getByTestId('exercise')).toContainText('goblet_squat')
+})

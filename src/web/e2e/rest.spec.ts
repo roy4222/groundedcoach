@@ -253,3 +253,19 @@ for (const viewport of [
     })
   })
 }
+
+test('上傳頁的動作在路徑上（/upload/<動作>，ROY-769）：手動開始休息照那個動作的秒數', async ({ page }) => {
+  // 把彎舉新手的秒數改成 45：和讀不到動作時的備用秒數（90）分得開
+  await page.route('**/api/exercises', async (route) => {
+    const response = await route.fetch()
+    const json = (await response.json()) as { exercises: { id: string; rest_sec_by_level: Record<string, number> | null }[] }
+    json.exercises.find((e) => e.id === 'bicep_curl')!.rest_sec_by_level!.beginner = 45
+    await route.fulfill({ response, json })
+  })
+  await page.goto('/upload/bicep_curl')
+  await page.getByTestId('rest-start').click()
+  await expect(page.getByTestId('rest-timer')).toHaveAttribute('data-phase', 'running')
+  const sec = Number(await remaining(page).getAttribute('data-sec'))
+  expect(sec, '照彎舉的 45 秒，不是備用的 90 秒').toBeGreaterThan(40)
+  expect(sec).toBeLessThanOrEqual(45)
+})

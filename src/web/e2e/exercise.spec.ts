@@ -58,7 +58,7 @@ for (const viewport of SIZES) {
     await expect(page.getByTestId('camera-parts')).toHaveText('Keep in frame: head, hips, and feet')
     await expect(page.getByTestId('camera-tips')).toHaveText(curl.camera.tips.en)
     // 使用者自己選動作；下一步帶著動作去上傳或錄影
-    await expect(page.getByRole('link', { name: 'Upload a video' })).toHaveAttribute('href', '/upload?exercise=bicep_curl')
+    await expect(page.getByRole('link', { name: 'Upload a video' })).toHaveAttribute('href', '/upload/bicep_curl')
     await expect(page.getByRole('link', { name: 'Record now' })).toHaveAttribute('href', '/capture?exercise=bicep_curl')
     await expect(page.getByTestId('preview-slot')).toBeVisible()
     // 3D 元件還沒接上時是占位框；接上後由那張票自己的測試驗畫面

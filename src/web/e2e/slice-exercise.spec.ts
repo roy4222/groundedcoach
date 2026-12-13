@@ -35,7 +35,7 @@ for (const { tag, viewport } of VIEWPORTS) {
 
       // 往上傳：動作帶過去
       await page.getByRole('link', { name: 'Upload a video' }).click()
-      await expect(page).toHaveURL(/\/upload\?exercise=bicep_curl$/)
+      await expect(page).toHaveURL(/\/upload\/bicep_curl$/)
     })
   })
 }
