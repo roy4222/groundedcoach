@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 
@@ -225,3 +225,23 @@ test('390x844：一組結束跳出休息倒數，AI 教練第二句看得到、�
   expect(lastBox.y + lastBox.height, '最後一句捲得到倒數上方').toBeLessThanOrEqual(restBox.y)
 })
 
+/**
+ * 齒輪選單只列實際有檔的模型（部署版只放 lite＋full，heavy 超過 Workers 單檔 25 MiB）。
+ * 這個 worktree 的 public/pose/models 有什麼，選單就列什麼；列出來的每個都要真的下載得到（不是 SPA 的 index.html）。
+ */
+test('齒輪選單只列 public/pose/models 裡真的有檔的模型', async ({ page }) => {
+  const dir = join(import.meta.dirname, '../public/pose/models')
+  const files = existsSync(dir) ? readdirSync(dir) : []
+  const expected = ['lite', 'full', 'heavy'].filter((m) => files.includes(`pose_landmarker_${m}.task`))
+  await setup(page, { lang: 'zh' })
+  await page.goto('/live/bicep_curl')
+  await page.getByRole('button', { name: '骨架模型設定' }).click()
+  const gear = page.getByTestId('live-gear')
+  await expect(gear).toBeVisible()
+  const listed = (await gear.getByRole('button').allInnerTexts()).map((s) => s.trim()).filter((s) => ['lite', 'full', 'heavy'].includes(s))
+  expect(listed, `public/pose/models 有：${files.join(', ') || '（沒有）'}`).toEqual(expected)
+  for (const m of listed) {
+    const res = await page.request.head(`/pose/models/pose_landmarker_${m}.task`)
+    expect(res.ok() && !res.headers()['content-type']?.includes('text/html'), `${m} 要真的有檔`).toBe(true)
+  }
+})

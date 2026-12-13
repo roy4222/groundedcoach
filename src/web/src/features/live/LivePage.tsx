@@ -37,7 +37,14 @@ type T = Record<keyof typeof strings.en, string>
 const SAMPLES: Partial<Record<ExerciseId, string>> = {
   bicep_curl: '/pose/samples/bicep_curl_34side_dumbbell_kimmerle_yt-P8MNX2ocp2U.mp4',
 }
-const MODELS: ModelSize[] = ['lite', 'full', 'heavy']
+/**
+ * 齒輪選單只列實際有檔的模型：vite.config.ts 開 dev server、建置時掃 public/pose/models（scripts/pose-models.ts）。
+ * 部署版只放 lite＋full，heavy 不列（以前照樣列，選了就「開不起來：pose model missing」）。
+ */
+const MODELS = String(import.meta.env.VITE_POSE_MODELS ?? '')
+  .split(',')
+  .filter((m): m is ModelSize => m === 'lite' || m === 'full' || m === 'heavy')
+const DEFAULT_MODEL: ModelSize = MODELS.includes('full') || MODELS.length === 0 ? 'full' : MODELS[0]
 const CHIP = 'rounded-md bg-(--gc-stage)/70 px-2 py-1 text-xs backdrop-blur'
 const Figure = memo(FigureCard)
 
@@ -93,7 +100,7 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
   const sample = SAMPLES[exercise]
 
   const [kind, setKind] = useState<SourceKind>(replay ? 'replay' : 'camera')
-  const [model, setModel] = useState<ModelSize>('full')
+  const [model, setModel] = useState<ModelSize>(DEFAULT_MODEL)
   const [smoothing, setSmoothing] = useState(true)
   const [gear, setGear] = useState(false)
   const [video, setVideo] = useState<HTMLVideoElement | null>(null)
