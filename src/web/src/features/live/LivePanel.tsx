@@ -28,7 +28,7 @@ function statusLines(c: CoachState, t: T, lang: Lang): CoachLine[] {
       return line('info', t.tagChecking, fill(t.uploading, { n: c.reps, pct: Math.round(c.progress * 100) }))
     case 'running': {
       const st = c.job?.stages.find((s) => s.state === 'running')
-      if (!st) return line('info', t.tagChecking, t.queued)
+      if (!st) return line('info', t.tagChecking, !c.job || c.job.state === 'queued' ? t.queued : t.working)
       const step = (lang === 'zh' ? st.name.zh : undefined) ?? st.name.en
       return line('info', t.tagChecking, st.progress ? fill(t.stepProgress, { step, ...st.progress }) : fill(t.step, { step }))
     }

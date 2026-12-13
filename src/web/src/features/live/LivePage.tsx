@@ -158,6 +158,7 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
   return (
     <div
       data-testid="live-page"
+      data-now={snap.now.toFixed(1)}
       className="fixed inset-x-0 top-0 bottom-(--gc-nav-height) z-20 flex flex-col overflow-y-auto bg-(--gc-page) text-(--gc-fg) lg:bottom-0 lg:left-(--gc-rail-w) lg:flex-row lg:overflow-hidden"
     >
       <LiveStage session={session} exercise={exercise} side={snap.analysis?.side} mirror={kind === 'camera'} mediaSize={snap.size} videoRef={setVideo}>
