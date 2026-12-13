@@ -7,6 +7,10 @@ import { defineStrings } from '@/lib/i18n'
 export default defineStrings({
   en: {
     demo: 'Standard form',
+    coachHello: 'What are we training today?',
+    coachProfile: 'Take a minute to tell me about yourself, so my tips fit you better.',
+    coachProfileGo: 'Fill it in',
+    coachProfileLater: 'Maybe later',
     demoPick: 'Show: {name}',
     demoNone: 'No exercise yet',
     live: 'Live training',
@@ -36,6 +40,10 @@ export default defineStrings({
   },
   zh: {
     demo: '標準動作',
+    coachHello: '今天練什麼？',
+    coachProfile: '花一分鐘填一下你的資料，我給的建議會更適合你。',
+    coachProfileGo: '花一分鐘填資料',
+    coachProfileLater: '之後再說',
     demoPick: '示範：{name}',
     demoNone: '還沒有動作',
     live: '即時訓練',
