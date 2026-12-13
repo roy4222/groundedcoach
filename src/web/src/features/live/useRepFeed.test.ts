@@ -10,8 +10,8 @@ function rep(i: number, slow: Outcome): Rep {
 }
 const snap = (reps: Rep[]) => ({ analysis: { reps } as unknown as LiveAnalysis, now: (reps.at(-1)?.end ?? 0) + 0.5 })
 
-/** 手動控制每一下的模型結果：answers[n] 是第 n 下的 resolve。 */
-function harness(opts: { ask?: boolean } = {}) {
+/** 手動控制每一下的模型結果：answers[n] 是第 n 下的 resolve；notAsked 裡的那幾下不問模型（這組遇過 404、第 31 下以後）。 */
+function harness(opts: { ask?: boolean; notAsked?: number[] } = {}) {
   const answers = new Map<number, (m: ModelRep | null) => void>()
   const feeds: RepFeed[] = []
   const said: RepEvent[] = []
@@ -19,7 +19,7 @@ function harness(opts: { ask?: boolean } = {}) {
   const core = createRepFeed({
     exercise: 'bicep_curl',
     lang: 'zh',
-    ask: opts.ask === false ? undefined : (n) => new Promise<ModelRep | null>((ok) => answers.set(n, ok)),
+    ask: opts.ask === false ? undefined : (n) => (opts.notAsked?.includes(n) ? null : new Promise<ModelRep | null>((ok) => answers.set(n, ok))),
     onSetReset,
     onChange: (f, s) => {
       feeds.push(f)
@@ -104,5 +104,35 @@ describe('每一下的事件：等模型（ROY-781 第 3a 階段）', () => {
     h.answers.get(1)!({ slow_lower: 'ok' })
     await tick()
     expect(h.said).toEqual([])
+  })
+
+  /**
+   * 中央的次數（ROY-793，#127 審查 P2-5b）：顏色一知道就給（tone），不用等教練依序講到這一下。
+   * 以前沒問模型的那一下卡在前一下後面時先是中性（say 還是 null），前一下回來才變色，動畫從頭再彈一次。
+   */
+  it('前一下還在等、後一下沒問模型：後一下一開始就是照規則的顏色（不先中性），前一下回來也不變', async () => {
+    const h = harness({ notAsked: [2] })
+    h.core.update(snap([rep(0, 'ok')]))
+    expect(h.last().pop).toMatchObject({ n: 1, waited: true, tone: null })
+    h.core.update(snap([rep(0, 'ok'), rep(1, 'fix')]))
+    expect(h.last().pop).toMatchObject({ n: 2, waited: false, tone: 'fix', say: null })
+    h.answers.get(1)!({ slow_lower: 'ok' })
+    await tick()
+    expect(h.last().pop).toMatchObject({ n: 2, waited: false, tone: 'fix', say: { tone: 'fix' } })
+  })
+
+  it('後一下自己的結果先回來（前一下還在等）：後一下馬上變色，教練那一句照樣等前一下', async () => {
+    const h = harness()
+    h.core.update(snap([rep(0, 'ok')]))
+    h.core.update(snap([rep(0, 'ok'), rep(1, 'fix')]))
+    expect(h.last().pop).toMatchObject({ n: 2, waited: true, tone: null })
+    h.answers.get(2)!({ slow_lower: 'ok' })
+    await tick()
+    expect(h.last().pop).toMatchObject({ n: 2, waited: true, tone: 'ok', say: null })
+    expect(h.said).toEqual([])
+    h.answers.get(1)!(null)
+    await tick()
+    expect(h.last().pop).toMatchObject({ n: 2, tone: 'ok', say: { tone: 'ok' } })
+    expect(h.said.map((e) => e.n)).toEqual([2])
   })
 })
