@@ -110,6 +110,9 @@ for (const viewport of SIZES) {
       await expect(badge).toContainText('假資料')
       await expect(page.getByText('有出處的 AI 動作教練')).toBeVisible()
       await expect(page.getByRole('group', { name: '介面語言' })).toBeVisible()
+      // 資料來源收在「展示用」收合裡（ROY-763）
+      await expect(page.getByRole('group', { name: '資料來源' })).toBeHidden()
+      await page.getByText('展示用', { exact: true }).click()
       await expect(page.getByRole('group', { name: '資料來源' })).toBeVisible()
       await expect(page.locator('html')).toHaveAttribute('lang', 'zh-Hant')
 
@@ -121,6 +124,7 @@ for (const viewport of SIZES) {
       await expect(h1).toHaveText('設定')
       await expect(badge).toHaveAttribute('data-mode', 'live')
       await expect(badge).toContainText('真後端')
+      await page.getByText('展示用', { exact: true }).click()
       await expect(page.getByRole('radio', { name: /^真後端/ })).toBeChecked()
       await page.screenshot({ path: testInfo.outputPath(`settings-${viewport.width}.png`), fullPage: true })
 

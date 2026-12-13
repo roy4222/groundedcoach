@@ -141,7 +141,8 @@ export default function CapturePage() {
     const type = take.mimeType.split(';')[0]!.trim()
     const file = new File([take.blob], `set-${Date.now()}.${extensionFor(type)}`, { type })
     clipStore?.setPendingClip?.(file)
-    void navigate(uploadHref)
+    // 按了「分析這組」：上傳頁已經同意送雲端就直接開始，不用再按一次
+    void navigate(uploadHref, { state: { autoStart: true } })
   }
 
   function retryCamera() {

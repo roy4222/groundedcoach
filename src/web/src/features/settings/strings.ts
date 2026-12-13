@@ -12,6 +12,8 @@ export default defineStrings({
     mode_replay_desc: 'Recorded runs from the real backend.',
     user: 'Your ID',
     userHint: 'No sign-in: this browser keeps a random ID for your history.',
+    demo: 'For demos',
+    demoHint: 'Data source, backend address, access code, and your ID.',
   },
   zh: {
     title: '設定',
@@ -24,5 +26,7 @@ export default defineStrings({
     mode_replay_desc: '播放真後端跑過的紀錄。',
     user: '你的代號',
     userHint: '不用登入：這個瀏覽器記一組隨機代號，用來存你的紀錄。',
+    demo: '展示用',
+    demoHint: '資料來源、後端位址、示範碼、你的代號。',
   },
 })

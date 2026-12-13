@@ -168,6 +168,21 @@ export function uploadFailure(error: unknown): UploadFailure {
   }
 }
 
+/** 同一支影片再送一次有機會成功的失敗（連不上、太頻繁、格式回錯、其他）；檔案本身的問題要換一支。 */
+export function canRetrySame(f: UploadFailure): boolean {
+  return f.kind === 'unreachable' || f.kind === 'rate_limited' || f.kind === 'contract' || f.kind === 'other'
+}
+
+/** 進度清單要列的步驟：跳過的不列（例：沒開的 System 1 對照）。 */
+export function visibleStages<S extends { state: string }>(stages: readonly S[]): S[] {
+  return stages.filter((s) => s.state !== 'skipped')
+}
+
+/** 步驟耗時：毫秒 → 秒（一位小數）；沒量到（null）回 null。820 → "0.8"，9650 → "9.7"。 */
+export function stageSec(ms: number | null): string | null {
+  return ms === null ? null : (ms / 1000).toFixed(1)
+}
+
 /** 代入字串裡的 `{名字}`。 */
 export function fill(template: string, vars: Record<string, string | number>): string {
   return template.replace(/\{(\w+)\}/g, (m, key: string) => (key in vars ? String(vars[key]) : m))

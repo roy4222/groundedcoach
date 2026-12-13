@@ -5,6 +5,7 @@ import { PATHS, toPath } from '@/app/paths'
 import { ProgressLog, errorLabel, stageName } from '@/components/ProgressLog'
 import progressStrings from '@/components/ProgressLog.strings'
 import { useJob, type Job } from '@/lib/api/useJob'
+import { getPendingClip } from '@/lib/clipStore'
 import { useLang, useStrings } from '@/lib/i18n'
 import { describeJobError, fill, type JobError } from './status'
 import strings from './strings'
@@ -122,6 +123,15 @@ function ErrorPanel({ problem, onReconnect }: { problem: JobError; onReconnect: 
   )
 }
 
+/**
+ * 重試：回上傳頁那個動作（影片還在瀏覽器裡的話），帶 autoStart：已經同意送雲端就直接再送一次。
+ * 不知道動作（影片不在了）就回選動作。
+ */
+function retryUpload(navigate: ReturnType<typeof useNavigate>) {
+  const exercise = getPendingClip()?.exercise ?? undefined
+  navigate(toPath(PATHS.upload, { exerciseId: exercise }), { state: { autoStart: exercise !== undefined } })
+}
+
 function FailedPanel({ job }: { job: Job }) {
   const t = useStrings(strings)
   const tp = useStrings(progressStrings)
@@ -133,7 +143,7 @@ function FailedPanel({ job }: { job: Job }) {
     <Panel testId="job-failed" icon={<CircleAlert aria-hidden className="size-5 shrink-0" />} title={t.failedTitle}>
       {stage && <p data-testid="failed-step">{fill(t.failedAt, { step: stageName(stage, lang) })}</p>}
       {error && <p data-testid="failed-reason">{fill(t.reason, { reason: errorLabel(error, tp) })}</p>}
-      <button type="button" onClick={() => navigate(toPath(PATHS.upload))} className={BUTTON}>
+      <button type="button" onClick={() => retryUpload(navigate)} className={BUTTON}>
         {t.retry}
       </button>
       <p className="text-(length:--gc-text-xs) text-(--gc-muted)">{t.retryHint}</p>
