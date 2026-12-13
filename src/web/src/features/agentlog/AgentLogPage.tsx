@@ -2,7 +2,6 @@ import { ArrowRight, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Server
 import { Fragment, useState, type ReactNode } from 'react'
 import { useParams, useSearchParams } from 'react-router'
 import { ApiError } from '@/lib/api/errors'
-import { useGet } from '@/lib/api/useGet'
 import { useLang, useStrings } from '@/lib/i18n'
 import {
   type Call,
@@ -20,11 +19,14 @@ import {
   timeline,
 } from './stats'
 import strings from './strings'
+import { type Refresh, useAgentLog } from './useAgentLog'
 
 /**
  * Agent 流程紀錄（ROY-787）：一個工作從鏡頭／影片 → Vision → Judge agent → Coach agent → Verifier，
  * 每一次 MCP 呼叫都列出來。資料是 `GET /api/jobs/{job_id}/mcp/calls`（mock 模式讀合約範例，12/13 真跑的一組）。
  * 照實畫：Verifier 經 MCP 的次數是幾次就寫幾次（ROY-788 前是 0，旁邊標「程式內查核」）。
+ * 即時那組（/agent-log/web-<set_key>，ROY-781）：只有稽核的列（每一下 Judge、Verifier 各一列），標題寫即時，
+ * 每 2 秒自動更新（useAgentLog）；一般工作讀一次，行為不變。
  */
 
 type T = Record<keyof (typeof strings)['en'], string>
@@ -48,6 +50,7 @@ const STEP_ZH: Record<string, string> = {
   coach: 'Coach',
   verify: '查核',
   persist: '存報告',
+  live_rep: '即時每一下',
 }
 const NS_COLOR: Record<string, string> = {
   vision: 'var(--gc-mark-3)',
@@ -73,7 +76,7 @@ const shortModel = (m: string) => m.replace(/-\d{8}$/, '')
 export default function AgentLogPage() {
   const t = useStrings(strings)
   const { jobId = '' } = useParams()
-  const { data, error, loading, reload } = useGet<Data>('/api/jobs/{job_id}/mcp/calls', { job_id: jobId })
+  const { data, error, loading, reload, live, refresh, pause, resume } = useAgentLog(jobId)
 
   return (
     // 外殼的 main 只有 40rem 寬；這頁有流程圖和寬表格，寬螢幕往兩邊撐開到內容區寬度（最寬 1320px），置中在 main 上。
@@ -85,41 +88,43 @@ export default function AgentLogPage() {
       {loading && <p className="text-(--gc-muted)">{t.loading}</p>}
       {error && (
         <div className="flex flex-col items-start gap-3">
-          <p>{error instanceof ApiError && error.status === 404 ? t.not_found : t.unavailable}</p>
+          <p>{error instanceof ApiError && error.status === 404 ? (live ? t.not_found_live : t.not_found) : t.unavailable}</p>
           <button type="button" onClick={reload} className="rounded-md border border-(--gc-border) px-3 py-1.5 text-sm">
             {t.retry}
           </button>
         </div>
       )}
-      {data && <Log data={data} t={t} />}
+      {data && <Log data={data} t={t} live={live} refresh={<AutoRefresh state={refresh} onPause={pause} onResume={resume} t={t} />} />}
     </div>
   )
 }
 
-function Log({ data, t }: { data: Data; t: T }) {
+function Log({ data, t, live, refresh }: { data: Data; t: T; live: boolean; refresh: ReactNode }) {
   const s = summary(data)
   return (
     <>
       <header className="flex flex-wrap items-end justify-between gap-4 border-b border-(--gc-border) pb-5">
         <div>
           <p className="font-num text-sm font-semibold uppercase tracking-[0.2em] text-(--gc-accent)">{t.eyebrow}</p>
-          <h1 className="font-num text-3xl font-bold leading-tight lg:text-4xl">{t.title}</h1>
+          <h1 className="font-num text-3xl font-bold leading-tight lg:text-4xl">{live ? t.title_live : t.title}</h1>
           <p className="mt-1 text-sm text-(--gc-muted)">
-            {t.subtitle} <span className="break-all font-mono text-xs">{data.job_id}</span>
+            {live ? t.subtitle_live : t.subtitle} <span className="break-all font-mono text-xs">{data.job_id}</span>
           </p>
+          {refresh}
         </div>
         <dl className="flex flex-wrap gap-2" data-testid="agent-log-summary">
           {s.reps !== null && <Stat value={String(s.reps)} label={t.s_reps} />}
           {s.totalMs !== null && <Stat value={`${(s.totalMs / 1000).toFixed(1)} s`} label={t.s_total} />}
           <Stat value={String(s.mcp)} label={t.s_mcp} accent testId="summary-mcp" />
           <Stat value={String(s.failed)} label={t.s_failed} tone={s.failed ? 'fail' : 'ok'} testId="summary-failed" />
-          <Stat value={`$${s.costUsd.toFixed(4)}`} label={t.s_cost} />
+          {/* 即時那組不讀決策模型的紀錄（只有稽核），花費算不出來：不寫 $0 */}
+          {!live && <Stat value={`$${s.costUsd.toFixed(4)}`} label={t.s_cost} />}
         </dl>
       </header>
-      <Flow data={data} t={t} />
-      <Timeline data={data} t={t} failed={s.failed} />
-      <Verifier data={data} t={t} />
-      <p className="text-xs text-(--gc-muted)">{t.footer}</p>
+      <Flow data={data} t={t} live={live} />
+      <Timeline data={data} t={t} failed={s.failed} live={live} />
+      <Verifier data={data} t={t} live={live} />
+      <p className="text-xs text-(--gc-muted)">{live ? t.footer_live : t.footer}</p>
     </>
   )
 }
@@ -134,8 +139,25 @@ function Stat({ value, label, accent, tone, testId }: { value: string; label: st
   )
 }
 
+/** 即時那組的自動更新：每 2 秒（綠點）、暫停或 30 秒沒有新列停了（灰點），一個按鈕切換。一般工作不顯示。 */
+function AutoRefresh({ state, onPause, onResume, t }: { state: Refresh; onPause: () => void; onResume: () => void; t: T }) {
+  if (state === 'off') return null
+  const on = state === 'on'
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-(--gc-muted)" data-testid="auto-refresh" data-refresh={state}>
+      <span className="flex items-center gap-1.5" role="status">
+        <span className={`size-2 rounded-full ${on ? 'bg-(--gc-ok) motion-safe:animate-pulse' : 'bg-(--gc-status-unknown)'}`} aria-hidden />
+        {on ? t.refresh_on : state === 'paused' ? t.refresh_paused : t.refresh_idle}
+      </span>
+      <button type="button" onClick={on ? onPause : onResume} className="rounded-md border border-(--gc-border) px-2.5 py-1 text-(--gc-fg)">
+        {on ? t.refresh_pause : t.refresh_resume}
+      </button>
+    </div>
+  )
+}
+
 /** 流程圖：主線 5 格，下面一條 MCP 主 server，再下面是共用查詢的小格。 */
-function Flow({ data, t }: { data: Data; t: T }) {
+function Flow({ data, t, live }: { data: Data; t: T; live: boolean }) {
   const counts = flowCounts(data)
   const vis = nsStats(data, 'vision')
   const jd = nsStats(data, 'judge')
@@ -147,7 +169,7 @@ function Flow({ data, t }: { data: Data; t: T }) {
   return (
     <section className="relative overflow-hidden rounded-2xl border border-(--gc-border) bg-(--gc-rail) p-4 lg:p-6" data-testid="flow">
       <div className="grid grid-cols-1 items-stretch gap-2 lg:grid-cols-[1fr_auto_1fr_auto_1.25fr_auto_1.25fr_auto_1.2fr]">
-        <Box title={t.box_camera} sub={t.box_camera_sub} color="var(--gc-status-unknown)">
+        <Box title={t.box_camera} sub={live ? t.box_camera_live_sub : t.box_camera_sub} color="var(--gc-status-unknown)">
           <Metric big={camera.length ? dur(camera.reduce((a, b) => a + b, 0)) : '—'} small={t.no_mcp} muted />
         </Box>
         <Arrow />
@@ -301,7 +323,7 @@ function Arrow() {
   )
 }
 
-function Timeline({ data, t, failed }: { data: Data; t: T; failed: number }) {
+function Timeline({ data, t, failed, live }: { data: Data; t: T; failed: number; live: boolean }) {
   const lang = useLang()
   const judges = judgeFor(data)
   const llms = llmFor(data)
@@ -341,7 +363,7 @@ function Timeline({ data, t, failed }: { data: Data; t: T; failed: number }) {
           <span className={failed ? 'text-(--gc-fix)' : 'text-(--gc-ok)'}>{failed ? fill(t.legend_some, { n: failed }) : t.legend_none}</span>
         </div>
       </div>
-      <p className="px-5 pt-2 text-xs text-(--gc-muted)">{t.log_note}</p>
+      <p className="px-5 pt-2 text-xs text-(--gc-muted)">{live ? t.log_note_live : t.log_note}</p>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[960px] border-separate border-spacing-0 text-sm">
           <thead>
@@ -359,8 +381,9 @@ function Timeline({ data, t, failed }: { data: Data; t: T; failed: number }) {
               const judge = judges.get(c.seq)
               const llm = llms.get(c.seq) ?? []
               const llmBad = llm.find(llmFailed)
+              // 即時那組沒有決策模型的紀錄：Judge 的列不給展開（不寫「這一下沒有紀錄」誤導）
               const detail =
-                c.namespace === 'judge' && c.rep !== null ? (
+                c.namespace === 'judge' && c.rep !== null && (judge || !live) ? (
                   <JudgeDetail call={c} judge={judge} t={t} />
                 ) : llm.length ? (
                   <LlmDetail llm={llm} t={t} />
@@ -540,13 +563,13 @@ function LlmDetail({ llm, t }: { llm: Data['llm']; t: T }) {
   )
 }
 
-function Verifier({ data, t }: { data: Data; t: T }) {
+function Verifier({ data, t, live }: { data: Data; t: T; live: boolean }) {
   const v = data.verifier
   if (!v)
     return (
       <section className="rounded-2xl border border-(--gc-border) bg-(--gc-panel)/60 p-5" data-testid="verifier">
         <h2 className="font-num text-xl font-bold">{t.v_title}</h2>
-        <p className="text-sm text-(--gc-muted)">{t.v_no_report}</p>
+        <p className="text-sm text-(--gc-muted)">{live ? t.v_live : t.v_no_report}</p>
       </section>
     )
   const lists = [

@@ -2,6 +2,10 @@
 
 每次 MCP 呼叫（稽核檔，參數只回鍵名）、決策模型與語言模型的呼叫、查核結果，依時間排好。
 組法在 api/agent_log.py。Agent 流程紀錄頁（/agent-log/:jobId）用。要示範碼（預設守門）。
+
+即時那組（ROY-781）：job_id 是 web-<set_key>（set_key 是 UUID，大小寫都收）時不查 job store，
+只用稽核檔裡這組的列（agent_log.build_live）；稽核裡沒有這組的列也是 404。web- 開頭、後面不是 UUID 的
+直接 404，不碰任何檔案（工作的 id 是 job_…，不會是 web- 開頭）。
 """
 
 from __future__ import annotations
@@ -14,12 +18,25 @@ from starlette.routing import Route
 from groundedcoach.api import agent_log
 from groundedcoach.api.app import error_response
 
+NO_STORE = {"Cache-Control": "no-store"}
+
+
+def _not_found():
+    return error_response(404, "not_found", "job not found")
+
 
 async def get_mcp_calls(request: Request):
     store, job_id = request.app.state.jobs, request.path_params["job_id"]
+    live = agent_log.live_set_id(job_id)
+    if live is not None:
+        body = await run_in_threadpool(agent_log.build_live, store.runs_dir, live)
+        # 即時那組還在做，前端每 2 秒重讀：不給瀏覽器快取
+        return _not_found() if body is None else JSONResponse(body, headers=NO_STORE)
+    if job_id.startswith("web-"):
+        return _not_found()
     status = store.get(job_id)
     if status is None:  # id 不合法或不存在都是 404，不合法時不碰檔案
-        return error_response(404, "not_found", "job not found")
+        return _not_found()
     return JSONResponse(await run_in_threadpool(agent_log.build, store, job_id, status))
 
 

@@ -96,3 +96,103 @@ test('Coach 的語言模型失敗：取提示詞那列標色、失敗數算進�
   await expect(page.getByTestId('summary-failed')).toContainText('1')
   await expect(coachRow).toContainText('語言模型失敗')
 })
+
+// ---- 即時那組（ROY-781 第 3b 階段）：/agent-log/web-<set_key>，每 2 秒自動更新 ----------------------
+
+const SET = 'web-1b4e28ba-2fa1-41d2-883f-0016d3cca427'
+const SEVEN = ['vision', 'standards', 'judge', 'verifier', 'profile', 'session', 'coach']
+
+/** 後端 build_live 的樣子：每一下兩列（judge_ask_live_rep、verifier_check_rep），只有稽核、沒有報告。 */
+function liveCalls(reps: number) {
+  const calls = []
+  for (let rep = 1; rep <= reps; rep++) {
+    const t = (rep - 1) * 3000
+    calls.push(
+      { seq: calls.length + 1, ts: new Date(Date.UTC(2026, 11, 14, 8, 0, 3) + t).toISOString(), t_ms: t, kind: 'tool',
+        name: 'judge_ask_live_rep', namespace: 'judge', ok: true, ms: 1450.5,
+        arg_keys: ['session_id', 'exercise', 'rep', 'keyframe_ids', 'view'], rep, step_id: 'live_rep' },
+      { seq: calls.length + 2, ts: new Date(Date.UTC(2026, 11, 14, 8, 0, 3) + t).toISOString(), t_ms: t + 1447.3,
+        kind: 'tool', name: 'verifier_check_rep', namespace: 'verifier', ok: true, ms: 3.2,
+        arg_keys: ['exercise', 'rep_row', 'judge_results'], rep, step_id: 'live_rep' },
+    )
+  }
+  return { job_id: SET, session_id: SET, exercise: null, started_at: '2026-12-14T08:00:01.549Z', total_ms: null,
+    reps_counted: null, namespaces: SEVEN, stages: [], calls, judge: [], llm: [], verifier: null }
+}
+
+/** 假後端：第一次讀起 1 秒內回一下（2 列），之後回兩下（4 列）。用時間不用次數：開發模式的 StrictMode
+ * 一開頁會連讀兩次（第一次取消），用次數的話第一個畫面就是 4 列。回傳目前被讀了幾次。 */
+async function fakeLiveSet(page: import('@playwright/test').Page) {
+  const seen = { n: 0, firstAt: 0 }
+  await page.route(`**/api/jobs/${SET}/mcp/calls`, (route) => {
+    seen.n += 1
+    seen.firstAt ||= Date.now()
+    return route.fulfill({ json: liveCalls(Date.now() - seen.firstAt < 1000 ? 1 : 2) })
+  })
+  await page.addInitScript(() => localStorage.setItem('gc.settings.lang', '"zh"'))
+  return seen
+}
+
+test('即時那組：標題寫即時，每 2 秒自動更新，第二次多兩列，2–3 秒內次數變多；按暫停就不再讀', async ({ page }, info) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(String(e)))
+  const seen = await fakeLiveSet(page)
+  await page.goto(`/agent-log/${SET}`)
+  await expect(page.getByTestId('agent-log')).toHaveAttribute('data-state', 'ready')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('即時這組的 AI 流程紀錄')
+  await expect(page.getByTestId('summary-mcp')).toContainText('2')
+  await expect(page.locator('tr[data-row]')).toHaveCount(2)
+  await expect(page.getByTestId('auto-refresh')).toContainText('每 2 秒自動更新')
+
+  // 第二次回應多兩列：3 秒內畫面上的次數跟著變多（第一次讀到之後 2 秒會再讀）
+  await expect(page.getByTestId('summary-mcp')).toContainText('4', { timeout: 3000 })
+  await expect(page.locator('tr[data-row]')).toHaveCount(4)
+  await expect(page.locator('[data-flow-ns="judge"]')).toHaveAttribute('data-flow-count', '2')
+  await expect(page.locator('[data-flow-ns="verifier"]')).toHaveAttribute('data-flow-count', '2')
+  await expect(page.getByTestId('verifier-in-process')).toHaveCount(0) // Verifier 經 MCP 的次數 > 0：不寫「程式內查核」
+  await expect(page.locator('tr[data-row]').filter({ hasText: 'verifier_check_rep' }).first()).toContainText('第 1 下')
+  await expect(page.getByTestId('verifier')).toContainText('即時這組沒有報告')
+  await page.screenshot({ path: info.outputPath('agent-log-live.png'), fullPage: true })
+
+  // 暫停：之後不再讀
+  await page.getByRole('button', { name: '暫停自動更新' }).click()
+  await expect(page.getByTestId('auto-refresh')).toContainText('已暫停自動更新')
+  const paused = seen.n
+  await page.waitForTimeout(2500)
+  expect(seen.n).toBe(paused)
+  // 繼續：又開始讀
+  await page.getByRole('button', { name: '繼續自動更新' }).click()
+  await expect.poll(() => seen.n, { timeout: 3000 }).toBeGreaterThan(paused)
+  expect(errors).toEqual([])
+})
+
+test('即時那組：分頁藏起來就不讀，回到分頁再繼續', async ({ page }) => {
+  const seen = await fakeLiveSet(page)
+  await page.goto(`/agent-log/${SET}`)
+  await expect(page.getByTestId('summary-mcp')).toContainText('4', { timeout: 3000 })
+  const setHidden = (hidden: boolean) =>
+    page.evaluate((h) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => h })
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (h ? 'hidden' : 'visible') })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, hidden)
+  await setHidden(true)
+  const hiddenAt = seen.n
+  await page.waitForTimeout(2500)
+  expect(seen.n).toBe(hiddenAt)
+  await setHidden(false)
+  await expect.poll(() => seen.n, { timeout: 3000 }).toBeGreaterThan(hiddenAt)
+})
+
+test('一般工作（job_…）不自動更新、沒有自動更新的開關', async ({ page }) => {
+  const urls: string[] = []
+  page.on('request', (r) => {
+    if (r.url().includes('/mcp/calls')) urls.push(r.url())
+  })
+  await page.goto(`/agent-log/${JOB}`)
+  await expect(page.getByTestId('agent-log')).toHaveAttribute('data-state', 'ready')
+  const ready = urls.length
+  await page.waitForTimeout(2500)
+  expect(urls.length).toBe(ready)
+  await expect(page.getByTestId('auto-refresh')).toHaveCount(0)
+})
