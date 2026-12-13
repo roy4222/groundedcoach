@@ -244,7 +244,8 @@ def _digest(raw: bytes) -> bytes:
 
 
 class ApiGate:
-    """/api/ 底下：示範碼（固定時間比較）→ 限流。GC_API_OPEN=1 時兩個都不做，只記 key_id。"""
+    """/api/ 底下：示範碼（固定時間比較）→ 限流。GC_API_OPEN=1 時兩個都不做，只記 key_id；
+    GC_API_NO_CODE=1 時不查示範碼（簽名網址也不看），限流照常。"""
 
     def __init__(
         self, app: ASGIApp, settings: GuardSettings, routes: Iterable[BaseRoute], signer=None
@@ -286,7 +287,7 @@ class ApiGate:
             return
 
         src = client_key(scope)
-        mode = auth_mode(self.routes, scope)
+        mode = "none" if self.s.no_code else auth_mode(self.routes, scope)
         signed = MISSING
         if mode == "signed" and kid is None and self.signer is not None:
             signed = self.signer.verify(scope["path"], scope.get("query_string", b""))

@@ -340,3 +340,17 @@ def test_open_mode_skips_code_and_rate_but_keeps_the_rest(
         r = preflight(srv.url, OTHER_ORIGIN)
         assert not [h for h in r.headers if h.lower().startswith("access-control-allow")]
         assert len(access_lines(runs_dir)) == 10  # 紀錄在回應送完之前就寫好
+
+
+# ---- GC_API_NO_CODE=1（ROY-784）：不查示範碼，限流照常 ----
+
+
+def test_no_code_mode_skips_code_but_keeps_rate_limits(serve, monkeypatch, tiny_mp4):
+    monkeypatch.delenv("GC_API_KEYS")
+    monkeypatch.setenv("GC_API_NO_CODE", "1")
+    monkeypatch.setenv("GC_RATE_CALLS_PER_MIN", "3")
+    with serve() as srv:
+        got = [httpx.get(srv.url + "/api/test/private").status_code for _ in range(4)]
+        assert got == [200, 200, 200, 429]  # 不帶碼也過；呼叫次數照樣限
+        codes = [upload(srv.url, tiny_mp4).status_code for _ in range(6)]
+        assert codes == [202] * 5 + [429]  # 第 6 次上傳照樣 429
