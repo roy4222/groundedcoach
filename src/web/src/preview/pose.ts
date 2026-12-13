@@ -2,6 +2,7 @@ import { Quaternion, Vector3 } from 'three';
 import { z } from 'zod';
 import { JOINT_NAMES, type JointName } from './joints';
 import { type JointAngles, jointAnglesSchema, type Motion } from './motion-format';
+import { plantFeet } from './planting';
 import { createRig, type Rig } from './rig';
 import { type JointRotations, sample } from './sampler';
 
@@ -18,11 +19,12 @@ let skeleton: Rig | null = null;
 /**
  * 動作進度 `phase` 時每個關節的 3D 位置，不需要畫面（給標準姿勢疊圖用）。
  * 座標是人偶自己的：腳底 y = 0、面向 +z、人偶的左邊在 +x，單位跟人偶一樣（全身約 2.2 高）。
+ * 跟畫面上一樣做過腳踩地（plantFeet）：蹲下時整個身體往下，腳不離地。
  */
 export function poseToJointPositions(motion: Pick<Motion, 'keyframes'>, phase: number): Record<JointName, Vector3> {
   skeleton ??= createRig();
   applyPose(skeleton, sample(motion, phase));
-  skeleton.root.updateMatrixWorld(true);
+  plantFeet(skeleton);
   const positions = {} as Record<JointName, Vector3>;
   for (const name of JOINT_NAMES) positions[name] = skeleton.joints[name].getWorldPosition(new Vector3());
   return positions;
