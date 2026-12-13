@@ -108,6 +108,7 @@ export default defineStrings({
     tempoOk: 'controlled',
     tempoLegend: 'Thin bar = {tempo}, red is too fast',
     agentLog: "See this set's agent log",
+    agentLogPrev: "See the previous set's agent log",
   },
   zh: {
     pickTitle: '即時訓練',
@@ -212,5 +213,6 @@ export default defineStrings({
     tempoOk: '有控制住',
     tempoLegend: '細條＝{tempo}，紅色是太快',
     agentLog: '看這組的 AI 流程紀錄',
+    agentLogPrev: '看上一組的 AI 流程紀錄',
   },
 })

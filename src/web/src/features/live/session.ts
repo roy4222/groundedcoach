@@ -16,7 +16,7 @@
 import { EXERCISES } from '@/lib/live/exercises'
 import { analyze } from '@/lib/live/engine'
 import type { PoseSource, PoseSourceStats } from '@/lib/live/sources/source'
-import type { ExerciseId, LiveAnalysis, PoseFrame } from '@/lib/live/types'
+import type { ExerciseId, LiveAnalysis, PhaseKey, PoseFrame } from '@/lib/live/types'
 import type { Segment } from './recorder'
 
 export const IDLE_SEC = 4
@@ -80,8 +80,11 @@ export type SessionOptions = {
   record: (() => Segment | null) | null
   /** 一組結束：clip 是這段影片（沒同意、不錄的來源是 null） */
   onSet: (set: { reason: SetEndReason; reps: number; clip: Promise<Blob> | null }) => void
-  /** 每一個算進這組的幀（時間已經扣掉暫停，和 Rep 的時間同一把尺）：留每一下的關鍵幀用（ROY-781 第 3a 階段） */
-  onFrame?: (frame: PoseFrame) => void
+  /**
+   * 每一個算進這組的幀（時間已經扣掉暫停，和 Rep 的時間同一把尺）：留每一下的關鍵幀用（ROY-781 第 3a 階段）。
+   * phase：最近一次重算的階段（沒有是 null），候選幀在起點時少留一點（ROY-793）。
+   */
+  onFrame?: (frame: PoseFrame, phase: PhaseKey | null) => void
   idleSec?: number
 }
 
@@ -227,7 +230,7 @@ export class LiveSession {
       const g = this.offset ? { ...f, t: f.t - this.offset } : f
       this.frames.push(g)
       this.segStart ??= g.t
-      this.o.onFrame?.(g)
+      this.o.onFrame?.(g, this.snap.analysis?.phase ?? null)
       if (this.snap.state === 'live' && this.armed) this.watchSettle()
     }
     for (const fn of [...this.frameListeners]) fn()

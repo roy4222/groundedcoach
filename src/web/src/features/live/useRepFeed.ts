@@ -7,11 +7,14 @@
  *   餵給教練的是套上模型看法的檢查（applyModel）：只有兩邊都說錯才算錯，「同一條規則連錯 2 下才講長句」也只算這幾下。
  *   照下數依序餵：後一下的結果先回來，就等前一下（前一下最多也只等到它的 1.5 秒）。
  *   沒問模型（沒同意、這組 404 過）的那一下馬上照規則，和第 1 階段一樣。
+ * - 中央次數的顏色（tone，ROY-793）一知道就給，不等教練依序講到這一下：沒問模型的那一下結算時就照規則；
+ *   有問的那一下自己的結果一回來就上色（教練那一句、Coach G 的反應照樣照下數依序）。
+ *   以前卡在前一下後面的那一下先中性、前一下回來才變色，沒問模型的那一下動畫會從頭再彈一次（#127 審查 P2-5b）。
  * - 次數歸零（這組結束、換下一組）時教練重來：長句數、講過的規則、連續做對都重算；還沒回的結果丟掉，judge 換新的 set_key。
  * - 同一次重算一次多了兩下以上（很少見）：每一下都餵給教練，畫面只跳最後一下。
  */
 import { useEffect, useRef, useState } from 'react'
-import { createRepCoach, type CoachSay, type ModelRep, type RepTone } from '@/lib/coach/live'
+import { createRepCoach, repTone, type CoachSay, type ModelRep, type RepTone } from '@/lib/coach/live'
 import type { Lang } from '@/lib/i18n'
 import { applyModel } from '@/lib/live/repJudge'
 import type { ExerciseId, LiveAnalysis, Rep } from '@/lib/live/types'
@@ -24,6 +27,8 @@ export type RepEvent = {
   say: CoachSay | null
   /** 這一下有問模型（先中性、結果回來才變色） */
   waited: boolean
+  /** 這一下的顏色（套上模型看法的檢查）；還在等模型是 null。沒問模型的那一下結算時就有 */
+  tone: RepTone | null
   /** 規則結算、這一下第一次出現在重算結果裡的時間（performance.now） */
   settledAt: number
   /** 這一下的結束點（影片或鏡頭時間）到結算那一幀隔了幾秒：結算本身要等放到底後再過一小段 */
@@ -67,6 +72,9 @@ export function recordLatency(x: RepLatency) {
 
 type Entry = { n: number; rep: Rep; settledAt: number; repEndToSettleSec: number; waited: boolean; done: boolean; model: ModelRep | null; say: CoachSay | null }
 
+/** 這一下的顏色：還在等模型是 null，不然照套上模型看法的檢查（和教練那一句的 tone 一樣）。 */
+const toneOf = (e: Entry): RepTone | null => (e.done ? repTone({ checks: applyModel(e.rep.checks, e.model) }) : null)
+
 export type RepFeedOptions = {
   exercise: ExerciseId
   lang: Lang
@@ -90,7 +98,7 @@ export function createRepFeed(o: RepFeedOptions) {
   let head = 0
   let feed: RepFeed = EMPTY_FEED
 
-  const event = (e: Entry): RepEvent => ({ n: e.n, say: e.say, waited: e.waited, settledAt: e.settledAt, repEndToSettleSec: e.repEndToSettleSec, model: e.model })
+  const event = (e: Entry): RepEvent => ({ n: e.n, say: e.say, waited: e.waited, tone: toneOf(e), settledAt: e.settledAt, repEndToSettleSec: e.repEndToSettleSec, model: e.model })
 
   /** 前面的都有結果了，就依序餵給教練；回最後講的那一句。 */
   const flush = (): RepEvent | null => {
@@ -120,7 +128,7 @@ export function createRepFeed(o: RepFeedOptions) {
           head = 0
           o.onSetReset?.()
           // 還在等模型的那一下不會有結果了：中央的次數收起來，不要停在中性色
-          publish(null, feed.pop?.say ? feed.pop : null)
+          publish(null, feed.pop?.tone ? feed.pop : null)
         }
         seen = 0
         return

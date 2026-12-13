@@ -100,10 +100,23 @@ function fastThreeFixture() {
   return { w: KIMMERLE.w, h: KIMMERLE.h, fps: 30, frames: [...frames, ...tail] }
 }
 
+/**
+ * 兩組（ROY-793）：Kimmerle 前 3 下、停在放到底 6 秒（最後一下 4 秒後這組結束、換下一組），再做第 4–6 下、停 6 秒。
+ */
+function twoSetsFixture() {
+  const first = threeRepsFixture().frames
+  const set1End = first.at(-1)!.t
+  const second = KIMMERLE.frames.filter((f) => f.t > 11.1 && f.t <= 21.6).map((f) => ({ ...f, t: f.t - 11.1 + set1End }))
+  const last = second.at(-1)!
+  const tail = Array.from({ length: Math.round(REST_SEC * FPS) }, (_, i) => ({ t: last.t + (i + 1) / FPS, p: last.p }))
+  return { w: KIMMERLE.w, h: KIMMERLE.h, fps: FPS, frames: [...first, ...second, ...tail] }
+}
+
 const POSE_URL = '/__e2e__/pose-3reps.json'
 const FULL_URL = '/__e2e__/pose-full.json'
 const FAST_URL = '/__e2e__/pose-kimmerle30-paused.json'
 const FAST3_URL = '/__e2e__/pose-fast3.json'
+const TWO_SETS_URL = '/__e2e__/pose-two-sets.json'
 const LIVE = `/live/bicep_curl?pose=${encodeURIComponent(POSE_URL)}&speed=2`
 
 /** 真後端的目錄（同 figure.spec.ts）：mock 的範例目錄只有彎舉可用，換動作要有第二個動作。 */
@@ -125,6 +138,7 @@ async function setup(page: Page, settings: Record<string, unknown>) {
   await page.route(`**${FULL_URL}`, (route) => route.fulfill({ json: fullFixture() }))
   await page.route(`**${FAST_URL}`, (route) => route.fulfill({ json: kimmerlePaused30() }))
   await page.route(`**${FAST3_URL}`, (route) => route.fulfill({ json: fastThreeFixture() }))
+  await page.route(`**${TWO_SETS_URL}`, (route) => route.fulfill({ json: twoSetsFixture() }))
   await page.addInitScript((s) => {
     for (const [k, v] of Object.entries(s)) localStorage.setItem(`gc.settings.${k}`, JSON.stringify(v))
   }, settings)
@@ -141,6 +155,12 @@ type Log = {
   popTimes: [string, number][]
   /** Coach G 的反應：`第幾下:good|bad` */
   reactions: string[]
+  /** 中央次數每一下規則結算的時間（頁面的 performance.now，data-settled-at） */
+  settled: Record<string, number>
+  /** 中央次數還是中性（等模型）時，那一下小卡的樣子：`第幾下:中性幾項:對或錯幾項`（ROY-793：不靠輪詢抓 1.5 秒的空檔） */
+  waitCards: string[]
+  /** 「細節」裡 AI 流程紀錄連結每次的樣子：`current|previous:網址`（ROY-793） */
+  links: string[]
 }
 
 /**
@@ -151,7 +171,7 @@ async function record(page: Page) {
   await page.getByTestId('live-reps').waitFor()
   await page.evaluate(() => {
     const w = window as unknown as { liveLog: Log }
-    const log: Log = (w.liveLog = { repCounts: [], coachStates: [], countdowns: [], pops: [], kinds: [], popTimes: [], reactions: [] })
+    const log: Log = (w.liveLog = { repCounts: [], coachStates: [], countdowns: [], pops: [], kinds: [], popTimes: [], reactions: [], settled: {}, waitCards: [], links: [] })
     const push = <T,>(xs: T[], x: T) => xs.at(-1) !== x && xs.push(x)
     const q = (id: string) => document.querySelector(`[data-testid="${id}"]`)!
     const note = () => {
@@ -161,9 +181,15 @@ async function record(page: Page) {
       // ROY-781：中央跳出的次數（第幾下:顏色）、教練那一句的種類
       const pop = document.querySelector('[data-testid="live-rep-pop"]')
       if (pop) {
-        const p = `${pop.getAttribute('data-rep')}:${pop.getAttribute('data-tone')}`
+        const n = pop.getAttribute('data-rep')!
+        const p = `${n}:${pop.getAttribute('data-tone')}`
         if (push(log.pops, p)) log.popTimes.push([p, performance.now()])
+        log.settled[n] ??= Number(pop.getAttribute('data-settled-at'))
+        const c = pop.getAttribute('data-tone') === 'pending' && q('live-reps').querySelector(`[data-rep="${n}"]`)
+        if (c) push(log.waitCards, `${n}:${c.querySelectorAll('[data-status="wait"]').length}:${c.querySelectorAll('[data-status="ok"], [data-status="fix"]').length}`)
       }
+      const link = document.querySelector('[data-testid="live-agent-log"]')
+      if (link) push(log.links, `${link.getAttribute('data-set')}:${link.getAttribute('href')}`)
       push(log.kinds, q('live-coach').getAttribute('data-kind')!)
       const r = q('live-coach').getAttribute('data-reaction')
       if (r) push(log.reactions, `${q('live-coach').getAttribute('data-reaction-rep')}:${r}`)
@@ -192,7 +218,8 @@ function finalTones(pops: string[]): string[] {
 type RuleIn = { rule_id: string; value: number | null; flagged: boolean }
 type MetaIn = { set_key: string; exercise: string; rep: number; view?: string | null; rules: RuleIn[] }
 type Part = { name: string; filename?: string; type?: string; data: Buffer }
-type Sent = { at: number; meta: MetaIn; names: string[]; images: { name: string; type?: string; bytes: number; w: number; h: number }[]; total: number }
+/** repliedAt：假後端回了的時間（Date.now）；還沒回是 undefined */
+type Sent = { at: number; meta: MetaIn; names: string[]; images: { name: string; type?: string; bytes: number; w: number; h: number }[]; total: number; repliedAt?: number }
 /** delayMs：晚多久回；wait：等這個 Promise 好了才回（測試自己決定什麼時候放行）。 */
 type Reply = { status: number; body?: unknown; delayMs?: number; wait?: Promise<void> }
 
@@ -251,12 +278,14 @@ async function liveReps(page: Page, reply: (meta: MetaIn, i: number) => Reply) {
     const parts = multipart(req.headers()['content-type'] ?? '', body)
     const meta = JSON.parse(parts.find((p) => p.name === 'meta')?.data.toString('utf8') ?? 'null') as MetaIn
     const images = parts.filter((p) => p.name !== 'meta').map((p) => ({ name: p.name, type: p.type, bytes: p.data.length, ...(jpegSize(p.data) ?? { w: 0, h: 0 }) }))
-    sent.push({ at: Date.now(), meta, names: parts.map((p) => p.name), images, total: body.length })
+    const entry: Sent = { at: Date.now(), meta, names: parts.map((p) => p.name), images, total: body.length }
+    sent.push(entry)
     const r = reply(meta, sent.length - 1)
     if (r.delayMs) await new Promise((ok) => setTimeout(ok, r.delayMs))
     if (r.wait) await r.wait
     const json = r.body ?? { error: { code: r.status === 404 ? 'not_found' : 'busy', message: 'live judge is off (GC_LIVE_JUDGE)' } }
     await route.fulfill({ status: r.status, json }).catch(() => {}) // 頁面已經關了
+    entry.repliedAt = Date.now()
   })
   return sent
 }
@@ -648,6 +677,13 @@ test('齒輪選單只列 public/pose/models 裡真的有檔的模型', async ({ 
  * 後端用 page.route 假造；重播骨架點來源沒有影片，關鍵幀是瀏覽器畫的骨架圖。
  */
 const FAST3 = `/live/bicep_curl?pose=${encodeURIComponent(FAST3_URL)}&speed=1&idle=30`
+/**
+ * e2e 不靠機器快慢（ROY-793，#127 審查 P2-1）：機器忙（load average 高）時，第 1 下光是編 JPEG、送出去就超過 1.5 秒，
+ * 退回只看規則（產品行為是對的）。要看模型結果的 c 用開發模式的 `?judgeWait=` 放寬等待；
+ * 要看「等不到就照規則」的 d 照正式的 1.5 秒，假後端等頁面照規則上色了才回（一定比等待時間晚），不比牆鐘。
+ */
+const RELAXED_WAIT_MS = 8000
+const WAIT_MS = 1500
 const card = (page: Page, n: number) => page.locator(`[data-testid="live-reps"] [data-rep="${n}"]`)
 
 test.describe('每一下經後端問決策模型（ROY-781 第 3a 階段）', () => {
@@ -729,7 +765,7 @@ test.describe('每一下經後端問決策模型（ROY-781 第 3a 階段）', ()
     await page.setViewportSize({ width: 1440, height: 900 })
     await setup(page, { lang: 'zh', consentCloud: true })
     await liveReps(page, (meta) => ({ status: 200, body: liveRepResult(meta, () => false) }))
-    await page.goto(FAST3)
+    await page.goto(`${FAST3}&judgeWait=${RELAXED_WAIT_MS}`)
     const log = await record(page)
     await expect.poll(async () => finalTones((await log()).pops), { timeout: 60_000 }).toEqual(['1:ok', '2:ok', '3:ok'])
     for (const n of [1, 2, 3]) {
@@ -743,29 +779,43 @@ test.describe('每一下經後端問決策模型（ROY-781 第 3a 階段）', ()
     expect(kinds.filter((k) => k === 'fix' || k === 'long'), `只有一邊說錯不講要改（全部：${kinds.join(' ')}）`).toEqual([])
   })
 
-  test('d：模型 2 秒才回 → 1.5 秒時照規則上色；等待中小卡是中性的；晚到的結果不改顏色', async ({ page }, info) => {
+  test('d：模型比等待時間晚回 → 等滿 1.5 秒照規則上色；等待中小卡是中性的；晚到的結果不改顏色', async ({ page }, info) => {
     test.setTimeout(120_000)
     await page.setViewportSize({ width: 1440, height: 900 })
     await setup(page, { lang: 'zh', consentCloud: true })
-    // 晚到的模型說「對」：要是被採用，顏色會變綠
-    await liveReps(page, (meta) => ({ status: 200, body: liveRepResult(meta, () => false), delayMs: 2000 }))
-    await page.goto(FAST3)
+    // 晚到的模型說「對」：要是被採用，顏色會變綠。每一下的回應都卡住，等頁面那一下照規則上色了才放行
+    const gates = [1, 2, 3].map(() => {
+      let open = () => {}
+      const wait = new Promise<void>((ok) => (open = ok))
+      return { open, wait }
+    })
+    const sent = await liveReps(page, (meta) => ({ status: 200, body: liveRepResult(meta, () => false), wait: gates[meta.rep - 1]?.wait }))
+    await page.goto(`${FAST3}&judgeWait=${WAIT_MS}`)
     const log = await record(page)
     await expect(page.getByTestId('live-rep-pop')).toHaveAttribute('data-tone', 'pending', { timeout: 60_000 })
-    await expect(card(page, 1).locator('[data-status="wait"]'), '等待中：每項都是中性').toHaveCount(5)
-    await expect(card(page, 1).locator('[data-status="ok"], [data-status="fix"]')).toHaveCount(0)
     await page.screenshot({ path: info.outputPath('live-judge-pending.png') })
-    await expect.poll(async () => finalTones((await log()).pops), { timeout: 60_000 }).toEqual(['1:fix', '2:fix', '3:fix'])
-    await page.waitForTimeout(2500) // 第 3 下的模型結果也回來了
-    const { pops, popTimes, reactions } = await log()
+    for (const n of [1, 2, 3]) {
+      await expect.poll(async () => (await log()).pops, { timeout: 60_000 }).toContain(`${n}:fix`)
+      const req = sent.find((s) => s.meta.rep === n)
+      expect(req, `第 ${n} 下有送出去`).toBeDefined()
+      expect(req!.repliedAt, `第 ${n} 下：模型還沒回就照規則上色`).toBeUndefined()
+      gates[n - 1].open()
+    }
+    // 晚到的 200 都回了、頁面也收到了（這組的 AI 流程紀錄連結出現）
+    await expect.poll(() => sent.filter((s) => s.repliedAt).length, { timeout: 10_000 }).toBe(3)
+    await expect(page.getByTestId('live-agent-log')).toHaveAttribute('data-set', 'current', { timeout: 10_000 })
+    await page.waitForTimeout(500)
+    const { pops, popTimes, settled, waitCards, reactions } = await log()
     expect(finalTones(pops), '晚到的結果不改顏色').toEqual(['1:fix', '2:fix', '3:fix'])
+    expect(pops.filter((p) => p.endsWith(':ok')), `從來沒變綠（全部：${pops.join(' ')}）`).toEqual([])
+    expect(waitCards, '等待中：小卡每項都是中性').toContain('1:5:0')
     for (const n of [1, 2, 3]) {
       const t0 = popTimes.find(([p]) => p === `${n}:pending`)?.[1]
       const t1 = popTimes.find(([p]) => p === `${n}:fix`)?.[1]
       expect(t0, `第 ${n} 下先中性`).toBeDefined()
-      const waited = t1! - t0!
-      expect(waited, `第 ${n} 下等了 ${Math.round(waited)} ms`).toBeGreaterThanOrEqual(1400)
-      expect(waited, `第 ${n} 下等了 ${Math.round(waited)} ms`).toBeLessThan(1950)
+      // 結算時間和變色時間都是頁面的 performance.now：等待從結算之後才開始算，變色一定在結算 1.5 秒之後
+      const waited = t1! - settled[n]
+      expect(waited, `第 ${n} 下從結算到變色 ${Math.round(waited)} ms`).toBeGreaterThanOrEqual(WAIT_MS - 5)
     }
     expect(reactions).toEqual(['1:bad', '2:bad', '3:bad'])
     await expect(page.getByTestId('live-score')).toHaveAttribute('data-score', '95')
@@ -785,5 +835,45 @@ test.describe('每一下經後端問決策模型（ROY-781 第 3a 階段）', ()
     await expect(page.getByTestId('live-page').getByRole('alert')).toHaveCount(0)
     await expect(page.getByTestId('live-page')).not.toContainText(/404|not_found|GC_LIVE_JUDGE/)
     await expect(page.getByTestId('live-agent-log')).toHaveCount(0)
+  })
+
+  test('h：換組後 AI 流程紀錄的連結不會默默指向上一組（第 1 組拿到 200、第 2 組 404；上一組晚到的 200 不會變回這組）', async ({ page }, info) => {
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await setup(page, { lang: 'zh', consentCloud: true })
+    // 第 1 組回 200，第 3 下卡住、等這組結束換組後才回（上一組晚到的 200）；第 2 組回 404
+    let open = () => {}
+    const late = new Promise<void>((ok) => (open = ok))
+    let first: string | null = null
+    const sent = await liveReps(page, (meta) => {
+      first ??= meta.set_key
+      if (meta.set_key !== first) return { status: 404 }
+      return { status: 200, body: liveRepResult(meta, () => false), wait: meta.rep === 3 ? late : undefined }
+    })
+    await page.goto(`/live/bicep_curl?pose=${encodeURIComponent(TWO_SETS_URL)}&speed=2`)
+    const log = await record(page)
+    const link = page.getByTestId('live-agent-log')
+    await expect.poll(() => first, { timeout: 60_000 }).not.toBeNull()
+    const set1 = `/agent-log/web-${first}`
+    await expect(link).toHaveAttribute('href', set1, { timeout: 10_000 })
+    await expect(link).toHaveText('看這組的 AI 流程紀錄')
+
+    // 第 1 組結束（小卡歸零）→ 換組：連結寫明是上一組
+    await expect.poll(async () => (await log()).repCounts.join(','), { timeout: 60_000 }).toMatch(/3,0$|3,0,/)
+    await expect(link).toHaveText('看上一組的 AI 流程紀錄')
+    await expect(link).toHaveAttribute('data-set', 'previous')
+    await expect(link).toHaveAttribute('href', set1)
+    // 上一組晚到的 200：不會變回「這組」
+    open()
+    await expect.poll(() => sent.find((s) => s.meta.set_key === first && s.meta.rep === 3)?.repliedAt, { timeout: 10_000 }).toBeDefined()
+    // 第 2 組的第 1 下：404
+    await expect.poll(() => sent.filter((s) => s.meta.set_key !== first && s.repliedAt).length, { timeout: 60_000 }).toBeGreaterThanOrEqual(1)
+    await page.waitForTimeout(500)
+    await expect(link).toHaveAttribute('data-set', 'previous')
+    await expect(link).toHaveAttribute('href', set1)
+    await page.locator('[data-testid="live-page"] details', { has: link }).locator('summary').click()
+    await page.screenshot({ path: info.outputPath('live-judge-log-link-previous.png') })
+    const { links } = await log()
+    expect(links, '連結只有：這組（第 1 組）→ 上一組（第 1 組），沒有別的').toEqual([`current:${set1}`, `previous:${set1}`])
   })
 })

@@ -10,7 +10,7 @@
  * - `/live` 沒帶動作：顯示選動作卡片。`/live/:exerciseId`：直播。換動作＝整個重掛（錄到一半的片段丟掉）。
  * - 來源：鏡頭（預設）、範例影片（只有授權的 Kimmerle 彎舉側面片，`scripts/pose-assets.ts --sample` 放進 public/pose/samples）。
  * - 開發模式（e2e 用）：`?pose=<骨架點夾具網址>&speed=<倍速>&idle=<秒>` 改用重播骨架點來源，不開鏡頭、不載 MediaPipe；
- *   重播不用按 Start，加 `&gate=1` 才照樣要按（測 Start、倒數、暫停用）。
+ *   重播不用按 Start，加 `&gate=1` 才照樣要按（測 Start、倒數、暫停用）。`&judgeWait=<毫秒>` 改等模型多久（正式建置一律 1.5 秒）。
  */
 import { ChevronLeft, Pause, Play, Radio, RotateCcw, Settings2, Square, TriangleAlert } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
@@ -40,7 +40,7 @@ import { LivePanel } from './LivePanel'
 import { placeholderSegment, recordStream } from './recorder'
 import { FigureBox } from './FigureBox'
 import { RepPop } from './RepPop'
-import { RepJudge } from './repJudge'
+import { judgeWaitMs, RepJudge } from './repJudge'
 import { LiveSession, type SessionSnapshot } from './session'
 import { isLowFps, statsText } from './stats'
 import strings, { fill } from './strings'
@@ -148,14 +148,16 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
   const lang = useLang()
   const entry = useGet<z.output<typeof Catalog>>('/api/exercises').data?.exercises.find((e) => e.id === exercise)
   const name = entry && entry.name[lang] !== exercise ? entry.name[lang] : t[`ex_${exercise}`]
-  // 每一下問決策模型（這一頁一個動作一個）：同意了才留關鍵幀、才送
-  const [judge] = useState(() => new RepJudge(exercise))
+  // 每一下問決策模型（這一頁一個動作一個）：同意了才留關鍵幀、才送。等多久只有開發模式能用 ?judgeWait 改（e2e 不靠機器快慢）
+  const [judge] = useState(() => new RepJudge(exercise, { waitMs: judgeWaitMs(params.get('judgeWait'), import.meta.env.DEV) }))
   useEffect(() => {
     judge.open()
     return () => judge.dispose()
   }, [judge])
   useEffect(() => judge.setConsent(consent), [judge, consent])
   const judgeSnap = useSyncExternalStore(judge.subscribe, judge.getSnapshot)
+  // AI 流程紀錄的連結：這組拿過 200 就是這組；還沒有就是上一組（寫明「上一組」）
+  const logKey = judgeSnap.logSetKey ?? judgeSnap.prevLogSetKey
   const ask = useCallback<AskModel>((n, rep) => judge.ask(n, rep), [judge])
   const nextSetKey = useCallback(() => judge.newSet(), [judge])
 
@@ -174,7 +176,8 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
       rule: kind === 'sample' ? 'lap' : 'idle',
       record,
       idleSec,
-      onFrame: (f) => judge.capture(f),
+      // 帶最近一次重算的階段：沒有一下在做時候選幀只留最近 1.5 秒（省記憶體）
+      onFrame: (f, phase) => judge.capture(f, phase),
       onSet: ({ reps, clip }) => {
         if (kind === 'sample') {
           // 範例影片每次進頁面只送一次（整支片；播到一半按「結束並看總結」也是送整支，後端照整支片數）
@@ -539,7 +542,8 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
         coachG={wide ? coachG : undefined}
         verdicts={feed.verdicts}
         judging={judgeSnap.active}
-        logHref={judgeSnap.logSetKey ? toPath(PATHS.agentLog, { jobId: `web-${judgeSnap.logSetKey}` }) : null}
+        logHref={logKey ? toPath(PATHS.agentLog, { jobId: `web-${logKey}` }) : null}
+        logPrev={!judgeSnap.logSetKey}
       />
     </div>
   )

@@ -114,7 +114,8 @@ function localCards(views: RepView[], tempoLabel: string, t: T): RepCard[] {
  * - 這組做完、AI 教練查核的報告回來（鏡頭：次數歸零；範例片：播完；按了結束）：分數換成查核後的分數（和總結頁同一個函式），
  *   小卡換成報告每一下的結果。教練泡泡只講一句總結，完整清單在報告頁。下一組開始動，就回到即時的分數和小卡。
  * - 每一下問決策模型（ROY-781 第 3a 階段）：verdicts 是每一下的模型結果。等模型中的那一下小卡用中性樣式、不算進分數；
- *   回來後每一項照 applyModel（只有兩邊都說錯才算錯）。「細節」最上面放這組的 AI 流程紀錄連結（logHref，拿過 200 才有）。
+ *   回來後每一項照 applyModel（只有兩邊都說錯才算錯）。「細節」最上面放這組的 AI 流程紀錄連結（logHref，拿過 200 才有）；
+ *   這組還沒拿過 200 時放上一組的，寫明「上一組」（logPrev，ROY-793）。
  */
 export function LivePanel(props: {
   exercise: ExerciseId
@@ -127,8 +128,10 @@ export function LivePanel(props: {
   verdicts?: readonly RepVerdict[]
   /** 這一下結算時會問模型（verdicts 還沒跟上時當 pending） */
   judging?: boolean
-  /** 這組的 AI 流程紀錄（/agent-log/web-<set_key>）；這組還沒拿過 200 是 null */
+  /** AI 流程紀錄（/agent-log/web-<set_key>）；這組、上一組都沒拿過 200 是 null */
   logHref?: string | null
+  /** 連結是上一組的（這組還沒拿過 200）：寫「上一組」 */
+  logPrev?: boolean
 }) {
   const { exercise, snap, coach, consent } = props
   const t = useStrings(strings)
@@ -192,8 +195,13 @@ export function LivePanel(props: {
       <Details>
         {props.logHref && (
           <p className="mt-3">
-            <Link to={props.logHref} data-testid="live-agent-log" className="text-sm font-semibold text-(--gc-accent) hover:underline">
-              {t.agentLog}
+            <Link
+              to={props.logHref}
+              data-testid="live-agent-log"
+              data-set={props.logPrev ? 'previous' : 'current'}
+              className="text-sm font-semibold text-(--gc-accent) hover:underline"
+            >
+              {props.logPrev ? t.agentLogPrev : t.agentLog}
             </Link>
           </p>
         )}
