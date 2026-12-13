@@ -3,7 +3,10 @@
 用法（repo 根目錄）：
 
     scripts/fetch_pose_models.sh full      # 先取得模型檔（不進 repo）
-    uv run python scripts/extract_pose_keypoints.py <影片> <pose_landmarker_full.task> <輸出.json> [--step-fps 15]
+    uv run --frozen python scripts/extract_pose_keypoints.py <影片> <pose_landmarker_full.task> <輸出.json> [--step-fps 15]
+
+- 同一個環境重跑，輸出位元組相同。要和夾具一樣，就用 repo 的 uv.lock 環境（上面的 `uv run --frozen`）：
+  cv2 是 opencv-python-headless；改用別的 opencv 套件（例：mediapipe 自帶的 opencv-contrib-python）解出的幀不同。
 
 - 模型：MediaPipe Pose Landmarker（tasks API，VIDEO 模式，只抓 1 個人）。
 - 取樣：每 round(來源 fps / step_fps) 幀取 1 幀，所以實際 fps 不一定等於 --step-fps。
