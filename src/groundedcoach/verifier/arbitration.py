@@ -15,8 +15,9 @@ judge_results（CheckContext.judge_results）接受兩種形狀：
 題號，和規則 id 同名就當成對到那條規則。其他形狀當成沒有模型結果。
 可見性題的認法和 D3a 的 is_visibility 一樣（是非題、不對到規則），或結果自己寫 kind=visibility。
 
-只用被選項目的機率（probabilities[choice]），不用 confidence 欄。這是「模型回傳的選項機率」，
-不是校準過的機率；門檻是提案值（settings.py）。
+模型有沒有、沒把握照 model_verdict（和報告列上的 model.verdict、C1 合約同一條）：是非題看
+probabilities["true"]；單選題看裁定表當成「有」「沒有」的選項機率加總（例彎舉 none＋slight 算沒有）。
+不用 confidence 欄。這是「模型回傳的選項機率」，不是校準過的機率；門檻是提案值（settings.py）。
 """
 
 from __future__ import annotations
@@ -43,7 +44,6 @@ TABLE_PATH = Path(__file__).with_name("arbitration_table.json")
 DOC_PATH = REPO_ROOT / "docs" / "verifier" / "arbitration.md"
 MARK_BEGIN = "<!-- arbitration:begin -->"
 MARK_END = "<!-- arbitration:end -->"
-EPS = 1e-9
 
 
 # ---- 裁定表 ---------------------------------------------------------------------------
@@ -199,18 +199,23 @@ class ModelSide:
     state: str  # yes／no／uncertain／cannot_see／no_result
     question_id: str | None = None
     choice: Any = None
-    probability: float | None = None  # 被選項目的機率（模型回傳的選項機率）
-    threshold: float | None = None  # 被選的那一邊要達到的機率
+    probability: float | None = None  # 比門檻的那一邊（有／沒有）的選項機率加總
+    threshold: float | None = None  # 那一邊要達到的機率
     probabilities: dict | None = None
     note: str = ""
     extra: dict = field(default_factory=dict)  # provider、model、used_frames（有就帶）
+    p_yes: float | None = None  # 「有這個問題」的機率（合約的 model.probability）
+    side: str | None = None  # probability 是哪一邊的加總：yes／no
 
     def describe(self) -> str:
         if self.probability is None:
             return f"model {self.state} ({self.note})"
+        chosen = _prob((self.probabilities or {}).get(str(self.choice)))
+        picked = f" ({chosen:.2f})" if chosen is not None else ""
+        yes = f"P(yes) {self.p_yes:.2f}, " if self.p_yes is not None else ""
         return (
-            f"model {self.state}: {self.question_id} chose {self.choice!r}, "
-            f"model-returned option probability {self.probability:.2f} "
+            f"model {self.state}: {self.question_id} chose {self.choice!r}{picked}, {yes}"
+            f"model-returned option probability for {self.side} {self.probability:.2f} "
             f"(threshold {self.threshold:.2f}){'; ' + self.note if self.note else ''}"
         )
 
@@ -283,8 +288,58 @@ def _stance(choice: Any, overrides: dict[str, str] | None = None) -> str | None:
     return load_table()["choice_stance"]["map"].get(key)
 
 
-def stance_for(bank: QuestionBank, question_id: str, choice: Any) -> str | None:
-    return _stance(choice, bank.stance.get(question_id))
+def stance_for(bank: QuestionBank | None, question_id: str, choice: Any) -> str | None:
+    return _stance(choice, bank.stance.get(question_id) if bank is not None else None)
+
+
+def side_probability(
+    probs: dict, side: str, question_id: str, bank: QuestionBank | None
+) -> float | None:
+    """裁定表當成 side（yes／no）的選項，機率加起來；cannot_tell、剛好在門檻上的選項兩邊都不算。
+
+    只有一個選項時照抄模型的原值：合約用 === 比 probabilities.large（真模型的位數很長）。
+    多個選項才四捨五入，避免浮點加總多出 1e-17 這種尾巴、超過 1。沒有這一邊的選項回 None。
+    """
+    ps = [_prob(p) for k, p in probs.items() if stance_for(bank, question_id, k) == side]
+    if not ps or None in ps:
+        return None
+    vals = [p for p in ps if p is not None]
+    return vals[0] if len(vals) == 1 else round(sum(vals), 6)
+
+
+def model_verdict(
+    probs: dict | None,
+    settings: XCheckSettings,
+    question_id: str,
+    bank: QuestionBank | None = None,
+) -> tuple[float | None, float | None, str | None]:
+    """回（「有」的機率、「沒有」的機率、yes／no／uncertain）。C8 和報告列上的 model.verdict 都用這個，
+    規則照 C1 合約（report.ts CheckRow.model，618 步驟 2b）：
+
+    - 是非題（probabilities 有 "true"）：「有」＝"true" 的機率；≥ 高門檻 yes、≤ 低門檻 no、中間 uncertain。
+    - 單選題：「有」「沒有」各是裁定表 choice_stance 當成那一邊的選項加總（彎舉只有 large 算有，
+      none、slight 算沒有）。「有」≥ 高門檻 yes；「沒有」≥ 1 − 低門檻、而且「有」≤ 低門檻 no；
+      其他 uncertain（例：cannot_tell 很高時「有」很低，但「沒有」也不到門檻，不能說沒有）。
+    - 讀不出來的（沒有機率、沒有「有」的選項，例等級題）：verdict 是 None。
+    """
+    if not probs:
+        return None, None, None
+    if "true" in probs:
+        p = _prob(probs["true"])
+        if p is None:
+            return None, None, None
+        p_false = _prob(probs.get("false"))
+        verdict = "yes" if p >= settings.high else "no" if p <= settings.low else "uncertain"
+        return p, p_false, verdict
+    p_yes = side_probability(probs, "yes", question_id, bank)
+    if p_yes is None:
+        return None, None, None
+    p_no = side_probability(probs, "no", question_id, bank)
+    if p_yes >= settings.high:
+        return p_yes, p_no, "yes"
+    if p_no is not None and p_no >= settings.threshold_no and p_yes <= settings.low:
+        return p_yes, p_no, "no"
+    return p_yes, p_no, "uncertain"
 
 
 def _unjudgeable_state(r: dict) -> str:
@@ -331,13 +386,21 @@ def _read_one(r: dict, rep: Any, settings: XCheckSettings, bank: QuestionBank) -
         return side("no_result", f"{qid} choice {choice!r} not in choice_stance")
     if stance in ("cannot_see", "uncertain", "no_result"):  # 選項本身就是看不出來／剛好在門檻上
         return side(stance, f"{qid} chose {choice!r}", probabilities=dict(probs))
-    p = _prob(probs.get(str(choice)))
-    if p is None:
+    if _prob(probs.get(str(choice))) is None:
         return side("no_result", f"{qid} has no probability for {choice!r}")
-    need = settings.high if stance == "yes" else settings.threshold_no
-    if p + EPS >= need:
-        return side(stance, probability=p, threshold=need, probabilities=dict(probs))
-    return side("uncertain", probability=p, threshold=need, probabilities=dict(probs))
+    # 和報告列上的 model.verdict 同一條（ROY-759）：不只看被選項目，「沒有」是 none＋slight 這種加總
+    p_yes, p_no, verdict = model_verdict(probs, settings, str(qid), bank)
+    if verdict is None:
+        return side("no_result", f"{qid} probabilities have no option counted as yes")
+    side_of = verdict if verdict in ("yes", "no") else stance
+    return side(
+        verdict,
+        probability=p_yes if side_of == "yes" else p_no,
+        threshold=settings.high if side_of == "yes" else settings.threshold_no,
+        probabilities=dict(probs),
+        p_yes=p_yes,
+        side=side_of,
+    )
 
 
 def model_side(
@@ -414,7 +477,10 @@ class CrossCheck:
                 "question_id": m.question_id,
                 "choice": m.choice,
                 "probabilities": m.probabilities,
-                "chosen_probability": m.probability,  # 被選項目的機率；不是合約的 probability
+                "chosen_probability": _prob((m.probabilities or {}).get(str(m.choice))),  # 被選項目
+                "side": m.side,  # 比門檻的是哪一邊（yes／no）
+                "side_probability": m.probability,  # 那一邊的選項機率加總
+                "p_yes": m.p_yes,  # 「有」的機率＝合約的 model.probability
                 "threshold": m.threshold,
                 "threshold_yes": self.settings.high,
                 "threshold_no": self.settings.low,

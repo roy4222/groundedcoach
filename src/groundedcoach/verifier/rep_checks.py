@@ -231,63 +231,18 @@ def _question_texts(questions: Any) -> dict[str, str]:
     return out
 
 
-def _prob(x: Any) -> float | None:
-    p = _num(x)
-    return p if p is not None and 0.0 <= p <= 1.0 else None
-
-
-def _stance_sum(
-    probs: dict, side: str, qid: str, bank: arbitration.QuestionBank | None
-) -> float | None:
-    """裁定表當成 side（yes／no）的選項，機率加起來；cannot_tell、剛好在門檻上的選項兩邊都不算。
-
-    只有一個選項時照抄模型的原值：合約用 === 比 probabilities.large（真模型的位數很長）。
-    多個選項才四捨五入，避免浮點加總多出 1e-17 這種尾巴、超過 1。
-    """
-    ps = [_prob(p) for k, p in probs.items() if _stance(bank, qid, k) == side]
-    if not ps or None in ps:
-        return None
-    vals = [p for p in ps if p is not None]
-    return vals[0] if len(vals) == 1 else round(sum(vals), 6)
-
-
-def _stance(bank: arbitration.QuestionBank | None, qid: str, option: Any) -> str | None:
-    """選項代號 → 有／沒有…：先查這一題的對照（choice_stance.by_question），再查共用的 map。"""
-    if bank is not None:
-        return arbitration.stance_for(bank, qid, option)
-    return arbitration.load_table()["choice_stance"]["map"].get(str(option).lower())
-
-
 def _probability_and_verdict(
     probs: dict | None,
     settings: XCheckSettings,
     qid: str,
     bank: arbitration.QuestionBank | None = None,
 ) -> tuple[float | None, str | None]:
-    """回（probability、verdict），照合約（618 步驟 2b）：
-
-    - 是非題（probabilities 有 "true"）：probability＝"true" 的機率；≥ 高門檻 yes、≤ 低門檻 no、中間 uncertain。
-    - 單選題：probability＝「有」的選項加總；「有」≥ 高門檻 yes，「沒有」加總 ≥ 1 − 低門檻 no，
-      其他 uncertain（例：cannot_tell 很高時「有」很低，但不能說沒有）。哪些選項算「有」「沒有」
-      照裁定表的 choice_stance（彎舉只有 large 算有；划船、深蹲照 by_question）。
-    - 等級題（score）與讀不出來的：兩個都是 null。
+    """回（probability、verdict），照合約（618 步驟 2b）。規則寫在 arbitration.model_verdict：
+    C8 的裁定讀同一個函式，報告同一列的 model.verdict 和 cross_check 才不會一個說沒有、一個說沒把握
+    （ROY-759）。等級題（score）與讀不出來的：兩個都是 null。
     """
-    if not probs:
-        return None, None
-    if "true" in probs:
-        p = _prob(probs["true"])
-        if p is None:
-            return None, None
-        return p, "yes" if p >= settings.high else "no" if p <= settings.low else "uncertain"
-    p_yes = _stance_sum(probs, "yes", qid, bank)
-    if p_yes is None:
-        return None, None
-    p_no = _stance_sum(probs, "no", qid, bank)
-    if p_yes >= settings.high:
-        return p_yes, "yes"
-    if p_no is not None and p_no >= settings.threshold_no and p_yes <= settings.low:
-        return p_yes, "no"
-    return p_yes, "uncertain"
+    p_yes, _p_no, verdict = arbitration.model_verdict(probs, settings, qid, bank)
+    return p_yes, verdict
 
 
 def _name(x: Any) -> str:
