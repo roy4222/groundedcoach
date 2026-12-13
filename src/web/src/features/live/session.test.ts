@@ -4,6 +4,7 @@ import type { PoseFixture } from '@/lib/live/sources/replay'
 import type { PoseSource } from '@/lib/live/sources/source'
 import type { PoseFrame } from '@/lib/live/types'
 import type { Segment } from './recorder'
+import { analyze } from '@/lib/live/engine'
 import { judgeSet, LiveSession, TICK_MS, type SetEndReason } from './session'
 
 const fixture: PoseFixture = JSON.parse(readFileSync(new URL('../../lib/live/fixtures/bicep_curl_side_kimmerle.json', import.meta.url), 'utf8'))
@@ -147,6 +148,99 @@ describe('LiveSession', () => {
     s.tick()
     s.session.endSet('manual')
     expect(s.sets.map((x) => x.reason)).toEqual(['manual'])
+  })
+
+  it('「結束並看總結」（stop）有數到：最後算一次、交出這段影片，畫面停在這組的次數，之後不再分組', async () => {
+    const s = setup()
+    await s.session.start()
+    s.feed(threeReps(0.6))
+    s.tick()
+    expect(s.session.stop()).toBe(3)
+    expect(s.sets.map(({ reason, reps }) => ({ reason, reps }))).toEqual([{ reason: 'manual', reps: 3 }])
+    expect(await (await s.sets[0].clip)?.text()).toBe('seg0')
+    expect(s.source.stop).toHaveBeenCalled()
+    expect(s.session.getSnapshot()).toMatchObject({ recording: false })
+    expect(s.session.getSnapshot().analysis?.reps).toHaveLength(3)
+    s.feed(threeReps(6))
+    s.tick()
+    expect(s.session.stop()).toBe(0)
+    expect(s.sets).toHaveLength(1)
+  })
+
+  it('「結束並看總結」0 下：直接停，丟掉錄到一半的、不交出', async () => {
+    const s = setup()
+    await s.session.start()
+    s.feed(fixture.frames.slice(0, 10))
+    s.tick()
+    expect(s.session.stop()).toBe(0)
+    expect(s.sets).toEqual([])
+    expect(s.segments[0].discard).toHaveBeenCalledOnce()
+    expect(s.segments[0].finish).not.toHaveBeenCalled()
+    expect(s.source.stop).toHaveBeenCalled()
+  })
+
+  it('範例影片（lap）播到一半按「結束並看總結」：交出到目前為止的次數，之後播完也不再交', async () => {
+    const s = setup({ rule: 'lap', recording: false, record: false })
+    await s.session.start()
+    s.feed(threeReps(0.6))
+    expect(s.session.stop()).toBe(3)
+    s.end()
+    expect(s.sets).toEqual([{ reason: 'manual', reps: 3, clip: null }])
+  })
+
+  it('暫停（Start 之前、倒數中也是）：暫停時的幀不算進這組，錄影也暫停', async () => {
+    const s = setup()
+    s.session.pause()
+    await s.session.start()
+    s.feed(threeReps(0.6))
+    s.tick()
+    expect(s.session.getSnapshot().analysis).toBeNull()
+    expect(s.session.getFrame(), '骨架照樣畫').not.toBeNull()
+    s.session.resume()
+    s.feed(threeReps(2).map((f) => ({ ...f, t: f.t + 20 })))
+    s.tick()
+    expect(s.session.getSnapshot().analysis?.reps).toHaveLength(3)
+  })
+
+  it('暫停的那段時間不算：繼續後接著暫停前的時間（不會一繼續就被 55 秒上限結束）', async () => {
+    const s = setup()
+    await s.session.start()
+    const frames = threeReps(5)
+    s.feed(frames.filter((f) => f.t <= 12))
+    s.tick()
+    expect(s.session.getSnapshot().analysis?.reps).toHaveLength(3)
+    s.session.pause()
+    s.feed(frames.filter((f) => f.t > 12 && f.t <= 13).map((f) => ({ ...f, t: f.t + 50 })))
+    s.tick()
+    expect(s.sets).toEqual([])
+    s.session.resume()
+    s.feed(frames.filter((f) => f.t > 13).map((f) => ({ ...f, t: f.t + 50 })))
+    s.tick()
+    // 沒扣掉暫停的 50 秒的話，這段已經 63 秒，會被 55 秒上限（cap）結束
+    expect(s.sets.map(({ reason, reps }) => ({ reason, reps }))).toEqual([{ reason: 'idle', reps: 3 }])
+  })
+
+  it('每一幀都看有沒有剛結算的一下：不用等 0.15 秒的重算，結算的那一幀就出現在畫面上（ROY-781 驗收 1）', async () => {
+    const s = setup()
+    await s.session.start()
+    const frames = threeReps(3)
+    const seen: { reps: number; t: number }[] = []
+    s.session.subscribe(() => {
+      const n = s.session.getSnapshot().analysis?.reps.length ?? 0
+      if (n > (seen.at(-1)?.reps ?? 0)) seen.push({ reps: n, t: s.session.getSnapshot().now })
+    })
+    // 一幀一幀推、每幀之間過 33 ms（鏡頭每秒 30 幀的節奏），0.15 秒一次的重算照樣跑：兩次重算之間會來 4–5 幀
+    for (const f of frames) {
+      s.feed([f])
+      vi.advanceTimersByTime(33)
+    }
+    expect(seen.map((x) => x.reps)).toEqual([1, 2, 3])
+    // 每一下出現的那一幀，正好是規則引擎第一次算得出這一下的那一幀
+    for (const { reps, t } of seen) {
+      const upTo = frames.filter((f) => f.t <= t)
+      expect(analyze('bicep_curl', upTo, fixture.w, fixture.h).reps).toHaveLength(reps)
+      expect(analyze('bicep_curl', upTo.slice(0, -1), fixture.w, fixture.h).reps).toHaveLength(reps - 1)
+    }
   })
 
   it('55 秒沒有數到 1 下：丟掉重錄，不送', async () => {

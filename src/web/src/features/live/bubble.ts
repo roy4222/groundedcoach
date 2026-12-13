@@ -1,0 +1,72 @@
+/**
+ * 即時頁的教練泡泡同一時間只放一句（ROY-781）：這裡決定現在是哪一句（純函式）。
+ * 1. 這組還在做、已經數到 1 下：最新那一下的那一句（`@/lib/coach/live` 挑的：稱讚、要改、長句、看不清楚）。
+ * 2. 這組做完了（次數歸零、範例片播完、按了結束）：送 AI 教練的進度，查核回來就是一句總結（setSummary）＋「看完整總結」。
+ * 3. 按了結束但 0 下（沒送）：停了，按「重新開始」。
+ * 4. 還沒開始：一句開場。還沒按 Start：叫你按 Start；暫停中：準備好按繼續（這兩個最優先）。
+ */
+import type { CoachSay } from '@/lib/coach/live'
+import { setSummary } from '@/lib/coach/live'
+import type { Lang } from '@/lib/i18n'
+import type { BubbleTone } from '@/components/coach/SpeechBubble'
+import type strings from './strings'
+import { fill } from './strings'
+import type { CoachState } from './useCoach'
+
+type T = Record<keyof typeof strings.en, string>
+
+export type BubbleLine = {
+  tone: BubbleTone
+  kind: CoachSay['kind'] | 'status' | 'summary' | 'idle' | 'ready' | 'paused' | 'stopped'
+  text: string
+  /** 有這組的報告可以看：sessionId（泡泡下面放「看完整總結」） */
+  sessionId?: string
+}
+
+export type BubbleInput = {
+  /** 最新一下的那一句（這組還沒有就是 null） */
+  say: CoachSay | null
+  /** 畫面上這組現在幾下 */
+  reps: number
+  /** 這組做完了：範例片播完、按了「結束並看總結」 */
+  setOver: boolean
+  /** 按了「結束並看總結」但 0 下，什麼都沒送 */
+  stoppedEmpty: boolean
+  /** 還沒按 Start（或正在倒數） */
+  ready?: boolean
+  /** 暫停中 */
+  paused?: boolean
+  coach: CoachState
+  t: T
+  lang: Lang
+}
+
+export function bubbleLine({ say, reps, setOver, stoppedEmpty, ready = false, paused = false, coach, t, lang }: BubbleInput): BubbleLine {
+  if (paused) return { tone: 'info', kind: 'paused', text: t.bubblePaused }
+  if (ready) return { tone: 'info', kind: 'ready', text: t.bubbleReady }
+  if (say && reps > 0 && !setOver) return { tone: say.tone, kind: say.kind, text: say.text }
+  if (stoppedEmpty) return { tone: 'info', kind: 'stopped', text: t.bubbleStopped }
+  switch (coach.phase) {
+    case 'uploading':
+      return { tone: 'info', kind: 'status', text: fill(t.bubbleUploading, { n: coach.reps, pct: Math.round(coach.progress * 100) }) }
+    case 'running':
+      return { tone: 'info', kind: 'status', text: fill(t.bubbleChecking, { n: coach.reps }) }
+    case 'failed':
+      return { tone: 'unseen', kind: 'status', text: fill(t.bubbleFailed, { msg: coach.message }) }
+    case 'declined':
+      return { tone: 'info', kind: 'status', text: fill(t.declinedSet, { n: coach.reps }) }
+    case 'done':
+      return coach.report
+        ? { tone: 'info', kind: 'summary', text: setSummary(coach.report, lang), sessionId: coach.sessionId }
+        : { tone: 'unseen', kind: 'summary', text: coach.problem === 'broken' ? t.broken : t.missing, sessionId: coach.sessionId }
+    default:
+      if (say) return { tone: say.tone, kind: say.kind, text: say.text }
+      return { tone: 'info', kind: 'idle', text: t.bubbleIdle }
+  }
+}
+
+/** 這組做了多久：mm:ss。 */
+export function clock(sec: number): string {
+  const s = Math.max(0, Math.floor(sec))
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
+}

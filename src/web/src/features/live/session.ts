@@ -1,5 +1,5 @@
 /**
- * 即時頁的一段直播（ROY-764）：姿勢來源推幀 → 每 0.15 秒用規則引擎整段重算 → 判斷這組什麼時候結束 → 把錄好的片段交給頁面送 AI 教練。
+ * 即時頁的一段直播（ROY-764）：姿勢來源推幀 → 每 0.15 秒用規則引擎整段重算（每一幀另外看有沒有剛結算的一下，ROY-781）→ 判斷這組什麼時候結束 → 把錄好的片段交給頁面送 AI 教練。
  * 不碰 React：頁面換動作、來源、模型時 dispose 再建一個，錄到一半的片段直接丟掉、不上傳（Spec「自動分組」）。
  *
  * 一組什麼時候結束（`judgeSet`，時間都用幀的 t，鏡頭是經過的秒數、重播照倍速縮短）：
@@ -8,6 +8,10 @@
  * - 一段最長 55 秒（後端上限 60）：到了有 1 下以上就結束這組，沒有就丟掉重錄。
  * - 範例影片：沒有 4 秒規則和 55 秒上限，頁面看到「播完一輪」才呼叫 endSet('lap')。
  * 結束一組：交出片段（有同意才有）、次數歸零、累積的骨架清空，馬上開始錄下一段。
+ * 「結束並看總結」（stop，ROY-781）：整段停下來，不再開下一段；有數到才交出，畫面停在最後的次數。
+ * 暫停（pause／resume，ROY-781）：暫停時新來的幀只拿來畫骨架，不算進這組（不計次、不計時、不倒數），錄影也暫停。
+ *   繼續之後幀的時間扣掉暫停的那段（鏡頭的時間是經過的秒數），這組的計時、4 秒規則、55 秒上限都接著暫停前算。
+ *   Start 之前和 3、2、1 倒數時也是暫停狀態（頁面一建好 session 就先 pause）。
  */
 import { EXERCISES } from '@/lib/live/exercises'
 import { analyze } from '@/lib/live/engine'
@@ -89,6 +93,17 @@ export class LiveSession {
   private lapReps = 0
   private timer: ReturnType<typeof setInterval> | undefined
   private disposed = false
+  /** 按過「結束並看總結」：不再重算、不再交出任何一組 */
+  private stopped = false
+  private paused = false
+  /** 繼續後第一幀要把暫停的那段時間扣掉 */
+  private gapPending = false
+  /** 幀時間要扣掉的秒數（暫停累積的） */
+  private offset = 0
+  /** 上一個算進這組的幀，原本的時間 */
+  private lastRaw: number | null = null
+  /** 上一下結算之後到過頂點了（見 mayCount）：這時才每一幀看有沒有剛結算的一下 */
+  private armed = true
   private snap: SessionSnapshot = { state: 'starting', error: null, analysis: null, times: [], now: 0, countdown: null, recording: false, stats: { fps: 0, msPerFrame: null }, size: null }
   private readonly listeners = new Set<() => void>()
   private readonly frameListeners = new Set<() => void>()
@@ -125,10 +140,52 @@ export class LiveSession {
     if (this.snap.state === 'live' && this.o.record) this.newSet()
   }
 
+  /**
+   * 「結束並看總結」（ROY-781）：停下來源和重算，用到目前的幀最後算一次（final：最後一下放回起點、還在等結算的也算）。
+   * 數到 1 下以上就交出這一組（onSet，reason 'manual'），0 下就丟掉錄到一半的、不交。畫面停在最後的次數（不歸零）。
+   * 回傳這組數到幾下；已經停過或已經 dispose 回 0。
+   */
+  stop(): number {
+    if (this.disposed || this.stopped) return 0
+    this.stopped = true
+    clearInterval(this.timer)
+    const size = this.o.source.size()
+    const frames = this.frames
+    const analysis = size && frames.length ? analyze(this.o.exercise, frames, size.w, size.h, { final: true }) : this.snap.analysis
+    const reps = analysis?.reps.length ?? 0
+    // 先交出錄影再關來源：MediaRecorder 已經收到 stop，關鏡頭不會少掉最後一段
+    const clip = reps > 0 ? (this.segment?.finish() ?? null) : null
+    if (reps === 0) this.segment?.discard()
+    this.segment = null
+    this.o.source.stop()
+    this.update({ analysis, times: frames.map((f) => f.t), countdown: null, recording: false })
+    if (reps > 0) this.o.onSet({ reason: 'manual', reps, clip })
+    return reps
+  }
+
+  /** 暫停：之後的幀不算進這組，錄影也暫停。 */
+  pause() {
+    if (this.paused || this.disposed || this.stopped) return
+    this.paused = true
+    this.segment?.pause?.()
+  }
+
+  /** 繼續：接著暫停前的時間算。 */
+  resume() {
+    if (!this.paused || this.disposed || this.stopped) return
+    this.paused = false
+    this.gapPending = true
+    this.segment?.resume?.()
+  }
+
+  get isPaused() {
+    return this.paused
+  }
+
   /** 結束這組：使用者按（manual，至少 1 下）或範例影片播完一輪（lap）。 */
   endSet(reason: 'manual' | 'lap') {
     const reps = Math.max(this.snap.analysis?.reps.length ?? 0, reason === 'lap' ? this.lapReps : 0)
-    if (this.disposed || (reason === 'manual' && reps === 0)) return
+    if (this.disposed || this.stopped || (reason === 'manual' && reps === 0)) return
     this.finish(reason, reps)
   }
 
@@ -155,14 +212,54 @@ export class LiveSession {
   readonly getFrame = () => this.latest
 
   private onFrame(f: PoseFrame) {
-    if (this.disposed) return
-    this.frames.push(f)
+    if (this.disposed || this.stopped) return
     this.latest = f
-    this.segStart ??= f.t
+    if (!this.paused) {
+      if (this.gapPending && this.lastRaw !== null) {
+        const prev = this.frames.at(-1)
+        const step = prev && this.frames.length > 1 ? prev.t - this.frames.at(-2)!.t : 1 / 30
+        this.offset += Math.max(0, f.t - this.lastRaw - step)
+      }
+      this.gapPending = false
+      this.lastRaw = f.t
+      const g = this.offset ? { ...f, t: f.t - this.offset } : f
+      this.frames.push(g)
+      this.segStart ??= g.t
+      if (this.snap.state === 'live' && this.armed) this.watchSettle()
+    }
     for (const fn of [...this.frameListeners]) fn()
   }
 
+  /**
+   * 每一幀都看有沒有剛結算的一下（ROY-781 驗收：一下結束後 0.7 秒內跳次數），不用等 0.15 秒一次的重算：
+   * 次數變多就拿這次的結果馬上重算一次（tick，畫面跟著更新）；沒變就不通知畫面，面板照樣每 0.15 秒重畫。
+   * 結算本身照規則引擎（放到底後 0.5 秒、平滑要等後面 2 幀），這裡只省掉等下一次重算的那段（最多 0.15 秒）。
+   */
+  private watchSettle() {
+    const size = this.o.source.size()
+    if (!size) return
+    const analysis = analyze(this.o.exercise, this.frames, size.w, size.h)
+    if (analysis.reps.length > (this.snap.analysis?.reps.length ?? 0)) this.tick(false, analysis)
+  }
+
+  /**
+   * 上一下結算之後有沒有到過頂點（活動量 < active）：規則引擎要先到頂點、再放到底才結算下一下，沒到過就不可能剛好結算，
+   * 每一幀的重算可以省掉；到過頂點、還在等結算的這段才每一幀看。用最近一次重算的平滑角度判斷：
+   * 最多晚 0.15 秒看到頂點，但從頂點放到底再結算遠比這久，不會漏。
+   */
+  private mayCount(analysis: LiveAnalysis | null, frames: readonly PoseFrame[]): boolean {
+    if (!analysis) return true
+    const cfg = EXERCISES[this.o.exercise]
+    const since = analysis.reps.at(-1)?.end ?? -Infinity
+    for (let i = analysis.angle.length - 1; i >= 0 && frames[i].t > since; i--) {
+      const a = analysis.angle[i]
+      if (a != null && (cfg.dir === 'down' ? a : 180 - a) < cfg.active) return true
+    }
+    return false
+  }
+
   private onReset() {
+    if (this.stopped) return
     this.lapReps = this.snap.analysis?.reps.length ?? 0
     this.newSet()
   }
@@ -174,7 +271,7 @@ export class LiveSession {
    * 鏡頭斷線（idle 規則）不在這裡處理。
    */
   private onEnd() {
-    if (this.disposed || this.o.rule !== 'lap') return
+    if (this.disposed || this.stopped || this.o.rule !== 'lap') return
     this.tick(true)
     clearInterval(this.timer)
     const reps = this.snap.analysis?.reps.length ?? 0
@@ -184,12 +281,13 @@ export class LiveSession {
     this.o.onSet({ reason: 'lap', reps, clip })
   }
 
-  /** final：來源已經結束，最後一次重算（見 onEnd）。 */
-  private tick(final = false) {
+  /** final：來源已經結束，最後一次重算（見 onEnd）。pre：剛算好的結果（watchSettle），不用再算一次。 */
+  private tick(final = false, pre?: LiveAnalysis) {
+    if (this.paused && !final) return
     const size = this.o.source.size()
     const frames = this.frames
     const now = frames.at(-1)?.t ?? this.snap.now
-    const analysis = size && frames.length ? analyze(this.o.exercise, frames, size.w, size.h, { final }) : null
+    const analysis = pre ?? (size && frames.length ? analyze(this.o.exercise, frames, size.w, size.h, { final }) : null)
     let countdown: number | null = null
     if (this.o.rule === 'idle' && frames.length) {
       const reps = analysis?.reps ?? []
@@ -199,6 +297,7 @@ export class LiveSession {
       if (j.end) return this.finish(j.end, reps.length)
       countdown = j.countdown
     }
+    this.armed = this.mayCount(analysis, frames)
     this.update({ analysis, times: frames.map((f) => f.t), now, countdown, stats: this.o.source.stats(), size })
   }
 
@@ -215,6 +314,11 @@ export class LiveSession {
     this.segment = this.wantRecording && this.o.record ? this.o.record() : null
     this.frames = []
     this.segStart = null
+    this.offset = 0
+    this.lastRaw = null
+    this.gapPending = false
+    this.armed = true
+    if (this.paused) this.segment?.pause?.()
     this.update({ analysis: null, times: [], countdown: null, recording: this.segment !== null })
   }
 

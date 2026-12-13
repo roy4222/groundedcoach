@@ -6,9 +6,9 @@ import strings from './hud.strings'
 
 /**
  * 一下一張小卡：value 是大數字（分數或幾項要改），unit 是緊跟在大數字後面的小字（例：「項要改」，不讓「1」看不出是什麼）；
- * segs 是每項檢查的狀態色條；note 一行說明（例：沒算的原因）；dim＝沒計入。
+ * segs 是每項檢查的狀態色條；note 一行說明（例：沒算的原因）；dim＝沒計入；extra 放在色條下面（即時頁的速度條，報告頁不給）。
  */
-export type RepCard = { n: number; value: ReactNode; unit?: string; segs: Status[]; note?: string; dim?: boolean }
+export type RepCard = { n: number; value: ReactNode; unit?: string; segs: Status[]; note?: string; dim?: boolean; extra?: ReactNode }
 
 /**
  * 卡寬照列寬分：列裡剛好放整數張（每張至少 96 px、間距 8 px），左右兩邊都不會露出半張卡（ROY-764 驗收第 4 項：
@@ -59,6 +59,7 @@ export function RepStrip({ reps, current, onSelect }: { reps: RepCard[]; current
           <div className="mt-1.5 flex gap-0.5">
             {r.segs.map((s, i) => <StatusChip key={i} status={s} className="h-1.5 flex-1" />)}
           </div>
+          {r.extra}
           {r.note && <div className="mt-1 truncate text-[11px] opacity-50">{r.note}</div>}
         </button>
       ))}
