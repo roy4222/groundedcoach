@@ -149,6 +149,44 @@ describe('LiveSession', () => {
     expect(s.sets.map((x) => x.reason)).toEqual(['manual'])
   })
 
+  it('「結束並看總結」（stop）有數到：最後算一次、交出這段影片，畫面停在這組的次數，之後不再分組', async () => {
+    const s = setup()
+    await s.session.start()
+    s.feed(threeReps(0.6))
+    s.tick()
+    expect(s.session.stop()).toBe(3)
+    expect(s.sets.map(({ reason, reps }) => ({ reason, reps }))).toEqual([{ reason: 'manual', reps: 3 }])
+    expect(await (await s.sets[0].clip)?.text()).toBe('seg0')
+    expect(s.source.stop).toHaveBeenCalled()
+    expect(s.session.getSnapshot()).toMatchObject({ recording: false })
+    expect(s.session.getSnapshot().analysis?.reps).toHaveLength(3)
+    s.feed(threeReps(6))
+    s.tick()
+    expect(s.session.stop()).toBe(0)
+    expect(s.sets).toHaveLength(1)
+  })
+
+  it('「結束並看總結」0 下：直接停，丟掉錄到一半的、不交出', async () => {
+    const s = setup()
+    await s.session.start()
+    s.feed(fixture.frames.slice(0, 10))
+    s.tick()
+    expect(s.session.stop()).toBe(0)
+    expect(s.sets).toEqual([])
+    expect(s.segments[0].discard).toHaveBeenCalledOnce()
+    expect(s.segments[0].finish).not.toHaveBeenCalled()
+    expect(s.source.stop).toHaveBeenCalled()
+  })
+
+  it('範例影片（lap）播到一半按「結束並看總結」：交出到目前為止的次數，之後播完也不再交', async () => {
+    const s = setup({ rule: 'lap', recording: false, record: false })
+    await s.session.start()
+    s.feed(threeReps(0.6))
+    expect(s.session.stop()).toBe(3)
+    s.end()
+    expect(s.sets).toEqual([{ reason: 'manual', reps: 3, clip: null }])
+  })
+
   it('55 秒沒有數到 1 下：丟掉重錄，不送', async () => {
     const s = setup()
     await s.session.start()

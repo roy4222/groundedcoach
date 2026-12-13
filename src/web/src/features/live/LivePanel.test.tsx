@@ -27,7 +27,7 @@ const snap = (fps: number, state: SessionSnapshot['state'] = 'live'): SessionSna
 const render = (s: SessionSnapshot, coach: CoachState = { phase: 'idle' }) =>
   renderToStaticMarkup(
     <MemoryRouter>
-      <LivePanel exercise="bicep_curl" name="啞鈴二頭彎舉" snap={s} coach={coach} consent={null} />
+      <LivePanel exercise="bicep_curl" name="啞鈴二頭彎舉" snap={s} coach={coach} consent={null} bubble={{ tone: 'info', kind: 'idle', text: '準備好就開始' }} />
     </MemoryRouter>,
   )
 const LOW = '幀率太低，即時次數僅供參考'

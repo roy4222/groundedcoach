@@ -8,6 +8,7 @@
  * - 一段最長 55 秒（後端上限 60）：到了有 1 下以上就結束這組，沒有就丟掉重錄。
  * - 範例影片：沒有 4 秒規則和 55 秒上限，頁面看到「播完一輪」才呼叫 endSet('lap')。
  * 結束一組：交出片段（有同意才有）、次數歸零、累積的骨架清空，馬上開始錄下一段。
+ * 「結束並看總結」（stop，ROY-781）：整段停下來，不再開下一段；有數到才交出，畫面停在最後的次數。
  */
 import { EXERCISES } from '@/lib/live/exercises'
 import { analyze } from '@/lib/live/engine'
@@ -89,6 +90,8 @@ export class LiveSession {
   private lapReps = 0
   private timer: ReturnType<typeof setInterval> | undefined
   private disposed = false
+  /** 按過「結束並看總結」：不再重算、不再交出任何一組 */
+  private stopped = false
   private snap: SessionSnapshot = { state: 'starting', error: null, analysis: null, times: [], now: 0, countdown: null, recording: false, stats: { fps: 0, msPerFrame: null }, size: null }
   private readonly listeners = new Set<() => void>()
   private readonly frameListeners = new Set<() => void>()
@@ -125,10 +128,33 @@ export class LiveSession {
     if (this.snap.state === 'live' && this.o.record) this.newSet()
   }
 
+  /**
+   * 「結束並看總結」（ROY-781）：停下來源和重算，用到目前的幀最後算一次（final：最後一下放回起點、還在等結算的也算）。
+   * 數到 1 下以上就交出這一組（onSet，reason 'manual'），0 下就丟掉錄到一半的、不交。畫面停在最後的次數（不歸零）。
+   * 回傳這組數到幾下；已經停過或已經 dispose 回 0。
+   */
+  stop(): number {
+    if (this.disposed || this.stopped) return 0
+    this.stopped = true
+    clearInterval(this.timer)
+    const size = this.o.source.size()
+    const frames = this.frames
+    const analysis = size && frames.length ? analyze(this.o.exercise, frames, size.w, size.h, { final: true }) : this.snap.analysis
+    const reps = analysis?.reps.length ?? 0
+    // 先交出錄影再關來源：MediaRecorder 已經收到 stop，關鏡頭不會少掉最後一段
+    const clip = reps > 0 ? (this.segment?.finish() ?? null) : null
+    if (reps === 0) this.segment?.discard()
+    this.segment = null
+    this.o.source.stop()
+    this.update({ analysis, times: frames.map((f) => f.t), countdown: null, recording: false })
+    if (reps > 0) this.o.onSet({ reason: 'manual', reps, clip })
+    return reps
+  }
+
   /** 結束這組：使用者按（manual，至少 1 下）或範例影片播完一輪（lap）。 */
   endSet(reason: 'manual' | 'lap') {
     const reps = Math.max(this.snap.analysis?.reps.length ?? 0, reason === 'lap' ? this.lapReps : 0)
-    if (this.disposed || (reason === 'manual' && reps === 0)) return
+    if (this.disposed || this.stopped || (reason === 'manual' && reps === 0)) return
     this.finish(reason, reps)
   }
 
@@ -155,7 +181,7 @@ export class LiveSession {
   readonly getFrame = () => this.latest
 
   private onFrame(f: PoseFrame) {
-    if (this.disposed) return
+    if (this.disposed || this.stopped) return
     this.frames.push(f)
     this.latest = f
     this.segStart ??= f.t
@@ -163,6 +189,7 @@ export class LiveSession {
   }
 
   private onReset() {
+    if (this.stopped) return
     this.lapReps = this.snap.analysis?.reps.length ?? 0
     this.newSet()
   }
@@ -174,7 +201,7 @@ export class LiveSession {
    * 鏡頭斷線（idle 規則）不在這裡處理。
    */
   private onEnd() {
-    if (this.disposed || this.o.rule !== 'lap') return
+    if (this.disposed || this.stopped || this.o.rule !== 'lap') return
     this.tick(true)
     clearInterval(this.timer)
     const reps = this.snap.analysis?.reps.length ?? 0

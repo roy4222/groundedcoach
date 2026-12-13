@@ -1,0 +1,160 @@
+/**
+ * 即時頁「教練一次只講一句」（ROY-781）：每結算一下，挑出這一下要講的那一句（純函式，不碰 React）。
+ * - 做對（判得出的規則都通過）：一句簡短的稱讚，幾句輪流用；另外給一個英文稱讚詞（語音用，cues.ts 的 praiseFor），
+ *   連續做對越多下越強。
+ * - 做錯：只講最重要的那一條（照動作設定裡規則的順序，exercises.ts）。句子用 cues.ts 的教練口吻，不寫秒數和角度
+ *   （數據畫在小卡的速度條上）；對照表查不到時退回規則的中文名，不露出代號。
+ * - 同一條規則連續錯 2 下：換成一句長一點的建議（longAdvice，之後會換成 LLM）。一組最多 3 句長句，同一條規則講過就不再講。
+ * - 每條都看不到：「這下看不清楚」。
+ * 「連續」照下數算：中間有一下這條規則看不到（unknown）或通過，就重新算。
+ * 一組做完、查核回來後的一句總結是 `setSummary`。
+ */
+import type { z } from 'zod'
+import type { Report as ReportSchema } from '@contracts/report'
+import { pick, type Lang } from '@/lib/i18n'
+import { EXERCISES } from '@/lib/live/exercises'
+import liveStrings from '@/lib/live/strings'
+import type { CheckId, CheckResult, ExerciseId, Rep } from '@/lib/live/types'
+import { cueFor, praiseFor, type PraiseWord } from './cues'
+import strings from './live.strings'
+import { labelOf } from './zh'
+
+type T = Record<keyof typeof strings.en, string>
+type Report = z.infer<typeof ReportSchema>
+
+/** 一組最多幾句長句 */
+export const MAX_LONG_PER_SET = 3
+/** 同一條規則連續錯幾下才講長句 */
+export const LONG_AFTER = 2
+/** 稱讚輪流用的句數（live.strings 的 praise_0..） */
+const PRAISE_COUNT = 6
+
+const fill = (s: string, vars: Record<string, string | number>) => s.replace(/\{(\w+)\}/g, (m, k: string) => String(vars[k] ?? m))
+
+/** 一下的顏色：至少一條要改＝fix（紅）；沒有要改、至少一條通過＝ok（綠）；每條都看不到＝unseen（灰）。 */
+export type RepTone = 'ok' | 'fix' | 'unseen'
+export function repTone(rep: Pick<Rep, 'checks'>): RepTone {
+  if (rep.checks.some((c) => c.outcome === 'fix')) return 'fix'
+  return rep.checks.some((c) => c.outcome === 'ok') ? 'ok' : 'unseen'
+}
+
+/** 這一下教練講的那一句。 */
+export type CoachSay = {
+  /** 第幾下（這組從 1 開始） */
+  n: number
+  tone: RepTone
+  kind: 'praise' | 'fix' | 'long' | 'unseen'
+  text: string
+  /** fix、long：講的是哪一條規則 */
+  rule?: CheckId
+  /** 連續做對幾下（做錯歸零；看不清楚的那下不算、也不歸零） */
+  streak: number
+  /** 做對：要念的英文稱讚詞 */
+  praise?: PraiseWord
+}
+
+/** 產生長句要用的資料：哪一條規則、連續錯的那幾下（照下數排，最後一下是這一下）。 */
+export type LongAdviceInput = { exercise: ExerciseId; check: CheckId; reps: { n: number; check: CheckResult }[]; lang: Lang }
+/** 產生長句的函式：預設用固定句型（templateLongAdvice），之後換成 LLM 時換掉這個。 */
+export type LongAdvice = (input: LongAdviceInput) => string
+
+/** 做錯時的那一句：cues.ts 的教練口吻；查不到退回規則的中文名（`@/lib/live/strings` 的 check_*）。 */
+export function fixLine(exercise: ExerciseId, check: CheckId, lang: Lang): string {
+  return cueFor(exercise, check)?.fix[lang] ?? pick(liveStrings, lang)[`check_${check}`]
+}
+
+/** 預設的長句：教練那一句＋「你連兩下都…」＋下一下怎麼做，用固定句型組；不寫數字。 */
+export const templateLongAdvice: LongAdvice = ({ exercise, check, lang }) => {
+  const t = pick(strings, lang)
+  return fill(t.long, { fix: fixLine(exercise, check, lang), miss: t[`miss_${check}`], next: t[`next_${check}`] })
+}
+
+export type RepCoachOptions = { exercise: ExerciseId; lang: Lang; longAdvice?: LongAdvice }
+
+/**
+ * 一組的教練：照順序餵每一下（next），回這一下要講的一句。換下一組呼叫 reset。
+ * 內部只記：每條規則連續錯到第幾下、這組講過長句的規則、長句數、連續做對幾下、稱讚輪到哪一句。
+ */
+export function createRepCoach({ exercise, lang, longAdvice = templateLongAdvice }: RepCoachOptions) {
+  const t = pick(strings, lang)
+  const order = EXERCISES[exercise].checks.map((c) => c.id)
+  const rank = (id: CheckId) => {
+    const i = order.indexOf(id)
+    return i < 0 ? order.length : i
+  }
+  let runs = new Map<CheckId, { n: number; check: CheckResult }[]>()
+  let spoken = new Set<CheckId>()
+  let longCount = 0
+  let streak = 0
+  let praiseAt = 0
+
+  return {
+    next(rep: Pick<Rep, 'checks'>, n: number): CoachSay {
+      const tone = repTone(rep)
+      // 連續錯：這下要改的接上去，通過或看不到的斷掉
+      const next = new Map<CheckId, { n: number; check: CheckResult }[]>()
+      for (const c of rep.checks) if (c.outcome === 'fix') next.set(c.id, [...(runs.get(c.id) ?? []), { n, check: c }])
+      runs = next
+
+      if (tone === 'unseen') return { n, tone, kind: 'unseen', text: t.unseen, streak }
+      if (tone === 'ok') {
+        streak++
+        const text = t[`praise_${praiseAt++ % PRAISE_COUNT}` as keyof T]
+        return { n, tone, kind: 'praise', text, streak, praise: praiseFor(streak) ?? 'Good' }
+      }
+      streak = 0
+      const fixes = rep.checks.filter((c) => c.outcome === 'fix').sort((x, y) => rank(x.id) - rank(y.id))
+      const due = longCount < MAX_LONG_PER_SET ? fixes.find((c) => !spoken.has(c.id) && (runs.get(c.id)?.length ?? 0) >= LONG_AFTER) : undefined
+      if (due) {
+        spoken.add(due.id)
+        longCount++
+        return { n, tone, kind: 'long', rule: due.id, streak, text: longAdvice({ exercise, check: due.id, reps: runs.get(due.id)!, lang }) }
+      }
+      const first = fixes[0]
+      return { n, tone, kind: 'fix', rule: first.id, streak, text: fixLine(exercise, first.id, lang) }
+    },
+    reset() {
+      runs = new Map()
+      spoken = new Set()
+      longCount = 0
+      streak = 0
+      praiseAt = 0
+    },
+  }
+}
+
+export type RepCoach = ReturnType<typeof createRepCoach>
+
+/**
+ * 小卡的速度條：這一下的下放（深蹲是下蹲）秒數對門檻。不顯示數字，只給比例和快慢。
+ * ratio＝秒數 ÷ 門檻（1＝剛好在門檻），fast＝比門檻快（要改）。這一下量不到或這個動作沒有這條規則時是 null。
+ */
+export function tempoOf(rep: Pick<Rep, 'checks'>): { ratio: number; fast: boolean } | null {
+  const c = rep.checks.find((x) => x.metric === 'eccentric_sec')
+  if (!c || c.value == null || c.limit <= 0) return null
+  return { ratio: c.value / c.limit, fast: c.outcome === 'fix' }
+}
+
+/**
+ * 查核回來後即時頁的一句總結：「計入 10 下，下放太快 10 下都有」。
+ * 講「要改」最多下的那條規則（同一下同一條只算一次；一樣多時取報告裡先出現的）；沒有要改的就說每一下都過關。
+ * 完整清單只在報告頁。
+ */
+export function setSummary(report: Pick<Report, 'reps' | 'sections'>, lang: Lang): string {
+  const t = pick(strings, lang)
+  const n = report.sections.overview.reps_counted
+  if (n === 0) return t.sumEmpty
+  const tally = new Map<string, { reps: Set<number>; label: string | null | undefined }>()
+  for (const r of report.reps)
+    for (const c of r.checks) {
+      if (c.outcome !== 'fix') continue
+      const row = tally.get(c.rule_id) ?? { reps: new Set<number>(), label: c.label }
+      row.reps.add(r.rep)
+      tally.set(c.rule_id, row)
+    }
+  let top: { id: string; k: number; label: string | null | undefined } | null = null
+  for (const [id, row] of tally) if (!top || row.reps.size > top.k) top = { id, k: row.reps.size, label: row.label }
+  if (!top) return fill(t.sumNone, { n })
+  const rule = labelOf('rule', top.id, lang, top.label)
+  return fill(top.k >= n ? t.sumAll : t.sumSome, { n, k: top.k, rule })
+}

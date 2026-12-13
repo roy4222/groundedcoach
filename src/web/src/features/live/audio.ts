@@ -1,0 +1,188 @@
+/**
+ * 即時頁的聲音（ROY-781，12/13 Boss 定案）：做對一下播英文稱讚詞、做的時候循環播背景音樂。
+ * - 稱讚詞（Good、Nice、Great、Perfect）是預先生成的小 mp3（scripts/gen-praise-voice.ts），頁面打開就下載並解碼好，
+ *   做對當下直接播，不在頁面上呼叫 TTS。數字、短提示、長句都不念；做錯不出聲。
+ * - 背景音樂（CC0，docs/standards/SOURCES.md）循環播放，音量比稱讚詞小；稱讚詞響的時候音樂再壓低一點。
+ * - 用 Web Audio：解碼好的聲音一叫就響（HTMLAudioElement 每次播都有幾十到幾百毫秒的延遲）。
+ * - 瀏覽器擋自動播放時 AudioContext 停在 suspended：頁面在第一次互動（點、按鍵）時呼叫 unlock，之後才會響。
+ * - 齒輪選單的「語音」「背景音樂」兩個開關記在這個瀏覽器（localStorage），預設都開。
+ * - 開發模式把自己掛在 `window.__gcLiveAudio`（e2e 看播放紀錄 log、用 tap() 錄下實際輸出的聲音）。
+ */
+import { useCallback, useState } from 'react'
+import type { PraiseWord } from '@/lib/coach/cues'
+
+export const voiceUrl = (word: PraiseWord) => `/audio/voice/${word.toLowerCase()}.mp3`
+export const BGM_URL = '/audio/bgm/juhani-junkala-level-1.mp3'
+const WORDS: PraiseWord[] = ['Good', 'Nice', 'Great', 'Perfect']
+/** 背景音樂的音量（稱讚詞是 1） */
+const BGM_GAIN = 0.16
+/** 稱讚詞響的時候音樂壓到這麼小 */
+const BGM_DUCK = 0.06
+
+export type AudioEvent = { at: number; what: 'voice' | 'voice-skip' | 'bgm-start' | 'bgm-stop' | 'unlock'; name?: string; state: string }
+
+type Ctor = typeof AudioContext
+
+export class LiveAudio {
+  readonly log: AudioEvent[] = []
+  private readonly ctx: AudioContext | null
+  private readonly master: GainNode | null = null
+  private readonly bgmGain: GainNode | null = null
+  private readonly ready = new Map<string, AudioBuffer>()
+  private readonly loading = new Map<string, Promise<AudioBuffer | null>>()
+  private bgm: AudioBufferSourceNode | null = null
+  private wantBgm = false
+  private voiceOn = true
+  private musicOn = true
+  private disposed = false
+
+  constructor(prefs: { voice: boolean; music: boolean } = { voice: true, music: true }) {
+    this.voiceOn = prefs.voice
+    this.musicOn = prefs.music
+    const AC: Ctor | undefined = globalThis.AudioContext ?? (globalThis as unknown as { webkitAudioContext?: Ctor }).webkitAudioContext
+    this.ctx = AC ? new AC({ latencyHint: 'interactive' }) : null
+    if (!this.ctx) return
+    this.master = this.ctx.createGain()
+    this.master.connect(this.ctx.destination)
+    this.bgmGain = this.ctx.createGain()
+    this.bgmGain.gain.value = BGM_GAIN
+    this.bgmGain.connect(this.master)
+    this.ctx.onstatechange = () => this.sync()
+    for (const w of WORDS) void this.load(voiceUrl(w))
+    void this.load(BGM_URL)
+    if (import.meta.env.DEV) (globalThis as unknown as { __gcLiveAudio?: LiveAudio }).__gcLiveAudio = this
+  }
+
+  /** 第一次互動時呼叫：瀏覽器擋了自動播放，這時才放行。 */
+  unlock() {
+    if (!this.ctx || this.disposed || this.ctx.state !== 'suspended') return
+    void this.ctx.resume().then(() => this.note('unlock'))
+  }
+
+  setPrefs(p: { voice: boolean; music: boolean }) {
+    this.voiceOn = p.voice
+    this.musicOn = p.music
+    this.sync()
+  }
+
+  /** 正在做（直播中）：背景音樂開；停了、播完、離開：關。 */
+  setActive(on: boolean) {
+    this.wantBgm = on
+    this.sync()
+  }
+
+  /** 做對一下：播稱讚詞。聲音還沒解碼好、被擋、關了語音都不響（回 false）。 */
+  praise(word: PraiseWord): boolean {
+    const ctx = this.ctx
+    const buf = this.ready.get(voiceUrl(word))
+    if (!ctx || !this.master || this.disposed || !this.voiceOn || ctx.state !== 'running' || !buf) {
+      this.note('voice-skip', word)
+      return false
+    }
+    const src = ctx.createBufferSource()
+    src.buffer = buf
+    src.connect(this.master)
+    src.start()
+    if (this.bgmGain) {
+      const g = this.bgmGain.gain
+      g.cancelScheduledValues(ctx.currentTime)
+      g.setTargetAtTime(BGM_DUCK, ctx.currentTime, 0.03)
+      g.setTargetAtTime(BGM_GAIN, ctx.currentTime + buf.duration, 0.15)
+    }
+    this.note('voice', word)
+    return true
+  }
+
+  /** 開發用：把實際輸出的聲音接一份到 MediaStream（e2e 用 MediaRecorder 錄下來，證明真的有響）。 */
+  tap(): MediaStream | null {
+    if (!this.ctx || !this.master) return null
+    const dest = this.ctx.createMediaStreamDestination()
+    this.master.connect(dest)
+    return dest.stream
+  }
+
+  dispose() {
+    this.disposed = true
+    this.stopBgm()
+    if (this.ctx && this.ctx.state !== 'closed') void this.ctx.close()
+  }
+
+  private note(what: AudioEvent['what'], name?: string) {
+    this.log.push({ at: performance.now(), what, name, state: this.ctx?.state ?? 'none' })
+  }
+
+  private load(url: string): Promise<AudioBuffer | null> {
+    const cached = this.loading.get(url)
+    if (cached) return cached
+    const ctx = this.ctx!
+    const p = fetch(url)
+      .then((r) => (r.ok && !r.headers.get('content-type')?.includes('text/html') ? r.arrayBuffer() : Promise.reject(new Error(`audio missing: ${url}`))))
+      .then((data) => ctx.decodeAudioData(data))
+      .then((buf) => {
+        this.ready.set(url, buf)
+        this.sync()
+        return buf
+      })
+      .catch(() => null)
+    this.loading.set(url, p)
+    return p
+  }
+
+  private sync() {
+    const should = !this.disposed && this.wantBgm && this.musicOn && this.ctx?.state === 'running'
+    if (should && !this.bgm) this.startBgm()
+    if (!should && this.bgm) this.stopBgm()
+  }
+
+  private startBgm() {
+    const buf = this.ready.get(BGM_URL)
+    if (!this.ctx || !this.bgmGain || !buf) return // 還沒解碼好：解碼好時 load 會再 sync 一次
+    const src = this.ctx.createBufferSource()
+    src.buffer = buf
+    src.loop = true
+    src.connect(this.bgmGain)
+    src.start()
+    this.bgm = src
+    this.note('bgm-start')
+  }
+
+  private stopBgm() {
+    if (!this.bgm) return
+    try {
+      this.bgm.stop()
+    } catch {
+      // 已經停了
+    }
+    this.bgm.disconnect()
+    this.bgm = null
+    this.note('bgm-stop')
+  }
+}
+
+const PREF_KEY = { voice: 'gc.live.voice', music: 'gc.live.music' } as const
+export type SoundPref = keyof typeof PREF_KEY
+
+function readPref(key: SoundPref): boolean {
+  try {
+    return globalThis.localStorage?.getItem(PREF_KEY[key]) !== '0'
+  } catch {
+    return true
+  }
+}
+
+/** 齒輪選單的聲音開關：預設開，記在這個瀏覽器。 */
+export function useSoundPref(key: SoundPref): [boolean, (on: boolean) => void] {
+  const [on, setOn] = useState(() => readPref(key))
+  const set = useCallback(
+    (v: boolean) => {
+      setOn(v)
+      try {
+        globalThis.localStorage?.setItem(PREF_KEY[key], v ? '1' : '0')
+      } catch {
+        // 存不進去就只在這次有效
+      }
+    },
+    [key],
+  )
+  return [on, set]
+}

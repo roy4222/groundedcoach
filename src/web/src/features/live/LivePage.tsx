@@ -1,12 +1,14 @@
 /**
  * 即時頁（ROY-764，Spec ROY-754「即時模式」）：選好動作就開鏡頭、瀏覽器裡跑骨架與數次數；做完一組自動交給 AI 教練，
- * 查核過的建議直接出現在右側面板。版面照原型 LivePage：右上角小人、齒輪選單（模型、平滑、fps）、左下「結束這組」與倒數提示。
+ * 查核回來只在教練泡泡講一句總結。版面照原型 LivePage：右上角小人、齒輪選單（模型、平滑、fps、聲音）、左下「結束並看總結」與計時。
+ * ROY-781（邊做邊給回饋 prototype 第 1 階段）：每結算一下，畫面中央跳出次數（綠＋煙火／紅／灰），教練泡泡換成這一下的那一句，
+ * 做對播英文稱讚詞；做的時候循環播背景音樂。「結束並看總結」鏡頭和範例片都有：有數到就送分析、查核回來直接帶去報告頁，0 下就直接停。
  * - `/live` 沒帶動作：顯示選動作卡片。`/live/:exerciseId`：直播。換動作＝整個重掛（錄到一半的片段丟掉）。
  * - 來源：鏡頭（預設）、範例影片（只有授權的 Kimmerle 彎舉側面片，`scripts/pose-assets.ts --sample` 放進 public/pose/samples）。
  * - 開發模式（e2e 用）：`?pose=<骨架點夾具網址>&speed=<倍速>&idle=<秒>` 改用重播骨架點來源，不開鏡頭、不載 MediaPipe。
  */
-import { ChevronLeft, Radio, Settings2, Square, TriangleAlert } from 'lucide-react'
-import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { ChevronLeft, Radio, RotateCcw, Settings2, Square, TriangleAlert } from 'lucide-react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import type { z } from 'zod'
 import type { Catalog } from '@contracts/catalog'
@@ -27,12 +29,16 @@ import { createReplaySource } from '@/lib/live/sources/replay'
 import { createCameraSource, createVideoSource } from '@/lib/live/sources/videoPose'
 import type { ExerciseId, PoseFrame, Side } from '@/lib/live/types'
 import { setSetting } from '@/lib/settings'
+import { LiveAudio, useSoundPref } from './audio'
+import { bubbleLine, clock } from './bubble'
 import { LivePanel } from './LivePanel'
 import { placeholderSegment, recordStream } from './recorder'
+import { RepPop } from './RepPop'
 import { LiveSession, type SessionSnapshot } from './session'
 import { isLowFps, statsText } from './stats'
 import strings, { fill } from './strings'
 import { useCoach } from './useCoach'
+import { useRepFeed, type RepEvent } from './useRepFeed'
 
 type SourceKind = 'camera' | 'sample' | 'replay'
 type T = Record<keyof typeof strings.en, string>
@@ -115,6 +121,14 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
   const sampleSent = useRef(false)
   const [sentOnce, setSentOnce] = useState(false)
   const { state: coach, submit } = useCoach(exercise)
+  // 「結束並看總結」：no 還在做；sent 有東西在分析（或已經分析好），查核回來就帶去報告頁；empty 0 下、什麼都沒送
+  const [stopped, setStopped] = useState<'no' | 'sent' | 'empty'>('no')
+  // 「重新開始」：換一個新的 session（同一個動作、同一個來源）
+  const [run, setRun] = useState(0)
+  const navigate = useNavigate()
+  const [voiceOn, setVoiceOn] = useSoundPref('voice')
+  const [musicOn, setMusicOn] = useSoundPref('music')
+  const [audio, setAudio] = useState<LiveAudio | null>(null)
   // 動作名稱照目錄（P2-11：總覽、上傳、報告都用目錄的名稱）；目錄沒載到、或名稱就是代號時用字串檔
   const lang = useLang()
   const entry = useGet<z.output<typeof Catalog>>('/api/exercises').data?.exercises.find((e) => e.id === exercise)
@@ -132,9 +146,9 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
       rule: kind === 'sample' ? 'lap' : 'idle',
       record,
       idleSec,
-      onSet: ({ reason, reps, clip }) => {
-        if (reason === 'lap') {
-          // 範例影片每次進頁面只送一次（整支片）
+      onSet: ({ reps, clip }) => {
+        if (kind === 'sample') {
+          // 範例影片每次進頁面只送一次（整支片；播到一半按「結束並看總結」也是送整支，後端照整支片數）
           if (sampleSent.current) return
           sampleSent.current = true
           setSentOnce(true)
@@ -150,7 +164,7 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
     // 範例影片只播一輪：播完由來源的 onEnd 交出這一組（session.onEnd），畫面停在這組的次數。
     // 以前循環播放，倒回開頭就歸零重數，右邊卻還是上一輪的報告，看起來像次數對不上。
     return () => s.dispose()
-  }, [exercise, kind, model, smoothing, video, replay, speed, idleSec, sample, submit])
+  }, [exercise, kind, model, smoothing, video, replay, speed, idleSec, sample, submit, run])
 
   useEffect(() => {
     consentRef.current = consent
@@ -160,6 +174,58 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
   const snap = useSyncExternalStore(session?.subscribe ?? NO_SUB, session?.getSnapshot ?? NO_SNAP)
   const reps = snap.analysis?.reps.length ?? 0
   const lowFps = isLowFps(snap)
+  const lapDone = kind === 'sample' && sentOnce
+
+  // 聲音：頁面打開就建好、先下載解碼；瀏覽器擋自動播放時，第一次點或按鍵才放行
+  useEffect(() => {
+    const a = new LiveAudio({ voice: true, music: true })
+    setAudio(a)
+    const unlock = () => a.unlock()
+    const events = ['pointerdown', 'keydown', 'touchend'] as const
+    for (const e of events) window.addEventListener(e, unlock, { capture: true })
+    return () => {
+      for (const e of events) window.removeEventListener(e, unlock, { capture: true })
+      a.dispose()
+    }
+  }, [])
+  useEffect(() => audio?.setPrefs({ voice: voiceOn, music: musicOn }), [audio, voiceOn, musicOn])
+  // 背景音樂：正在做（來源開著、還沒按結束、範例片還沒播完）才播
+  useEffect(() => audio?.setActive(snap.state === 'live' && stopped === 'no' && !lapDone), [audio, snap.state, stopped, lapDone])
+
+  // 每結算一下：教練那一句、中央的次數、做對時的稱讚語音
+  const onRep = useCallback((e: RepEvent) => void (e.say.praise && audio?.praise(e.say.praise)), [audio])
+  const repEvent = useRepFeed(session, exercise, lang, onRep)
+  const bubble = bubbleLine({ say: repEvent?.say ?? null, reps, setOver: lapDone || stopped !== 'no', stoppedEmpty: stopped === 'empty', coach, t, lang })
+
+  // 按了結束、查核回來：直接帶去這組的報告頁
+  useEffect(() => {
+    if (stopped === 'sent' && coach.phase === 'done') navigate(toPath(PATHS.report, { sessionId: coach.sessionId }))
+  }, [stopped, coach, navigate])
+
+  const endAndReport = () => {
+    if (!session) return
+    const n = session.stop()
+    // 0 下：不送。上一組還在分析或已經分析好，就等它、帶去它的報告；沒有就只是停下來
+    const pending = coach.phase === 'uploading' || coach.phase === 'running' || coach.phase === 'done'
+    setStopped(n > 0 || pending ? 'sent' : 'empty')
+  }
+  const restart = () => {
+    setStopped('no')
+    setRun((r) => r + 1)
+  }
+  const elapsed = snap.times.length ? snap.now - snap.times[0] : 0
+  const hint =
+    kind === 'sample'
+      ? wide
+        ? sentOnce
+          ? t.hintSampleSent
+          : t.hintSample
+        : sentOnce
+          ? t.hintSampleSentShort
+          : t.hintSampleShort
+      : snap.countdown !== null
+        ? fill(t.hintCountdown, { sec: snap.countdown })
+        : t.hintStart
   const consentBar = <ConsentBar t={t} consent={consent} declined={declined} onDecline={() => setDeclined(true)} />
 
   // 一組結束時全域的休息倒數浮在底部：它設 `--gc-rest-space`（面板頂端離畫面底的距離），這頁的底收到它上方，
@@ -210,6 +276,15 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
                 </div>
               </>
             )}
+            <div className="mb-1 opacity-60">{t.sound}</div>
+            <div className="mb-2 flex gap-1">
+              <button type="button" data-testid="live-voice" aria-pressed={voiceOn} onClick={() => setVoiceOn(!voiceOn)} className={`rounded px-2 py-1 ${voiceOn ? 'bg-(--gc-fg) text-(--gc-stage)' : 'bg-(--gc-fg)/10'}`}>
+                {t.voice}
+              </button>
+              <button type="button" data-testid="live-music" aria-pressed={musicOn} onClick={() => setMusicOn(!musicOn)} className={`rounded px-2 py-1 ${musicOn ? 'bg-(--gc-fg) text-(--gc-stage)' : 'bg-(--gc-fg)/10'}`}>
+                {t.music}
+              </button>
+            </div>
             <div data-testid="live-stats" className="font-num text-sm opacity-80">
               {statsText(t, snap)}
             </div>
@@ -225,26 +300,31 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
           <span className={`${CHIP} py-0.5 text-[11px]`}>{t.figure}</span>
         </div>
         <StageMessage t={t} session={session} snap={snap} exercise={exercise} />
-        {/* 左下：結束這組、提示、錄影中；範例片的版權字寬螢幕放同一列最右邊，手機放到影片下面（P2-10：不再和提示疊在一起） */}
+        <RepPop event={repEvent} />
+        {/* 左下：結束並看總結＋這組的計時（錄影中是計時前面的紅點）、提示；範例片的版權字寬螢幕放同一列最右邊，手機放到影片下面 */}
         <div className="absolute inset-x-3 bottom-3 flex flex-wrap items-center gap-2">
-          {kind !== 'sample' && (
-            <button
-              type="button"
-              disabled={reps === 0}
-              onClick={() => session?.endSet('manual')}
-              className="flex items-center gap-2 rounded-full bg-(--gc-fg) px-4 py-2 text-sm font-semibold text-(--gc-stage) disabled:opacity-40"
-            >
-              <Square aria-hidden className="size-3.5 fill-current" /> {t.endSet}
-            </button>
-          )}
-          <span data-testid="live-hint" data-countdown={snap.countdown ?? undefined} className={`${CHIP} rounded-full px-3 py-1.5`}>
-            {kind === 'sample' ? (sentOnce ? t.hintSampleSent : t.hintSample) : snap.countdown !== null ? fill(t.hintCountdown, { sec: snap.countdown }) : t.hintStart}
-          </span>
-          {snap.recording && (
-            <span data-testid="live-rec" className={`${CHIP} flex items-center gap-1.5 rounded-full px-2.5 py-1.5`}>
-              <span className="size-2 animate-pulse rounded-full bg-(--gc-fix)" /> {t.recording}
+          <div className="flex items-center rounded-full bg-(--gc-fg) text-sm font-semibold text-(--gc-stage)">
+            {stopped === 'no' ? (
+              <button type="button" data-testid="live-end" disabled={!session} onClick={endAndReport} className="flex items-center gap-1.5 rounded-l-full py-2 pr-2.5 pl-3 disabled:opacity-40">
+                <Square aria-hidden className="size-3.5 fill-current" /> {t.endAndReport}
+              </button>
+            ) : (
+              <button type="button" data-testid="live-restart" onClick={restart} className="flex items-center gap-1.5 rounded-l-full py-2 pr-2.5 pl-3">
+                <RotateCcw aria-hidden className="size-3.5" /> {t.restart}
+              </button>
+            )}
+            <span data-testid="live-elapsed" aria-label={t.elapsed} className="flex items-center gap-1.5 border-l border-(--gc-stage)/20 py-2 pr-3 pl-2.5 font-num tabular-nums">
+              {snap.recording && (
+                <span data-testid="live-rec" className="size-2 animate-pulse rounded-full bg-(--gc-fix)">
+                  <span className="sr-only">{t.recording}</span>
+                </span>
+              )}
+              {clock(elapsed)}
             </span>
-          )}
+          </div>
+          <span data-testid="live-hint" data-countdown={snap.countdown ?? undefined} className={`${CHIP} rounded-full px-3 py-1.5`}>
+            {hint}
+          </span>
           {kind === 'sample' && wide && (
             <span data-testid="live-credit" className={`${CHIP} ml-auto text-[11px] opacity-80`}>
               {t.sampleCredit}
@@ -257,7 +337,7 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
           {t.sampleCredit}
         </p>
       )}
-      <LivePanel exercise={exercise} name={name} snap={snap} coach={coach} consent={consentBar} lapDone={kind === 'sample' && sentOnce} />
+      <LivePanel exercise={exercise} name={name} snap={snap} coach={coach} consent={consentBar} setOver={lapDone || stopped !== 'no'} bubble={bubble} />
     </div>
   )
 }
