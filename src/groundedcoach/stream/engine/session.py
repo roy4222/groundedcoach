@@ -118,8 +118,13 @@ class LiveSet:
                 if self.save_failed:
                     raise GCError(f"live set {self.session_id}: an earlier save failed")
                 try:
+                    # 和上傳那條路（vision 的 analyze）一樣補齊合約的鍵：schema_version、created_at、
+                    # media…；少了它們，報告頁照 Session 合約讀 GET /api/sessions/<id> 會整頁讀不到
+                    from groundedcoach.mcp.servers.vision import complete_session
+
                     res = self.proc.finish(live_source(), self.last_t, user_id=user_id)
-                    write_session(res.session, self.app_settings.runs_dir)
+                    session = complete_session(res.session, user_id=user_id or "")
+                    write_session(session, self.app_settings.runs_dir)
                 except BaseException:
                     self.save_failed = True
                     raise
