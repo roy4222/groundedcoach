@@ -49,12 +49,20 @@ class RetentionError(GCError, ValueError):
     """期限寫錯、或根目錄不准清理。CLI 印一行原因、結束碼 2，一個檔都不刪。"""
 
 
+def _to_timedelta(seconds: float, too_big: str) -> timedelta:
+    """秒數 → timedelta；超過 timedelta 放得下的範圍（約 270 萬年）→ RetentionError，不讓 traceback 出去。"""
+    try:
+        return timedelta(seconds=seconds)
+    except (OverflowError, ValueError):
+        raise RetentionError(too_big) from None
+
+
 def parse_duration(text: str) -> timedelta:
-    """`0s`、`90m`、`24h`、`1.5d` → timedelta。沒有單位或單位不認得 → RetentionError。"""
+    """`0s`、`90m`、`24h`、`1.5d` → timedelta。沒有單位、單位不認得或大到放不下 → RetentionError。"""
     m = _DURATION_RE.match(text)
     if not m:
         raise RetentionError(f"期限要是數字加單位 s｜m｜h｜d（例：24h），收到 {text!r}")
-    return timedelta(seconds=float(m.group(1)) * _UNIT_SECONDS[m.group(2)])
+    return _to_timedelta(float(m.group(1)) * _UNIT_SECONDS[m.group(2)], f"期限太大，收到 {text!r}")
 
 
 def load_retention_hours(env: Mapping[str, str] | None = None) -> float:
@@ -71,7 +79,8 @@ def load_retention_hours(env: Mapping[str, str] | None = None) -> float:
 
 
 def default_older_than(env: Mapping[str, str] | None = None) -> timedelta:
-    return timedelta(hours=load_retention_hours(env))
+    hours = load_retention_hours(env)
+    return _to_timedelta(hours * 3600, f"GC_RETENTION_HOURS 太大，收到 {hours:g}")
 
 
 def check_root(root: Path | str | None, runs_dir: Path | str | None = None) -> Path:

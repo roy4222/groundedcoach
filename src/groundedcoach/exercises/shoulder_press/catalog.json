@@ -3,11 +3,11 @@
   "name": {"en": "Standing dumbbell shoulder press", "zh": "站姿啞鈴肩推"},
   "status": "available",
   "camera": {
-    "views": ["side", "front"],
+    "views": ["front", "side"],
     "must_include": ["head", "hips", "feet"],
     "tips": {
-      "en": "Put the phone at chest height, two or three steps away. Head to feet must be in frame, with room above your head for the dumbbells. Side view checks leaning back and dumbbells drifting forward; front view checks straight arms and both sides moving together.",
-      "zh": "手機放胸口高度、離兩三步；頭到腳都要入鏡，頭上要留空間給推高的啞鈴。側面拍看身體後仰、啞鈴前飄；正面拍看手有沒有伸直、左右是否一致。"
+      "en": "Put the phone at chest height, two or three steps away. Head to feet must be in frame, with room above your head for the dumbbells. Front view counts reps most reliably and checks pressing all the way up and both arms moving together; side view checks leaning back and dumbbells drifting forward.",
+      "zh": "手機放胸口高度、離兩三步；頭到腳都要入鏡，頭上要留空間給推高的啞鈴。正面拍數得最準，看有沒有推到頭頂、左右是否一致；側面拍看身體後仰、啞鈴前飄。"
     }
   },
   "cues": [
@@ -18,7 +18,7 @@
     {"en": "Lower slowly back to shoulder height", "zh": "慢慢放回肩膀高度"}
   ],
   "common_errors": [
-    {"rule_id": "no_lockout", "label": {"en": "Press until your arms are straight overhead", "zh": "推到頂時手臂要伸直"}},
+    {"rule_id": "no_lockout", "label": {"en": "Press the dumbbells all the way up overhead until your arms are straight", "zh": "把啞鈴推到頭頂上方，手臂伸直"}},
     {"rule_id": "uneven_arms", "label": {"en": "Press both dumbbells up together, at the same height", "zh": "兩手一起推，左右高度保持一致"}},
     {"rule_id": "lean_back", "label": {"en": "Don't lean back; brace your abs and stand tall", "zh": "上身不要往後仰，收緊腹部、站直"}},
     {"rule_id": "drift_forward", "label": {"en": "Finish with the dumbbells directly over your shoulders, not in front", "zh": "推到頂時啞鈴在肩膀正上方，不要往前飄"}}

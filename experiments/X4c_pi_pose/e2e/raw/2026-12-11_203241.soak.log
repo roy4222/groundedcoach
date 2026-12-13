@@ -1,0 +1,3 @@
+soak: video=fixed_clip exercise=bicep_curl minutes=10 interval=30 url=http://127.0.0.1:8081
+soak: backend commit=56f0dcb109675051ad0206c3a20a2e910628d81a runner=orchestrator
+soak: ok=True minutes=11.17 jobs=9 done=9 failed=0 temp_max=58.2 throttled=0x0 stop=minutes reached

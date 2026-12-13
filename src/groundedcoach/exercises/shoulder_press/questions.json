@@ -1,6 +1,6 @@
 {
   "exercise": "shoulder_press",
-  "questions_version": "0.1.0",
+  "questions_version": "0.2.0",
   "questions": [
     {
       "id": "press_visible",
@@ -18,15 +18,15 @@
     {
       "id": "no_lockout",
       "type": "noul",
-      "instructions": "At the top of this rep, do the elbows stay clearly bent instead of straightening overhead?",
+      "instructions": "At the top of this rep, do the dumbbells stop short of being pressed straight up overhead (elbows still clearly bent, or the arms opened out wide to the sides)?",
       "criteria": {
-        "true": "elbows are clearly bent at the top of the press",
-        "false": "arms are straight or almost straight overhead at the top"
+        "true": "the dumbbells stop around head height, or the arms end bent or spread wide instead of straight overhead",
+        "false": "the arms end straight or almost straight, with the dumbbells above the head"
       },
       "maps_to_rule": "no_lockout",
       "source": "https://www.acefitness.org/resources/everyone/exercise-library/45/seated-overhead-press/",
       "source_read_at": "2026-12-11",
-      "applicable_views": ["front"]
+      "applicable_views": ["front", "34"]
     },
     {
       "id": "uneven_arms",
@@ -39,7 +39,7 @@
       "maps_to_rule": "uneven_arms",
       "source": "https://www.acefitness.org/resources/everyone/exercise-library/45/seated-overhead-press/",
       "source_read_at": "2026-12-11",
-      "applicable_views": ["front"]
+      "applicable_views": ["front", "34"]
     },
     {
       "id": "lean_back",

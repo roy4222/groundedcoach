@@ -282,7 +282,12 @@
         "metrics",
         "rule_checks"
       ],
-      "additionalProperties": false
+      "additionalProperties": {
+        "type": [
+          "number",
+          "null"
+        ]
+      }
     },
     "keyframe": {
       "type": "object",
@@ -608,7 +613,7 @@
         },
         "schema_version": {
           "type": "string",
-          "const": "1.0"
+          "const": "1.1"
         },
         "user_id": {
           "type": "string",
