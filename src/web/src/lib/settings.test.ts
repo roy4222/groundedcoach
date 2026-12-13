@@ -53,8 +53,8 @@ function otherTabWrites(key: string, raw: string) {
 }
 
 describe('settings', () => {
-  it('沒存過時回預設值：mock、英文、其他空字串', () => {
-    expect(s.SETTING_KEYS).toEqual(['mode', 'apiBase', 'accessCode', 'lang', 'userId'])
+  it('沒存過時回預設值：mock、英文、沒同意送雲端、其他空字串', () => {
+    expect(s.SETTING_KEYS).toEqual(['mode', 'apiBase', 'accessCode', 'lang', 'userId', 'consentCloud'])
     for (const key of s.SETTING_KEYS) {
       expect(s.getSetting(key)).toBe(s.DEFAULT_SETTINGS[key])
     }

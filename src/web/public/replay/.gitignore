@@ -1,0 +1,5 @@
+# 重播紀錄裡的影片不進 repo（公開前掃描也擋影片檔）；要展示時在部署的機器上用 --keep-media 錄
+*/api/sessions/*/video
+*.mp4
+*.mov
+*.webm

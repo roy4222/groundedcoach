@@ -1,7 +1,7 @@
 /**
  * 把瀏覽器端姿勢來源（src/lib/live/sources/）要的檔放進 src/web/public/pose/（ROY-761）。都不進 git（src/web/.gitignore）。
  *
- *   node src/web/scripts/pose-assets.ts                  wasm＋full（預設）
+ *   node src/web/scripts/pose-assets.ts                  wasm＋lite＋full（預設；部署版只能放這兩個模型）
  *   node src/web/scripts/pose-assets.ts lite full        wasm＋指定的模型（heavy｜full｜lite）
  *   node src/web/scripts/pose-assets.ts --wasm-only      只放 wasm
  *   node src/web/scripts/pose-assets.ts full --sample    另外放範例片
@@ -11,7 +11,8 @@
  *   來源：GC_MODEL_DIR，沒設用 <GC_DATA_DIR 或 repo/data>/models/models，底下的 mediapipe/（同 groundedcoach.config，但不讀 .env）。
  * - 範例片：只放 Kimmerle 側面彎舉（docs/standards/SOURCES.md，CC BY，要署名），從 GC_VIDEO_DIR 或 GC_DATA_DIR/test_videos。
  * - 部署：Workers 靜態資源單檔上限 25 MiB（https://developers.cloudflare.com/workers/platform/limits/#static-assets）。
- *   wasm 14.1、full 9.0、lite 5.5 MiB 放得下；heavy 29.2 MiB 放不下，只給本機，部署前要拿掉。
+ *   wasm 14.1、full 9.0、lite 5.5 MiB 放得下；heavy 29.2 MiB 放不下，只給本機，部署前要拿掉（預設不複製）。
+ *   package.json 的 predeploy 跑 `pose-assets.ts --sample`（預設模型＋範例片），找不到檔就中止部署。
  * 結束碼：0 就緒；1 找不到檔或 sha256 不對；2 用法錯誤。
  */
 import { createHash } from 'node:crypto';
@@ -31,7 +32,8 @@ if (flags.some((f) => f !== '--wasm-only' && f !== '--sample') || sizes.some((s)
   console.error('usage: node src/web/scripts/pose-assets.ts [lite|full|heavy ...] [--wasm-only] [--sample]');
   process.exit(2);
 }
-if (sizes.length === 0 && !flags.includes('--wasm-only')) sizes.push('full');
+// 預設 lite＋full：npm run deploy 前（predeploy）跑的就是預設，heavy 放不進 Workers，要的人自己指定
+if (sizes.length === 0 && !flags.includes('--wasm-only')) sizes.push('lite', 'full');
 const dataDir = process.env.GC_DATA_DIR || join(repo, 'data');
 
 let rc = 0;

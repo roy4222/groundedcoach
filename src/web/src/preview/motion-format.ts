@@ -68,7 +68,13 @@ export const motionSchema = z
       .strictObject({
         kind: z.literal('dumbbell'),
         hands: z.enum(['both', 'left', 'right']),
-        grip: z.enum(['supinated', 'neutral', 'pronated']),
+        grip: z
+          .enum(['supinated', 'neutral', 'pronated', 'goblet'])
+          .describe('goblet = one dumbbell held upright in front of the chest with both hands (hands must be "both").'),
+      })
+      .refine((prop) => prop.grip !== 'goblet' || prop.hands === 'both', {
+        message: 'a goblet grip holds one dumbbell with both hands: hands must be "both"',
+        path: ['hands'],
       })
       .nullable()
       .describe('What the figure holds and how; null = nothing.'),
