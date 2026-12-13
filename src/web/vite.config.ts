@@ -5,6 +5,7 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
 import { cloudflare } from "@cloudflare/vite-plugin";
+import { poseModelsIn } from './scripts/pose-models.ts'
 
 // 前端在 src/web；合約（contracts/）與動作檔（motions/）放 repo 根目錄，前後端共用。
 const repoRoot = path.resolve(import.meta.dirname, '../..')
@@ -12,6 +13,10 @@ const repoRoot = path.resolve(import.meta.dirname, '../..')
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss(), cloudflare()],
+  define: {
+    // 即時頁齒輪選單只列實際有檔的姿勢模型（逗號分隔）；開 dev server、建置時掃一次 public/pose/models
+    'import.meta.env.VITE_POSE_MODELS': JSON.stringify(poseModelsIn(path.join(import.meta.dirname, 'public')).join(',')),
+  },
   resolve: {
     alias: {
       '@contracts': path.join(repoRoot, 'contracts/src'),

@@ -1,0 +1,179 @@
+import { readFileSync } from 'node:fs'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { PoseFixture } from '@/lib/live/sources/replay'
+import type { PoseSource } from '@/lib/live/sources/source'
+import type { PoseFrame } from '@/lib/live/types'
+import type { Segment } from './recorder'
+import { judgeSet, LiveSession, TICK_MS, type SetEndReason } from './session'
+
+const fixture: PoseFixture = JSON.parse(readFileSync(new URL('../../lib/live/fixtures/bicep_curl_side_kimmerle.json', import.meta.url), 'utf8'))
+
+/** 側面彎舉的前 3 下（第 3 下在 11.09 秒放到底），之後停在放到底的姿勢 restSec 秒。 */
+function threeReps(restSec: number): PoseFrame[] {
+  const head = fixture.frames.filter((f) => f.t <= 11.1)
+  const last = head.at(-1)!
+  const tail = Array.from({ length: Math.round(restSec * 12) }, (_, i) => ({ t: last.t + (i + 1) / 12, p: last.p }))
+  return [...head, ...tail]
+}
+
+describe('judgeSet：這組什麼時候結束', () => {
+  const at = (now: number, more: Partial<Parameters<typeof judgeSet>[0]> = {}) => judgeSet({ reps: 1, lastEnd: 10, lastAway: null, now, segStart: 0, ...more })
+
+  it('還沒數到 1 下：不結束、不倒數', () => {
+    expect(judgeSet({ reps: 0, lastEnd: null, lastAway: 5, now: 30, segStart: 0 })).toEqual({ end: null, countdown: null })
+  })
+  it('結算後 1 秒才出現倒數 3、2、1，4 秒結束', () => {
+    expect(at(10.9)).toEqual({ end: null, countdown: null })
+    expect(at(11.1).countdown).toBe(3)
+    expect(at(12.5).countdown).toBe(2)
+    expect(at(13.9).countdown).toBe(1)
+    expect(at(14)).toEqual({ end: 'idle', countdown: null })
+  })
+  it('活動量離開「放開」就重新計算', () => {
+    expect(at(14, { lastAway: 12 })).toEqual({ end: null, countdown: 2 })
+    expect(at(16, { lastAway: 12 }).end).toBe('idle')
+  })
+  it('一段 55 秒：有 1 下以上結束這組，沒有就丟掉重錄', () => {
+    expect(at(55, { lastAway: 54.9 }).end).toBe('cap')
+    expect(judgeSet({ reps: 0, lastEnd: null, lastAway: null, now: 55, segStart: 0 }).end).toBe('discard')
+    expect(judgeSet({ reps: 0, lastEnd: null, lastAway: null, now: 54.9, segStart: 0 }).end).toBe(null)
+  })
+  it('倒數秒數可以縮短（測試、展示用）', () => {
+    expect(judgeSet({ reps: 1, lastEnd: 0, lastAway: null, now: 2, segStart: 0 }, 2).end).toBe('idle')
+  })
+})
+
+/** 手動推幀的來源：測試直接控制每一幀。 */
+function manualSource() {
+  let push: ((f: PoseFrame) => void) | null = null
+  let reset: (() => void) | undefined
+  let end: (() => void) | undefined
+  const source: PoseSource = {
+    start: async (onFrame, events) => {
+      push = onFrame
+      reset = events?.onReset
+      end = events?.onEnd
+    },
+    stop: vi.fn(() => {
+      push = null
+    }),
+    stats: () => ({ fps: 0, msPerFrame: null }),
+    size: () => ({ w: fixture.w, h: fixture.h }),
+  }
+  return { source, feed: (frames: PoseFrame[]) => frames.forEach((f) => push?.(f)), reset: () => reset?.(), end: () => end?.() }
+}
+
+function setup(opts: { recording?: boolean; rule?: 'idle' | 'lap' } = {}) {
+  const src = manualSource()
+  const segments: (Segment & { finish: ReturnType<typeof vi.fn>; discard: ReturnType<typeof vi.fn> })[] = []
+  const sets: { reason: SetEndReason; reps: number; clip: Promise<Blob> | null }[] = []
+  const session = new LiveSession({
+    exercise: 'bicep_curl',
+    source: src.source,
+    rule: opts.rule ?? 'idle',
+    record: () => {
+      const id = segments.length
+      const seg = { finish: vi.fn(async () => new Blob([`seg${id}`])), discard: vi.fn() }
+      segments.push(seg)
+      return seg
+    },
+    onSet: (s) => sets.push(s),
+  })
+  session.setRecording(opts.recording ?? true)
+  return { ...src, session, segments, sets, tick: () => vi.advanceTimersByTime(TICK_MS) }
+}
+
+beforeEach(() => vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] }))
+afterEach(() => vi.useRealTimers())
+
+describe('LiveSession', () => {
+  it('3 下後停 5 秒：自動結束一次，交出這段影片，次數歸零並開新的一段', async () => {
+    const s = setup()
+    await s.session.start()
+    expect(s.segments).toHaveLength(1)
+    s.feed(threeReps(3))
+    s.tick()
+    expect(s.session.getSnapshot().analysis?.reps).toHaveLength(3)
+    expect(s.session.getSnapshot().countdown).toBe(1)
+    expect(s.sets).toEqual([])
+
+    s.feed(threeReps(5).slice(-24))
+    s.tick()
+    expect(s.sets.map(({ reason, reps }) => ({ reason, reps }))).toEqual([{ reason: 'idle', reps: 3 }])
+    expect(await (await s.sets[0].clip)?.text()).toBe('seg0')
+    expect(s.segments[0].discard).not.toHaveBeenCalled()
+    expect(s.segments).toHaveLength(2)
+    expect(s.session.getSnapshot()).toMatchObject({ analysis: null, recording: true })
+    s.tick()
+    expect(s.sets).toHaveLength(1)
+  })
+
+  it('沒同意：照樣分組，但不錄、clip 是 null', async () => {
+    const s = setup({ recording: false })
+    await s.session.start()
+    s.feed(threeReps(5))
+    s.tick()
+    expect(s.sets).toEqual([{ reason: 'idle', reps: 3, clip: null }])
+    expect(s.segments).toHaveLength(0)
+  })
+
+  it('換動作（dispose）時錄到一半的片段丟掉：不交出、不再分組，來源停掉', async () => {
+    const s = setup()
+    await s.session.start()
+    s.feed(threeReps(0.6).slice(0, -1))
+    s.tick()
+    expect(s.session.getSnapshot().analysis?.reps.length).toBeGreaterThan(0)
+    s.session.dispose()
+    expect(s.segments[0].discard).toHaveBeenCalledOnce()
+    expect(s.segments[0].finish).not.toHaveBeenCalled()
+    expect(s.source.stop).toHaveBeenCalled()
+    s.feed(threeReps(6))
+    s.tick()
+    expect(s.sets).toEqual([])
+  })
+
+  it('「結束這組」至少要 1 下', async () => {
+    const s = setup()
+    await s.session.start()
+    s.feed(fixture.frames.slice(0, 10))
+    s.tick()
+    s.session.endSet('manual')
+    expect(s.sets).toEqual([])
+    s.feed(threeReps(0.6).slice(10))
+    s.tick()
+    s.session.endSet('manual')
+    expect(s.sets.map((x) => x.reason)).toEqual(['manual'])
+  })
+
+  it('55 秒沒有數到 1 下：丟掉重錄，不送', async () => {
+    const s = setup()
+    await s.session.start()
+    const still = fixture.frames[0]
+    s.feed(Array.from({ length: 56 * 12 }, (_, i) => ({ t: i / 12, p: still.p })))
+    s.tick()
+    expect(s.sets).toEqual([])
+    expect(s.segments[0].discard).toHaveBeenCalledOnce()
+    expect(s.segments).toHaveLength(2)
+  })
+
+  it('範例影片（lap）：沒有 4 秒規則；倒回開頭後才說播完，也記得上一輪的次數', async () => {
+    const s = setup({ rule: 'lap', recording: false })
+    await s.session.start()
+    s.feed(threeReps(6))
+    s.tick()
+    expect(s.sets).toEqual([])
+    s.reset()
+    s.session.endSet('lap')
+    expect(s.sets).toEqual([{ reason: 'lap', reps: 3, clip: null }])
+  })
+
+  it('範例影片播完（onEnd）：交出這一組，畫面停在這組的次數，不歸零重數', async () => {
+    const s = setup({ rule: 'lap', recording: false })
+    await s.session.start()
+    s.feed(threeReps(6))
+    s.end()
+    expect(s.sets).toEqual([{ reason: 'lap', reps: 3, clip: null }])
+    s.tick()
+    expect(s.session.getSnapshot().analysis?.reps).toHaveLength(3)
+  })
+})

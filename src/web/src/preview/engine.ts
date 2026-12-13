@@ -27,8 +27,9 @@ import {
 } from './controls';
 import { pickError } from './errors';
 import type { Motion, MotionError } from './motion-format';
+import { plantFeet } from './planting';
 import { applyPose } from './pose';
-import { createRig, type Rig, setHighlight } from './rig';
+import { createRig, placeGoblet, type Rig, setHighlight, setProp } from './rig';
 import { type JointRotations, sample, sampleError } from './sampler';
 
 /** demo＝正確的示範；error＝常見錯誤版（姿勢照覆寫表、出錯的部位標紅）。 */
@@ -54,6 +55,22 @@ export interface PreviewEngineOptions {
   createRenderer?: (canvas: HTMLCanvasElement) => RendererLike;
 }
 
+/**
+ * 沒有 GPU（瀏覽器用軟體渲染：SwiftShader、llvmpipe）時每秒最多畫幾張。
+ * 軟體渲染整個 CPU 在畫小人，會拖慢同一頁的影片、骨架和測試；動作照時間播，降幀只是比較不順。
+ */
+const SOFTWARE_MAX_FPS = 12;
+const SOFTWARE_RENDERER = /swiftshader|llvmpipe|softpipe|software/i;
+
+/** 讀 WebGL 的顯示卡字串，判斷是不是軟體渲染；讀不到就當有 GPU。 */
+function isSoftwareRenderer(renderer: RendererLike): boolean {
+  const gl = (renderer as { getContext?: () => WebGLRenderingContext | null }).getContext?.();
+  if (!gl) return false;
+  const info = gl.getExtension('WEBGL_debug_renderer_info') as { UNMASKED_RENDERER_WEBGL: number } | null;
+  const name = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '';
+  return typeof name === 'string' && SOFTWARE_RENDERER.test(name);
+}
+
 /** 跟 preview-dev.html 的頁面底色一致，第一張畫好前不會閃。 */
 const BACKGROUND_COLOR = 0xf1f0ec;
 const MAX_PIXEL_RATIO = 2;
@@ -65,6 +82,8 @@ const LOOK_AT = new Vector3(0, 1.0, 0);
 /** 畫面至少要看得到的世界範圍（高、寬），人偶連啞鈴約 2.2 高、1 寬。 */
 const VIEW_HEIGHT = 2.75;
 const MIN_VIEW_WIDTH = 1.6;
+/** 沒有動作（站著不動）時拿的東西：跟人偶剛建好一樣，兩手各一個啞鈴。 */
+const DEFAULT_PROP: Motion['prop'] = { kind: 'dumbbell', hands: 'both', grip: 'supinated' };
 /** 頁面上同時活著幾個引擎（每個一個 WebGL context），寫在 <html data-preview-engines>，給 e2e 看。 */
 const ENGINE_COUNT_ATTR = 'previewEngines';
 
@@ -87,6 +106,8 @@ export class PreviewEngine {
   private poseOverride: Partial<JointRotations> = {};
   private canvas: HTMLCanvasElement | null = null;
   private renderer: RendererLike | null = null;
+  /** 兩張之間至少隔幾毫秒；0＝每幀都畫（有 GPU）。 */
+  private minFrameMs = 0;
   /** 有沒有算進 <html data-preview-engines>（建 WebGL 失敗時沒算，dispose 也不能減）。 */
   private counted = false;
   private cleanups: (() => void)[] = [];
@@ -131,6 +152,7 @@ export class PreviewEngine {
     this.motion = motion;
     this.error = null;
     setHighlight(this.rig, []);
+    setProp(this.rig, motion ? motion.prop : DEFAULT_PROP);
     this.clock.seek(0);
     this.syncLoopSec();
     this.stats.reset();
@@ -244,6 +266,7 @@ export class PreviewEngine {
     if (this.disposed) throw new Error('PreviewEngine 已經 dispose，不能再 mount');
     if (this.renderer) throw new Error('PreviewEngine 已經 mount 過了');
     this.renderer = this.options.createRenderer?.(canvas) ?? new WebGLRenderer({ canvas, antialias: true });
+    this.minFrameMs = isSoftwareRenderer(this.renderer) ? 1000 / SOFTWARE_MAX_FPS : 0;
     this.canvas = canvas;
     changeEngineCount(canvas.ownerDocument, +1);
     this.counted = true;
@@ -357,6 +380,8 @@ export class PreviewEngine {
   }
 
   private readonly onFrame = (timestamp: number): void => {
+    // 軟體渲染：離上一張不到 minFrameMs 就跳過；經過時間留到下一張一起算，動作照時間播。
+    if (this.minFrameMs > 0 && this.lastTimestamp !== null && timestamp - this.lastTimestamp < this.minFrameMs - 0.5) return;
     const dt =
       this.lastTimestamp === null ? 0 : Math.min(Math.max((timestamp - this.lastTimestamp) / 1000, 0), MAX_FRAME_DT);
     this.lastTimestamp = timestamp;
@@ -398,6 +423,9 @@ export class PreviewEngine {
         : sample(motion, phase)
       : {};
     applyPose(this.rig, { ...rotations, ...this.poseOverride });
+    // 骨盆固定時蹲下、屈膝會讓腳離地：把較低的腳踝放回站姿高度（站姿從休息姿勢量，planting.ts）。
+    plantFeet(this.rig);
+    placeGoblet(this.rig);
   }
 }
 

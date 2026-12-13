@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useParams } from 'react-router'
+import { Details, Panel } from '@/components/hud/blocks'
 import { currentSource } from '@/lib/api/source'
 import { useStrings } from '@/lib/i18n'
 import { firstRepStart } from './frames'
-import { panels } from './panels'
+import { panels, type PanelCtx, type PanelDef } from './panels'
 import { createPlayhead, PlayheadContext, usePlayhead, type PlayheadStore } from './playhead'
 import strings from './strings'
 import { useAnalysisData, type AnalysisData } from './useAnalysisData'
@@ -53,25 +54,64 @@ function useVideoSource(sessionId: string, videoUrl: string | null): [VideoSourc
   return [source, onError]
 }
 
+/** 一個面板：外掛點收集到的 PanelDef 包一層，data-panel 給測試與「加面板只加檔」用。 */
+function PanelSlot({ def, ctx }: { def: PanelDef; ctx: PanelCtx }) {
+  const { id, Component } = def
+  return (
+    <div data-panel={id}>
+      <Component ctx={ctx} />
+    </div>
+  )
+}
+
+/**
+ * 右側（手機是影片下面）HUD 面板：main 的面板照 order 排（分數標頭 → AI 教練 → 每一下 → 大角度與階段 → 曲線），
+ * details 的面板收在最後的「細節」裡（這一下的數字、游標那一幀、這一下的檢查、模型與耗時）。
+ */
 function Panels({ data, sessionId }: { data: AnalysisData; sessionId: string }) {
   const t = useStrings(strings)
   const playhead = usePlayhead()
-  const ctx = { ...data, sessionId, playhead }
+  const ctx: PanelCtx = { ...data, sessionId, playhead }
+  const shown = panels.filter((p) => p.when?.(ctx) ?? true)
+  const details = shown.filter((p) => p.zone === 'details')
   return (
-    <div data-testid="panels" aria-label={t.panels} className="flex min-w-0 flex-col gap-(--gc-space-3)">
-      {panels
-        .filter((p) => p.when?.(ctx) ?? true)
-        .map(({ id, Component }) => (
-          <section
-            key={id}
-            data-panel={id}
-            className="rounded-(--gc-radius) border border-(--gc-border) bg-(--gc-surface) p-(--gc-space-3)"
-          >
-            <Component ctx={ctx} />
-          </section>
-        ))}
-    </div>
+    <Panel className="lg:h-full">
+      <div data-testid="panels" aria-label={t.panels}>
+        {shown
+          .filter((p) => p.zone !== 'details')
+          .map((p) => (
+            <PanelSlot key={p.id} def={p} ctx={ctx} />
+          ))}
+        {details.length > 0 && (
+          <div data-testid="details">
+            <Details title={t.details}>
+              {details.map((p) => (
+                <PanelSlot key={p.id} def={p} ctx={ctx} />
+              ))}
+            </Details>
+          </div>
+        )}
+      </div>
+    </Panel>
   )
+}
+
+/**
+ * 外殼頁首的下緣（CSS px）：分析畫面在寬螢幕固定在頁首下面、手機的影片黏在頁首下面。
+ * 頁首在 App 外殼裡（不在這個畫面），所以量 main 的上緣（main 緊接在頁首之後）。
+ */
+function useShellTop() {
+  const ref = useRef<HTMLDivElement>(null)
+  const [top, setTop] = useState(0)
+  useLayoutEffect(() => {
+    const main = ref.current?.closest('main')
+    if (!main) return
+    const measure = () => setTop(Math.max(0, Math.round(main.getBoundingClientRect().top + window.scrollY)))
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [])
+  return [ref, top] as const
 }
 
 function Ready({ data, sessionId }: { data: AnalysisData; sessionId: string }) {
@@ -87,14 +127,20 @@ function Ready({ data, sessionId }: { data: AnalysisData; sessionId: string }) {
   )
   useEffect(() => () => store.dispose(), [store])
   const [video, onVideoError] = useVideoSource(sessionId, data.session.media.video_url)
+  const [ref, top] = useShellTop()
   return (
     <PlayheadContext value={store}>
-      {/* 寬螢幕跳出外殼 40rem 的內容寬度；橫向且夠寬（900 以上）時左右兩欄，其餘上下排、影片固定在上方 */}
+      {/*
+        轉播 HUD 版面（Spec「報告頁」）：寬度 ≥ 1024 固定在頁首下面，左邊影片舞台填滿、右邊 440 px 面板自己捲；
+        「開始休息」那一條在最下面，扣掉它的高度。更窄時影片在上（16:9，黏在頁首下面）、面板在下，跟著頁面捲。
+      */}
       <div
+        ref={ref}
         data-testid="analysis"
-        className="relative left-1/2 grid w-[min(calc(100vw-2rem),80rem)] -translate-x-1/2 lg:w-[min(calc(100vw-var(--gc-rail-w)-2rem),80rem)] items-start gap-(--gc-space-3) min-[900px]:landscape:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]"
+        style={{ '--gc-report-top': `${top}px` } as CSSProperties}
+        className="-mx-(--gc-space-4) -mt-(--gc-space-6) flex flex-col lg:fixed lg:top-(--gc-report-top) lg:right-0 lg:bottom-(--gc-rest-dock) lg:left-(--gc-rail-w) lg:m-0 lg:flex-row"
       >
-        <div className="sticky top-0 z-20 min-w-0 min-[900px]:landscape:top-20">
+        <div className="sticky top-(--gc-report-top) z-20 min-w-0 bg-(--gc-stage) lg:static lg:flex-1">
           {video && <VideoStage data={data} sessionId={sessionId} store={store} video={video} onVideoError={onVideoError} />}
         </div>
         <Panels data={data} sessionId={sessionId} />

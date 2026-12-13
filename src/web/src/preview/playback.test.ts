@@ -416,3 +416,40 @@ describe('自查補的情況', () => {
     expect(engine.getStats().fps).toBe(0);
   });
 });
+
+describe('沒有 GPU（軟體渲染）時降幀', () => {
+  /** 回報指定顯示卡字串的假 renderer（WebGLRenderer.getContext() 的最小替身）。 */
+  class GpuRenderer extends FakeRenderer {
+    readonly gpu: string
+    constructor(gpu: string) {
+      super()
+      this.gpu = gpu
+    }
+    getContext() {
+      const ext = { UNMASKED_RENDERER_WEBGL: 0x9246 }
+      return {
+        getExtension: (name: string) => (name === 'WEBGL_debug_renderer_info' ? ext : null),
+        getParameter: (p: number) => (p === 0x9246 ? this.gpu : ''),
+      }
+    }
+  }
+  function rendersPerSecond(gpu: string) {
+    const page = fakePage()
+    const renderer = new GpuRenderer(gpu)
+    const engine = new PreviewEngine({ spinSpeed: 0, createRenderer: () => renderer })
+    engine.setMotion(curl())
+    engine.mount(page.canvas)
+    const before = renderer.renders
+    for (let i = 0; i <= 60; i++) renderer.loop?.(5000 + (i * 1000) / 60)
+    return { renders: renderer.renders - before, phase: engine.phase }
+  }
+
+  it('SwiftShader：每秒最多約 12 張；有 GPU：照每幀畫；動作進度一樣（照時間播）', () => {
+    const soft = rendersPerSecond('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)')
+    const gpu = rendersPerSecond('ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)')
+    expect(soft.renders).toBeLessThanOrEqual(13)
+    expect(soft.renders).toBeGreaterThanOrEqual(10)
+    expect(gpu.renders).toBeGreaterThanOrEqual(55)
+    expect(Math.abs(soft.phase - gpu.phase)).toBeLessThan(0.05)
+  })
+})

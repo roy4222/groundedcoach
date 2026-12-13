@@ -89,12 +89,18 @@ export function coachLines(report: Report, lang: Lang): CoachLine[] {
     basis: omitReason(o.reason),
   }))
 
-  // 休息秒數由程式填、不經查核：自己一行（沒有 verdict），依據是 rest_basis；沒有下一組句子時也照樣列
+  // 休息秒數由程式填、不經查核：自己一行（沒有 verdict），依據是 rest_basis；沒有下一組句子時也照樣列。
+  // rest_sec 是 null 時合約用 rest_basis 寫為什麼沒有建議：照樣出一行「沒有休息建議」（同 #80 的 advice.tsx）
   const { rest_sec: rest, rest_basis: restBasis } = s.next_set
-  const restLine: CoachLine[] =
-    rest === null
-      ? []
-      : [{ key: 'next_set:rest', tone: 'info', tag: t.tag_next_set, text: fill(t.rest, { sec: rest }), ...(restBasis ? { basis: restBasis } : {}) }]
+  const restLine: CoachLine[] = [
+    {
+      key: 'next_set:rest',
+      tone: 'info',
+      tag: t.tag_next_set,
+      text: rest === null ? t.restNone : fill(t.rest, { sec: rest }),
+      ...(restBasis ? { basis: restBasis } : {}),
+    },
+  ]
 
   return [
     ...section('to_fix', s.to_fix),

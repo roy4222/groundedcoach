@@ -1,0 +1,28 @@
+{
+  "$schema": "./motion.schema.json",
+  "id": "shoulder_press",
+  "name": { "en": "Standing dumbbell shoulder press", "zh": "站姿啞鈴肩推" },
+  "source": {
+    "url": "https://www.acefitness.org/resources/everyone/exercise-library/45/seated-overhead-press/",
+    "read_at": "2026-12-11"
+  },
+  "loop_sec": 3,
+  "prop": { "kind": "dumbbell", "hands": "both", "grip": "pronated" },
+  "keyframes": [
+    {
+      "phase": 0,
+      "joints": {
+        "left_shoulder": [0, 0, 85], "right_shoulder": [0, 0, -85],
+        "left_elbow": [0, 0, 95], "right_elbow": [0, 0, -95]
+      }
+    },
+    {
+      "phase": 0.5,
+      "joints": {
+        "left_shoulder": [0, 0, 165], "right_shoulder": [0, 0, -165],
+        "left_elbow": [0, 0, 10], "right_elbow": [0, 0, -10]
+      }
+    }
+  ],
+  "errors": []
+}
