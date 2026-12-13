@@ -62,7 +62,7 @@ function Home() {
 }
 
 /**
- * 寬度 ≥ 1024：左側 68px 細導覽（圖示＋短字）；更窄：固定在畫面底部的一排圖示。
+ * 寬度 ≥ 1024：左側 68px 細導覽（圖示＋短字）；更窄：固定在畫面底部的一排圖示（窄於 360 px 只留圖示，字藏給螢幕報讀）。
  * 連結的名字就是字（螢幕報讀、e2e 都靠它找）；圖示只是裝飾。
  */
 function MainNav() {
@@ -89,7 +89,8 @@ function MainNav() {
               }
             >
               <Icon aria-hidden className="size-5" />
-              {t[label]}
+              {/* 窄於 360 px（7 項的英文字擠不下）只留圖示；字照樣給螢幕報讀，也還是連結的名稱 */}
+              <span className="max-[359px]:sr-only">{t[label]}</span>
             </NavLink>
           </li>
         ))}

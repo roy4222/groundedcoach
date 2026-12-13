@@ -5,7 +5,7 @@
  * 動作在 motion.ts（純函式）；這裡用一個 requestAnimationFrame 迴圈把每一幀的姿勢直接寫進 SVG，不經過 React 重畫。
  * - lookAt 沒給：眼睛跟著游標（最近 2 秒動過的滑鼠）；手機沒有游標，就東張西望。
  * - lookAt 給點（畫面座標 px）或每幀呼叫的函式：看著那個點（即時頁看畫面裡的人）；回 null 就東張西望。
- * - reaction 換成新的 id：good＝跳起來、彎月眼、臉紅、冒煙火；bad＝搖頭、皺眉。
+ * - reaction 換成新的 id（同一個 id 只反應一次，不管物件是不是新的）：good＝跳起來、彎月眼、臉紅、冒煙火；bad＝搖頭、皺眉。
  * - mood 'sleepy'：半瞇眼（休息時）。點一下：嚇一跳。
  * - 系統設定 prefers-reduced-motion：不浮動、不跳、不搖、不冒煙火，只留表情和眼神。
  * say 有東西時，對話框從頭上冒出來；sayExtra 放在句子下面（連結、按鈕）。
@@ -55,8 +55,11 @@ export function CoachG({ size = 96, mood = 'idle', reaction = null, lookAt, say,
   }, [mood, lookAt])
   const clip = `coach-g-ball-${useId().replace(/:/g, '')}`
 
+  // 比 id 不比物件：父元件每次重畫都會給一個新物件（即時頁每幀重畫），同一個 id 只反應一次
+  const lastReaction = useRef<number | null>(null)
   useEffect(() => {
-    if (!reaction) return
+    if (!reaction || reaction.id === lastReaction.current) return
+    lastReaction.current = reaction.id
     react(state.current, reaction.kind, performance.now())
     if (reaction.kind === 'good' && !reducedMotion()) burst(sparkRef.current)
   }, [reaction])
