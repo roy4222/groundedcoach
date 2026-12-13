@@ -58,7 +58,7 @@ function AngleChart({ ctx }: PanelProps) {
           </span>
         }
       >
-        {labelOf('angle', key, lang, meta?.label ?? key)}
+        {labelOf('angle', key, lang, meta?.label)}
       </SectionTitle>
       {range ? (
         <AngleCurve points={points} bands={bands} t={playhead.t} t1={duration} yMin={range[0]} yMax={range[1]} onSeek={playhead.seek} />

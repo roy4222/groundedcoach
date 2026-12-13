@@ -246,10 +246,12 @@ describe('看不到的項目、步驟名、英文介面的代號', () => {
   })
 
   it('英文介面：查核原因、特徵、比對狀態、沒量到的原因都不露 snake_case（表上沒有的底線換空格）', () => {
-    for (const kind of ['reason', 'metric', 'cross', 'nullReason', 'choice'] as const)
+    for (const kind of ['reason', 'metric', 'cross', 'nullReason', 'choice', 'angle'] as const)
       for (const key of [...Object.keys(ZH[kind]), 'brand_new_code'])
         expect(labelOf(kind, key, 'en'), `${kind}.${key}`).not.toMatch(/_/)
     expect(labelOf('reason', 'rule_model_disagree', 'en')).toBe('Rule and decision model disagree')
     expect(labelOf('metric', 'trunk_swing_deg', 'en')).toBe('body swing angle')
+    // 逐幀序列的 angle_meta 沒列到的角度（範例檔的 elbow_angle_left）：英文也照表，不露 key
+    expect(labelOf('angle', 'elbow_angle_left', 'en', undefined)).toBe('Left elbow angle')
   })
 })

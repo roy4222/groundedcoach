@@ -71,11 +71,7 @@ describe('上傳進度：中文介面的步驟名（P0-4）', () => {
     )
     const names = stepNames(html)
     expect(Object.keys(names).sort()).toEqual([...new Set(stages.map((s) => s.id))].sort())
-    for (const [id, name] of Object.entries(names)) {
-      // 對照組的名字是「System 1」（實驗裡的模型名），其他不能有英文字母
-      if (id === 'system1_compare') continue
-      expect(name, id).not.toMatch(/[A-Za-z]/)
-    }
+    for (const [id, name] of Object.entries(names)) expect(name, id).not.toMatch(/[A-Za-z]/)
     expect(names.judge).toBe('決策模型看關鍵幀')
     expect(names.ingest).toBe('檢查影片')
   })

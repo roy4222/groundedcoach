@@ -26,7 +26,7 @@ function FrameValues({ ctx }: PanelProps) {
               <span data-marker className="w-6 shrink-0 text-center font-semibold">
                 {a.marker ?? '·'}
               </span>
-              <span className="min-w-0 flex-1 text-[15px]">{labelOf('angle', a.key, lang, a.label ?? a.key)}</span>
+              <span className="min-w-0 flex-1 text-[15px]">{labelOf('angle', a.key, lang, a.label)}</span>
               <span className="flex shrink-0 flex-col items-end">
                 <span data-value className="font-(family-name:--gc-font-num) text-[22px] font-bold leading-none tabular-nums">
                   {formatValue(value, a.unit, lang)}
