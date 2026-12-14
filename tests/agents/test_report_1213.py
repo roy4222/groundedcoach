@@ -137,22 +137,25 @@ def _mcp(f: dict, real_profile: FastMCP | None = None) -> FastMCP:
     return main
 
 
-def run_report(
+REPORT_STATIONS = ("50_coach.py", "60_verify.py", "62_rep_checks.py")
+
+
+def run_job(
     tmp_path: Path,
     monkeypatch,
     f: dict,
     lang: str,
     coach_reply: Any,
     real_profile: FastMCP | None = None,
-    keep: dict | None = None,
-) -> dict:
-    """50 Coach → 60 Verify → 62 逐下檢查；回最後的 ctx.report。coach_reply 是 None：不叫語言模型。
-    keep 給了就放進 ctx、records。"""
+    names: tuple[str, ...] = REPORT_STATIONS,
+) -> tuple[JobContext, list]:
+    """照順序跑 names 這幾站（預設 50 Coach → 60 Verify → 62 逐下檢查）；回 (ctx, records)，不檢查結果。
+    coach_reply 是 None：不叫語言模型。"""
     monkeypatch.setenv("GC_RUNS_DIR", str(tmp_path / "runs"))
     write_session(f["session"], tmp_path / "runs")  # 正式流程由分析那一站寫這個檔
     stations = tmp_path / "stations"
     stations.mkdir(exist_ok=True)
-    for name in ("50_coach.py", "60_verify.py", "62_rep_checks.py"):
+    for name in names:
         shutil.copy(STATIONS / name, stations / name)
     runs = tmp_path / "llm"
     coach_client = (
@@ -187,7 +190,21 @@ def run_report(
             records = await run_stations(ctx, stations_dir=stations, mode="sequential")
             return ctx, records
 
-    ctx, records = asyncio.run(main())
+    return asyncio.run(main())
+
+
+def run_report(
+    tmp_path: Path,
+    monkeypatch,
+    f: dict,
+    lang: str,
+    coach_reply: Any,
+    real_profile: FastMCP | None = None,
+    keep: dict | None = None,
+) -> dict:
+    """50 Coach → 60 Verify → 62 逐下檢查；回最後的 ctx.report。coach_reply 是 None：不叫語言模型。
+    keep 給了就放進 ctx、records。"""
+    ctx, records = run_job(tmp_path, monkeypatch, f, lang, coach_reply, real_profile)
     assert job_state(records) == "done", [(r.name, r.status, r.error) for r in records]
     assert [r.name for r in records] == ["coach", "verify", "rep_checks"]
     if keep is not None:

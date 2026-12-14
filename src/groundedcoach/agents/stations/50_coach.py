@@ -4,7 +4,8 @@
 與 questions（10 站，算「做得好」能指到哪些通過的檢查用），
 沒有就當作沒有（候選照樣產生、休息秒數是 null 加原因）。兩個鍵的格式寫在 agents/coach.py 的
 DATA_JUDGE、DATA_REST 旁邊（judge_results 每筆要帶 questions.json 的 maps_to_rule）。
-required 是 False：Coach 失敗時後面的站照跑，65 報告保底站接手。
+required 是 False：Coach 失敗時後面的站照跑，65 報告保底站接手；輸入錯誤（coach_input_invalid，
+例：校正紀錄不合格）時 65 不補範例報告、工作失敗（ROY-806）。
 語言模型的 client 用 station.client（測試換成 FakeClient）；沒設就照 GC_COACH_LLM 建（env.d/D6a.env）。
 """
 

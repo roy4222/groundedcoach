@@ -167,20 +167,24 @@ def validate_calibration(data: Any, rules: ExerciseRules, where: str) -> list[st
     return problems
 
 
-def load_calibration(rules: ExerciseRules, exercises_dir: Path) -> dict | None:
-    """讀 <exercises_dir>/<動作>/calibration.json；沒有這個檔 ⇒ None，不合格 ⇒ GCError。"""
-    path = calibration_path(rules.exercise, exercises_dir)
-    if not path.is_file():
-        return None
-    where = f"{rules.exercise}/{CALIBRATION_FILE}"
+def _read_json(path: Path, where: str) -> Any:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as e:
         raise GCError(f"invalid calibration file {where}: {e.msg} at line {e.lineno}") from e
     except UnicodeDecodeError as e:
         raise GCError(f"invalid calibration file {where}: not UTF-8") from e
     except OSError as e:
         raise GCError(f"cannot read calibration file {where}: {e.strerror}") from e
+
+
+def load_calibration(rules: ExerciseRules, exercises_dir: Path) -> dict | None:
+    """讀 <exercises_dir>/<動作>/calibration.json；沒有這個檔 ⇒ None，不合格 ⇒ GCError。"""
+    path = calibration_path(rules.exercise, exercises_dir)
+    if not path.is_file():
+        return None
+    where = f"{rules.exercise}/{CALIBRATION_FILE}"
+    data = _read_json(path, where)
     problems = validate_calibration(data, rules, where)
     if problems:
         raise GCError("invalid calibration file: " + "; ".join(problems))
@@ -238,6 +242,47 @@ def rules_for_session(rules: ExerciseRules, session: Any, exercises_dir: Path) -
     查核一句話的地方（60 Verify、MCP 的 verifier_check_claim）都用這個，和計次時標旗標
     （FrameProcessor）用同一組門檻，同一下才不會判得不一樣。
     """
+    return rules_for_backend(rules, _session_pose(session), exercises_dir)
+
+
+def _session_pose(session: Any) -> str | None:
     model = session.get("model") if isinstance(session, dict) else None
     pose = model.get("pose") if isinstance(model, dict) else None
-    return rules_for_backend(rules, pose if isinstance(pose, str) else None, exercises_dir)
+    return pose if isinstance(pose, str) else None
+
+
+def applied_for_session(rules: ExerciseRules, session: Any, exercises_dir: Path) -> bool:
+    """rules 已經是 rules_for_session 換過門檻的結果（同一份 session、同一份校正紀錄）⇒ True（ROY-806）。
+
+    換過的規則，門檻是後端那筆的值，和校正紀錄的提案值對不上，再換一次 load_calibration 會報錯。
+    這裡把換過的門檻還原成提案值：還原後要通過 validate_calibration，而且再換一次要和 rules
+    一模一樣（主門檻、「或」條件的門檻、value_status 都是這個後端那筆），才算換過。
+    讀不到、不合格、沒有可換的 ⇒ False。
+    """
+    pose = _session_pose(session)
+    path = calibration_path(rules.exercise, exercises_dir)
+    if pose is None or not path.is_file():
+        return False
+    where = f"{rules.exercise}/{CALIBRATION_FILE}"
+    try:
+        data = _read_json(path, where)
+    except GCError:
+        return False
+    records = data.get("rules") if isinstance(data, dict) else None
+    if not isinstance(records, list):
+        return False
+    by_rule = {r.get("rule_id"): r for r in records if isinstance(r, dict)}
+    before: list[dict] = []
+    for fc in rules.form_checks:
+        rec = by_rule.get(fc.get("id")) or {}
+        by_backend = rec.get("by_backend")
+        if not isinstance(by_backend, dict) or backend_key(pose, by_backend) is None:
+            before.append(fc)
+            continue
+        if not is_num(rec.get("proposed_value")):
+            return False
+        before.append({**fc, "value": rec["proposed_value"]})
+    raw = dataclasses.replace(rules, form_checks=before)
+    if validate_calibration(data, raw, where):
+        return False
+    return apply_backend(raw, data, pose) == rules
