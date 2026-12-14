@@ -15,7 +15,7 @@
  * - ROY-796（Boss 12/14 07:33）：最新那一下還沒講時給 judging（泡泡寫「第 N 下：判斷中…」，不留著前一下的稱讚）；
  *   每一下記下定案時間 judgedAt 和依據 source（model／rule-timeout／rule-only），畫面寫在 data-judged-at、data-judge-source。
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createRepCoach, repTone, type CoachSay, type ModelRep, type RepTone } from '@/lib/coach/live'
 import type { Lang } from '@/lib/i18n'
 import { applyModel } from '@/lib/live/repJudge'
@@ -221,9 +221,33 @@ export function createRepFeed(o: RepFeedOptions) {
   }
 }
 
+type FeedState = { session: LiveSession; feed: RepFeed } | null
+
+/**
+ * 放這一頁的 feed 的小 store（給 useSyncExternalStore）。ROY-796：細節預設打開後，面板每 0.15 秒要畫的東西變多；
+ * 以前用 useState，次數的更新排在一般優先，和 session 快照（useSyncExternalStore，同步優先）分兩次畫，
+ * 中間瀏覽器常先畫一個畫面，機器忙時結算到次數掛上去多等約 100 毫秒。改成同一種 store，和快照在同一次同步重畫裡一起掛上去。
+ */
+function feedStore() {
+  let state: FeedState = null
+  const listeners = new Set<() => void>()
+  return {
+    get: () => state,
+    set(next: FeedState) {
+      state = next
+      for (const fn of [...listeners]) fn()
+    },
+    subscribe(fn: () => void) {
+      listeners.add(fn)
+      return () => void listeners.delete(fn)
+    },
+  }
+}
+
 export function useRepFeed(session: LiveSession | null, exercise: ExerciseId, lang: Lang, onRep?: (e: RepEvent) => void, ask?: AskModel, onSetReset?: () => void): RepFeed {
   // 記下狀態屬於哪個 session：換 session（換來源、重新開始）時，上一個的最後一下不再顯示
-  const [state, setState] = useState<{ session: LiveSession; feed: RepFeed } | null>(null)
+  const [store] = useState(feedStore)
+  const state = useSyncExternalStore(store.subscribe, store.get)
   const onRepRef = useRef(onRep)
   useEffect(() => {
     onRepRef.current = onRep
@@ -237,7 +261,7 @@ export function useRepFeed(session: LiveSession | null, exercise: ExerciseId, la
       ask,
       onSetReset,
       onChange: (feed, said) => {
-        setState({ session, feed })
+        store.set({ session, feed })
         if (said) onRepRef.current?.(said)
       },
     })
@@ -248,7 +272,7 @@ export function useRepFeed(session: LiveSession | null, exercise: ExerciseId, la
       off()
       core.dispose()
     }
-  }, [session, exercise, lang, ask, onSetReset])
+  }, [store, session, exercise, lang, ask, onSetReset])
 
   return state && state.session === session ? state.feed : EMPTY_FEED
 }
