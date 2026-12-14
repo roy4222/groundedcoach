@@ -296,21 +296,52 @@ def test_to_fix_is_still_sent_with_its_certainty():
     assert [i["certainty"] for i in items] == [s.certainty for s in draft.to_fix] == ["suggestion"]
 
 
-@pytest.mark.parametrize(
-    ("lang", "text"),
-    [
-        ("zh", "2 下都通過「手肘位置」這項檢查。"),
-        ("zh", "兩下手肘位置都很穩。"),
-        ("en", "All 2 counted reps passed the elbow position check."),
-    ],
-)
-def test_encouragement_without_a_correction_is_kept(lang, text):
+def _emily_did_well(lang: str):
     f = emily()
     draft = build_candidates(
         f["session"], load(RULES), judge_by_rep(f), f["policy"], None, lang=lang
     )
     assert draft.did_well is not None
-    assert check_text(draft.did_well, text, draft) is None
+    return draft.did_well, draft
+
+
+@pytest.mark.parametrize(
+    ("lang", "text"),
+    [
+        ("zh", "2 下都通過「手肘位置」這項檢查。"),
+        ("zh", "兩下手肘位置都很穩。"),
+        ("zh", "第 3、4 下的手肘位置都通過檢查，維持得不錯。"),
+        ("en", "All 2 counted reps passed the elbow position check."),
+        ("en", "Keep it up!"),
+        # ROY-800：以前用子字串比對會誤擋的鼓勵句（說的是做到了，不是叫人改）
+        ("zh", "不要停，繼續保持！"),  # 「不要停」＝繼續保持
+        ("zh", "你很注意手肘位置，維持得很好。"),  # 「很注意」＝有做到
+        ("zh", "成功避免了身體擺動，很棒。"),  # 「避免了」＝做到了
+        ("zh", "手肘位置調整得很到位。"),  # 「調整得」＝做到了
+        ("en", "Don't change a thing, great elbow position."),  # 「don't change」＝繼續保持
+        ("en", "You avoided swinging, nice."),  # 和中文「避免了」一樣放行
+    ],
+)
+def test_encouragement_without_a_correction_is_kept(lang, text):
+    s, draft = _emily_did_well(lang)
+    assert check_text(s, text, draft) is None
+
+
+@pytest.mark.parametrize(
+    ("lang", "text"),
+    [
+        # ROY-800：以前漏擋的更正句（叫人下次怎麼做、再多做一些）
+        ("zh", "下次可以把手肘再收一點。"),
+        ("zh", "手肘可以再貼近身體。"),
+        ("en", "Try keeping your elbows tucked."),
+        ("en", "You could keep the elbows a bit tighter."),
+        ("en", "Next time, tuck your elbows more."),
+    ],
+)
+def test_correction_written_as_encouragement_is_rejected(lang, text):
+    s, draft = _emily_did_well(lang)
+    reason = check_text(s, text, draft)
+    assert reason is not None and reason.startswith("correction_in_encouragement:"), reason
 
 
 def test_suggestion_in_to_fix_is_still_kept():
