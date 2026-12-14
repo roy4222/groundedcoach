@@ -382,12 +382,53 @@ def test_c2_keywords_cover_unobservable_in_both_languages(exercise):
         assert any(k.isascii() for k in kws) and any(not k.isascii() for k in kws), code
 
 
-@pytest.mark.parametrize("exercise", ["lunge", "wall_push_up", "bent_over_row"])
+@pytest.mark.parametrize("exercise", list_exercises(EXERCISES_DIR))
 def test_rule_messages_avoid_their_own_unobservable_keywords(exercise):
-    """補了關鍵字的動作：自己規則的提示句（中英文）不能被自己的 C2 擋掉。"""
+    """每個動作：自己規則的提示句（中英文）不能被自己的 C2 擋掉。
+
+    ROY-785 PR5a 擴到全部動作：徒手深蹲 knee_valgus 原本寫「膝蓋對準腳尖」／"in line with your toes"，
+    撞到自己 unobservable 的 toe_alignment（腳尖、toes），正確的提醒句被當成講看不到的項目。
+    """
     for fc in load_exercise(exercise, EXERCISES_DIR).form_checks:
         for text in fc["message"].values():
             assert _c2(exercise, fc["id"], text) is None, (fc["id"], text)
+
+
+# ---- C2：弓箭步講膝內夾（ROY-785 PR5a）：關鍵字放在弓箭步自己的規則檔 ----
+KNEE_VALGUS_TALK = (
+    "膝蓋不要往內夾",
+    "前膝內夾了，往外推一點",
+    "蹲下時膝蓋內扣",
+    "Don't let your knees cave in",
+    "Your front knee is caving in",
+    "Watch for knee valgus",
+)
+
+
+@pytest.mark.parametrize("said", KNEE_VALGUS_TALK)
+def test_c2_blocks_knee_valgus_talk_for_the_lunge(said):
+    """弓箭步只側拍，看不出膝內夾（knee_valgus_from_side）：中英文講膝內夾都要擋。"""
+    hit = _c2("lunge", "lunge_depth", said)
+    assert hit is not None and hit[0] == "unobservable", said
+    assert "knee_valgus_from_side" in hit[1], (said, hit)
+
+
+def test_c2_knee_valgus_keywords_are_the_lunges_own():
+    """關鍵字在弓箭步的 rules.json（unobservable_keywords），中英文都有；全域表照舊不給（AC-36）。
+    深蹲正面拍判得到膝內夾（knee_valgus），其他動作也一樣：講膝內夾的句子都不擋。"""
+    assert UNOBSERVABLE_KEYWORDS["knee_valgus_from_side"] == []
+    own = load_exercise("lunge", EXERCISES_DIR).unobservable_keywords["knee_valgus_from_side"]
+    assert any(k.isascii() for k in own) and any(not k.isascii() for k in own)
+    for name in list_exercises(EXERCISES_DIR):
+        if name == "lunge":
+            continue
+        rules = load_exercise(name, EXERCISES_DIR)
+        assert "knee_valgus_from_side" not in rules.unobservable_keywords, name
+        rule_id = rules.form_checks[0]["id"]
+        for said in KNEE_VALGUS_TALK:
+            assert _c2(name, rule_id, said) is None, (name, said)
+    squat_front = "膝蓋往內夾了，蹲的時候膝蓋往外推"  # 深蹲正面拍的 knee_valgus：判得到，不擋
+    assert _c2("squat", "knee_valgus", squat_front) is None
 
 
 @pytest.mark.parametrize(

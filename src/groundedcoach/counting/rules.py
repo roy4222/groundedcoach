@@ -31,6 +31,8 @@ class ExerciseRules:
     counter: dict[str, Any]
     form_checks: list[dict[str, Any]] = field(default_factory=list)
     unobservable: list[str] = field(default_factory=list)
+    # 選填：unobservable 代號 → 關鍵字（Verifier C2 用，優先於 c2_unobservable.py 的全域表）
+    unobservable_keywords: dict[str, list[str]] = field(default_factory=dict)
 
 
 def _missing(d: dict, keys: tuple[str, ...]) -> list[str]:
@@ -54,6 +56,24 @@ def _level_paths(obj: Any, path: str = "") -> list[str]:
         for i, v in enumerate(obj):
             found += _level_paths(v, f"{path}[{i}]")
     return found
+
+
+def _keyword_problems(data: dict, where: str) -> list[str]:
+    """選填 unobservable_keywords：{代號: [關鍵字, …]}。代號要在 unobservable 裡（不然永遠用不到，
+    多半是打錯字）；關鍵字是非空字串（空清單＝這個動作不擋，同全域表的 knee_valgus_from_side）。"""
+    kws = data["unobservable_keywords"]
+    if not isinstance(kws, dict):
+        return [f"{where}: unobservable_keywords must be an object (code -> list of keywords)"]
+    codes = data.get("unobservable") if isinstance(data.get("unobservable"), list) else []
+    problems = []
+    for code, words in kws.items():
+        if code not in codes:
+            problems.append(f"{where}: unobservable_keywords.{code} is not in unobservable")
+        if not isinstance(words, list) or not all(isinstance(w, str) and w.strip() for w in words):
+            problems.append(
+                f"{where}: unobservable_keywords.{code} must be a list of non-empty strings"
+            )
+    return problems
 
 
 def validate_exercise(data: Any, where: str) -> list[str]:
@@ -111,6 +131,8 @@ def validate_exercise(data: Any, where: str) -> list[str]:
         msg = fc.get("message")
         if "message" in fc and not (isinstance(msg, dict) and "zh" in msg and "en" in msg):
             problems.append(f"{tag} message must have zh and en")
+    if "unobservable_keywords" in data:
+        problems += _keyword_problems(data, where)
     return problems
 
 
@@ -136,6 +158,9 @@ def load_exercise(name: str, exercises_dir: Path) -> ExerciseRules:
         counter=dict(data["counter"]),
         form_checks=list(data["form_checks"]),
         unobservable=list(data["unobservable"]),
+        unobservable_keywords={
+            code: list(words) for code, words in data.get("unobservable_keywords", {}).items()
+        },
     )
 
 

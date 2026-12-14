@@ -10,10 +10,10 @@ ID = "unobservable_topic"
 APPLIES_TO = None
 
 # rules.unobservable 代號 → 英中關鍵字。英文用單字邊界比對、不分大小寫；中文用子字串。
-# knee_valgus_from_side 故意不給關鍵字：膝內夾交給 C3 用 required_view 判（AC-36）。
-# 新動作要新關鍵字：放在那個動作規則檔的選填欄 unobservable_keywords（代號 → 關鍵字），優先於這張表。
-# 注意：counting/rules.py 的 load_exercise 目前不讀 unobservable_keywords（ExerciseRules 沒有這欄），
-# 真的規則檔放了也不生效；新代號要擋中文說法，先加在這張表（ROY-785 PR3）。
+# knee_valgus_from_side 故意不給關鍵字：膝內夾交給 C3 用 required_view 判（AC-36）；深蹲正面拍判得到膝內夾。
+# 只對某個動作的關鍵字：放在那個動作規則檔的選填欄 unobservable_keywords（代號 → 關鍵字），優先於這張表
+# （counting/rules.py 的 load_exercise 讀進 ExerciseRules.unobservable_keywords）。
+# 例：弓箭步只側拍，膝內夾一定看不到，關鍵字放在 exercises/lunge/rules.json（ROY-785 PR5a）。
 UNOBSERVABLE_KEYWORDS: dict[str, list[str]] = {
     "wrist_flexion": ["wrist", "wrists", "手腕"],
     "grip_type": ["grip", "握法", "握距"],

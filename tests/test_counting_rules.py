@@ -1,6 +1,7 @@
 """AC-16 規則檔齊全、門檻照 spec §5 門檻表、有來源。"""
 
 import json
+import re
 
 import pytest
 
@@ -136,6 +137,28 @@ def test_extra_keys_allowed(tmp_path):
     d["notes"] = "extra"
     d["counter"]["extra"] = 1
     assert load_exercise("bad", _write(tmp_path, d)).exercise == "bicep_curl"
+
+
+def test_unobservable_keywords_are_read_and_checked(tmp_path):
+    """選填 unobservable_keywords（代號 → 關鍵字，Verifier C2 用；ROY-785 PR5a）：讀進 ExerciseRules，
+    沒寫是空的；不是物件、關鍵字不是非空字串的清單、代號不在 unobservable（多半是打錯字）都擋。"""
+    assert load_exercise("bicep_curl", EX).unobservable_keywords == {}
+    d = _curl()
+    d["unobservable_keywords"] = {"grip_type": ["grip width", "握距"]}
+    rules = load_exercise("bad", _write(tmp_path, d))
+    assert rules.unobservable_keywords == {"grip_type": ["grip width", "握距"]}
+    not_a_list = "unobservable_keywords.grip_type must be a list of non-empty strings"
+    cases = [
+        (["grip"], "unobservable_keywords must be an object"),
+        ({"grip_type": "grip"}, not_a_list),
+        ({"grip_type": ["", "握距"]}, not_a_list),
+        ({"grip_type": [3]}, not_a_list),
+        ({"grip_typo": ["grip"]}, "unobservable_keywords.grip_typo is not in unobservable"),
+    ]
+    for i, (bad, needle) in enumerate(cases):
+        d["unobservable_keywords"] = bad
+        with pytest.raises(GCError, match=re.escape(needle)):
+            load_exercise(f"bad{i}", _write(tmp_path, d, f"bad{i}"))
 
 
 def test_unknown_exercise_message(tmp_path):
