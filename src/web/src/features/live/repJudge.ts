@@ -9,8 +9,9 @@
  *   等多久只有開發模式（dev server、e2e）能用 `?judgeWait=<毫秒>` 改（`judgeWaitMs`），正式建置一律 1.5 秒。
  * - 404（GC_LIVE_JUDGE 沒開）一次之後，這一組不再送；下一組（newSet）再試一次。
  * - set_key：每組一個 UUID（重新開始、下一組換新的），後端稽核的 job_id 是 `web-<set_key>`。
- * - AI 流程紀錄的連結（ROY-793，#127 審查 P2-3）：只認「目前這組」的 200（logSetKey）；換組時這組拿過 200 的話移到
- *   prevLogSetKey（畫面寫明「上一組」），上一組晚到的 200 也只會算進「上一組」，不會蓋掉這組、也不會被當成這組。
+ * - AI 流程紀錄的連結（ROY-793，#127 審查 P2-3）：只認「目前這組」的 200（logSetKey）；換組時剛結束這組的移到
+ *   prevLogSetKey（畫面寫明「上一組」；它沒拿過 200 就是 null、沒有連結，ROY-794），上一組晚到的 200 也只會算進「上一組」，
+ *   不會蓋掉這組、也不會被當成這組。一下都沒結算的那段不算一組。
  * - 候選幀（ROY-793，P2-2）：capture 帶最近一次重算的階段；在起點（或看不到）、而且上一下結算後沒動過時只留最近 1.5 秒（keyframes.ts）。
  * - 分兩段送（ROY-796 第 2 個 PR，B；合約 `meta.phase`，contracts/api.md 第 8 節）：
  *   - peak：這一下過了到位（useRepFeed 看 analysis.pending）就送 meta（phase peak，不帶 rules）＋已經有的關鍵幀
@@ -88,7 +89,7 @@ export type JudgeSnapshot = {
   active: boolean
   /** 目前這組拿過 200 的話是這組的 set_key（AI 流程紀錄的連結用）；還沒有是 null */
   logSetKey: string | null
-  /** 之前最近一組拿過 200 的 set_key（連結寫「上一組」）；沒有是 null */
+  /** 上一組（剛結束那組）拿過 200 的話是它的 set_key（連結寫「上一組」）；沒有是 null */
   prevLogSetKey: string | null
 }
 
@@ -146,6 +147,8 @@ export class RepJudge {
   private media: JudgeMedia | null = null
   private logSetKey: string | null = null
   private prevLogSetKey: string | null = null
+  /** 這組結算過至少一下（問不問模型都算）；一下都沒有的不算一組（newSet） */
+  private hadRep = false
   private disposed = false
   private readonly inflight = new Set<AbortController>()
   private snap: JudgeSnapshot = { active: false, logSetKey: null, prevLogSetKey: null }
@@ -177,11 +180,14 @@ export class RepJudge {
 
   /**
    * 下一組（這組結束、重新開始、換來源）：新的 set_key，404 重新試一次。
-   * AI 流程紀錄的連結：這組拿過 200 就變成「上一組」；沒拿過就留著原本的「上一組」。
+   * AI 流程紀錄的連結：「上一組」一律是剛結束這組——拿過 200 就是它，沒拿過就沒有連結（ROY-794，#129 審查 P2-3：
+   * 以前沒拿過就留著原本的，A 組 200、B 組沒有、換到 C 組時「上一組」其實指向 A）。它晚到的 200 之後照樣補上（gotLog）。
+   * 一下都沒結算的那段不算一組（同 session：0 下不交、閒著就丟掉）：例如一組做完自動開了新的一段，
+   * 接著按「重新開始」或換來源，面板還在顯示剛做完那組，「上一組」還是它。
    */
   newSet() {
-    this.prevSetKey = this.setKey
-    if (this.logSetKey) this.prevLogSetKey = this.logSetKey
+    if (this.hadRep) [this.prevSetKey, this.prevLogSetKey] = [this.setKey, this.logSetKey]
+    this.hadRep = false
     this.logSetKey = null
     this.setKey = newSetKey()
     this.off = false
@@ -231,6 +237,7 @@ export class RepJudge {
    * 不問（沒同意、這組 404 過、沒有規則可送、超過每組上限、整包沒有 bottom 那張）回 null：這一下馬上照規則。
    */
   ask(n: number, rep: Rep): Promise<ModelRep | null> | null {
+    this.hadRep = true
     if (!this.active || n > LIVE_REP_LIMITS.per_set || n > LIVE_REP_LIMITS.max_rep) return null
     const rules = repRules(this.exercise, rep)
     if (rules.length === 0) return null

@@ -2,8 +2,9 @@
  * 每一下的關鍵幀（ROY-781 第 3a 階段）：一下進行中留住候選幀，結算時才挑三張編成 JPEG，不是每幀都編。
  * - 候選幀：把畫面縮小畫進一張 canvas（只畫、不編碼）；canvas 重複用，不一直開新的。
  * - 留多少（ROY-793，#127 審查 P2-2：每張 640x360 RGBA 約 0.92 MB，以前一直留 6 秒約 60 張、55 MB，手機吃不消）：
- *   - 一下正在做：最近 1 秒每 0.1 秒一張（top＝這一下結束，結算時才過 0.5–0.6 秒）；更早的變疏，相鄰兩張最多差 0.3 秒
- *     （bottom、mid 在更早，挑到的最多差 0.15 秒），往回最多 6 秒（慢的一下：舉 2 秒＋放 4 秒）。
+ *   - 一下正在做：最近 1 秒每 0.1 秒一張（top＝這一下結束，結算時才過 0.5–0.6 秒）；更早的變疏，照時間每 0.3 秒一格、
+ *     每格留一張（ROY-794：不看相鄰兩張差多少，幀率低也一樣），往回最多 6 秒（慢的一下：舉 2 秒＋放 4 秒），最多 29 張。
+ *     bottom、mid 在更早，挑到的最多差（0.3 秒＋兩張候選幀的間隔）的一半：每秒 8 幀以上不超過 0.25 秒。
  *   - 沒有一下在做：只留最近 1.5 秒（下一下開始前那一小段）。「沒有一下在做」＝在起點（或看不到人），而且上一下結算之後
  *     還沒動過（或在起點停了 3 秒以上）。只看「在起點」不夠：一下放回起點後要再等約 0.5 秒才結算，那時這一下的到位、出力段早就超過 1.5 秒。
  *   - 不管怎麼算最多 30 張；還回來的 canvas 最多留 4 張重複用，多的把寬高設 0 釋放像素（iOS Safari 不會馬上回收）。
@@ -23,10 +24,10 @@ export const KEEP_SEC = 6
 export const IDLE_KEEP_SEC = 1.5
 /** 在起點停這麼久就算沒有一下在做（動了沒做成一下、不會結算的時候） */
 export const REST_IDLE_SEC = 3
-/** 最近這麼久每 SAMPLE_SEC 一張；更早的每 SPARSE_SEC 一張 */
+/** 最近這麼久每 SAMPLE_SEC 一張；更早的每 SPARSE_SEC 秒一格、每格一張 */
 export const DENSE_SEC = 1
 export const SPARSE_SEC = 0.3
-/** 候選幀最多幾張（硬上限） */
+/** 候選幀最多幾張（硬上限；照格子留最多 29 張，正常碰不到） */
 export const MAX_FRAMES = 30
 /** 還回來的 canvas 最多留幾張重複用 */
 export const MAX_SPARE = 4
@@ -159,16 +160,20 @@ export class FrameRing {
   }
 
   /**
-   * 比 edge 早的候選幀變疏：拿掉一張後它前後兩張還差不到 SPARSE_SEC 秒才拿掉，
-   * 所以留下的相鄰兩張最多差 SPARSE_SEC 秒（挑到的最多差一半）。
+   * 比 edge 早的候選幀變疏：照時間切成 SPARSE_SEC 秒一格（從 0 秒算起，格子不會動），每格只留最早的那張。
+   * 不看相鄰兩張差多少（ROY-794）：以前「拿掉後前後兩張還差不到 0.3 秒才拿」在每秒 12、13 幀（兩張差 0.167、0.154 秒）
+   * 一張都拿不掉，硬上限先砍最舊的，只往回約 5 秒。照格子留：最近 1 秒最多 10 張＋更早 5 秒最多 18 格＋新的 1 張＝29 張，
+   * 不管幀率都碰不到硬上限，往回 6 秒都在。
    */
   private thin(edge: number) {
+    let cell = NaN
     const kept: Item[] = []
-    this.items.forEach((it, i) => {
-      const [prev, next] = [kept.at(-1), this.items[i + 1]]
-      if (it.t < edge && prev && next && next.t - prev.t <= SPARSE_SEC + 1e-6) this.recycle(it.canvas)
+    for (const it of this.items) {
+      const c = Math.floor(it.t / SPARSE_SEC)
+      if (it.t < edge && c === cell) this.recycle(it.canvas)
       else kept.push(it)
-    })
+      cell = c
+    }
     this.items = kept
   }
 

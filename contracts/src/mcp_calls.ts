@@ -44,7 +44,8 @@ export const JudgeAnswer = z.strictObject({
 export const JudgeCall = z.strictObject({
   ts: DateTime,
   rep: RepNo,
-  model: Id,
+  /** 實際回答的模型；沒拿到回應（逾時、出錯、這個視角不問）是 null，這時 outcome 不是 ok（ROY-795）。 */
+  model: Id.nullable(),
   latency_ms: Ms.nullable(),
   cost_usd: z.number().min(0).nullable(),
   /** ok；其他值（逾時、失敗、改用規則判斷）照紀錄原樣。 */
@@ -154,7 +155,7 @@ export const endpoints: Endpoint[] = [
     path: "/api/jobs/{job_id}/mcp/calls",
     status: 200,
     response: "McpCalls",
-    fixtures: ["done.json", "other.json"],
+    fixtures: ["done.json", "other.json", "live_timeout.json"],
     note: "這個工作的完整流程紀錄：每次 MCP 呼叫、決策模型、語言模型、查核結果；沒有這個工作回 404 not_found。job_id 是 other：不屬於任何工作的呼叫（最近 50 列、最新的在前；沒有也回 200、calls 空陣列）",
   },
 ];
@@ -162,6 +163,8 @@ export const endpoints: Endpoint[] = [
 export const fixtures: FixtureManifest = {
   "done.json": "McpCalls",
   "other.json": "McpCalls",
+  /** 即時那組第 2 下模型逾時：judge 那一列 model 是 null、outcome 是 timeout（ROY-795）。 */
+  "live_timeout.json": "McpCalls",
   "invalid/seq_gap.json": { schema: "McpCalls", expect: "seq 要從 1 開始連續" },
   "invalid/verifier_count.json": { schema: "McpCalls", expect: "verifier.mcp_calls 要等於 namespace 是 verifier 的列數" },
 };

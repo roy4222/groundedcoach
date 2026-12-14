@@ -51,6 +51,17 @@ def _judge(rep, latency, outcome="ok", session=SID):
             "results": json.dumps(results)}  # fmt: skip
 
 
+def _no_reply(rep, outcome, error_type, session=SID):
+    """judge/service.py 沒拿到模型回應時寫的一列（ROY-795）：model、upstream、cost 是 null，每題不可判。"""
+    blank = [{"question_id": q, "choice": None, "probabilities": {}, "raw_confidence": None, "verdict": None,
+              "judgeable": False} for q in ("torso_swing", "elbow_flare")]  # fmt: skip
+    return {"ts": "2026-12-13T13:40:49Z", "provider": "openrouter", "model": None, "upstream": None,
+            "session_id": session, "exercise": "bicep_curl", "rep": rep,
+            "question_ids": ["torso_swing", "elbow_flare"], "keyframe_ids": [f"rep{rep}_mid"],
+            "latency_ms": 3001.2, "cost_usd": None, "outcome": outcome, "error_type": error_type,
+            "results": blank}  # fmt: skip
+
+
 def _llm(session=SID):
     return {"call_id": "c1", "ts": "2026-12-13T13:40:54+00:00", "model": "qwen/qwen4-35b-a3b", "mode": "coach",
             "lang": "zh", "session_id": session, "prompt_ref": "coach_report_v1", "prompt": PROMPT_TEXT,
@@ -217,6 +228,43 @@ def test_judge_and_language_model_calls_of_this_session(api_settings):
         "prompt_tokens": 1500, "completion_tokens": 228, "cost_usd": 0.0003618, "finish_reason": "stop",
         "schema_ok": True, "ok": True, "fallback_from": None,
     }]  # fmt: skip
+
+
+def test_model_timeout_without_a_model_is_still_listed(api_settings):
+    """ROY-795：第 2 下模型逾時，judge_calls.jsonl 那一列 model 是 null：照樣回（model 是 null），畫面才標得出失敗。
+    model 是 null 又 ok 的列（寫入端不會寫）照舊不回；別的 session 的照舊不回。"""
+    app = create_app(api_settings)
+    _setup(app, api_settings.runs_dir)
+    _write_lines(api_settings.runs_dir / "judge_calls.jsonl", [
+        _judge(1, 1396.0), _no_reply(2, "timeout", "TimeoutError"), _no_reply(3, "ok", None),
+        _no_reply(2, "timeout", "TimeoutError", session="s_other"),
+    ])  # fmt: skip
+    body = _get(app).json()
+    assert [(j["rep"], j["model"], j["outcome"]) for j in body["judge"]] == [
+        (1, "google/gemini-decision-1", "ok"),
+        (2, None, "timeout"),
+    ]
+    assert body["judge"][1] == {
+        "ts": "2026-12-13T13:40:49Z", "rep": 2, "model": None, "latency_ms": 3001.2, "cost_usd": None,
+        "outcome": "timeout", "error_type": "TimeoutError",
+        "answers": [
+            {"question_id": "torso_swing", "choice": None, "probability": None, "judgeable": False},
+            {"question_id": "elbow_flare", "choice": None, "probability": None, "judgeable": False},
+        ],
+    }  # fmt: skip
+    assert contract_errors("mcp_calls", body) == []
+
+
+@needs_zod
+def test_model_timeout_without_a_model_passes_the_zod_contract(api_settings, tmp_path):
+    app = create_app(api_settings)
+    _setup(app, api_settings.runs_dir)
+    _write_lines(
+        api_settings.runs_dir / "judge_calls.jsonl", [_no_reply(2, "timeout", "TimeoutError")]
+    )
+    body = _get(app).json()
+    assert [j["model"] for j in body["judge"]] == [None]
+    assert zod_errors("McpCalls", body, tmp_path / "zod") == []
 
 
 def test_verifier_summary_comes_from_the_report(api_settings):

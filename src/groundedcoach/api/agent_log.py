@@ -178,21 +178,29 @@ def _answers(results: Any) -> list[dict]:
 
 
 def judge_calls(path: Path, session_id: str) -> list[dict]:
-    """judge_calls.jsonl 裡這個 session 的列，照檔案順序（合約 JudgeCall）。"""
+    """judge_calls.jsonl 裡這個 session 的列，照檔案順序（合約 JudgeCall）。
+
+    沒拿到模型回應的那一下（逾時、出錯、回應不是物件、這個視角不問）寫入端記 model＝null：outcome 不是 ok
+    就照樣回（model 是 null），畫面才標得出失敗（ROY-795）。沒有 model 又沒有 outcome、或 outcome 是 ok 的列
+    （寫入端不會這樣寫）不回。
+    """
     out = []
     for row in _rows(path, session_id):
         ts, rep = _parse_ts(row.get("ts")), row.get("rep")
-        if row.get("session_id") != session_id or ts is None or not _str(row.get("model")):
+        model, outcome = _str(row.get("model")), _str(row.get("outcome"))
+        if row.get("session_id") != session_id or ts is None:
+            continue
+        if model is None and outcome in (None, "ok"):
             continue
         if not isinstance(rep, int) or isinstance(rep, bool) or rep < 1:
             continue
         out.append({
             "ts": _iso(ts),
             "rep": rep,
-            "model": row["model"],
+            "model": model,
             "latency_ms": _num(row.get("latency_ms")),
             "cost_usd": _num(row.get("cost_usd")),
-            "outcome": _str(row.get("outcome")) or "unknown",
+            "outcome": outcome or "unknown",
             "error_type": _str(row.get("error_type")),
             "answers": _answers(row.get("results")),
         })  # fmt: skip

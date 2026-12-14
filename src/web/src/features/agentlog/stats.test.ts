@@ -20,9 +20,11 @@ import {
   isLiveSet,
   isOther,
   judgeFor,
+  judgeModel,
   llmFor,
   mean,
   median,
+  noReply,
   nsStats,
   summary,
   timeline,
@@ -300,5 +302,59 @@ describe('即時那組的小修（ROY-792）', () => {
       [1, 1],
       [3, 2],
     ])
+  })
+})
+
+// ---- ROY-795：模型逾時的那一下（judge_calls.jsonl 的 model 是 null）---------------------------------
+
+/** 後端 judge_calls() 回的逾時那一列：沒拿到模型回應，model、cost 是 null，每題不可判。 */
+const timedOut = (j: Data['judge'][number]): Data['judge'][number] => ({
+  ...j,
+  model: null,
+  cost_usd: null,
+  outcome: 'timeout',
+  error_type: 'TimeoutError',
+  answers: j.answers.map((a) => ({ ...a, choice: null, probability: null, judgeable: false })),
+})
+
+describe('模型逾時的那一下（ROY-795）', () => {
+  it('一般工作：合約收 model 是 null；那一下的 Judge 列標失敗、失敗數 +1，其他列不變', () => {
+    const data = McpCalls.parse({ ...fixture, judge: fixture.judge.map((j) => (j.rep === 6 ? timedOut(j) : j)) })
+    const rep6 = data.calls.find((c) => c.name === 'judge_ask_rep' && c.rep === 6)!
+    expect(judgeFor(data).get(rep6.seq)?.model).toBeNull()
+    expect([...failures(data)]).toEqual([rep6.seq])
+    expect(summary(data).failed).toBe(summary(fixture).failed + 1)
+    expect(nsStats(data, 'judge').failed).toBe(1)
+    expect(judgeFor(data).size).toBe(8)
+  })
+
+  it('即時那組：第 2 下逾時，那一下的 Judge 列（seq 3）標失敗、失敗數 1', () => {
+    const data = fastLive([judgeRow(1, 0.00012), timedOut(judgeRow(2, 0.00034))])
+    expect([...failures(data)]).toEqual([3])
+    expect(summary(data).failed).toBe(1)
+    expect(summary(data).costUsd).toBeCloseTo(0.00012, 8)
+  })
+
+  it('流程圖 Judge 格的模型：第一個有模型的紀錄（第 1 下逾時就看第 2 下的）；都沒有是 null', () => {
+    expect(judgeModel(fastLive([timedOut(judgeRow(1, null)), judgeRow(2, 0.00034)]))).toBe('fake-judge-1')
+    expect(judgeModel(fastLive([timedOut(judgeRow(1, null))]))).toBeNull()
+    expect(judgeModel(fastLive())).toBeNull()
+    expect(judgeModel(fixture)).toBe(fixture.judge[0]!.model)
+  })
+
+  it('沒拿到模型回應（noReply）：逾時、出錯是；有回應、整下不適用這個視角（view_not_supported）不是', () => {
+    const ok = judgeRow(1, 0.00012)
+    expect(noReply(timedOut(ok))).toBe(true)
+    expect(noReply({ ...timedOut(ok), outcome: 'provider_error', error_type: 'RuntimeError' })).toBe(true)
+    expect(noReply(ok)).toBe(false)
+    expect(noReply({ ...timedOut(ok), outcome: 'view_not_supported', error_type: null })).toBe(false)
+    expect(noReply({ ...ok, outcome: 'not_visible' })).toBe(false) // 模型有回，只是可見性題低於門檻
+  })
+
+  it('即時那組的說明寫明：照稽核檔記的結束先後排，時間可能比上一列小', () => {
+    expect(strings.zh.log_note_live).toContain('結束先後')
+    expect(strings.zh.log_note_live).toContain('比上一列小')
+    expect(strings.en.log_note_live).toContain('finished')
+    expect(strings.en.log_note_live).toContain('smaller than the row above')
   })
 })

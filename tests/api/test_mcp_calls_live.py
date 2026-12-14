@@ -351,6 +351,39 @@ def test_live_set_judge_comes_from_judge_calls_log(api_settings):
     assert "base64" not in raw and "data:image" not in raw and "/9j/" not in raw
 
 
+def _setup_timeout(runs):
+    """這組第 1 下 ok；第 2 下模型逾時：service 沒拿到回應，model、cost 是 null，每題不可判（ROY-795）。"""
+    _setup(runs)
+    timeout = {**_judge_call(LIVE, 2, "2026-12-14T08:00:06Z", model=None, outcome="timeout", cost=None),
+               "results": [{"question_id": "torso_swing", "choice": None, "probabilities": {},
+                            "raw_confidence": None, "verdict": None, "judgeable": False}]}  # fmt: skip
+    _write_judge(runs, [_judge_call(LIVE, 1, "2026-12-14T08:00:03Z"), timeout])
+
+
+def test_live_set_model_timeout_without_a_model_is_still_listed(api_settings):
+    """ROY-795：即時那組第 2 下模型逾時（judge_calls.jsonl 那一列 model 是 null）：照樣回，model 是 null。"""
+    app = create_app(api_settings)
+    _setup_timeout(api_settings.runs_dir)
+    body = _get(app).json()
+    assert [(j["rep"], j["model"], j["outcome"], j["error_type"]) for j in body["judge"]] == [
+        (1, "fake-judge-1", "ok", None),
+        (2, None, "timeout", "TimeoutError"),
+    ]
+    assert body["judge"][1]["answers"] == [
+        {"question_id": "torso_swing", "choice": None, "probability": None, "judgeable": False}
+    ]
+    assert contract_errors("mcp_calls", body) == []
+
+
+@needs_zod
+def test_live_set_model_timeout_passes_the_zod_contract(api_settings, tmp_path):
+    app = create_app(api_settings)
+    _setup_timeout(api_settings.runs_dir)
+    body = _get(app).json()
+    assert [j["model"] for j in body["judge"]] == ["fake-judge-1", None]
+    assert zod_errors("McpCalls", body, tmp_path / "zod") == []
+
+
 def test_live_set_with_judge_rows_but_no_audit_rows_is_still_404(api_settings):
     _setup_judge(api_settings.runs_dir)
     r = _get(create_app(api_settings))
