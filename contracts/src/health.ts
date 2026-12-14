@@ -15,7 +15,9 @@ export const Health = z.strictObject({
   runner: Id,
   /** 每個掛載的 MCP namespace 有幾個工具；主 MCP server 還沒起來時是 {}。 */
   namespaces: z.record(Slug, Count),
-  /** 要不要示範碼（ROY-784）：none＝GC_API_OPEN=1 或 GC_API_NO_CODE=1，前端就藏起示範碼欄位。舊後端沒有這欄。 */
+  /** 要不要示範碼（ROY-784）：none＝GC_API_OPEN=1 或 GC_API_NO_CODE=1，前端就藏起示範碼欄位。舊後端沒有這欄。
+   * mock（contracts/mock/handler.ts）不查示範碼，所以範例檔 fixtures/health/ok.json 照實回 none；
+   * 範例檔不代表真後端的預設（真後端沒設開關時回 code）。 */
   auth: z.enum(["code", "none"]).optional(),
 });
 
