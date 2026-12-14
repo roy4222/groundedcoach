@@ -18,9 +18,10 @@ from types import SimpleNamespace
 import pytest
 
 from groundedcoach import contracts
-from groundedcoach.agents import JobContext, job_state, run_stations
+from groundedcoach.agents import JobContext, StationError, job_state, run_stations
 from groundedcoach.agents import runner as d1f_runner
-from groundedcoach.config import EXERCISES_DIR
+from groundedcoach.config import EXERCISES_DIR, load_settings
+from groundedcoach.llm.client import FakeClient
 from groundedcoach.mcp.main import build_main
 
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 60 + b"\xff\xd9"  # 假的小 JPEG；假模型不解碼
@@ -65,7 +66,7 @@ def _write_session(runs: Path, exercise: str) -> str:
     return sid
 
 
-def run_job(tmp_path: Path, exercise: str):
+def run_job(tmp_path: Path, exercise: str, **options):
     """完整的工作（預設站資料夾全部的站），從剛寫好的 session 開始。回 (ctx, 每站紀錄)。"""
     sid = _write_session(tmp_path / "runs", exercise)
     main = build_main()  # 照這個測試的環境變數建（runs 資料夾、假模型）
@@ -78,7 +79,7 @@ def run_job(tmp_path: Path, exercise: str):
                 user_id=USER,
                 session_id=sid,
                 exercise=exercise,
-                options={"start_from_session": sid},
+                options={"start_from_session": sid, **options},
                 mcp=mcp,
             )
             return ctx, await run_stations(ctx, mode="sequential")
@@ -130,6 +131,36 @@ def test_no_question_bank_skips_the_judge_station(tmp_path):
     assert ctx.data["session"]["session_id"] == "s_squat"
     assert job_state(records) == "done", [(r.name, r.status, r.error) for r in records]
     assert ctx.report["reps"]  # Coach 照「沒有決策模型結果」寫報告，62 填了逐下檢查
+
+
+def test_system1_compare_fetches_the_session_when_no_station_did(tmp_path, monkeypatch):
+    """即時模式＋沒有題庫（40 跳過）＋Coach 沒寫出報告（62 跳過、65 補範例）：一路上沒有站把 session 放進 ctx.data。
+    compare 開時 80 System 1 對照改前 no_session 失敗（ROY-785 PR5a 的重現）；改後照 62 的做法自己經唯讀 MCP 取那一組。
+    """
+    coach = import_module("groundedcoach.agents.stations.50_coach").station
+
+    async def no_report(ctx):
+        raise StationError("coach_failed", "coach could not write the report")
+
+    monkeypatch.setattr(coach, "run", no_report)
+    system1 = import_module("groundedcoach.agents.stations.80_system1_compare").station
+    client = FakeClient("Nice squats.", settings=load_settings())
+    monkeypatch.setattr(system1, "client_factory", lambda: client)
+
+    ctx, records = run_job(tmp_path, "squat", compare=True)
+    status = {r.name: r.status for r in records}
+    assert (status["judge"], status["coach"], status["rep_checks"]) == (
+        "skipped",
+        "failed",
+        "skipped",
+    )
+    assert status["report_fallback"] == "done"
+    s1 = _record(records, "system1_compare")
+    assert s1.status == "done", (s1.error_code, s1.error)
+    assert [c.name for c in s1.tool_calls] == ["session_get_session", "session_save_report"]
+    assert ctx.data["session"]["session_id"] == "s_squat"
+    assert ctx.report["system1"]["text"] == "Nice squats." and len(client.calls) == 1
+    assert job_state(records) == "done", [(r.name, r.status, r.error) for r in records]
 
 
 def test_exercise_with_a_question_bank_still_asks_the_judge(tmp_path):

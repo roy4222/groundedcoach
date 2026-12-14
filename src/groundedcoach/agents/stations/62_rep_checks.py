@@ -24,14 +24,20 @@ MCP_TIMEOUT_S = 10.0
 
 
 async def _load_started_session(ctx: JobContext) -> None:
-    """即時模式、ctx.data 還沒有 session 時取 options.start_from_session 那一組；其他情況不動。"""
+    """即時模式、ctx.data 還沒有 session 時取 options.start_from_session 那一組；其他情況不動。
+
+    取回的不是物件 ⇒ StationError(bad_session)，不放進 ctx.data（ROY-785 PR5a）。
+    """
     session_id = ctx.options.get("start_from_session")
     if ctx.data.get("session") is not None or not session_id or ctx.mcp_readonly is None:
         return
     result = await ctx.mcp_readonly.call_tool(
         SESSION_TOOL, {"session_id": session_id}, timeout=MCP_TIMEOUT_S
     )
-    ctx.data["session"] = tool_data(result)
+    session = tool_data(result)
+    if not isinstance(session, dict):
+        raise StationError("bad_session", f"{SESSION_TOOL} did not return a session object")
+    ctx.data["session"] = session
 
 
 class RepChecksStation:

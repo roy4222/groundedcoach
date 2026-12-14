@@ -14,7 +14,7 @@ import httpx
 import pytest
 from fastmcp import Client
 
-from groundedcoach.config import REPO_ROOT
+from groundedcoach.config import EXERCISES_DIR, REPO_ROOT
 from groundedcoach.errors import GCError
 from groundedcoach.judge.live import LiveJudgeSettings, get_live_provider, load_live_judge_settings
 from groundedcoach.judge.providers.fake import FakeProvider
@@ -143,6 +143,31 @@ def test_bad_input_is_a_tool_error(live_env, case):
     res = call(args(**over))
     assert res.is_error and needle in res.content[0].text, res.content[0].text
     assert str(live_env.runs_dir) not in res.content[0].text  # 錯誤訊息不帶伺服器上的路徑
+
+
+@pytest.mark.parametrize("exercise", ["squat", "wall_push_up", "lunge"])
+def test_exercise_without_a_question_bank_asks_nothing(live_env, monkeypatch, exercise):
+    """沒有題庫的動作（徒手三個動作，ROY-785 PR5a）：改前丟錯（「沒有題目」）；改後不呼叫模型、回空的
+    judge_result[]（verifier_check_rep 的「空的＝只靠規則」），judge_calls.jsonl 照樣記一列，outcome 是 no_questions。"""
+    # repo 的動作資料夾：這三個沒有 questions.json
+    monkeypatch.setenv("GC_EXERCISES_DIR", str(EXERCISES_DIR))
+    live_env.script({"delay_s": 30})  # 萬一真的呼叫了模型，會逾時而不是回 []
+    assert ok(args(exercise=exercise)) == []
+    row = json.loads(live_env.log_lines()[-1])
+    got = (row["exercise"], row["outcome"], row["question_ids"], row["model"], row["results"])
+    assert got == (exercise, "no_questions", [], None, [])
+    assert row["keyframe_ids"] == ["rep2_bottom", "rep2_mid", "rep2_top"]
+
+
+def test_no_question_bank_still_checks_the_input(live_env, monkeypatch):
+    """沒有題庫也照樣檢查輸入：關鍵幀找不到、指定題號（題庫裡沒有）還是工具錯誤。"""
+    monkeypatch.setenv("GC_EXERCISES_DIR", str(EXERCISES_DIR))
+    for over, needle in (
+        ({"keyframe_ids": ["rep3_bottom"]}, "是第 3 下，不是第 2 下"),
+        ({"question_ids": ["depth"]}, "沒有題目"),
+    ):
+        res = call(args(exercise="squat", **over))
+        assert res.is_error and needle in res.content[0].text, res.content[0].text
 
 
 def test_symlinked_keyframe_is_not_followed(live_env, tmp_path):

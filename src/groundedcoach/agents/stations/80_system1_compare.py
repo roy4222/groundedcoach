@@ -5,6 +5,9 @@
   由組報告的站放（合約 C1 步驟 2：鍵一定要在）。
 - 讀 `ctx.data["session"]`，用期中的 `naive_coach()` 與 `make_client(role="system1")`（X16），
   兩者都不改：請求只有 model 與 messages，提示詞是 `system1_naive_messages()`。
+  即時模式（options.start_from_session）30 站跳過，session 平常由 40 或 62 取進 ctx.data；動作沒有題庫
+  （40 跳過）又 Coach 沒寫出報告（62 跳過）時一路上都沒有，這一站照 62 的做法自己經唯讀 MCP 的
+  `session_get_session` 取那一組（ROY-785 PR5a）。取回的不是物件 ⇒ bad_session。
 - System 1 刻意不加防護（這是對照組的意義）：回覆原文逐字存，不修、不切句、不查核；
   只寫 `ctx.report["system1"]`，不寫 `ctx.data`，所以不會進 Coach、Verifier 的主流程。
 - 段號 80 排在存檔（70）之後：補上 system1 後由這一站自己再呼叫一次 `session_save_report`。
@@ -22,6 +25,7 @@ from typing import Any
 
 from groundedcoach.agents.base import JobContext, McpCaller, Station, StationError
 from groundedcoach.agents.events import one_line
+from groundedcoach.agents.runner import tool_data
 from groundedcoach.config import load_settings
 from groundedcoach.errors import GCError
 from groundedcoach.llm.client import LLMClient, LLMResult, make_client
@@ -41,6 +45,25 @@ _IMAGE_LIKE = re.compile(r"^(?:/9j/|iVBOR)|base64,")
 # 模型呼叫自己的上限（秒）；站的 timeout_s 多留時間給重存報告，逾時也能把原因寫進報告
 LLM_TIMEOUT_S = 60.0
 SAVE_TOOL = "session_save_report"
+SESSION_TOOL = "session_get_session"
+MCP_TIMEOUT_S = 10.0  # 唯讀取 session 一次最多等幾秒（同 62）
+
+
+async def _session(ctx: JobContext) -> dict:
+    """ctx.data 的 session；沒有時（即時模式）經唯讀 MCP 取 options.start_from_session 那一組並放回 ctx.data。"""
+    session = ctx.data.get("session")
+    session_id = ctx.options.get("start_from_session")
+    if session is None and session_id and ctx.mcp_readonly is not None:
+        result = await ctx.mcp_readonly.call_tool(
+            SESSION_TOOL, {"session_id": session_id}, timeout=MCP_TIMEOUT_S
+        )
+        session = tool_data(result)
+        if not isinstance(session, dict):
+            raise StationError("bad_session", f"{SESSION_TOOL} did not return a session object")
+        ctx.data["session"] = session
+    if not isinstance(session, dict):
+        raise StationError("no_session", "ctx.data has no session for System 1")
+    return session
 
 
 def _system1_client() -> LLMClient:
@@ -101,9 +124,7 @@ class System1Compare(Station):
         return not ctx.options.get("compare")
 
     async def run(self, ctx: JobContext) -> None:
-        session = ctx.data.get("session")
-        if not isinstance(session, dict):
-            raise StationError("no_session", "ctx.data has no session for System 1")
+        session = await _session(ctx)
         if ctx.mcp is None:  # 先擋：存不回去就不花這一次模型呼叫
             raise StationError("no_mcp", "no MCP caller to save the report")
         ctx.report["system1"] = await self._ask(session, ctx.lang)
