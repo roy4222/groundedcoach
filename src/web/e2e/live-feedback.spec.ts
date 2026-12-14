@@ -347,22 +347,70 @@ test('B：每一句都帶第幾下；晚到的結果只管它自己那一下（�
   expect(errors).toEqual([])
 })
 
-test('e：語音檔不在（還沒錄）時做錯不出聲、不報錯，畫面照常', async ({ page }) => {
+/**
+ * 自己製造缺檔（不靠 repo 裡剛好沒有 mp3；12/14 起 public/audio/cue 已經錄好了），兩種缺法：
+ * - 404：伺服器說沒有。瀏覽器自己會在 console 印一行「Failed to load resource: … 404」（任何 fetch 拿到 404 都會，不是頁面印的）；
+ *   斷言 console 的錯誤只有這幾行、而且每一行都是我們故意 404 的建議句檔，頁面自己沒有任何錯誤。
+ * - 部署站和 dev server 的實際樣子：沒有的檔回首頁的 HTML（200、text/html，SPA 的 not_found_handling）。這種 console 一行錯誤都不能有。
+ */
+for (const shape of ['404', 'spa-html'] as const) {
+  test(`e：語音檔不在（${shape === '404' ? '404' : '回首頁 HTML'}）時做錯不出聲、不報錯，畫面照常`, async ({ page }) => {
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const { errors } = await setup(page, { lang: 'en', consentCloud: true })
+    const consoleErrors: { text: string; url: string }[] = []
+    page.on('console', (m) => m.type() === 'error' && consoleErrors.push({ text: m.text(), url: new URL(m.location().url || 'about:blank').pathname }))
+    const missing: string[] = []
+    await page.route('**/audio/cue/**', (route) => {
+      missing.push(new URL(route.request().url()).pathname)
+      return shape === '404'
+        ? route.fulfill({ status: 404, contentType: 'text/plain', body: 'not found' })
+        : route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html><body><div id="root"></div></body></html>' })
+    })
+    await liveReps(page, (meta) => ({ status: 200, body: liveRepResult(meta, (r) => r.flagged) }))
+    await page.goto(`${FAST3}&judgeWait=8000`)
+    const log = await record(page)
+    await unlockAudio(page)
+    await expect.poll(async () => (await log()).texts.some((s) => s.startsWith('Rep 1: ') && !s.endsWith('Checking…')), { timeout: 60_000 }).toBe(true)
+    expect((await log()).texts).toContain(`Rep 1: ${CUES.bicep_curl.slow_lower.live.en}`)
+    expect(missing, '頁面真的去要了那一句的檔（拿到缺檔的回應）').toContain('/audio/cue/en/bicep_curl.slow_lower.mp3')
+    await expect.poll(async () => (await audioLog(page)).filter((e) => e.name === 'cue:en/bicep_curl.slow_lower').map((e) => e.what), { timeout: 10_000 }).toEqual(['voice-skip'])
+    expect((await audioLog(page)).filter((e) => e.name?.startsWith('cue:') && e.what !== 'voice-skip'), '建議句一次都沒播').toEqual([])
+    expect(errors, '頁面沒有丟錯').toEqual([])
+    if (shape === '404') {
+      const notOurs = consoleErrors.filter((e) => !(/^Failed to load resource: the server responded with a status of 404/.test(e.text) && missing.includes(e.url)))
+      expect(notOurs, 'console 只有瀏覽器對故意 404 的建議句檔印的那幾行，沒有別的錯誤').toEqual([])
+    } else expect(consoleErrors).toEqual([])
+  })
+}
+
+test('e2：語音檔在的時候（public/audio/cue 錄好的 mp3），做錯那一下念那一句，只念一次、在那一下定案之後和下一下之前', async ({ page }) => {
   test.setTimeout(120_000)
   await page.setViewportSize({ width: 1440, height: 900 })
-  const { errors } = await setup(page, { lang: 'en', consentCloud: true })
-  const consoleErrors: string[] = []
-  page.on('console', (m) => m.type() === 'error' && consoleErrors.push(m.text()))
-  await liveReps(page, (meta) => ({ status: 200, body: liveRepResult(meta, (r) => r.flagged) }))
+  const { errors } = await setup(page, { lang: 'zh', consentCloud: true })
+  const served: { path: string; status: number; type: string | null }[] = []
+  page.on('response', (r) => {
+    const path = new URL(r.url()).pathname
+    if (path.startsWith('/audio/cue/')) served.push({ path, status: r.status(), type: r.headers()['content-type'] ?? null })
+  })
+  // 只有第 1 下兩邊都說錯（下放太快）；第 2、3 下模型說對（disagree）→ 稱讚
+  await liveReps(page, (meta) => ({ status: 200, body: liveRepResult(meta, (r) => meta.rep === 1 && r.flagged) }))
   await page.goto(`${FAST3}&judgeWait=8000`)
   const log = await record(page)
   await unlockAudio(page)
-  await expect.poll(async () => (await log()).texts.some((s) => s.startsWith('Rep 1: ') && !s.endsWith('Checking…')), { timeout: 60_000 }).toBe(true)
-  const cue = (CUES.bicep_curl.slow_lower as unknown as { live: { en: string } }).live.en
-  expect((await log()).texts).toContain(`Rep 1: ${cue}`)
-  await expect.poll(async () => (await audioLog(page)).filter((e) => e.name === 'cue:en/bicep_curl.slow_lower').map((e) => e.what), { timeout: 10_000 }).toEqual(['voice-skip'])
+  await expect.poll(async () => (await log()).texts.some((s) => s.startsWith('第 3 下：') && !s.endsWith('判斷中…')), { timeout: 60_000 }).toBe(true)
+  // 真的 mp3 從 public/audio/cue 拿到（不是 SPA 的首頁）
+  expect(served.find((s) => s.path === '/audio/cue/zh/bicep_curl.slow_lower.mp3')).toMatchObject({ status: 200, type: expect.stringMatching(/^audio\//) })
+  type Ev = { at: number; what: string; name?: string }
+  const events = await page.evaluate(() => ((window as unknown as { __gcLiveAudio: { log: Ev[] } }).__gcLiveAudio.log).map((e) => ({ at: e.at, what: e.what, name: e.name })))
+  const cues = events.filter((e) => e.name?.startsWith('cue:'))
+  expect(cues, '整組只念一次建議句，就是第 1 下那條規則的那一句').toEqual([{ at: expect.any(Number), what: 'voice', name: 'cue:zh/bicep_curl.slow_lower' }])
+  expect(events.filter((e) => e.what === 'voice').map((e) => e.name), '第 1 下念建議句，第 2、3 下念稱讚').toEqual(['cue:zh/bicep_curl.slow_lower', 'Good', 'Good'])
+  const [judged1, settled2] = await Promise.all([card(page, 1).getAttribute('data-judged-at'), card(page, 2).getAttribute('data-settled-at')])
+  expect(cues[0].at, '在第 1 下定案之後才念').toBeGreaterThanOrEqual(Number(judged1))
+  expect(cues[0].at, '在第 2 下結算之前就念了（綁的是第 1 下）').toBeLessThan(Number(settled2))
+  expect((await log()).texts).toContain(`第 1 下：${CUES.bicep_curl.slow_lower.live.zh}`)
   expect(errors).toEqual([])
-  expect(consoleErrors).toEqual([])
 })
 
 test('c：導覽列的 AI 流程紀錄：這組還沒拿過 200 時進入口頁；拿到 200 後點下去進這一組（/agent-log/web-<set_key>）', async ({ page }, info) => {
