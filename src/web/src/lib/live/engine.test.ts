@@ -39,6 +39,30 @@ describe('側面片夾具（Kimmerle CC BY，MediaPipe full，約 12 fps）', ()
     expect(check(done.reps[9], 'reach_bottom')?.outcome).toBe('ok')
   })
 
+  /**
+   * ROY-796 B：3/4 側面量的手肘角度在舉的途中會晃（第 1 下 1.08 秒先掉到約 64° 又回到 80° 多）。只看「從極值往回 8°」
+   * 會在晃的那一下就送 peak，bottom 那張不是到位。要極值先過「舉到頂」的門檻（< 60°）才算到位。
+   * （第 1 下 1.9 秒到 46°、回到 86° 再到 2.92 秒的 44°：46° 那刻已經到位，在那之後送也對，bottom 那張是到位的樣子。）
+   */
+  it('過了到位（送 peak）：舉的途中晃一下不算；每一下送的 bottom 都是到位（< 60°），在那之後、放到底之前才送', () => {
+    const first = new Map<number, { t: number; top: number }>()
+    for (let i = 1; i <= clip.frames.length && first.size < 10; i++) {
+      const a = analyze('bicep_curl', clip.frames.slice(0, i), clip.w, clip.h)
+      const n = a.reps.length + 1
+      if (a.pending?.pastTop && a.pending.top !== null && !first.has(n)) first.set(n, { t: clip.frames[i - 1].t, top: a.pending.top })
+    }
+    expect([...first.keys()]).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    const angleAt = (t: number) => result.angle[clip.frames.findIndex((f) => f.t === t)]!
+    result.reps.forEach((rep, k) => {
+      const hit = first.get(k + 1)!
+      expect(angleAt(hit.top), `第 ${k + 1} 下送的 bottom（${hit.top} 秒）是到位`).toBeLessThan(60)
+      expect(hit.top, `第 ${k + 1} 下`).toBeGreaterThanOrEqual(rep.start)
+      expect(hit.t, `第 ${k + 1} 下在到位之後`).toBeGreaterThan(hit.top)
+      expect(hit.t, `第 ${k + 1} 下在放到底之前`).toBeLessThan(rep.end)
+      if (k > 0) expect(hit.top, `第 ${k + 1} 下只有一個谷：就是這一下的到位`).toBeCloseTo(rep.top, 5)
+    })
+  })
+
   it('播完收尾不多算：還沒放回起點的那一下不算；已經結算過的不重複', () => {
     expect(analyze('bicep_curl', endsAt(33.2), clip.w, clip.h, { final: true }).reps).toHaveLength(9)
     expect(analyze('bicep_curl', clip.frames, clip.w, clip.h, { final: true }).reps).toHaveLength(10)

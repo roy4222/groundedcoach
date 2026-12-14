@@ -34,8 +34,18 @@ const START_TOL = 3
 /**
  * 過了到位（ROY-796 B：頁面這時先送 peak）：活動量從這一下的極值往回走這麼多（°）。
  * 和 SETTLE_DROP 同一個量級：平滑後的雜訊遠小於這個，到位停住、手抖一下不會提早算。
+ * 極值還要先過「到位」的門檻（reachActivity）：3/4 側面量的手肘角度舉到一半會晃（Kimmerle 先掉到 64° 又回 80°），
+ * 只看往回 8° 會在晃的那一下就送，bottom 那張不是到位。沒舉到門檻的那一下不送 peak（結算時照舊送整包）。
  */
 export const PEAK_RISE = 8
+/**
+ * 「到位」的活動量門檻：動作設定裡要舉到哪的那條檢查（down 型是主角度最小 <，up 型是主角度最大 >），換成活動量；
+ * 比 active 鬆就用 active。彎舉 60（舉到頂 < 60°）、肩推 40、側平舉 105（舉到肩高 > 75°）、深蹲 100、划船 100。
+ */
+function reachActivity(cfg: ExerciseConfig): number {
+  const spec = cfg.checks.find((c) => (cfg.dir === 'down' ? c.metric === 'min_angle' && c.op === '<' : c.metric === 'max_angle' && c.op === '>'))
+  return spec ? Math.min(cfg.active, cfg.dir === 'down' ? spec.limit : 180 - spec.limit) : cfg.active
+}
 /**
  * 做到一半就看得出來的檢查（ROY-796 A）：量是「這一下到目前為止的最大」（只會變大），而且超過門檻才算錯（op '<'）。
  * 舉到位、放到底、速度這類要做完才知道的不算。
@@ -229,7 +239,7 @@ function countReps(cfg: ExerciseConfig, frames: readonly PoseFrame[], series: Se
   const pending: PendingRep = {
     start: frames[iStart].t,
     top: state === 'rest' ? null : frames[iTop].t,
-    pastTop: state === 'settling' || (state === 'active' && vLast >= best + PEAK_RISE),
+    pastTop: state === 'settling' || (state === 'active' && best < reachActivity(cfg) && vLast >= best + PEAK_RISE),
     checks: cfg.checks.filter(isMidCheck).map((spec) => judge(spec, sofar[spec.metric] ?? null)),
   }
   return { reps, pending }
