@@ -352,6 +352,25 @@ describe('ROY-796：做到一半的這一下（pending）、幅度、左右', ()
     expect(at(4.0).pending).toBeNull()
   })
 
+  it('B：沒舉到到位門檻（彎舉只舉到 70°）：舉的時候不算過了到位；放回起點區（settling）才算，結算前就送 peak', () => {
+    const shallow = synth('bicep_curl', sequence(rest, [{ ...top, angle: 70 }]))
+    const end = shallow[shallow.length - 1].t
+    const seen: { t: number; pastTop: boolean; reps: number }[] = []
+    for (let t = 0; t <= end; t += 0.05) {
+      const a = analyze('bicep_curl', until(shallow, t), W, H)
+      if (a.pending) seen.push({ t, pastTop: a.pending.pastTop, reps: a.reps.length })
+    }
+    const first = seen.find((s) => s.pastTop)
+    expect(first).toBeDefined()
+    expect(first!.reps).toBe(0)
+    // 舉的時候不算：極值（> 60°，沒過門檻）往回 PEAK_RISE 那刻還不送，要等放回起點區（settling）
+    const ang = analyze('bicep_curl', shallow, W, H).angle
+    const iMin = ang.reduce((m, a, i) => (a != null && (ang[m] == null || a < ang[m]!) ? i : m), 0)
+    expect(ang[iMin]!).toBeGreaterThan(60)
+    const iBack = ang.findIndex((a, i) => i > iMin && a != null && a >= ang[iMin]! + PEAK_RISE)
+    expect(first!.t - shallow[iBack].t).toBeGreaterThan(0.5)
+  })
+
   it('A：做到一半就看得出來的檢查，每個動作是哪幾條', () => {
     const mid = Object.fromEntries(EXERCISE_IDS.map((ex) => [ex, EXERCISES[ex].checks.filter(isMidCheck).map((c) => c.id)]))
     expect(mid).toEqual({
