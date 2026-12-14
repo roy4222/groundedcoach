@@ -2,7 +2,7 @@ import type { Lang } from '@/lib/i18n'
 
 /**
  * 中文對照表：合約的代號和 label 都是英文，中文由前端照 key 對（SPEC「報告頁」）。即時頁、報告頁共用。
- * 新增規則、指標、步驟、查核代號時補在這裡；`zh.test.ts` 會掃合約範例檔、6 個動作的規則檔和後端查核的原始碼，列出對不到的 key。
+ * 新增規則、指標、步驟、查核代號時補在這裡；`zh.test.ts` 會掃合約範例檔、每個動作資料夾的規則檔和後端查核的原始碼，列出對不到的 key。
  */
 export const ZH = {
   /** 規則代號（rules.json 的 form_checks[].id）。 */
@@ -26,6 +26,8 @@ export const ZH = {
     drift_forward: '往前飄',
     trunk_shin_parallel: '軀幹和小腿不平行',
     knee_valgus: '膝蓋內夾',
+    shallow_bend: '手肘彎不夠',
+    body_line_break: '身體沒成一直線',
   },
   /** 指標 key：每一下與整組的指標（metrics、set_metrics），以及規則量的特徵（feature）。 */
   metric: {
@@ -59,6 +61,8 @@ export const ZH = {
     min_knee: '膝蓋最小角度',
     trunk_shin_diff_deg: '軀幹和小腿角度差',
     knee_ankle_ratio_min: '膝距和踝距比（最小）',
+    min_elbow: '手肘最小角度',
+    min_body_line: '身體直線最小角度',
   },
   /** 角度 key（逐幀序列的 angles、angle_meta）。 */
   angle: {
@@ -250,6 +254,8 @@ export const EN: Partial<Record<ZhKind, Record<string, string>>> = {
     min_knee: 'smallest knee angle',
     trunk_shin_diff_deg: 'torso-shin angle difference',
     knee_ankle_ratio_min: 'knee-to-ankle width ratio (min)',
+    min_elbow: 'smallest elbow angle',
+    min_body_line: 'smallest body-line angle',
   },
   angle: {
     elbow_angle_left: 'Left elbow angle',
@@ -341,7 +347,7 @@ export const EN: Partial<Record<ZhKind, Record<string, string>>> = {
 
 /**
  * 看不到的項目（報告 cannot_judge[].topic）裡不是規則代號的那些：rules.json 的 unobservable、決策模型沒對到規則的題目。
- * 中文名稱同後端 verifier/templates.py 的 TOPIC_NAMES_ZH；`zh.test.ts` 會掃 6 個規則檔的 unobservable。
+ * 中文名稱同後端 verifier/templates.py 的 TOPIC_NAMES_ZH；`zh.test.ts` 會掃每個規則檔的 unobservable。
  */
 export const TOPIC: Record<'zh' | 'en', Record<string, string>> = {
   zh: {
@@ -356,6 +362,7 @@ export const TOPIC: Record<'zh' | 'en', Record<string, string>> = {
     toe_alignment: '腳尖方向',
     knee_valgus_from_side: '從側面看膝蓋內夾',
     dumbbell_rotation: '啞鈴轉動',
+    elbow_flare_from_side: '從側面看手肘外張',
     whole_body_in_frame: '全身入鏡',
     arm_visible: '手臂看得到',
     top_range: '舉到頂',
@@ -376,6 +383,7 @@ export const TOPIC: Record<'zh' | 'en', Record<string, string>> = {
     toe_alignment: 'Toe direction',
     knee_valgus_from_side: 'Knees caving in (from the side)',
     dumbbell_rotation: 'Dumbbell rotation',
+    elbow_flare_from_side: 'Elbows flaring out (from the side)',
     whole_body_in_frame: 'Whole body in frame',
     arm_visible: 'Arm visible',
     top_range: 'Reaching the top',

@@ -89,6 +89,8 @@ TOP --(角度 < 下門檻)--> BOTTOM --(角度 > 上門檻)--> TOP  => count += 
 
 ## 2. 深蹲 Squat（徒手）
 
+> 現行的規則、計次和出處原句（動作資料夾 `exercises/squat/`）：見 `docs/standards/squat.md`（ROY-785）。這一節是期中原稿，留著對照。
+
 ### 2.1 正確要領（ACE Bodyweight Squat）
 - 雙腳略寬於髖、腳尖微向外；核心「繃緊」(bracing)，挺胸。
 - 先把髖往後、再往下，像「髖鉸鏈」，髖膝同時屈曲；控制小腿往前的幅度。
@@ -127,6 +129,8 @@ TOP --(角度 < 下門檻)--> BOTTOM --(角度 > 上門檻)--> TOP  => count += 
 ---
 
 ## 3. 伏地挺身 Push-up
+
+> 站著對牆推的扶牆挺身（動作資料夾 `exercises/wall_push_up/`）：規則、計次和出處原句見 `docs/standards/wall_push_up.md`（ROY-785）。這一節是期中原稿（地上的伏地挺身），留著對照。
 
 ### 3.1 正確要領（ACE Push-up / Two Classic Exercises）
 - 雙手與肩同寬、手指朝前，肩膀在手的正上方；身體從頭到腳一直線，臀與股四頭肌收緊、核心繃緊，頭與脊椎對齊。

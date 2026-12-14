@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test'
 /**
  * 總覽、紀錄、動作庫的 e2e 共用（ROY-765）。
  *
- * 真後端的目錄是 5 個可用動作＋ squat 即將推出；mock 的範例檔（contracts/fixtures/catalog/exercises.json）只有彎舉可用
+ * 真後端的目錄是 5 個可用動作＋ squat、wall_push_up 即將推出；mock 的範例檔（contracts/fixtures/catalog/exercises.json）只有彎舉可用
  * （合約測試定死）。要驗「5 張卡」就照後端 catalog.entries() 的規則，從動作資料夾組出真後端會回的目錄，用 page.route 回給畫面
  * （同 figure.spec.ts 的做法）。
  */

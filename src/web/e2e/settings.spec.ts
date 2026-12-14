@@ -8,6 +8,11 @@ for (const { tag, viewport } of [
   { tag: '390x844', viewport: { width: 390, height: 844 } },
 ]) {
   test(`設定頁有語言、背景表單、示範使用者；資料來源只在「展示用」收合裡 ${tag}`, async ({ page }, info) => {
+    // 假後端不查示範碼（health 回 auth: none）；這條要看示範碼欄位，所以把 health 改成要示範碼的後端
+    await page.route('**/api/health', async (route) => {
+      const res = await route.fetch()
+      await route.fulfill({ response: res, json: { ...(await res.json()), auth: 'code' } })
+    })
     await page.setViewportSize(viewport)
     await page.goto('/settings')
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings')
@@ -101,7 +106,20 @@ test('中文：區塊標題與「展示用」', async ({ page }) => {
   await expect(page.getByRole('group', { name: '真後端' })).toBeVisible()
 })
 
-test('後端不查示範碼（health 回 auth: none）時，設定頁藏起示範碼欄位（ROY-784）', async ({ page }) => {
+test('公開站（mock 後端、不覆寫 health）：打開「展示用」看不到示範碼欄位（ROY-784）', async ({ page }) => {
+  // 假後端不查示範碼（contracts/mock/handler.ts），health 照實回 auth: none
+  await page.goto('/settings')
+  await page.getByText('For demos', { exact: true }).click()
+  const demo = page.getByTestId('settings-demo')
+  await expect(demo.getByTestId('backend-url')).toBeVisible()
+  await expect(demo.getByTestId('backend-no-code')).toBeVisible()
+  await expect(demo.getByTestId('backend-code')).toBeHidden()
+  await demo.getByTestId('backend-test').click()
+  await expect(demo.getByTestId('backend-result')).toHaveAttribute('data-guard', 'none')
+})
+
+test('真後端開了不查示範碼的開關（health 回 auth: none）時，設定頁藏起示範碼欄位（ROY-784）', async ({ page }) => {
+  // 模擬真後端設了 GC_API_NO_CODE=1：明確覆寫 health，不靠 mock 範例檔現在剛好回 none（上一條「公開站」測的是 mock 本身）
   await page.route('**/api/health', async (route) => {
     const res = await route.fetch()
     await route.fulfill({ response: res, json: { ...(await res.json()), auth: 'none' } })
