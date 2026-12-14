@@ -62,6 +62,14 @@ export function keyframeTimes(exercise: ExerciseId, rep: Pick<Rep, 'start' | 'to
 }
 
 /**
+ * 到位就先送（ROY-796 phase peak）時已經有的關鍵幀：bottom（到位）一定有；mid 只有出力段在到位之前的動作才有
+ * （彎舉、肩推、側平舉、划船；深蹲的出力段是起身，還沒發生）；top（這一下結束）都還沒發生。
+ */
+export function peakKeyframeTimes(exercise: ExerciseId, rep: Pick<Rep, 'start' | 'top'>): Partial<Record<KeyframeRole, number>> {
+  return EXERCISES[exercise].eccFirst ? { bottom: rep.top } : { bottom: rep.top, mid: (rep.start + rep.top) / 2 }
+}
+
+/**
  * 後端的結果 → 這一下每一項（瀏覽器的檢查 id）怎麼算，照總結頁的 `itemOutcome`（第 5 輪定案，兩頁同一張表）：
  * agree、no_model_result 照規則；disagree（只有一邊說錯）算對；rule_only、not_visible、model_only 算看不清楚。
  * 模型判不了（model.judgeable 是 false）回 null：這一下只看規則。沒送的檢查不在結果裡（照瀏覽器規則）。

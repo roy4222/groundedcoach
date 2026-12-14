@@ -1,0 +1,110 @@
+{
+  "set_key": "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
+  "rep": 3,
+  "status": "fix",
+  "n_issues": 1,
+  "checks": [
+    {
+      "check_id": "r3:upper_arm_swing",
+      "rep": 3,
+      "rule_id": "upper_arm_swing",
+      "label": "Upper arm swing",
+      "rule": {
+        "feature": "upper_arm_range_deg",
+        "op": ">",
+        "threshold": 35,
+        "value": 10.6,
+        "unit": "deg",
+        "value_status": "source",
+        "flagged": false,
+        "triggered_by": null,
+        "null_reason": null
+      },
+      "model": null,
+      "cross_check": {
+        "status": "no_model_result",
+        "reason_code": null,
+        "can_say": true
+      },
+      "outcome": "ok",
+      "source": {
+        "title": "https://arxiv.org/abs/2006.11718",
+        "url": "https://arxiv.org/abs/2006.11718",
+        "accessed": "2026-10-29"
+      },
+      "keyframes": []
+    },
+    {
+      "check_id": "r3:trunk_swing",
+      "rep": 3,
+      "rule_id": "trunk_swing",
+      "label": "Trunk swing",
+      "rule": {
+        "feature": "trunk_swing_deg",
+        "op": ">",
+        "threshold": 10,
+        "value": 2.9,
+        "unit": "deg",
+        "value_status": "proposed",
+        "flagged": false,
+        "triggered_by": null,
+        "null_reason": null
+      },
+      "model": null,
+      "cross_check": {
+        "status": "no_model_result",
+        "reason_code": null,
+        "can_say": true
+      },
+      "outcome": "ok",
+      "source": {
+        "title": "https://arxiv.org/abs/2006.11718",
+        "url": "https://arxiv.org/abs/2006.11718",
+        "accessed": "2026-10-29"
+      },
+      "keyframes": []
+    },
+    {
+      "check_id": "r3:eccentric_fast",
+      "rep": 3,
+      "rule_id": "eccentric_fast",
+      "label": "Eccentric fast",
+      "rule": {
+        "feature": "eccentric_sec",
+        "op": "<",
+        "threshold": 0.8,
+        "value": 0.7,
+        "unit": "sec",
+        "value_status": "proposed",
+        "flagged": true,
+        "triggered_by": "primary",
+        "null_reason": null
+      },
+      "model": null,
+      "cross_check": {
+        "status": "no_model_result",
+        "reason_code": null,
+        "can_say": true
+      },
+      "outcome": "fix",
+      "source": {
+        "title": "https://arxiv.org/abs/2006.11718",
+        "url": "https://arxiv.org/abs/2006.11718",
+        "accessed": "2026-10-29"
+      },
+      "keyframes": []
+    }
+  ],
+  "model": {
+    "model": null,
+    "judgeable": false,
+    "reason": "no_peak",
+    "latency_ms": null
+  },
+  "timing": {
+    "model_ms": 0,
+    "verifier_ms": 3.9,
+    "total_ms": 11.6
+  },
+  "rule_source": "browser"
+}

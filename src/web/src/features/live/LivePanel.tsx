@@ -4,7 +4,9 @@ import { Link } from 'react-router'
 import { AngleCurve, type CurveBand } from '@/components/hud/AngleCurve'
 import { BigAngle, CheckList, Details, LiveReadout, NUM, NumberGrid, Panel, Phases, SectionTitle } from '@/components/hud/blocks'
 import { RepStrip, type RepCard } from '@/components/hud/RepStrip'
-import { tempoOf } from '@/lib/coach/live'
+import { WHY } from '@/lib/coach/cues'
+import { DEFAULT_PROFILE, repStats, romTarget, trendLine, trendOf, TREND_REPS, UNEVEN_DEG, type CoachProfile } from '@/lib/coach/insights'
+import { liveLine, tempoOf } from '@/lib/coach/live'
 import { repVerdicts } from '@/lib/coach/lines'
 import { reportScore } from '@/lib/coach/summary'
 import { useLang, useStrings, type Lang } from '@/lib/i18n'
@@ -12,6 +14,7 @@ import { EXERCISES } from '@/lib/live/exercises'
 import { applyModel } from '@/lib/live/repJudge'
 import liveStrings from '@/lib/live/strings'
 import type { CheckResult, ExerciseId, Rep } from '@/lib/live/types'
+import { useLiveNewTab } from '@/lib/live/useLiveNewTab'
 import { liveRepScore, liveSetScore } from './score'
 import type { SessionSnapshot } from './session'
 import { isLowFps } from './stats'
@@ -100,12 +103,53 @@ function repViews(reps: Rep[], verdicts: readonly RepVerdict[], judging: boolean
 /**
  * 小卡的 data-*（ROY-796，主腦在正式建置上量延遲用）：settled-at＝規則結算、judged-at＝這一下定案（顏色換上去）的時間
  * （都是 performance.now，毫秒），judge-source＝model｜rule-timeout｜rule-only。還在等模型時沒有 judged-at、judge-source。
+ * peak-sent-at（第 2 個 PR）＝到位時送 peak 的時間；這一下沒送 peak（送整包、沒問模型）就沒有。
  */
 const cardData = (v: RepView) => ({
+  'peak-sent-at': v.verdict?.peakSentAt?.toFixed(1),
   'settled-at': v.verdict?.settledAt.toFixed(1),
   'judged-at': v.verdict?.judgedAt?.toFixed(1),
   'judge-source': v.verdict?.source ?? undefined,
 })
+
+/** 幅度的目標（ROY-796 C）：動作設定裡主角度最小、最大的門檻，例「目標：最小 < 60°、最大 > 150°」。 */
+function rangeTarget(exercise: ExerciseId, t: T): string | null {
+  const { min, max } = romTarget(exercise)
+  const parts = [...min.map((c) => fill(t.targetMin, { op: c.op, limit: `${c.limit}°` })), ...max.map((c) => fill(t.targetMax, { op: c.op, limit: `${c.limit}°` }))]
+  return parts.length ? fill(t.rangeTarget, { target: parts.join(t.checkSep) }) : null
+}
+
+/** 整組趨勢（ROY-796 C）：最近 3 下的趨勢句（和教練講的同一句模板）；不到 3 下、沒有趨勢各寫一句。 */
+function TrendNote({ exercise, reps, profile, t, lang }: { exercise: ExerciseId; reps: Rep[]; profile: CoachProfile; t: T; lang: Lang }) {
+  const kind = trendOf(exercise, reps.map((r) => repStats(exercise, r)))
+  const text = kind ? trendLine(exercise, kind, profile, lang) : reps.length < TREND_REPS ? t.trendWait : t.trendNone
+  return (
+    <p data-testid="live-trend" data-trend={kind ?? 'none'} className={kind ? 'font-semibold' : 'opacity-70'}>
+      {t.trendTitle}：{text}
+    </p>
+  )
+}
+
+/** 這一下要改的（ROY-796 C）：每一條寫錯在哪（規則名）、為什麼（cues.ts 的 why）、怎麼改（live 句）。 */
+function FixNotes({ exercise, checks, t, tl, lang }: { exercise: ExerciseId; checks: CheckResult[]; t: T; tl: Record<string, string>; lang: Lang }) {
+  const fixes = checks.filter((c) => c.outcome === 'fix')
+  if (!fixes.length) return null
+  return (
+    <section data-testid="live-why" aria-label={t.fixTitle} className="mt-3 rounded-md border border-(--gc-fix)/40 px-3 py-2 text-sm">
+      <h3 className="font-semibold">{t.fixTitle}</h3>
+      {fixes.map((c) => (
+        <dl key={c.id} data-rule={c.id} className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5">
+          <dt className="opacity-60">{t.fixWhat}</dt>
+          <dd>{tl[`check_${c.id}`]}</dd>
+          <dt className="opacity-60">{t.fixWhy}</dt>
+          <dd>{WHY[exercise]?.[c.id]?.[lang] ?? '—'}</dd>
+          <dt className="opacity-60">{t.fixHow}</dt>
+          <dd>{liveLine(exercise, c.id, lang)}</dd>
+        </dl>
+      ))}
+    </section>
+  )
+}
 
 /** 即時小卡：這一下的分數（每下 100、錯一項扣 5；看不清楚寫「?」）、每項色條、速度條。等模型中：中性樣式、不寫分數。 */
 function localCards(views: RepView[], tempoLabel: string, t: T): RepCard[] {
@@ -172,11 +216,15 @@ export function LivePanel(props: {
   logHref?: string | null
   /** 連結是上一組的（這組還沒拿過 200）：寫「上一組」 */
   logPrev?: boolean
+  /** 教練參考的 Profile（ROY-796 C）：趨勢句用溫和或直接的版本、有傷病寫「不舒服就停」；不給＝新手、無傷病 */
+  profile?: CoachProfile
 }) {
   const { exercise, snap, coach, consent } = props
   const t = useStrings(strings)
   const tl = useStrings(liveStrings)
   const lang = useLang()
+  const newTab = useLiveNewTab()
+  const profile = props.profile ?? DEFAULT_PROFILE
   const cfg = EXERCISES[exercise]
   const a = snap.analysis
   const reps = a?.reps ?? []
@@ -235,10 +283,20 @@ export function LivePanel(props: {
       {/* 細節一進來就打開（ROY-796：收起來時 Boss 看不到旁邊的數據）。收起來只記在這一頁，下次進即時頁又是打開的 */}
       <Details defaultOpen testId="live-details">
         <LiveStatus views={views} active={props.judging ?? false} last={last} eccFirst={cfg.eccFirst} t={t} />
+        <div className="mt-2 flex flex-col gap-1 px-3 text-sm">
+          <TrendNote exercise={exercise} reps={reps} profile={profile} t={t} lang={lang} />
+          {profile.injured && (
+            <p data-testid="live-care" className="text-(--gc-fix)">
+              {t.careNote}
+            </p>
+          )}
+        </div>
         {props.logHref && (
           <p className="mt-3">
+            {/* 即時頁上新分頁開（和導覽列同一套，ROY-796 審查）：同分頁切過去，這組做到一半的就丟了 */}
             <Link
               to={props.logHref}
+              {...newTab}
               data-testid="live-agent-log"
               data-set={props.logPrev ? 'previous' : 'current'}
               className="text-sm font-semibold text-(--gc-accent) hover:underline"
@@ -268,6 +326,19 @@ export function LivePanel(props: {
                 { label: cfg.eccFirst ? t.up : t.lower, value: `${(last.end - last.top).toFixed(1)} s` },
               ]}
             />
+            {/* 幅度的目標、左右（ROY-796 C）：細節可以寫數字；左右只有雙手一起做的動作才寫，量不到寫要正面拍 */}
+            {rangeTarget(exercise, t) && (
+              <p data-testid="live-rep-range" className="mt-1 text-xs opacity-70">
+                {rangeTarget(exercise, t)}
+              </p>
+            )}
+            {cfg.bilateral && (
+              <p data-testid="live-rep-sym" data-even={last.sym ? String(last.sym.diff < UNEVEN_DEG) : undefined} className="mt-1 text-sm">
+                <span className="opacity-60">{t.sym}：</span>
+                {last.sym ? fill(t.symDiff, { diff: Math.round(last.sym.diff), state: last.sym.diff < UNEVEN_DEG ? t.symEven : t.symUneven }) : t.symNone}
+              </p>
+            )}
+            {!lastView.pending && <FixNotes exercise={exercise} checks={lastView.checks} t={t} tl={tl} lang={lang} />}
             <div className="mt-3">
               <CheckList
                 items={lastView.checks.map((c) => ({

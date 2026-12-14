@@ -11,6 +11,15 @@
  * 模型失敗（逾時、出錯、看不到）也回 200：`model.judgeable` 是 false、`reason` 寫原因，`checks` 只靠規則。
  * 錯誤（`{error:{code,message}}`，代碼見 `errors.ts`）：`LIVE_REP_ERRORS`。
  *
+ * 分兩段送（ROY-796，`meta.phase`；不給＝上面一次做完，舊前端照樣能用）：
+ * - `peak`：動作到位（最高點）就送 `bottom`（必填）、`mid`、`top`；`rules` 可不給、空陣列或目前知道的幾條（用不到）。
+ *   後端只問模型（`judge_ask_live_rep`），結果暫存 `peak_ttl_s` 秒，回 `LiveRepPeak`（沒有 checks）。算進三個上限。
+ * - `final`：這一下結算時只送 `meta`（最終的 `rules`，**不帶圖**，帶了回 400）。後端拿同一下（set_key＋rep＋exercise）
+ *   peak 的模型結果，peak 還在跑就等（最多 `GC_LIVE_JUDGE_TIMEOUT_S`），再查核（`verifier_check_rep`），回 `LiveRepResult`。
+ *   沒有 peak（沒送、過期、被擠掉）→ `model.reason` 是 `no_peak`；等不到 → `timeout`；都只靠規則。
+ *   不呼叫模型：不算每組、不佔同時名額，每分鐘另外一個窗（數字同 `per_min`）。
+ * 稽核照舊每一下兩列：peak 寫 `judge_ask_live_rep`、final 寫 `verifier_check_rep`，`job_id` 都是 `web-<set_key>`。
+ *
  * 不放進 `endpoints`：這個端點要 `GC_LIVE_JUDGE=on` 才開，而且會真的呼叫付費模型，api:check、mock 不打它。
  */
 import { z } from "zod";
@@ -28,24 +37,36 @@ export const LIVE_REP_LIMITS = {
   max_side: 1568,
   max_rules: 16,
   max_rep: 999,
-  /** 每個示範碼（沒帶碼時每個來源位址）每分鐘幾下（GC_RATE_LIVE_REPS_PER_MIN）。 */
+  /**
+   * 每個示範碼（沒帶碼時每個來源位址）每分鐘幾下（GC_RATE_LIVE_REPS_PER_MIN）：會問模型的請求（不給 phase、peak）一個窗；
+   * phase final 另一個窗，數字一樣（一下最多一次 peak＋一次 final，合在一起算會把每分鐘能做的下數砍半）。
+   */
   per_min: 40,
-  /** 同一個 set_key 最多幾個請求（GC_LIVE_JUDGE_MAX_REPS）；算請求次數，同一下重送也算一次。 */
+  /** 同一個 set_key 最多幾個請求（GC_LIVE_JUDGE_MAX_REPS）；算請求次數，同一下重送也算一次。phase final 不算。 */
   per_set: 30,
-  /** 整個後端同時在問的下數（GC_LIVE_JUDGE_CONCURRENCY），滿了回 503，不排隊。 */
+  /** 整個後端同時在問的下數（GC_LIVE_JUDGE_CONCURRENCY），滿了回 503，不排隊。peak 佔到模型問完；final 不佔。 */
   concurrency: 4,
+  /** peak 的模型結果暫存幾秒（從 peak 開始問起算）；final 要在這之內送到。 */
+  peak_ttl_s: 60,
 } as const;
+
+/** `meta.phase`（ROY-796）：不給＝一次做完；peak＝最高點先送幀、只問模型；final＝結算時送最終規則、只查核。 */
+export const LiveRepPhase = z.enum(["peak", "final"]);
 
 /** 這個端點會回的錯誤（狀態碼 → 代碼）。三個上限在驗圖之前先查（滿了不解碼）。每分鐘、每組、同時三個上限在 GC_API_OPEN=1、GC_API_NO_CODE=1 時照樣有效（擋費用）。 */
 export const LIVE_REP_ERRORS = [
-  { status: 400, code: "bad_request", when: "part 名不對、重複、少 meta 或 bottom；meta 格式不對" },
+  {
+    status: 400,
+    code: "bad_request",
+    when: "part 名不對、重複、少 meta；不給 phase 或 peak 少 bottom；final 帶了圖或少 rules；phase 不認得；meta 格式不對",
+  },
   { status: 401, code: "unauthorized", when: "守門要碼時（沒設 GC_API_OPEN、GC_API_NO_CODE）沒帶或帶錯示範碼" },
   { status: 404, code: "not_found", when: "GC_LIVE_JUDGE 沒開" },
   { status: 413, code: "too_large", when: "整個請求超過 max_bytes" },
   { status: 415, code: "unsupported_media_type", when: "不是 multipart/form-data" },
   { status: 422, code: "bad_image", when: "不是 JPEG／PNG、檔頭讀不出寬高、單張太大、任一邊不在 256–1568 px（解碼前先看檔頭）、解不開" },
-  { status: 429, code: "rate_limited", when: "每分鐘超過 per_min；附 Retry-After" },
-  { status: 429, code: "set_cap", when: "同一個 set_key 超過 per_set" },
+  { status: 429, code: "rate_limited", when: "每分鐘超過 per_min（final 另一個窗）；附 Retry-After" },
+  { status: 429, code: "set_cap", when: "同一個 set_key 超過 per_set（final 不算）" },
   { status: 500, code: "internal", when: "後端設定壞了、關鍵幀寫不進去（不扣額度），或 verifier 出錯" },
   { status: 503, code: "busy", when: "同時在問的下數滿了，這一下略過；附 Retry-After: 1" },
 ] as const satisfies readonly { status: number; code: ErrorCode; when: string }[];
@@ -74,11 +95,16 @@ export const LiveRepMeta = z
     rep: RepNo.max(LIVE_REP_LIMITS.max_rep),
     /** 拍攝角度；不給、null 或 unknown＝後端不濾題（正面才適用的題目也會問）。 */
     view: View.nullable().optional(),
-    rules: z.array(LiveRepRule).min(1).max(LIVE_REP_LIMITS.max_rules),
+    /** 不給或 final：1–16 條（最終的規則結果）。peak：可不給、0–16 條（後端不用，送了照樣驗）。 */
+    rules: z.array(LiveRepRule).max(LIVE_REP_LIMITS.max_rules).optional(),
+    /** ROY-796：不給＝一次做完（要帶圖和 rules）。不能是 null。 */
+    phase: LiveRepPhase.optional(),
   })
   .superRefine((m, ctx) => {
+    if (m.phase !== "peak" && (m.rules === undefined || m.rules.length < 1))
+      ctx.addIssue({ code: "custom", path: ["rules"], message: "不給 phase 或 phase 是 final 時要有 rules（1–16 條）" });
     const seen = new Set<string>();
-    m.rules.forEach((r, i) => {
+    (m.rules ?? []).forEach((r, i) => {
       if (seen.has(r.rule_id))
         ctx.addIssue({ code: "custom", path: ["rules", i, "rule_id"], message: `rule_id ${r.rule_id} 重複` });
       seen.add(r.rule_id);
@@ -87,7 +113,9 @@ export const LiveRepMeta = z
 
 /**
  * 這一下模型的摘要。reason（judgeable 是 false 時才有）：not_visible、timeout、provider_error、bad_response、
- * view_not_supported（這個角度沒有題目可問）、judge_error（MCP 工具出錯，看後端紀錄）。
+ * view_not_supported（這個角度沒有題目可問）、judge_error（MCP 工具出錯，看後端紀錄）、
+ * no_peak（只有 phase final 會有：找不到同一下 peak 的結果，沒送、過期或被擠掉）。
+ * phase final 等 peak 等超過 GC_LIVE_JUDGE_TIMEOUT_S 也是 timeout。
  */
 export const LiveRepModel = z
   .strictObject({
@@ -103,10 +131,13 @@ export const LiveRepModel = z
     message: "judgeable 是 false 時才有 reason，true 時填 null",
   });
 
-/** 後端量的時間（毫秒）：model_ms＝經 MCP 呼叫 judge 那一段，verifier_ms 同理，total_ms＝整個請求。 */
+/**
+ * 後端量的時間（毫秒）：model_ms＝經 MCP 呼叫 judge 那一段，verifier_ms 同理，total_ms＝整個請求。
+ * phase final 沒呼叫模型：model_ms＝這次請求等 peak 的時間（peak 早就問完或沒有 peak 是 0）；模型本身多久看 model.latency_ms。
+ */
 export const LiveRepTiming = z.strictObject({ model_ms: Ms, verifier_ms: Ms, total_ms: Ms });
 
-/** `POST /api/live/reps` 的 200 回應：報告 `reps[]` 的一項（rep、status、n_issues、checks）加上模型摘要和時間。 */
+/** `POST /api/live/reps` 的 200 回應（不給 phase、phase final）：報告 `reps[]` 的一項（rep、status、n_issues、checks）加上模型摘要和時間。 */
 export const LiveRepResult = z
   .strictObject({
     /** 後端轉成小寫。 */
@@ -131,16 +162,36 @@ export const LiveRepResult = z
     });
   });
 
-export const schemas = { LiveRepMeta, LiveRepResult };
+/**
+ * phase peak 的 200 回應（ROY-796）：只有模型摘要，沒有 checks（要等 final 帶最終規則才查核）。
+ * 模型失敗也回 200（同 LiveRepResult 的 model）。前端可以先拿它顯示，但定案看 final 的 LiveRepResult。
+ */
+export const LiveRepPeak = z.strictObject({
+  set_key: SetKey.regex(UUID, { error: "回應的 set_key 是小寫" }),
+  rep: RepNo,
+  phase: z.literal("peak"),
+  model: LiveRepModel,
+  /** model_ms＝經 MCP 呼叫 judge 那一段，total_ms＝整個請求（含驗圖、存圖）。 */
+  timing: z.strictObject({ model_ms: Ms, total_ms: Ms }),
+});
 
-/** 匯出檔頂層 $ref 到 LiveRepResult：後端可以直接用整個檔驗回應。 */
+export const schemas = { LiveRepMeta, LiveRepResult, LiveRepPeak };
+
+/** 匯出檔頂層 $ref 到 LiveRepResult：後端可以直接用整個檔驗回應。peak 的回應用 $defs 的 LiveRepPeak。 */
 export const contractNames = { live_rep: "LiveRepResult" };
 
 export const fixtures: FixtureManifest = {
   "meta_bicep_curl.json": "LiveRepMeta",
+  "meta_peak.json": "LiveRepMeta",
+  "meta_final.json": "LiveRepMeta",
   "result_jev.json": "LiveRepResult",
   "result_model_timeout.json": "LiveRepResult",
+  "result_final_no_peak.json": "LiveRepResult",
+  "peak_jev.json": "LiveRepPeak",
   "invalid/meta_repeated_rule.json": { schema: "LiveRepMeta", expect: "rule_id upper_arm_swing 重複" },
+  "invalid/meta_final_without_rules.json": { schema: "LiveRepMeta", expect: "phase 是 final 時要有 rules" },
+  "invalid/meta_phase_unknown.json": { schema: "LiveRepMeta", expect: "$.phase" },
+  "invalid/peak_with_checks.json": { schema: "LiveRepPeak", expect: "checks" },
   "invalid/result_n_issues_wrong.json": { schema: "LiveRepResult", expect: "outcome＝fix 的有 1 列" },
   "invalid/result_reason_when_judgeable.json": {
     schema: "LiveRepResult",

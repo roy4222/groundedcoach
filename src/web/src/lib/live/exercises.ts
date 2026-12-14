@@ -21,6 +21,11 @@ export type ExerciseConfig = {
   phases: readonly [PhaseKey, PhaseKey, PhaseKey, PhaseKey]
   checks: readonly CheckSpec[]
   stability: Stability
+  /**
+   * 兩手（兩腳）一起做、左右應該一樣（ROY-796 C：正面拍時量左右差）。彎舉、划船常常單手做，不量（量了也不準）。
+   * 不是門檻，不影響計次和對錯。
+   */
+  bilateral: boolean
 }
 
 /** 彎舉的上臂晃動超過這個角度，當成骨架亂跳（看不到）。只有彎舉量上臂晃動，側平舉、肩推不套。 */
@@ -44,6 +49,7 @@ export const EXERCISES: Record<ExerciseId, ExerciseConfig> = {
       slowLower,
     ],
     stability: 'upper_arm',
+    bilateral: false,
   },
   shoulder_press: {
     joints: ['shoulder', 'elbow', 'wrist'],
@@ -59,6 +65,7 @@ export const EXERCISES: Record<ExerciseId, ExerciseConfig> = {
       slowLower,
     ],
     stability: 'trunk_tilt',
+    bilateral: true,
   },
   lateral_raise: {
     joints: ['hip', 'shoulder', 'elbow'],
@@ -74,6 +81,7 @@ export const EXERCISES: Record<ExerciseId, ExerciseConfig> = {
       slowLower,
     ],
     stability: 'trunk_tilt',
+    bilateral: true,
   },
   goblet_squat: {
     joints: ['hip', 'knee', 'ankle'],
@@ -88,6 +96,7 @@ export const EXERCISES: Record<ExerciseId, ExerciseConfig> = {
       { id: 'slow_descent', metric: 'eccentric_sec', op: '>=', limit: 0.8 },
     ],
     stability: 'trunk_tilt',
+    bilateral: true,
   },
   bent_over_row: {
     joints: ['shoulder', 'elbow', 'wrist'],
@@ -102,6 +111,7 @@ export const EXERCISES: Record<ExerciseId, ExerciseConfig> = {
       slowLower,
     ],
     stability: 'trunk_tilt',
+    bilateral: false,
   },
 }
 

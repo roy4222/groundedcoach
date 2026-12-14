@@ -1,0 +1,16 @@
+{
+  "set_key": "1b4e28ba-2fa1-41d2-883f-0016d3cca427",
+  "rep": 3,
+  "phase": "peak",
+  "model": {
+    "model": "typesafe/jev-1.14-20261014",
+    "judgeable": true,
+    "reason": null,
+    "latency_ms": 766.6
+  },
+  "timing": {
+    "model_ms": 785.9,
+    "total_ms": 812.4
+  },
+  "checks": []
+}

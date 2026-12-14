@@ -5,7 +5,7 @@ import allVerified from '../../../../../contracts/fixtures/report/all_verified.j
 import { analyze } from '@/lib/live/engine'
 import { EXERCISES } from '@/lib/live/exercises'
 import type { CheckId, CheckResult, Outcome, Rep } from '@/lib/live/types'
-import { createRepCoach, fixLine, MAX_LONG_PER_SET, repTone, setSummary, tempoOf, templateLongAdvice, type LongAdvice } from './live'
+import { createRepCoach, fixLine, MAX_LONG_PER_SET, repTone, setSummary, setSummaryVoice, tempoOf, templateLongAdvice, type LongAdvice } from './live'
 
 /** 彎舉的一下：沒給的規則都通過；給了 [outcome, value] 的照給的。 */
 function curl(over: Partial<Record<CheckId, [Outcome, number | null]>> = {}): Rep {
@@ -144,6 +144,50 @@ describe('createRepCoach：每一下挑一句', () => {
     const says = reps.map((r, i) => coach.next(r, i + 1))
     expect(says.map((s) => s.kind)).toEqual(Array(10).fill('praise'))
     expect(says.map((s) => s.praise)).toEqual(['Good', 'Good', 'Nice', 'Nice', 'Great', 'Great', 'Great', 'Perfect', 'Perfect', 'Perfect'])
+  })
+})
+
+/**
+ * ROY-796 第 2 個 PR（C）：做對的那一下，整組有趨勢（越做越快、開始借力、幅度越來越小）時講趨勢句（固定模板），
+ * 每種趨勢一組講一次；做錯照舊講錯在哪＋怎麼改（優先）。參考 Profile：新手用溫和的版本，有傷病第一次提醒時加「不舒服就停」。
+ */
+describe('整組趨勢與 Profile（ROY-796 C）', () => {
+  const lower = (sec: number) => curl({ slow_lower: ['ok', sec] })
+
+  it('下放越來越快（三下都還過門檻）：第 3 下講趨勢句（新手版本），同一種趨勢這組不再講；做錯照樣優先講錯在哪', () => {
+    const coach = createRepCoach({ exercise: 'bicep_curl', lang: 'zh' })
+    const says = [lower(1.5), lower(1.2), lower(0.95), lower(0.85)].map((r, i) => coach.next(r, i + 1))
+    expect(says.map((s) => s.kind)).toEqual(['praise', 'praise', 'trend', 'praise'])
+    expect(says[2]).toMatchObject({ tone: 'ok', trend: 'faster', text: '最近放得有點快，下一下慢慢放就好', voice: 'trend.faster.gentle', praise: 'Nice' })
+    expect(says[2].text).toMatch(NO_DIGITS)
+    const fixFirst = createRepCoach({ exercise: 'bicep_curl', lang: 'zh' })
+    const s = [lower(1.5), lower(1.2), fast(0.6)].map((r, i) => fixFirst.next(r, i + 1))
+    expect(s[2]).toMatchObject({ kind: 'fix', rule: 'slow_lower' })
+  })
+
+  it('中階以上用直接的版本；有傷病：這組第一次糾正或講趨勢時加「不舒服就停」，之後不再加；reset 後重新算', () => {
+    const firm = createRepCoach({ exercise: 'bicep_curl', lang: 'zh', profile: () => ({ level: 'advanced', injured: false }) })
+    expect([lower(1.5), lower(1.2), lower(0.95)].map((r, i) => firm.next(r, i + 1)).at(-1)?.text).toBe('最近三下放得越來越快，下一下數兩拍再放')
+    const hurt = createRepCoach({ exercise: 'bicep_curl', lang: 'zh', profile: () => ({ level: 'beginner', injured: true }) })
+    expect(hurt.next(curl(), 1).text, '做對的短句不加').toBe('漂亮')
+    expect(hurt.next(fast(0.6), 2).text).toBe('放下太快了，慢慢放、控制住。不舒服就停')
+    expect(hurt.next(curl({ body_still: ['fix', 14] }), 3).text).toBe('身體在晃，站穩只動手肘')
+    hurt.reset()
+    expect(hurt.next(fast(0.6), 1).text).toBe('放下太快了，慢慢放、控制住。不舒服就停')
+    const en = createRepCoach({ exercise: 'bicep_curl', lang: 'en', profile: () => ({ level: 'beginner', injured: true }) })
+    expect(en.next(fast(0.6), 1).text).toBe('You dropped it too fast. Lower it slowly. Stop if it hurts')
+  })
+})
+
+describe('整組總結的語音（ROY-796 C）：不寫數字的版本，照要改最多下的那條規則', () => {
+  const report = ReportSchema.parse(structuredClone(allVerified))
+  it('有要改的：<動作>.set.<規則>；都過關：set.ok；沒有計入：不念', () => {
+    expect(setSummaryVoice(report, 'bicep_curl')).toBe('bicep_curl.set.trunk_swing')
+    const clean = { ...report, reps: report.reps.map((r) => ({ ...r, checks: r.checks.map((c) => ({ ...c, outcome: 'ok' as const })) })) }
+    expect(setSummaryVoice(clean, 'bicep_curl')).toBe('set.ok')
+    const none = structuredClone(report)
+    none.sections.overview.reps_counted = 0
+    expect(setSummaryVoice(none, 'bicep_curl')).toBeNull()
   })
 })
 
