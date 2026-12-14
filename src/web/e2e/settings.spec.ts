@@ -118,7 +118,8 @@ test('公開站（mock 後端、不覆寫 health）：打開「展示用」看�
   await expect(demo.getByTestId('backend-result')).toHaveAttribute('data-guard', 'none')
 })
 
-test('後端不查示範碼（health 回 auth: none）時，設定頁藏起示範碼欄位（ROY-784）', async ({ page }) => {
+test('真後端開了不查示範碼的開關（health 回 auth: none）時，設定頁藏起示範碼欄位（ROY-784）', async ({ page }) => {
+  // 模擬真後端設了 GC_API_NO_CODE=1：明確覆寫 health，不靠 mock 範例檔現在剛好回 none（上一條「公開站」測的是 mock 本身）
   await page.route('**/api/health', async (route) => {
     const res = await route.fetch()
     await route.fulfill({ response: res, json: { ...(await res.json()), auth: 'none' } })
