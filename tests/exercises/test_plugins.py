@@ -88,6 +88,7 @@ def test_builtin_plugins_load():
         "lateral_raise",
         "shoulder_press",
         "squat",
+        "wall_push_up",
     ]
     curl = load_plugin("bicep_curl", EXERCISES_DIR)
     assert curl.joints == ("shoulder", "elbow", "wrist", "hip")
@@ -113,6 +114,7 @@ def test_new_exercise_is_just_a_folder(toy_dir):
         "lateral_raise",
         "shoulder_press",
         "squat",
+        "wall_push_up",
     ]
 
     rules = load_exercise("toy_raise", toy_dir)

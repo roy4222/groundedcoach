@@ -19,6 +19,8 @@ export const PATHS = {
   report: '/report/:sessionId',
   /** Agent 流程紀錄：一個工作的每一次 MCP 呼叫（ROY-787） */
   agentLog: '/agent-log/:jobId',
+  /** AI 流程紀錄的入口頁：最近一組即時、最近的分析、其他 MCP 呼叫（ROY-796，左邊導覽列的入口） */
+  agentLogHome: '/agent-log',
   history: '/history',
   weekly: '/weekly',
   /** 即時訓練（T4 註冊） */

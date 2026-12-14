@@ -3,7 +3,7 @@ import ExercisePreview, { type PreviewMode } from '@/preview/ExercisePreview'
 import type { PreviewEngine } from '@/preview/engine'
 
 export type FigureProps = {
-  /** 動作代號（對到 `motions/<exerciseId>.json`）；沒有動作檔時卡片裡顯示「還沒有 3D 示範」。 */
+  /** 動作代號（對到 `motions/<exerciseId>.json`）；沒有動作檔時卡片裡顯示「示範準備中」。 */
   exerciseId: string
   /** 小人畫面的邊長（CSS px，正方形），淺色卡再往外留一圈邊。預設 200。 */
   size?: number

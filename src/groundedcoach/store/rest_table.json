@@ -92,6 +92,13 @@
       "value_status": "proposed",
       "source": "https://doi.org/10.1249/MSS.0b013e3181915670",
       "why": "期中的深蹲外掛：同高腳杯深蹲（提案）。"
+    },
+    "wall_push_up": {
+      "base_sec": 60,
+      "range_sec": [60, 120],
+      "value_status": "proposed",
+      "source": "https://doi.org/10.1249/MSS.0b013e3181915670",
+      "why": "徒手、扶牆，負荷比 8–12 RM 的阻力訓練輕：取 ACSM 1–2 分鐘範圍的下緣 60 秒（提案）。"
     }
   }
 }

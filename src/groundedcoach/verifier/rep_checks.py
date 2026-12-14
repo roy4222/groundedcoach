@@ -1,6 +1,7 @@
 """D6b5 逐下檢查清單（ROY-690）：報告的 reps[]，每一下 × 每條規則一列（合約 report.ts 的 CheckRow）。
 
-- rule：那一下的 rule_checks（D2d）照抄（含 triggered_by）；沒有這條規則的 rule_checks 時
+- rule：那一下的 rule_checks（D2d）照抄（含 triggered_by；「或」條件觸發時 feature、門檻、值改寫主條件的，
+  合約 CheckRow 的寫法）；沒有這條規則的 rule_checks 時
   （D2d 之前的 session），值取那一下的欄位、triggered_by 用 _legacy_trigger 推。
   有沒有旗標以裁定表讀到的為準，和 cross_check 同一個來源。
 - model：同一下、對到這條規則的題目的 judge_result（ROY-606）；模型沒有結果時是 null。
@@ -224,6 +225,12 @@ def _rule_part(row: dict, fc: dict, state: str, units: dict[str, str]) -> dict:
         feature = rc.get("feature") or fc["feature"]
         op, threshold, value = rc.get("op") or fc["op"], rc.get("threshold"), _num(rc.get("value"))
         triggered_by, null_reason = rc.get("triggered_by"), rc.get("reason")
+        if flagged and feature != fc["feature"]:
+            # 「或」條件觸發：D2d（PM 12/11）的 rule_checks 記觸發的那個條件；合約的檢查列記主條件的
+            # feature、門檻、值（那一下數據列頂層的值，沒有是 null），觸發的條件寫在 triggered_by。
+            # 和報告句子的 basis.rule 同一套（claims：主條件值從數據列頂層拿），合約才對得上（ROY-776）
+            feature, op, threshold = fc["feature"], fc["op"], fc["value"]
+            value = _num(row.get(feature))
     else:
         feature, op, threshold = fc["feature"], fc["op"], None
         value = _num(row.get(feature)) if flagged is not None else None

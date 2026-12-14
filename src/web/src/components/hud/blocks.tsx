@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useStrings } from '@/lib/i18n'
 import strings from './hud.strings'
 
@@ -137,11 +137,15 @@ export function CheckList({ items }: { items: CheckItem[] }) {
   )
 }
 
-/** 細節收合：平常收起來；title 沒給就是「細節」。 */
-export function Details({ title, children }: { title?: string; children: ReactNode }) {
+/**
+ * 細節收合：平常收起來；title 沒給就是「細節」。defaultOpen：一進來就打開（即時頁，ROY-796）。
+ * 打開、收起來記在元件裡（使用者收起來之後重畫也不會自己又打開）；換頁、重新整理回到 defaultOpen。
+ */
+export function Details({ title, children, defaultOpen = false, testId }: { title?: string; children: ReactNode; defaultOpen?: boolean; testId?: string }) {
   const t = useStrings(strings)
+  const [open, setOpen] = useState(defaultOpen)
   return (
-    <details className="mt-4">
+    <details className="mt-4" open={open} onToggle={(e) => setOpen(e.currentTarget.open)} data-testid={testId}>
       <summary className="cursor-pointer border-b border-current/10 pb-1 text-[15px] font-semibold opacity-80 select-none">{title ?? t.details}</summary>
       {children}
     </details>

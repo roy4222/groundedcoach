@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-// 導覽 7 項（ROY-755；ROY-783 加「我的資料」）：照 Spec 的順序；即時、動作還沒有頁（T4、T6a 註冊），點了會被導回首頁。
+// 導覽 8 項（ROY-755；ROY-783 加「我的資料」；ROY-796 加「AI 流程紀錄」）：照 Spec 的順序；即時、動作還沒有頁（T4、T6a 註冊），點了會被導回首頁。
 const NAV = [
   { name: 'Overview', path: '/' },
   { name: 'Live', path: '/live' },
@@ -8,9 +8,12 @@ const NAV = [
   { name: 'History', path: '/history' },
   { name: 'Exercises', path: '/exercises' },
   { name: 'Profile', path: '/profile' },
+  { name: 'AI log', path: '/agent-log' },
   { name: 'Settings', path: '/settings' },
 ]
-const REGISTERED = new Set(['/', '/upload', '/history', '/profile', '/settings'])
+const REGISTERED = new Set(['/', '/upload', '/history', '/profile', '/agent-log', '/settings'])
+// 窄於 360 px 底部放不下第 8 項（每項至少 44 px）：AI 流程紀錄改放頁首（agent-log-home.spec.ts）
+const NAV_NARROW = NAV.filter((n) => n.name !== 'AI log')
 
 /** 記下主框架的每次網址變化（含 pushState）：還沒註冊的頁會馬上被導回首頁，只看有沒有轉到那個網址。 */
 function trackPaths(page: Page): string[] {
@@ -24,7 +27,7 @@ function trackPaths(page: Page): string[] {
 test.describe('導覽 1440×900', () => {
   test.use({ viewport: { width: 1440, height: 900 } })
 
-  test('左側 68 px 細導覽 7 項依序、設定在最下面；點了到對的路徑；頁面底色是 --gc-page', async ({ page }, testInfo) => {
+  test('左側 68 px 細導覽 8 項依序、設定在最下面；點了到對的路徑；頁面底色是 --gc-page', async ({ page }, testInfo) => {
     const paths = trackPaths(page)
     await page.goto('/settings')
     const nav = page.getByRole('navigation', { name: 'Main' })
@@ -47,7 +50,7 @@ test.describe('導覽 1440×900', () => {
   })
 })
 
-test('390 寬：導覽是底部一排 7 個圖示', async ({ page }) => {
+test('390 寬：導覽是底部一排 8 個圖示', async ({ page }) => {
   await page.goto('/')
   const nav = page.getByRole('navigation', { name: 'Main' })
   const links = nav.getByRole('link')
@@ -57,14 +60,14 @@ test('390 寬：導覽是底部一排 7 個圖示', async ({ page }) => {
   expect(box.width).toBe(390)
   expect(Math.round(box.y + box.height)).toBe(844)
   const tops = await links.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)))
-  expect(new Set(tops).size, '7 項在同一排').toBe(1)
+  expect(new Set(tops).size, '8 項在同一排').toBe(1)
 })
 
 test('320 寬（英文字最長）：底部 7 項都在畫面裡，最後一項（設定）不被擠出去', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 })
   await page.goto('/')
   const links = page.getByRole('navigation', { name: 'Main' }).getByRole('link')
-  await expect(links).toHaveText(NAV.map((n) => n.name)) // 字只是藏起來給螢幕報讀，連結名稱照舊
+  await expect(links).toHaveText(NAV_NARROW.map((n) => n.name)) // 字只是藏起來給螢幕報讀，連結名稱照舊
   const boxes = await links.evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ left: r.left, right: r.right, width: r.width })))
   expect(boxes.at(-1)!.right, '設定的右邊在畫面裡').toBeLessThanOrEqual(320)
   expect(Math.min(...boxes.map((b) => b.left))).toBeGreaterThanOrEqual(0)

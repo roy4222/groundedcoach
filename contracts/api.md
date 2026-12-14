@@ -79,7 +79,7 @@ npm --prefix contracts run mock:assets                              # 只產生�
 - `?scenario=<情境>` 選範例（情境清單見 `api:list`）：`broken`、`failed`、`unreachable`、`empty`、`one_exercise`、`no_video`、`disagree`，以及任何有 HTTP 狀態的錯誤代碼（例 `too_large`）。`?delay=<毫秒>` 模擬慢。
 - mock 的工作進度由 `job_id` 裡的起始時間推算（約 10 秒跑完），不存狀態；關鍵幀回 SVG 占位圖（真後端回 JPEG）。
 - mock 不擋沒給 `user_id` 的上傳（方便隨便一個檔就能試），但給了就要合格式。真後端照 `UPLOAD_FIELDS` 要求 `user_id`。
-- mock 不要求示範碼：沒帶 `Authorization` 也回資料，帶了就要是 `Bearer <碼>` 的格式（格式錯回 401）。真後端沒帶就回 401，所以前端從第一天就要帶；`?scenario=unauthorized` 可以試 401 的畫面。
+- mock 不要求示範碼：沒帶 `Authorization` 也回資料，帶了就要是 `Bearer <碼>` 的格式（格式錯回 401）；所以 mock 的 `/api/health` 照實回 `auth: "none"`，設定頁不顯示示範碼欄位（ROY-784）。真後端沒帶就回 401，所以前端從第一天就要帶；`?scenario=unauthorized` 可以試 401 的畫面。
 - `api:check` 的寫入（PUT 背景、上傳）用 `--write-user`（預設 `apicheck_user`），不要拿真人的；`--read-only` 只打 GET。
 - 只對 mock 跑綠，不代表後端符合合約；後端要自己對真入口跑一次 `api:check`，把輸出貼在 PR。
 

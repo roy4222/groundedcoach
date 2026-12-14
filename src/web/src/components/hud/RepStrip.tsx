@@ -8,7 +8,17 @@ import strings from './hud.strings'
  * 一下一張小卡：value 是大數字（分數或幾項要改），unit 是緊跟在大數字後面的小字（例：「項要改」，不讓「1」看不出是什麼）；
  * segs 是每項檢查的狀態色條；note 一行說明（例：沒算的原因）；dim＝沒計入；extra 放在色條下面（即時頁的速度條，報告頁不給）。
  */
-export type RepCard = { n: number; value: ReactNode; unit?: string; segs: Status[]; note?: string; dim?: boolean; extra?: ReactNode }
+export type RepCard = {
+  n: number
+  value: ReactNode
+  unit?: string
+  segs: Status[]
+  note?: string
+  dim?: boolean
+  extra?: ReactNode
+  /** 掛在小卡上的 data-* 屬性（鍵不含 data-；即時頁的結算、定案時間，量延遲用）；undefined 的不掛 */
+  data?: Record<string, string | undefined>
+}
 
 /**
  * 卡寬照列寬分：列裡剛好放整數張（每張至少 96 px、間距 8 px），左右兩邊都不會露出半張卡（ROY-764 驗收第 4 項：
@@ -41,6 +51,7 @@ export function RepStrip({ reps, current, onSelect }: { reps: RepCard[]; current
         <button
           key={r.n}
           type="button"
+          {...Object.fromEntries(Object.entries(r.data ?? {}).map(([k, v]) => [`data-${k}`, v]))}
           data-rep={r.n}
           aria-current={r.n === current || undefined}
           title={r.note}
