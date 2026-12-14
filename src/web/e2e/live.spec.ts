@@ -623,8 +623,28 @@ test('Start → 倒數 3、2、1、GO 才開始數；暫停時不數、計時停
  * 結算到畫出來＝結算到次數掛進畫面（React 提交，頁面記在 window.__gcRepLatency，開發模式）＋一個 60 Hz 的畫面（17 毫秒）。
  * 不直接拿「下一個畫面」的時間：那段看跑測試的機器，Mac mini 的無頭 Chromium 連空白頁每秒都只畫 14–17 張（一張常隔 67–133 毫秒），
  * 量到的是機器、不是頁面；固定加滿一個 60 Hz 畫面比真的手機（下一個畫面最多等 17 毫秒）還保守。下一個畫面的時間照樣印出來。
+ *
+ * ROY-808：兩段的性質不同，斷言分兩層。
+ * 結束點→結算是影片時間：重播每一幀都送、不跳幀，跟機器忙不忙無關（量到的每下都是 600 毫秒）。
+ * 結算→掛進畫面看機器：同一台機器上同時開 4 個 Chromium 時，偶爾一下多等 100–250 毫秒，不是頁面變慢。
+ * - 0.7 秒的產品目標不放寬：每一下的「結束點→結算（照實）＋結算→掛進畫面（取這 10 下的中位數）＋一個畫面」都要 ≤ 700。
+ *   頁面真的變慢（每一下結算後多花時間）時中位數跟著變大，照樣紅；只有一兩下被機器拖慢，中位數不動。
+ * - 每一下照實加起來（不取中位數）另外要 ≤ 1 秒：只有幾下真的變慢、中位數看不到的情況，超過 1 秒照樣紅。
+ *   不用 900：4 個 Chromium 一起跑時照實最慢量過 866 毫秒（600＋250＋17），900 只剩 34 毫秒。
+ * - 照實超過 700 的下最多 2 下：中位數最多容忍 4/10 下變慢，固定比例的退化（例：每 3 下有 1 下多 300 毫秒，
+ *   照實約 925）會被中位數和 1 秒上限一起放過（審查實測過）；機器雜訊實測一輪最多 2 下超過 700。
  */
 const FRAME_MS = 1000 / 60
+const LATENCY_TARGET_MS = 700
+const LATENCY_WORST_MS = 1000
+const LATENCY_OVER_TARGET_MAX = 2
+
+/** 中位數（雙數個取中間兩個的平均）。 */
+function median(xs: number[]): number {
+  const s = [...xs].sort((a, b) => a - b)
+  const m = s.length >> 1
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2
+}
 
 test('每一下做完 0.7 秒內跳出次數（結束點→結算＋結算→掛進畫面＋一個畫面；每下停在底部 1 秒）', async ({ page }) => {
   test.setTimeout(120_000)
@@ -637,11 +657,18 @@ test('每一下做完 0.7 秒內跳出次數（結束點→結算＋結算→掛
   const lats = await read()
   const ms = (x: number) => Math.round(x)
   const totals = lats.map((x) => ms(x.repEndToSettleSec * 1000 + x.settleToCommitMs + FRAME_MS))
+  const commitMid = median(lats.map((x) => x.settleToCommitMs))
+  const typical = lats.map((x) => ms(x.repEndToSettleSec * 1000 + commitMid + FRAME_MS))
   console.log(`[latency] 每一下（毫秒）：${totals.join(', ')}`)
   console.log(`[latency] 拆開（結束點→結算＋結算→掛進畫面＋17）：${lats.map((x) => `${ms(x.repEndToSettleSec * 1000)}+${ms(x.settleToCommitMs)}+17`).join(', ')}`)
+  console.log(`[latency] 每一下（結算→掛進畫面取中位數 ${ms(commitMid)}）：${typical.join(', ')}`)
   console.log(`[latency] 參考：結算→下一個畫面真的來（看機器）：${lats.map((x) => ms(x.settleToPaintMs)).join(', ')}`)
   expect(totals, '10 下都要量到').toHaveLength(10)
-  expect(Math.max(...totals), `每一下（毫秒）：${totals.join(', ')}`).toBeLessThanOrEqual(700)
+  expect(Math.max(...typical), `每一下（結算→掛進畫面取中位數 ${ms(commitMid)} 毫秒）：${typical.join(', ')}`).toBeLessThanOrEqual(LATENCY_TARGET_MS)
+  expect(Math.max(...totals), `每一下照實（毫秒）：${totals.join(', ')}`).toBeLessThanOrEqual(LATENCY_WORST_MS)
+  expect(totals.filter((t) => t > LATENCY_TARGET_MS).length, `照實超過 ${LATENCY_TARGET_MS} 的下（毫秒）：${totals.join(', ')}`).toBeLessThanOrEqual(
+    LATENCY_OVER_TARGET_MAX,
+  )
 })
 
 test('3D 小人小視窗：按 ＋／− 改大小、有上下限，重新整理後記得', async ({ page }) => {
