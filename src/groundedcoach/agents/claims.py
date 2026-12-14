@@ -22,8 +22,9 @@
 - 要改的、下一組只引用能講的檢查（ROY-776）：`fixable` 是 D6b5 檢查列 outcome＝fix 的 id（規則有旗標、
   和決策模型的裁定也能講）。查核擋句的單位是句子引用的檢查，所以：
   - 一條規則有的下能講、有的下不能講 → 句子只引用能講的那幾下；
-  - 一下都不能講（或這一場的主要視角不是規則要的，查核 C3 會擋）→ 照舊放全部的下讓查核擋、寫進
-    cannot_judge，但排在能講的後面：不佔能講的名額；
+  - 一下都不能講（或這一場的主要視角不是規則要的，查核 C3 會擋）→ 照舊放全部的下，排在能講的後面，
+    不算名額、一律放進要改的交給查核擋（擋下的進 removed 與 cannot_judge；查核後 sections.to_fix 只列
+    留下的句子，名額不會超過）。不會被記成 omitted 的 over_quota（嚴重度不到的照舊記 below_min_severity）；
   - 下一組的重點是要改的裡排最前面、能講的那條；要改的都不能講時，改用被擠掉的候選裡能講的那條。
   沒給（None）就每下都當能講（舊行為）。
 - 句子照 lang：中文報告的項目名稱用 verifier/templates.py 的 TOPIC_NAMES_ZH，不放英文代號。
@@ -1138,7 +1139,12 @@ def build_candidates(
         assert c.rank_reason is not None
         if SEVERITIES.index(c.rank_reason["severity"]) < min_sev:
             reason = "below_min_severity"
-        elif len(to_fix) >= pol.max_to_fix:
+        elif not c.sayable:
+            # 不能講的不算名額（ROY-776）：一律放進要改的交給查核擋（擋下的進 removed、cannot_judge，
+            # sections.to_fix 只列留下的句子），不會被記成 over_quota、在前端變成確定的問題
+            to_fix.append(c)
+            continue
+        elif sum(s.sayable for s in to_fix) >= pol.max_to_fix:
             reason = "over_quota"
         else:
             to_fix.append(c)
@@ -1346,7 +1352,7 @@ def _fix_candidate(
         sayable=sayable,
     )
     # 排序：能講的 → 要優先報的關節 → 嚴重度 → 出現幾下 → 規則檔順序（同一份輸入順序固定）
-    # 不能講的排最後（ROY-776）：查核一定擋下，不能佔掉能講的名額
+    # 不能講的排最後（ROY-776）：查核一定擋下，不算名額（見 build_candidates 的名額迴圈）
     key = (not sayable, not priority, -SEVERITIES.index(severity), -len(reps), rs.order(rule.id))
     return key, s
 

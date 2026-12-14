@@ -183,19 +183,47 @@ def test_view_unobservable_rule_does_not_take_the_next_set(tmp_path, monkeypatch
     assert cited_cannot_say(report) == []
 
 
-# ---- (a) 4. 不能講的規則不佔「要改的」名額 ---------------------------------------------------
+# ---- (a) 4. 不能講的規則不佔「要改的」名額，也不會被當成名額滿而擠掉 ---------------------------
 
 
 def test_rule_that_cannot_be_said_does_not_take_the_only_slot(tmp_path, monkeypatch):
+    """名額只有 1 個：能講的下放太快拿到名額；不能講的身體擺動照樣交給查核擋，寫進 cannot_judge，
+    不會變成 omitted 的 over_quota（前端會把 omitted 畫成「要改的名額滿了」的確定問題）。"""
     report = run_report(tmp_path, monkeypatch, _one_slot(fx()), "zh", None)
     print("claims", claims_digest(report))
     assert [c["rule_id"] for c in kept_fixes(report)] == ["eccentric_fast"]
-    assert [(o["rule_id"], o["reason"]) for o in report["omitted"]] == [
-        ("trunk_swing", "over_quota")
+    assert report["sections"]["to_fix"] == [kept_fixes(report)[0]["id"]]
+    assert len(report["sections"]["to_fix"]) <= report["policy"]["max_to_fix"] == 1
+    out = blocked(report)
+    assert [(c["rule_id"], c["verifier"]["reason_code"]) for c in out] == [
+        ("trunk_swing", "rule_model_disagree")
     ]
+    assert "trunk_swing" in [c["topic"] for c in report["cannot_judge"]]
+    assert "trunk_swing" not in [o["rule_id"] for o in report["omitted"]]
     ns = section_claim(report, "next_set")
     assert ns is not None and ns["rule_id"] == "eccentric_fast"
     assert cited_cannot_say(report) == []
+
+
+def test_rule_that_cannot_be_said_goes_to_the_verifier_when_slots_are_full():
+    """草稿層：名額滿了（能講的佔滿）時，不能講的候選不算名額、照樣放進要改的（排在最後），
+    交給查核擋下、寫進 cannot_judge；不能出現在 omitted。"""
+    from groundedcoach.agents.coach import _check_outcomes
+
+    f = _one_slot(fx())
+    outcomes = _check_outcomes(f["session"], load(RULES), judge_by_rep(f), None)
+    assert outcomes is not None
+    fixable = {cid for cid, o in outcomes.items() if o == "fix"}
+    draft = build_candidates(
+        f["session"], load(RULES), judge_by_rep(f), f["policy"], f["rest_advice"],
+        lang="zh", fixable=fixable,
+    )  # fmt: skip
+    assert [(s.rule_id, s.sayable) for s in draft.to_fix] == [
+        ("eccentric_fast", True),
+        ("trunk_swing", False),
+    ]
+    assert draft.omitted == []
+    assert draft.next_set["focus_rule_id"] == "eccentric_fast"
 
 
 VARIANTS = {
