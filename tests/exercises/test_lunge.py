@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -175,16 +176,38 @@ def _smooth(x: float) -> float:
 
 
 def pose_sequence(
-    *, reps: int = 3, rep_sec: float = 2.5, fps: int = 30, lead: float = 1.0, **kw
+    *,
+    reps: int = 3,
+    rep_sec: float = 2.5,
+    fps: int = 30,
+    lead: float = 1.0,
+    hide: Callable[[float, float], bool] | None = None,
+    **kw,
 ) -> list[tuple[float, np.ndarray]]:
-    """[(t, keypoints)]：前後各站 lead 秒，中間 reps 下，每下前半蹲下、後半站起來。"""
+    """[(t, keypoints)]：前後各站 lead 秒，中間 reps 下，每下前半蹲下、後半站起來。
+
+    hide(q, u) 是 True 的幀，右膝信心設 0.1（看不到）；u 是這一下走到哪（0–0.5 蹲下、0.5–1 站起來）。
+    """
     out = []
     for k in range(round((2 * lead + reps * rep_sec) * fps)):
         t = k / fps
         tr = t - lead
         u = (tr % rep_sec) / rep_sec if 0 <= tr < reps * rep_sec else 0.0
         q = _smooth(u / 0.5) if u <= 0.5 else 1 - _smooth((u - 0.5) / 0.5)
-        out.append((t, lunge_keypoints(q, **kw)))
+        kp = lunge_keypoints(q, **kw)
+        if hide is not None and hide(q, u):
+            kp[KP["right_knee"], 2] = 0.1
+        out.append((t, kp))
+    return out
+
+
+def mirrored(seq):
+    """左右鏡像（x → 1 − x）：人改面向左邊（−x），前腳在左、後腳在右。"""
+    out = []
+    for t, kp in seq:
+        m = kp.copy()
+        m[:, 1] = 1.0 - m[:, 1]
+        out.append((t, m))
     return out
 
 
@@ -518,6 +541,110 @@ def test_far_leg_hidden_makes_the_front_leg_rules_low_confidence(front):
             )
         assert _check(r, "trunk_lean")["status"] == "ok"
         assert not {"right_knee", "right_ankle"} & set(r.visible_joints)
+
+
+def _front_leg_rules(row) -> list[tuple[str, str | None, float | None]]:
+    return [
+        (_check(row, rid)["status"], _check(row, rid)["reason"], _check(row, rid)["value"])
+        for rid in ("lunge_depth", "front_knee_forward")
+    ]
+
+
+def _unseen_ratio(seq) -> float:
+    """第一下裡分不出前腿（前腿特徵是 None）的幀佔幾成（和計次的 max_invisible_ratio 同一個分母：這一下的幀）。"""
+    rules = load_exercise(EX, EXERCISES_DIR)
+    counter = RepCounter(rules)
+    for k, (t, kp) in enumerate(seq):
+        feats = frame_features(FramePose(k, t, kp, frame_w=480, frame_h=480), EX, 0.3)
+        ev = counter.update(t, *counter_feature(feats, rules), feats)
+        if ev is not None:
+            return sum(f["front_thigh_angle"] is None for _, f in ev.window) / len(ev.window)
+    raise AssertionError("no rep")
+
+
+def test_front_leg_unseen_for_much_of_the_rep_is_low_confidence():
+    """蹲低那段（q > 0.6，約這一下一半的幀）右膝看不到：分不出前腿的幀超過 max_invisible_ratio（0.3）。
+    改前只從站高的幀挑最低點，前腿大腿量成 25.2 度（實際 5 度）、誤標 lunge_depth；
+    改後深度和前膝兩條判看不到（low_confidence），不標旗。上身前傾照判、3 下照數。"""
+    seq = pose_sequence(hide=lambda q, u: q > 0.6)
+    assert _unseen_ratio(seq) > 0.3
+    rows, feats = count(seq)
+    assert [r.counted for r in rows] == [True, True, True]
+    assert [r.flags for r in rows] == [[], [], []]
+    for r, f in zip(rows, feats, strict=True):
+        assert f["min_front_thigh_angle"] is None and f["front_shin_tilt_deg"] is None
+        assert _front_leg_rules(r) == [("unobservable", "low_confidence", None)] * 2
+        assert _check(r, "trunk_lean")["status"] == "ok"
+
+
+def test_front_leg_unseen_only_at_the_bottom_is_low_confidence():
+    """只有最低那一小段（q > 0.9）看不到：比例不到 0.3，但蹲最低的地方（髖最低那幀前後 2 幀）分不出前腿。
+    大腿實際 17 度（沒超過 20），改前從旁邊的幀挑到 20.9 度、誤標 lunge_depth；改後判看不到。
+    （看不到的是右膝，計次那條腿的膝角在最低點也缺，所以不能拿膝角找最低點。）"""
+    seq = pose_sequence(alpha=17.0, hide=lambda q, u: q > 0.9)
+    assert _unseen_ratio(seq) < 0.3
+    rows, feats = count(seq)
+    assert [r.counted for r in rows] == [True, True, True]
+    assert [r.flags for r in rows] == [[], [], []]
+    for r, f in zip(rows, feats, strict=True):
+        assert f["min_front_thigh_angle"] is None and f["front_shin_tilt_deg"] is None
+        assert _front_leg_rules(r) == [("unobservable", "low_confidence", None)] * 2
+
+
+@pytest.mark.parametrize(
+    "hide",
+    [
+        lambda q, u: u < 0.5 and 0.15 < q < 0.4,  # 蹲下途中一小段
+        lambda q, u: q > 0.995,  # 最低點那 3 幀：前後 2 幀內還有看得到的
+    ],
+)
+def test_front_leg_unseen_briefly_still_measures(hide):
+    """看不到的只有一小段、最低點附近看得到：深度和前膝照量（和沒遮的 5、10 度差不到 1 度）。"""
+    seq = pose_sequence(hide=hide)
+    assert 0 < _unseen_ratio(seq) < 0.3
+    rows, feats = count(seq)
+    assert [r.flags for r in rows] == [[], [], []]
+    for r, f in zip(rows, feats, strict=True):
+        assert f["min_front_thigh_angle"] == pytest.approx(5.0, abs=1.0)
+        assert f["front_shin_tilt_deg"] == pytest.approx(10.0, abs=1.0)
+        assert [s for s, _, _ in _front_leg_rules(r)] == ["ok", "ok"]
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_front_knee_behind_the_ankle_is_not_flagged(flip):
+    """前腿小腿往後倒 40 度（膝在踝後面）：改前不分前後傾，量成 40 度、標 front_knee_forward
+    （提示「前膝不要往前推」，方向講反）。改後有正負號：往後是負的，不標。人面向左（鏡像）也一樣。"""
+    seq = pose_sequence(phi=-40.0)
+    rows, feats = count(mirrored(seq) if flip else seq)
+    assert [r.counted for r in rows] == [True, True, True]
+    assert [r.flags for r in rows] == [[], [], []]
+    for r, f in zip(rows, feats, strict=True):
+        assert f["front_shin_tilt_deg"] == pytest.approx(-40.0, abs=0.5)
+        assert _check(r, "front_knee_forward")["status"] == "ok"
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_front_knee_ahead_of_the_ankle_is_unchanged_either_facing(flip):
+    """膝在踝前面（往前傾）：值和改前一樣（不分正負時的角度），45 度照標；人面向左也一樣。
+    前端 engine.ts 量的是小腿傾角的絕對值，膝在踝前面時兩邊相同。"""
+    for phi, flags in ((45.0, ["front_knee_forward"]), (10.0, []), (30.0, [])):
+        seq = pose_sequence(phi=phi)
+        rows, feats = count(mirrored(seq) if flip else seq)
+        assert [r.flags for r in rows] == [flags] * 3, phi
+        assert all(f["front_shin_tilt_deg"] == pytest.approx(phi, abs=0.5) for f in feats), phi
+
+
+def test_front_shin_lean_needs_the_feet_split_front_to_back():
+    """面向看兩腳踝：前腳踝在哪一邊，人就面向哪一邊。兩腳踝前後分不開（水平距離不到前腿小腿長的一半）
+    ⇒ 判不出面向，有正負號的前傾是 None（前膝那條判看不到）；分得開時照量。"""
+    kp = lunge_keypoints(1.0, phi=10.0)
+    f = frame_features(FramePose(0, 0.0, kp, 480, 480), EX, 0.3)
+    assert f["front_shin_lean"] == pytest.approx(10.0, abs=0.01)
+    together = kp.copy()
+    together[KP["right_ankle"], 1] = together[KP["left_ankle"], 1] - 0.05  # 後腳踝移到前腳踝旁邊
+    g = frame_features(FramePose(0, 0.0, together, 480, 480), EX, 0.3)
+    assert g["front_shin_tilt"] is not None  # 前腿還分得出來
+    assert g["front_shin_lean"] is None
 
 
 def test_front_view_is_not_judged():
