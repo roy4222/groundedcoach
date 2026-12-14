@@ -88,27 +88,67 @@ function TempoBar({ rep, label, t, pending = false }: { rep: Pick<Rep, 'checks'>
  * 即時面板的一下：pending＝還在等決策模型（ROY-781 第 3a 階段）；checks＝套上模型看法的檢查（只有兩邊都說錯才算錯）。
  * 這一下還不在 verdicts 裡（useRepFeed 的狀態比 session 的重算晚一個畫面）時：會問模型就當 pending，不會就照規則。
  */
-type RepView = { rep: Rep; pending: boolean; checks: CheckResult[] }
+type RepView = { rep: Rep; pending: boolean; checks: CheckResult[]; verdict: RepVerdict | undefined }
 function repViews(reps: Rep[], verdicts: readonly RepVerdict[], judging: boolean): RepView[] {
   return reps.map((rep, i) => {
     const v = verdicts[i]
     const pending = v ? v.pending : judging
-    return { rep, pending, checks: pending ? rep.checks : applyModel(rep.checks, v?.model) }
+    return { rep, pending, checks: pending ? rep.checks : applyModel(rep.checks, v?.model), verdict: v }
   })
 }
+
+/**
+ * 小卡的 data-*（ROY-796，主腦在正式建置上量延遲用）：settled-at＝規則結算、judged-at＝這一下定案（顏色換上去）的時間
+ * （都是 performance.now，毫秒），judge-source＝model｜rule-timeout｜rule-only。還在等模型時沒有 judged-at、judge-source。
+ */
+const cardData = (v: RepView) => ({
+  'settled-at': v.verdict?.settledAt.toFixed(1),
+  'judged-at': v.verdict?.judgedAt?.toFixed(1),
+  'judge-source': v.verdict?.source ?? undefined,
+})
 
 /** 即時小卡：這一下的分數（每下 100、錯一項扣 5；看不清楚寫「?」）、每項色條、速度條。等模型中：中性樣式、不寫分數。 */
 function localCards(views: RepView[], tempoLabel: string, t: T): RepCard[] {
   return views.map((v, i) =>
     v.pending
-      ? { n: i + 1, value: '…', segs: v.checks.map(() => 'wait' as const), extra: <TempoBar rep={v} label={tempoLabel} t={t} pending /> }
-      : { n: i + 1, value: liveRepScore(v) ?? '?', segs: v.checks.map((c) => c.outcome), extra: <TempoBar rep={v} label={tempoLabel} t={t} /> },
+      ? { n: i + 1, value: '…', segs: v.checks.map(() => 'wait' as const), extra: <TempoBar rep={v} label={tempoLabel} t={t} pending />, data: cardData(v) }
+      : { n: i + 1, value: liveRepScore(v) ?? '?', segs: v.checks.map((c) => c.outcome), extra: <TempoBar rep={v} label={tempoLabel} t={t} />, data: cardData(v) },
   )
 }
 
 /**
- * 右側面板：Coach G（寬螢幕放最上面；手機浮在影片左下角，由頁面放）→ 分數 → 每下小卡 → 細節（收合：大角度、階段、①②③、曲線、這一下）。
- * 讓人一眼知道看哪裡：所有回饋只從 Coach G 的對話框講，其他的數字都收進「細節」。
+ * 「細節」最上面的狀態（ROY-796，Boss 12/14 07:33：Details 要看得到模型判斷中、MCP 呼叫狀態、速度）。只用前端已經有的資料：
+ * - 判斷中：哪幾下還在等模型；沒在等寫「沒有在等模型」，這組不問模型（沒同意、404 過）寫「沒有問模型」。
+ * - MCP 呼叫：這組問了幾下、模型回了幾下、沒回（逾時、出錯，照規則）幾下、還在等幾下（每一下問模型就是一次 MCP 呼叫）。
+ * - 速度：最新那一下的上舉、下放（深蹲是下蹲、起身）各幾秒，規則引擎量的。
+ */
+function LiveStatus({ views, active, last, eccFirst, t }: { views: RepView[]; active: boolean; last: Rep | undefined; eccFirst: boolean; t: T }) {
+  const pending = views.flatMap((v, i) => (v.pending ? [i + 1] : []))
+  const asked = views.filter((v) => v.verdict?.waited)
+  const ok = asked.filter((v) => v.verdict?.source === 'model').length
+  const miss = asked.filter((v) => v.verdict?.source === 'rule-timeout').length
+  const judging = pending.length ? fill(t.statusJudging, { n: pending.join(t.checkSep) }) : active ? t.statusIdle : t.statusOff
+  const n = views.length
+  return (
+    <section data-testid="live-status" aria-label={t.statusTitle} className="mt-3 flex flex-col gap-1 rounded-md border border-current/10 px-3 py-2 text-sm">
+      <p data-testid="live-status-judging" data-pending={pending.join(',') || undefined} className={pending.length ? 'font-semibold text-(--gc-accent)' : 'opacity-70'}>
+        {judging}
+      </p>
+      <p data-testid="live-status-mcp" className="opacity-80">
+        {asked.length ? fill(t.statusMcp, { asked: asked.length, ok, miss, wait: asked.length - ok - miss }) : t.statusMcpNone}
+      </p>
+      <p data-testid="live-status-tempo" className="font-num tabular-nums opacity-80">
+        {last
+          ? fill(t.statusTempo, { n, a: eccFirst ? t.down : t.lift, as: (last.top - last.start).toFixed(1), b: eccFirst ? t.up : t.lower, bs: (last.end - last.top).toFixed(1) })
+          : t.statusTempoNone}
+      </p>
+    </section>
+  )
+}
+
+/**
+ * 右側面板：Coach G（寬螢幕放最上面；手機浮在影片左下角，由頁面放）→ 分數 → 每下小卡 → 細節（狀態、大角度、階段、①②③、曲線、這一下）。
+ * 讓人一眼知道看哪裡：所有回饋只從 Coach G 的對話框講，其他的數字都放在「細節」。細節一進來就打開（ROY-796），可以收起來。
  * - 做的時候：分數是到目前為止每一下的平均（每下 100、錯一項扣 5，看不清楚的那下不算，`./score`）；小卡是每一下的分數和速度條。
  *   畫面上不寫「未查核」這類標籤（12/13 Boss 定案）。
  * - 這組做完、AI 教練查核的報告回來（鏡頭：次數歸零；範例片：播完；按了結束）：分數換成查核後的分數（和總結頁同一個函式），
@@ -192,7 +232,9 @@ export function LivePanel(props: {
           <RepStrip key="local" reps={localCards(views, tempoLabel, t)} current={reps.length || undefined} />
         )}
       </div>
-      <Details>
+      {/* 細節一進來就打開（ROY-796：收起來時 Boss 看不到旁邊的數據）。收起來只記在這一頁，下次進即時頁又是打開的 */}
+      <Details defaultOpen testId="live-details">
+        <LiveStatus views={views} active={props.judging ?? false} last={last} eccFirst={cfg.eccFirst} t={t} />
         {props.logHref && (
           <p className="mt-3">
             <Link

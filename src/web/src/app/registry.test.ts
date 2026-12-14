@@ -62,8 +62,8 @@ describe('路由自動註冊', () => {
     expect(navEntries(routes).map((r) => r.path)).toEqual(['/c', '/a'])
   })
 
-  it('路徑常數：票面列的 14 條加 ROY-755 的動作庫、ROY-619 的伺服器串流、ROY-787 的流程紀錄都在、彼此不重複', () => {
-    const names = ['home', 'profile', 'exercise', 'setup', 'capture', 'upload', 'job', 'report', 'agentLog', 'history', 'weekly', 'live', 'stream', 'exercises', 'preview', 'probe', 'settings']
+  it('路徑常數：票面列的 14 條加 ROY-755 的動作庫、ROY-619 的伺服器串流、ROY-787 的流程紀錄、ROY-796 的流程紀錄入口都在、彼此不重複', () => {
+    const names = ['home', 'profile', 'exercise', 'setup', 'capture', 'upload', 'job', 'report', 'agentLog', 'agentLogHome', 'history', 'weekly', 'live', 'stream', 'exercises', 'preview', 'probe', 'settings']
     expect(Object.keys(PATHS).sort()).toEqual(names.sort())
     expect(new Set(Object.values(PATHS)).size).toBe(names.length)
   })

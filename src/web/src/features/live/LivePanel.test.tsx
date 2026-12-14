@@ -19,6 +19,7 @@ const snap = (fps: number, state: SessionSnapshot['state'] = 'live'): SessionSna
   analysis: null,
   times: [],
   now: 0,
+  clockFrom: null,
   countdown: null,
   recording: false,
   stats: { fps, msPerFrame: 200, delegate: 'GPU' },
