@@ -19,6 +19,7 @@ import {
   mean,
   nsStats,
   stageMs,
+  stageSkipped,
   summary,
   timeline,
 } from './stats'
@@ -73,6 +74,10 @@ const nsColor = (ns: string) => NS_COLOR[ns] ?? 'var(--gc-status-unknown)'
 function dur(ms: number | null | undefined): string {
   if (ms === null || ms === undefined) return '—'
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`
+}
+/** 「整站 3.7 s」；被跳過的站（ms 是 0）寫「整站 略過」，不寫 0 ms（ROY-785：沒有題庫時決策模型那站）。 */
+function stageText(data: Data, id: string, t: T): string {
+  return `${t.stage} ${stageSkipped(data, id) ? t.stage_skipped : dur(stageMs(data, id))}`
 }
 function fill(tpl: string, vars: Record<string, string | number>): string {
   return tpl.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? ''))
@@ -221,7 +226,11 @@ function Flow({ data, t, live }: { data: Data; t: T; live: boolean }) {
         </Box>
         <Arrow />
         <Box ns="judge" count={counts.judge} title={t.box_judge} sub={t.box_judge_sub} mcp>
-          <Metric big={String(counts.judge)} unit={t.calls} small={`${t.mean} ${dur(jd.mean)} · ${t.stage} ${dur(stageMs(data, 'judge'))}`} />
+          <Metric
+            big={String(counts.judge)}
+            unit={t.calls}
+            small={`${jd.n ? `${t.mean} ${dur(jd.mean)} · ` : ''}${stageText(data, 'judge', t)}`}
+          />
           {data.judge[0] && <ModelTag label={t.model} model={data.judge[0].model} />}
         </Box>
         <Arrow />
@@ -232,7 +241,7 @@ function Flow({ data, t, live }: { data: Data; t: T; live: boolean }) {
             small={[
               co.n ? `${t.mean} ${dur(co.mean)}` : null,
               coachLlm[0] ? `${t.llm} ${dur(mean(coachLlm.map((l) => l.latency_ms ?? 0)))}` : null,
-              `${t.stage} ${dur(stageMs(data, 'coach'))}`,
+              stageText(data, 'coach', t),
             ]
               .filter(Boolean)
               .join(' · ')}

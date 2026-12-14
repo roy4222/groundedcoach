@@ -37,7 +37,7 @@ for (const viewport of [
         entry.common_errors.map((c) => c.rule_id),
       )
     }
-    // 彎舉有動作檔：卡上的小人真的畫出來（其他動作的動作檔由 ROY-641 補；沒有的顯示「No 3D demo」）
+    // 彎舉有動作檔：卡上的小人真的畫出來（其他動作的動作檔由 ROY-641 補；沒有的顯示「Demo coming soon」）
     await expect(page.locator('[data-figure="bicep_curl"] [data-testid="exercise-preview"][data-state="ready"]')).toBeVisible()
     await expect(page.locator(`${CARD}[data-exercise="bicep_curl"]`).getByTestId('exercise-views')).toHaveText('Film from: Side / 45° angle')
 

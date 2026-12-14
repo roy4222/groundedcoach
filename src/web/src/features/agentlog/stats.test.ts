@@ -24,6 +24,8 @@ import {
   mean,
   median,
   nsStats,
+  stageMs,
+  stageSkipped,
   summary,
   timeline,
   type Data,
@@ -300,5 +302,20 @@ describe('即時那組的小修（ROY-792）', () => {
       [1, 1],
       [3, 2],
     ])
+  })
+})
+
+describe('被跳過的站（ROY-785）', () => {
+  it('沒有題庫時決策模型那站是 skipped：認得出來（畫面寫「略過」不寫 0 ms）；照常跑完的站不是', () => {
+    const skipped = McpCalls.parse({
+      ...fixture,
+      stages: fixture.stages.map((s) => (s.id === 'judge' ? { ...s, state: 'skipped', ms: 0 } : s)),
+    })
+    expect(stageSkipped(skipped, 'judge')).toBe(true)
+    expect(stageMs(skipped, 'judge')).toBe(0)
+    expect(stageSkipped(fixture, 'judge')).toBe(false)
+    expect(stageSkipped(fixture, 'coach')).toBe(false)
+    expect(stageSkipped(fixture, 'report_fallback')).toBe(true) // 範例裡本來就跳過的站
+    expect(stageSkipped(fixture, 'no_such_stage')).toBe(false)
   })
 })

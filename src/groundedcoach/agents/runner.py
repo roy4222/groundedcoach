@@ -11,7 +11,8 @@ ctx.data 的鍵（D1f 定，之後的站照用；新的鍵要加在這裡，test
   rules、questions       10_standards（gc://standards/rules|questions/{exercise}）
   session                30_vision（vision_analyze_set 回的整份 session）
   judge_results          40_judge：{第幾下: judge_result[]}；那一下呼叫失敗是 None；
-                         每題帶 questions.json 的 maps_to_rule（格式見 agents/coach.py 的 DATA_JUDGE）
+                         每題帶 questions.json 的 maps_to_rule（格式見 agents/coach.py 的 DATA_JUDGE）；
+                         動作沒有題庫時 40 站跳過，沒有這個鍵（ROY-785）
   rest_advice            45（D5a3）
   coach_draft            50 Coach 草稿（D6a；票面原寫 draft，照 Coach 實際用的名字）
   verifier_outcomes、grounding   60 Verifier 的逐句結果與根據率（D6b3）

@@ -2,14 +2,33 @@
 
 在 60 Verifier 之後、65 報告保底之前。讀 ctx.data 的 session（30 站）、rules 與 questions（10 站）、
 judge_results（40 站，以第幾下為鍵）；鍵名照 D1f。ctx.report 還是空的（Coach 還沒到位）就跳過，
-由 65 帶範例報告。資料都已經在 ctx.data，這一站不呼叫 MCP。
+由 65 帶範例報告。資料平常都已經在 ctx.data，這一站不呼叫 MCP。
+
+例外（ROY-785）：從既有 session 開始的工作（options.start_from_session，即時模式）30 站跳過，
+session 平常由 40 決策模型取進 ctx.data；40 因為動作沒有題庫而跳過時 ctx.data 沒有 session，
+這一站就自己經唯讀 MCP 的 session_get_session 取那一組，放回 ctx.data["session"]。
 """
 
 from __future__ import annotations
 
 from groundedcoach.agents.base import JobContext, StationError
+from groundedcoach.agents.runner import tool_data
 from groundedcoach.errors import GCError
 from groundedcoach.verifier.rep_checks import build_rep_checks
+
+SESSION_TOOL = "session_get_session"
+MCP_TIMEOUT_S = 10.0
+
+
+async def _load_started_session(ctx: JobContext) -> None:
+    """即時模式、ctx.data 還沒有 session 時取 options.start_from_session 那一組；其他情況不動。"""
+    session_id = ctx.options.get("start_from_session")
+    if ctx.data.get("session") is not None or not session_id or ctx.mcp_readonly is None:
+        return
+    result = await ctx.mcp_readonly.call_tool(
+        SESSION_TOOL, {"session_id": session_id}, timeout=MCP_TIMEOUT_S
+    )
+    ctx.data["session"] = tool_data(result)
 
 
 class RepChecksStation:
@@ -21,6 +40,7 @@ class RepChecksStation:
         return not ctx.report
 
     async def run(self, ctx: JobContext) -> None:
+        await _load_started_session(ctx)
         missing = [k for k in ("session", "rules") if ctx.data.get(k) is None]
         if missing:
             raise StationError("missing_input", f"ctx.data has no {', '.join(missing)}")
