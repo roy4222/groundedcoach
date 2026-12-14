@@ -99,11 +99,12 @@ function MainNav() {
               to={to === AGENT_LOG ? agentLog : to}
               end={end}
               className={({ isActive }) =>
-                `flex min-h-(--gc-tap) min-w-(--gc-tap) flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-(--gc-space-1) py-(--gc-space-1) text-(length:--gc-text-2xs) font-medium ${isActive ? 'bg-(--gc-rail-active) text-(--gc-accent)' : 'text-(--gc-muted) hover:text-(--gc-fg)'}`
+                `flex min-h-(--gc-tap) min-w-(--gc-tap) flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 py-(--gc-space-1) text-[10px] font-medium whitespace-nowrap lg:px-(--gc-space-1) lg:text-(length:--gc-text-2xs) ${isActive ? 'bg-(--gc-rail-active) text-(--gc-accent)' : 'text-(--gc-muted) hover:text-(--gc-fg)'}`
               }
             >
               <Icon aria-hidden className="size-5" />
-              {/* 窄於 360 px（7 項的英文字擠不下）只留圖示；字照樣給螢幕報讀，也還是連結的名稱 */}
+              {/* 窄於 360 px（7 項的英文字擠不下）只留圖示；字照樣給螢幕報讀，也還是連結的名稱。
+                  底部一排 8 項（ROY-796）每項只剩約 45–49 px：字縮成 10 px、不換行（「我的資料」以前會斷成兩行） */}
               <span className="max-[359px]:sr-only">{t[label]}</span>
             </NavLink>
           </li>

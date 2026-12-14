@@ -68,15 +68,35 @@ test.describe('1440×900', () => {
   })
 })
 
-test('390 寬：底部導覽 8 項（含 AI 流程紀錄）在同一排', async ({ page }) => {
-  await page.goto('/')
-  const links = page.getByRole('navigation', { name: 'Main' }).getByRole('link')
-  await expect(links).toHaveCount(8)
-  await expect(links.filter({ hasText: 'AI log' })).toHaveAttribute('href', '/agent-log')
-  const tops = await links.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)))
-  expect(new Set(tops).size).toBe(1)
-  for (const b of await links.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width))) expect(b).toBeGreaterThanOrEqual(44)
-})
+for (const width of [390, 360]) {
+  test(`${width} 寬：底部導覽 8 項（含 AI 流程紀錄）在同一排，中英文的字都不換行、不超出自己那一格`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 })
+    await page.goto('/')
+    const links = page.getByRole('navigation', { name: 'Main' }).getByRole('link')
+    await expect(links).toHaveCount(8)
+    await expect(links.filter({ hasText: 'AI log' })).toHaveAttribute('href', '/agent-log')
+    const tops = await links.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)))
+    expect(new Set(tops).size).toBe(1)
+    for (const b of await links.evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width))) expect(b).toBeGreaterThanOrEqual(44)
+    for (const lang of ['en', 'zh']) {
+      await page.evaluate((l) => localStorage.setItem('gc.settings.lang', JSON.stringify(l)), lang)
+      await page.reload()
+      const labels = await page
+        .getByRole('navigation')
+        .locator('a > span')
+        .evaluateAll((els) =>
+          els.map((s) => {
+            const r = s.getBoundingClientRect()
+            const a = s.parentElement!.getBoundingClientRect()
+            // 一行的高度約是字級的 1.2–1.5 倍；超過 1.8 倍就是換行了
+            const oneLine = r.height <= parseFloat(getComputedStyle(s).fontSize) * 1.8
+            return { text: s.textContent, oneLine, inside: r.left >= a.left - 0.5 && r.right <= a.right + 0.5 }
+          }),
+        )
+      expect(labels.filter((l) => !l.oneLine || !l.inside), `${lang}：換行或超出的字`).toEqual([])
+    }
+  })
+}
 
 test('320 寬：底部擠不下第 8 項（每項至少 44 px），AI 流程紀錄改放頁首，照樣點得到', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 })
