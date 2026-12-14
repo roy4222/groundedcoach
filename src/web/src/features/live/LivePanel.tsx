@@ -25,7 +25,12 @@ import type { RepVerdict } from './useRepFeed'
 type T = Record<keyof typeof strings.en, string>
 
 const deg = (v: number | null | undefined) => (v == null ? null : `${Math.round(v)}°`)
-const checkValue = (c: Pick<CheckResult, 'metric'>, v: number) => (c.metric === 'eccentric_sec' ? `${v.toFixed(1)} s` : `${Math.round(v)}°`)
+/** 檢查的值：秒、比值（深蹲「髖先抬」的髖÷肩上升速度，沒有單位；肩沒在升時是無限大）、其他是角度。 */
+function checkValue(c: Pick<CheckResult, 'metric'>, v: number): string {
+  if (c.metric === 'eccentric_sec') return `${v.toFixed(1)} s`
+  if (c.metric === 'hip_rise_ratio') return Number.isFinite(v) ? v.toFixed(1) : '∞'
+  return `${Math.round(v)}°`
+}
 
 /**
  * 即時頁的分數標頭（驗收第 5 項：手機和查核後的寬螢幕，「啞鈴二頭彎舉」被右邊的分數擠成「啞鈴二頭彎／舉」）。
@@ -151,13 +156,23 @@ function FixNotes({ exercise, checks, t, tl, lang }: { exercise: ExerciseId; che
   )
 }
 
-/** 即時小卡：這一下的分數（每下 100、錯一項扣 5；看不清楚寫「?」）、每項色條、速度條。等模型中：中性樣式、不寫分數。 */
-function localCards(views: RepView[], tempoLabel: string, t: T): RepCard[] {
+/**
+ * 即時小卡：這一下的分數（每下 100、錯一項扣 5；看不清楚寫「?」）、每項色條、速度條。等模型中：中性樣式、不寫分數。
+ * tempoLabel 是 null（這個動作沒有速度規則）就不畫速度條。
+ */
+function localCards(views: RepView[], tempoLabel: string | null, t: T): RepCard[] {
+  const bar = (v: RepView, pending: boolean) => (tempoLabel == null ? undefined : <TempoBar rep={v} label={tempoLabel} t={t} pending={pending} />)
   return views.map((v, i) =>
     v.pending
-      ? { n: i + 1, value: '…', segs: v.checks.map(() => 'wait' as const), extra: <TempoBar rep={v} label={tempoLabel} t={t} pending />, data: cardData(v) }
-      : { n: i + 1, value: liveRepScore(v) ?? '?', segs: v.checks.map((c) => c.outcome), extra: <TempoBar rep={v} label={tempoLabel} t={t} />, data: cardData(v) },
+      ? { n: i + 1, value: '…', segs: v.checks.map(() => 'wait' as const), extra: bar(v, true), data: cardData(v) }
+      : { n: i + 1, value: liveRepScore(v) ?? '?', segs: v.checks.map((c) => c.outcome), extra: bar(v, false), data: cardData(v) },
   )
+}
+
+/** 一下的前半、後半叫什麼（細節的速度）：先上後下是舉起／下放；先下後上是下蹲／起身；扶牆挺身是靠向牆／推回。 */
+function halfLabels(exercise: ExerciseId, t: T): [string, string] {
+  if (exercise === 'wall_push_up') return [t.leanIn, t.pushAway]
+  return EXERCISES[exercise].eccFirst ? [t.down, t.up] : [t.lift, t.lower]
 }
 
 /**
@@ -166,7 +181,7 @@ function localCards(views: RepView[], tempoLabel: string, t: T): RepCard[] {
  * - MCP 呼叫：這組問了幾下、模型回了幾下、沒回（逾時、出錯，照規則）幾下、還在等幾下（每一下問模型就是一次 MCP 呼叫）。
  * - 速度：最新那一下的上舉、下放（深蹲是下蹲、起身）各幾秒，規則引擎量的。
  */
-function LiveStatus({ views, active, last, eccFirst, t }: { views: RepView[]; active: boolean; last: Rep | undefined; eccFirst: boolean; t: T }) {
+function LiveStatus({ views, active, last, halves, t }: { views: RepView[]; active: boolean; last: Rep | undefined; halves: [string, string]; t: T }) {
   const pending = views.flatMap((v, i) => (v.pending ? [i + 1] : []))
   const asked = views.filter((v) => v.verdict?.waited)
   const ok = asked.filter((v) => v.verdict?.source === 'model').length
@@ -183,7 +198,7 @@ function LiveStatus({ views, active, last, eccFirst, t }: { views: RepView[]; ac
       </p>
       <p data-testid="live-status-tempo" className="font-num tabular-nums opacity-80">
         {last
-          ? fill(t.statusTempo, { n, a: eccFirst ? t.down : t.lift, as: (last.top - last.start).toFixed(1), b: eccFirst ? t.up : t.lower, bs: (last.end - last.top).toFixed(1) })
+          ? fill(t.statusTempo, { n, a: halves[0], as: (last.top - last.start).toFixed(1), b: halves[1], bs: (last.end - last.top).toFixed(1) })
           : t.statusTempoNone}
       </p>
     </section>
@@ -241,6 +256,9 @@ export function LivePanel(props: {
   // 查核後的分數：和總結頁同一個函式（lib/coach/summary 的 reportScore），兩頁的大數字一樣
   const verifiedScore = final ? reportScore(final) : null
   const tempoLabel = cfg.eccFirst ? t.tempoDown : t.tempo
+  // 沒有「慢慢放」這類速度規則的動作（徒手三個，ROY-785 PR4）不畫速度條、不寫它的圖例
+  const hasTempo = cfg.checks.some((c) => c.metric === 'eccentric_sec')
+  const halves = halfLabels(exercise, t)
 
   // AngleCurve 照陣列本身快取：每次重算都給新陣列
   const points = useMemo(() => snap.times.map((tt, i) => ({ t: tt, v: a?.angle[i] ?? null })), [snap.times, a])
@@ -272,17 +290,17 @@ export function LivePanel(props: {
         )}
       </div>
       <div data-testid="live-reps" data-source={final ? 'verified' : 'local'}>
-        <SectionTitle right={final ? t.repsVerified : reps.length ? fill(t.tempoLegend, { tempo: tempoLabel }) : undefined}>{t.reps}</SectionTitle>
+        <SectionTitle right={final ? t.repsVerified : reps.length && hasTempo ? fill(t.tempoLegend, { tempo: tempoLabel }) : undefined}>{t.reps}</SectionTitle>
         {/* 兩種小卡用不同的 key：換成查核結果時重新掛一個列，從第 1 下開始看，不沿用即時列捲到最後的位置 */}
         {final ? (
           <RepStrip key="verified" reps={verifiedCards(final, t, lang)} />
         ) : (
-          <RepStrip key="local" reps={localCards(views, tempoLabel, t)} current={reps.length || undefined} />
+          <RepStrip key="local" reps={localCards(views, hasTempo ? tempoLabel : null, t)} current={reps.length || undefined} />
         )}
       </div>
       {/* 細節一進來就打開（ROY-796：收起來時 Boss 看不到旁邊的數據）。收起來只記在這一頁，下次進即時頁又是打開的 */}
       <Details defaultOpen testId="live-details">
-        <LiveStatus views={views} active={props.judging ?? false} last={last} eccFirst={cfg.eccFirst} t={t} />
+        <LiveStatus views={views} active={props.judging ?? false} last={last} halves={halves} t={t} />
         <div className="mt-2 flex flex-col gap-1 px-3 text-sm">
           <TrendNote exercise={exercise} reps={reps} profile={profile} t={t} lang={lang} />
           {profile.injured && (
@@ -322,8 +340,8 @@ export function LivePanel(props: {
             <NumberGrid
               items={[
                 { label: t.range, value: range.length ? `${Math.round(Math.min(...range))}°→${Math.round(Math.max(...range))}°` : '—' },
-                { label: cfg.eccFirst ? t.down : t.lift, value: `${(last.top - last.start).toFixed(1)} s` },
-                { label: cfg.eccFirst ? t.up : t.lower, value: `${(last.end - last.top).toFixed(1)} s` },
+                { label: halves[0], value: `${(last.top - last.start).toFixed(1)} s` },
+                { label: halves[1], value: `${(last.end - last.top).toFixed(1)} s` },
               ]}
             />
             {/* 幅度的目標、左右（ROY-796 C）：細節可以寫數字；左右只有雙手一起做的動作才寫，量不到寫要正面拍 */}

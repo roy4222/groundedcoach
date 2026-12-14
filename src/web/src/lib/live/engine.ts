@@ -3,6 +3,8 @@
  * 即時頁每 0.15 秒拿累積的骨架整段重算一次；不需要鏡頭或模型就能測。
  * ROY-796 第 2 個 PR：另外給做到一半、還沒結算的這一下（pending：過了到位沒、做到一半就看得出來的檢查），
  * 每一下的幅度（rom）和雙手動作的左右差（sym）。門檻、計次都不變。
+ * ROY-785 PR4：徒手三個動作（深蹲、扶牆挺身、弓箭步）多幾種每一下的量（types.ts 的 Metric），算法照後端外掛；
+ * 只有設定裡用到的動作才算，原本 5 個動作的計次和檢查不變。
  */
 import { EXERCISES, SWING_JUNK_DEG, type ExerciseConfig, type Joint } from './exercises'
 import type { CheckResult, CheckSpec, ExerciseId, Landmark, LiveAnalysis, Metric, PendingRep, PhaseKey, PoseFrame, Rep, Side } from './types'
@@ -48,11 +50,15 @@ function reachActivity(cfg: ExerciseConfig): number {
   return spec ? Math.min(cfg.active, cfg.dir === 'down' ? spec.limit : 180 - spec.limit) : cfg.active
 }
 /**
- * 做到一半就看得出來的檢查（ROY-796 A）：量是「這一下到目前為止的最大」（只會變大），而且超過門檻才算錯（op '<'）。
- * 舉到位、放到底、速度這類要做完才知道的不算。
+ * 做到一半就看得出來的檢查（ROY-796 A）：量是「這一下到目前為止的最大」（只會變大），而且超過門檻才算錯（op '<'）；
+ * 或是「到目前為止的最小」（只會變小），掉到門檻以下才算錯（op '>'、'>='，扶牆挺身的身體直線，ROY-785 PR4）。
+ * 舉到位、放到底、速度這類要做完才知道的不算；要先知道到位那一刻的（深蹲的軀幹和小腿、起身時髖先抬，弓箭步的前腿）也不算。
  */
-const MID_METRICS: ReadonlySet<Metric> = new Set<Metric>(['upper_arm_swing', 'trunk_sway', 'trunk_tilt_max', 'max_angle'])
-export const isMidCheck = (spec: Pick<CheckSpec, 'metric' | 'op'>) => spec.op === '<' && MID_METRICS.has(spec.metric)
+const MID_MAX: ReadonlySet<Metric> = new Set<Metric>(['upper_arm_swing', 'trunk_sway', 'trunk_tilt_max', 'max_angle'])
+const MID_MIN: ReadonlySet<Metric> = new Set<Metric>(['body_line_min'])
+export const isMidCheck = (spec: Pick<CheckSpec, 'metric' | 'op'>) => (spec.op === '<' ? MID_MAX : MID_MIN).has(spec.metric)
+/** 深蹲的「髖先抬」：比值要連續超過門檻這麼久（秒，後端 rules.json 的 min_duration_sec）才算 */
+export const RISE_SUSTAIN_SEC = 0.2
 /** 左右差（ROY-796 C）：肩寬÷軀幹長的中位數至少這麼多才算正面拍；兩側主角度都看得到的幀至少這個比例 */
 const FRONTAL_MIN = 0.5
 const SYM_COVER = 0.8
@@ -76,10 +82,19 @@ function angleAt(a: Pt, b: Pt, c: Pt): number | null {
   return n ? toDeg(Math.acos(Math.max(-1, Math.min(1, (ux * vx + uy * vy) / n)))) : null
 }
 
-/** 軀幹（上→下）和垂直線的夾角（°，有正負：下端偏右是正）。 */
+/** 軀幹（上→下）和垂直線的夾角（°，有正負：下端偏右是正）。絕對值＝後端 geometry.py 的 `_tilt_from_vertical`（0–180°）。 */
 const tilt = (top: Pt, bottom: Pt) => toDeg(Math.atan2(bottom[0] - top[0], bottom[1] - top[1]))
 const mid = (a: Pt, b: Pt): Pt => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
 const dist = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1])
+/** 大腿（髖→膝）高於水平幾度：站直約 90、平行 0、髖低於膝是負的；兩點重疊是 null（同後端 lunge/features.py 的 thigh_angle_deg）。 */
+function thighAngle(hip: Pt, knee: Pt): number | null {
+  const [dx, dy] = [Math.abs(knee[0] - hip[0]), knee[1] - hip[1]]
+  return Math.hypot(dx, dy) < 1e-6 ? null : toDeg(Math.atan2(dy, dx))
+}
+/** 兩側看得到的取中點、只看得到一側取那側（同後端 counting/features.py 的 `_point`）。 */
+function either(a: Pt | null, b: Pt | null): Pt | null {
+  return a && b ? mid(a, b) : (a ?? b)
+}
 
 /**
  * 前後對稱平均（最多各 SMOOTH_HALF 幀）；看不到的幀維持 null。
@@ -129,6 +144,18 @@ export function analyze(exercise: ExerciseId, frames: readonly PoseFrame[], w: n
   const rawLean: (number | null)[] = []
   const rawOther: (number | null)[] = []
   const frontal: (number | null)[] = []
+  // 徒手三個動作才要的量（ROY-785 PR4）：設定裡有用到才算
+  const need = new Set(cfg.checks.map((c) => c.metric))
+  const wantLine = need.has('body_line_min')
+  const wantShin = need.has('trunk_shin_diff')
+  const wantRise = need.has('hip_rise_ratio')
+  const wantLegs = need.has('front_thigh_min') || need.has('front_shin_tilt')
+  const rawLine: (number | null)[] = []
+  const rawShin: (number | null)[] = []
+  const rawHipY: (number | null)[] = []
+  const rawShY: (number | null)[] = []
+  const rawThigh: [(number | null)[], (number | null)[]] = [[], []]
+  const rawLegShin: [(number | null)[], (number | null)[]] = [[], []]
   for (const f of frames) {
     const at = (i: number) => seen(f.p, i, w, h)
     const [a, b, c] = [at(ia), at(ib), at(ic)]
@@ -147,6 +174,27 @@ export function analyze(exercise: ExerciseId, frames: readonly PoseFrame[], w: n
       const torso = ls && rs && lh && rh ? dist(mid(ls, rs), mid(lh, rh)) : 0
       frontal.push(ls && rs && torso > 0 ? dist(ls, rs) / torso : null)
     }
+    if (wantLine || wantShin) {
+      // 主角度那一側的肩-髖-踝（扶牆挺身的身體直線）、膝→踝對垂直（深蹲的小腿傾角）
+      const [kn, an] = [at(LANDMARK.knee[k]), at(LANDMARK.ankle[k])]
+      if (wantLine) rawLine.push(sh && hip && an ? angleAt(sh, hip, an) : null)
+      if (wantShin) rawShin.push(kn && an ? Math.abs(tilt(kn, an)) : null)
+    }
+    if (wantRise) {
+      // 深蹲的「髖先抬」：髖、肩的高度除以軀幹長（同後端 hip_y_norm、shoulder_y_norm）。軀幹長：四點都看得到用兩個中點，否則用看得到的那一側
+      const torso = ls && rs && lh && rh ? dist(mid(ls, rs), mid(lh, rh)) : ls && lh ? dist(ls, lh) : rs && rh ? dist(rs, rh) : 0
+      const [hp, sp] = [either(lh, rh), either(ls, rs)]
+      rawHipY.push(hp && torso > 0 ? hp[1] / torso : null)
+      rawShY.push(sp && torso > 0 ? sp[1] / torso : null)
+    }
+    if (wantLegs) {
+      // 弓箭步：每一側整條腿（髖、膝、踝）都看得到才算那一側的大腿角、小腿傾角（同後端 lunge/features.py）
+      for (const s of [0, 1] as const) {
+        const [hp, kn, an] = [at(LANDMARK.hip[s]), at(LANDMARK.knee[s]), at(LANDMARK.ankle[s])]
+        rawThigh[s].push(hp && kn && an ? thighAngle(hp, kn) : null)
+        rawLegShin[s].push(hp && kn && an ? Math.abs(tilt(kn, an)) : null)
+      }
+    }
   }
   const angle = smooth(rawAngle)
   const arm = smooth(rawArm)
@@ -157,7 +205,19 @@ export function analyze(exercise: ExerciseId, frames: readonly PoseFrame[], w: n
     const dt = i >= SPEED_GAP ? frames[i].t - frames[i - SPEED_GAP].t : 0
     return a == null || b == null || dt <= 0 ? null : (a - b) / dt
   })
-  const { reps, pending } = countReps(cfg, frames, { angle, arm, lean, other, frontal }, opts.final ?? false)
+  const series: Series = {
+    angle,
+    arm,
+    lean,
+    other,
+    frontal,
+    line: wantLine ? smooth(rawLine) : null,
+    shin: wantShin ? smooth(rawShin) : null,
+    hipY: wantRise ? smooth(rawHipY) : null,
+    shY: wantRise ? smooth(rawShY) : null,
+    front: wantLegs ? frontLeg(rawThigh, rawLegShin) : null,
+  }
+  const { reps, pending } = countReps(cfg, frames, series, opts.final ?? false)
   return {
     exercise,
     side,
@@ -170,8 +230,37 @@ export function analyze(exercise: ExerciseId, frames: readonly PoseFrame[], w: n
   }
 }
 
-/** 逐幀的量：主角度、上臂和軀幹的夾角、軀幹傾角；雙手動作另外有另一側的主角度、肩寬÷軀幹長（不量的動作 other 是 null）。 */
-type Series = { angle: (number | null)[]; arm: (number | null)[]; lean: (number | null)[]; other: (number | null)[] | null; frontal: (number | null)[] }
+type Xs = (number | null)[]
+/**
+ * 逐幀的量：主角度、上臂和軀幹的夾角、軀幹傾角；雙手動作另外有另一側的主角度、肩寬÷軀幹長（不量的動作 other 是 null）。
+ * 徒手三個動作（ROY-785 PR4，用不到的動作是 null，都平滑過）：line＝主角度那一側的肩-髖-踝夾角；shin＝主角度那一側的小腿傾角；
+ * hipY、shY＝髖、肩的高度÷軀幹長；front＝每一幀前腿的大腿角、小腿傾角（frontLeg）。
+ */
+type Series = {
+  angle: Xs
+  arm: Xs
+  lean: Xs
+  other: Xs | null
+  frontal: Xs
+  line: Xs | null
+  shin: Xs | null
+  hipY: Xs | null
+  shY: Xs | null
+  front: { thigh: Xs; shin: Xs } | null
+}
+
+/**
+ * 弓箭步每一幀哪條是前腿（同後端 lunge/features.py 的 front_leg）：小腿對垂直的角度比較小（比較直）的那條，不看左右標籤；
+ * 一樣大取左邊（後端 dict 的順序）。任一條腿看不全就分不出來，這一幀前腿的大腿角、小腿傾角都是 null。
+ * 每一幀先用沒平滑的值挑好前腿（左右標籤中途對調也一樣），挑出來的前腿大腿角、小腿傾角再照其他量一樣平滑（前後各 2 幀）；後端不平滑。
+ */
+function frontLeg(thigh: [Xs, Xs], shin: [Xs, Xs]): { thigh: Xs; shin: Xs } {
+  const pick = shin[0].map((l, i) => {
+    const r = shin[1][i]
+    return l == null || r == null ? null : l <= r ? 0 : 1
+  })
+  return { thigh: smooth(pick.map((s, i) => (s == null ? null : thigh[s][i]))), shin: smooth(pick.map((s, i) => (s == null ? null : shin[s][i]))) }
+}
 
 /** 活動量：down 型直接用角度；up 型用 180−角度。> rest＝回到起點，< active＝做到位。 */
 const activity = (cfg: ExerciseConfig, a: number) => (cfg.dir === 'down' ? a : 180 - a)
@@ -252,10 +341,14 @@ function judge(spec: CheckSpec, value: number | null): CheckResult {
   return { ...spec, value, outcome: pass == null ? 'unknown' : pass ? 'ok' : 'fix' }
 }
 
-/** 從 from 到 to（含）這一段的上臂晃動、軀幹擺動、軀幹最大傾角、主角度最大（做到一半的這一下和結算都用同一套算法）。 */
-function segMetrics(series: Series, from: number, to: number): Pick<Record<Metric, number | null>, 'upper_arm_swing' | 'trunk_sway' | 'trunk_tilt_max' | 'max_angle'> {
+/**
+ * 從 from 到 to（含）這一段的上臂晃動、軀幹擺動、軀幹最大傾角、主角度最大、身體直線最小
+ * （做到一半的這一下和結算都用同一套算法）。
+ */
+function segMetrics(series: Series, from: number, to: number): Pick<Record<Metric, number | null>, 'upper_arm_swing' | 'trunk_sway' | 'trunk_tilt_max' | 'max_angle' | 'body_line_min'> {
   const seg = (xs: (number | null)[]) => present(xs.slice(from, to + 1))
   const [arms, leans, angles] = [seg(series.arm), seg(series.lean), seg(series.angle)]
+  const lines = series.line ? seg(series.line) : []
   const swing = arms.length >= MIN_SAMPLES ? Math.max(...arms.map((x) => Math.abs(x - arms[0]))) : null
   const hasLean = leans.length >= MIN_SAMPLES
   return {
@@ -263,7 +356,48 @@ function segMetrics(series: Series, from: number, to: number): Pick<Record<Metri
     trunk_sway: hasLean ? Math.max(...leans) - Math.min(...leans) : null,
     trunk_tilt_max: hasLean ? Math.max(...leans.map(Math.abs)) : null,
     max_angle: angles.length ? Math.max(...angles) : null,
+    body_line_min: lines.length >= MIN_SAMPLES ? Math.min(...lines) : null,
   }
+}
+
+/**
+ * 深蹲「起身時髖先抬」（同後端 squat/features.py 的 `_rise_ratio`、counting/rule_checks.py 的 `_sustained`）：
+ * 到位（from）之後相鄰兩幀的「髖上升速度÷肩上升速度」（上升＝高度變小）：髖沒在升是 0；髖在升、肩沒在升是無限大。
+ * 回「持續超過 RISE_SUSTAIN_SEC 秒」的那幾段裡，每段最小值的最大：這個值 > 門檻 ⇔ 後端判「髖先抬」。
+ * 沒有夠長的一段（量不到）回 null。
+ */
+function hipRise(series: Series, frames: readonly PoseFrame[], from: number, to: number): number | null {
+  const [hy, sy] = [series.hipY!, series.shY!]
+  const idx: number[] = []
+  for (let i = from; i <= to; i++) if (hy[i] != null && sy[i] != null) idx.push(i)
+  const pts: [t: number, ratio: number][] = []
+  for (let k = 1; k < idx.length; k++) {
+    const [i0, i1] = [idx[k - 1], idx[k]]
+    const dt = frames[i1].t - frames[i0].t
+    if (dt <= 0) continue
+    const vHip = (hy[i0]! - hy[i1]!) / dt
+    const vSh = (sy[i0]! - sy[i1]!) / dt
+    pts.push([frames[i1].t, vHip <= 0 ? 0 : vSh <= 1e-9 ? Infinity : vHip / vSh])
+  }
+  let best: number | null = null
+  for (let i = 0; i < pts.length; i++) {
+    const start = i > 0 ? pts[i - 1][0] : pts[i][0]
+    let worst = pts[i][1]
+    for (let j = i; j < pts.length; j++) {
+      worst = Math.min(worst, pts[j][1])
+      if (best != null && worst <= best) break // 只會越來越小，後面不會更好
+      if (pts[j][0] - start > RISE_SUSTAIN_SEC) best = worst
+    }
+  }
+  return best
+}
+
+/** 弓箭步：這一段前腿大腿角最小的那一幀（最低點）的前腿大腿角、小腿傾角；整段都分不出前後腿是 null（同後端 `_lowest`）。 */
+function lowestFront(series: Series, from: number, to: number): { thigh: number | null; shin: number | null } {
+  const f = series.front
+  let at = -1
+  if (f) for (let i = from; i <= to; i++) if (f.thigh[i] != null && f.shin[i] != null && (at < 0 || f.thigh[i]! < f.thigh[at]!)) at = i
+  return at < 0 ? { thigh: null, shin: null } : { thigh: f!.thigh[at], shin: f!.shin[at] }
 }
 
 /**
@@ -287,11 +421,18 @@ function makeRep(cfg: ExerciseConfig, frames: readonly PoseFrame[], series: Seri
   const angles = present(series.angle.slice(iTop, iEnd + 1))
   const whole = present(series.angle.slice(iStart, iEnd + 1))
   const [start, top, end] = [frames[iStart].t, frames[iTop].t, frames[iEnd].t]
+  // 深蹲：到位那一幀（主角度最小）的軀幹傾角和小腿傾角差（後端取膝角最小那一幀）
+  const [leanTop, shinTop] = [series.lean[iTop], series.shin?.[iTop] ?? null]
+  const front = lowestFront(series, iStart, iEnd)
   const metrics: Record<Metric, number | null> = {
     ...segMetrics(series, iStart, iEnd),
     min_angle: Math.min(...angles),
     max_angle: Math.max(...angles),
     eccentric_sec: cfg.eccFirst ? top - start : end - top,
+    trunk_shin_diff: leanTop != null && shinTop != null ? Math.abs(Math.abs(leanTop) - shinTop) : null,
+    hip_rise_ratio: series.hipY ? hipRise(series, frames, iTop, iEnd) : null,
+    front_thigh_min: front.thigh,
+    front_shin_tilt: front.shin,
   }
   const checks = cfg.checks.map((spec) => judge(spec, metrics[spec.metric]))
   const fixes = checks.filter((c) => c.outcome === 'fix').length
