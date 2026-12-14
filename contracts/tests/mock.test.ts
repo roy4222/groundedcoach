@@ -83,6 +83,11 @@ test("錯誤：未知路徑 404、方法不對 405、不存在的動作 404、�
   assert.equal((await get("/api/health?scenario=unauthorized")).status, 200, "health 不用示範碼");
 });
 
+test("health 照實回 auth：mock 沒帶示範碼也放行，所以回 none，前端才不顯示示範碼欄位（ROY-784）", async () => {
+  assert.equal((await get("/api/limits")).status, 200, "沒帶 Authorization 也放行");
+  assert.equal(((await (await get("/api/health")).json()) as any).auth, "none");
+});
+
 test("情境：沒填背景的使用者回預設、空資料回空陣列、no_video、one_exercise、unreachable", async () => {
   const p: any = await (await get("/api/users/abc-123/profile")).json();
   assert.deepEqual([p.user_id, p.is_default], ["abc-123", true]);
