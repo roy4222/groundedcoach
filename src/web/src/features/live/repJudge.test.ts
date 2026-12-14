@@ -177,6 +177,20 @@ describe('最高點先送幀（peak）、結算送 final（ROY-796 B）', () => 
     expect(judge.peak(2, { start: 2.5, top: 3, now: 3 })).toBe(false)
   })
 
+  it('沒同意送雲端、動作沒有後端規則（肩推）：照舊不送 peak、不送任何請求', async () => {
+    const judge = judgeWithFrames()
+    judge.setConsent(false)
+    expect(judge.peak(1, { start: 0.5, top: 1.5, now: 1.8 })).toBe(false)
+    const press = new RepJudge('shoulder_press')
+    press.open()
+    press.setConsent(true)
+    press.setMedia({ kind: 'skeleton', size: () => ({ w: 1280, h: 720 }) })
+    for (let i = 0; i <= 90; i++) press.capture({ t: i / 30, p: P }, 'press')
+    expect(press.peak(1, { start: 0.5, top: 1.5, now: 1.8 })).toBe(false)
+    await flush()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('開發模式 ?peak=0 關掉 peak（量「不送 peak」的延遲用）；正式建置一律開', () => {
     expect(peakOn('0', true)).toBe(false)
     expect(peakOn(null, true)).toBe(true)
