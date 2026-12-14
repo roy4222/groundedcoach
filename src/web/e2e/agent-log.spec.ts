@@ -41,6 +41,8 @@ test('流程圖、時間軸、展開一列（mock）', async ({ page }, info) =>
 
   // 展開一列 Judge：6 題的回答與機率
   const judgeRow = rows.filter({ hasText: '第 6 下' })
+  // 舊紀錄沒有 question_ids：結果欄照舊用 answers 的題數（ROY-807）
+  await expect(judgeRow).toContainText('6 題答案')
   await judgeRow.getByRole('button', { name: '展開細節' }).click()
   const seq = await judgeRow.getAttribute('data-row')
   const detail = page.locator(`tr[data-detail="${seq}"]`)
@@ -470,9 +472,11 @@ test('即時那組：第 2 下模型逾時（合約範例 live_timeout.json）�
   }
   await expect(detail.locator('[data-answer="elbow_flare"]')).toContainText('這個視角不問')
   await expect(detail.locator('[data-answer="elbow_flare"]')).not.toContainText('沒拿到模型回應')
-  // 有回應的第 1 下（seq 1）：這個視角真的沒問的 elbow_flare 照舊寫「這個視角不問」，結果欄照舊「3 題答案」
+  // 有回應的第 1 下（seq 1）：這個視角真的沒問的 elbow_flare 照舊寫「這個視角不問」；
+  // 結果欄的題數照 question_ids（這一下只問 2 題），不算沒問的 elbow_flare（ROY-807）
   const rep1 = page.locator('tr[data-row="1"]')
-  await expect(rep1).toContainText('3 題答案')
+  await expect(rep1).toContainText('2 題答案')
+  await expect(rep1).not.toContainText('3 題答案')
   await rep1.getByRole('button', { name: '展開細節' }).click()
   const detail1 = page.locator('tr[data-detail="1"]')
   await expect(detail1.locator('[data-answer="elbow_flare"]')).toContainText('這個視角不問')

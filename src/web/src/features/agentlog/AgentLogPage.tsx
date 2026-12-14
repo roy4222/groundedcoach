@@ -9,6 +9,7 @@ import {
   type JudgeCall,
   OTHER_MAX,
   answerState,
+  answersCount,
   clock,
   costKnown,
   elapsed,
@@ -527,7 +528,8 @@ function Timeline({ data, t, failed, live, other = false }: { data: Data; t: T; 
                         label={[
                           !c.ok ? t.failed : skip ? t.view_not_asked : judge && judge.outcome !== 'ok' ? judge.outcome : llmBad ? null : t.ok,
                           // 問了模型但沒拿到回應（逾時、出錯）：不寫「N 題答案」（ROY-795）；這個視角不問模型：只寫那一句（ROY-798）
-                          judge && !viewNotAsked(judge) ? (noReply(judge) ? t.no_reply : fill(t.answers_n, { n: judge.answers.length })) : null,
+                          // N 是這一下實際問的題數（照 question_ids；舊紀錄照 answers 的筆數，ROY-807）
+                          judge && !viewNotAsked(judge) ? (noReply(judge) ? t.no_reply : fill(t.answers_n, { n: answersCount(judge) })) : null,
                           llmBad
                             ? llmBad.ok
                               ? fill(t.llm_fallback, { from: llmBad.fallback_from ?? '' })

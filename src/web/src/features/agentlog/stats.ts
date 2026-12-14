@@ -76,6 +76,10 @@ export function answerState(j: JudgeCall, a: Answer): AnswerState {
   return noReply(j) ? 'no_reply' : 'no_answer'
 }
 
+/** 結果欄「N 題答案」的 N（ROY-807）：這一下實際問模型的題數，看寫入端記的 question_ids；這個視角不問的題不算。
+ * 舊紀錄沒有這欄時照舊用 answers 的筆數。 */
+export const answersCount = (j: JudgeCall): number => (j.question_ids ? j.question_ids.length : j.answers.length)
+
 /** Coach 取提示詞的列（prompt、namespace coach）→ 接著的語言模型呼叫（role coach）。照順序一對一，多出來的
  * （例：失敗後改用備援，多一列）都掛在最後一個取提示詞的列。key 是 call.seq。 */
 export function llmFor(data: Data): Map<number, LlmCall[]> {
