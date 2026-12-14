@@ -122,32 +122,74 @@ _IMAGE = re.compile(r"base64,|^\s*(?:/9j/|iVBOR)")
 # ROY-800：看上下文，不看單字。同一個詞有「叫人做」和「已經做到」兩種寫法：「要注意」是更正，
 # 「很注意」是誇獎；「避免擺動」是更正，「成功避免了」是誇獎。誤擋只是退回內建句（安全），
 # 漏擋才會把更正句當成鼓勵（ROY-776 的錯），所以動詞類只排除「已經做到」的寫法，其他都算更正。
+# ROY-802（第 2 輪）：再收窄會誤擋鼓勵句的樣式、補上漏擋的更正說法。休息不是動作更正：
+# 「沒有重點的下一組」那句（claims.py，type encouragement）本來就要講先休息幾秒。
+_ZH_CLAUSE = r"[^，。！？；,.!?;]"  # 同一個分句裡的字
+_ZH_SENT = r"[^。！？；.!?;]"  # 同一句裡的字（可以跨逗號）
+# 「手肘要貼緊」：要＋動詞是叫人做。不算的：只要、重要、需要、主要、想要、快要、將要、必要、
+# 不要（另一條管）；「要繼續／保持／維持／加油」「也要這樣／一樣」是叫人照這樣做；
+# 「要是」＝如果；要求、要領、要點、要素是名詞；「要（先、多）休息」是休息建議
+_ZH_YAO = r"(?<![只重需主想快將必不])要(?!繼續|保持|維持|加油|這樣|一樣|是|求|領|點|素|[先多]?休息)"
+# 「記得把手肘收好」：叫人做；「記得繼續保持」「記得先休息」照上一條的理由不算
+_ZH_JIDE = r"記得(?!繼續|保持|維持|[先多]?休息)"
+# 「手肘別往外張」「別借力」：叫人別做。特別、分別、個別、差別、區別、類別裡的「別」不是；
+# 「別擔心」「別怕」「別緊張」是安撫，「別停」「別放棄」和「不要停」一樣是繼續保持；別人、別的＝其他
+_ZH_BIE = r"(?<![特分個差區類])別(?!擔心|怕|緊張|放棄|停|人|的)"
+# 「手肘不能往前跑」：叫人別做；「好得不能再好」「不能更好」是誇獎的固定說法
+_ZH_BUNENG = r"不能(?!再好|更好)"
+# 「再…」：叫人多做一些；「再接再厲」是加油的固定說法（兩個「再」都不算）
+_ZH_ZAI = r"(?<!再接)再(?!接再厲)"
+# 前面同一個分句裡（往前 10 個字內）有「比」：「比上一組慢一點」是在說和上一組比的結果，不是叫人慢一點。
+# Python 的 lookbehind 要固定長度，所以每個長度各寫一個。「比」在後面（「慢一點比較好」）照擋。
+_NOT_AFTER_BI = "".join(f"(?<!比{_ZH_CLAUSE}{{{n}}})" for n in range(11))
 _CORRECTION_ZH = re.compile(
     "|".join(
         (
             # 提示詞第 5 條的建議寫法「可以試著…」、「試試…」
             r"(?:可以)?試著|試試",
-            # 「可以再貼近」「可以把手肘…」「可以讓…」：叫人怎麼做；「可以看出」這類不算
-            r"可以(?:再|把|讓|多|少|更|稍微)",
+            # 「可以再貼近」「可以把手肘…」「可以讓…」：叫人怎麼做；「可以看出」這類不算；
+            # 「可以多休息一下」是休息建議（ROY-802），不算
+            r"可以(?:再|把|讓|多(?!休息)|少|更|稍微)",
             # 「再收一點」「再貼近一些」：叫人多做一些（同一個分句內）
             r"再[^，。！？；,.!?;]{0,8}?(?:一點|一些)",
-            # 「快一點」「慢一點」：叫人改節奏
-            r"[快慢]一點",
-            # 「下次…」：講下一次要怎麼做；鼓勵句講的是這一組做到的事
-            r"下次",
+            # 「快一點」「慢一點」：叫人改節奏；「收緊一點」「夾緊一些」「貼緊身體一點」：叫人改位置
+            # （ROY-802）。中間有「了」（「收緊了一點」）是做到了；前面有「比」是比較句，都不算
+            _NOT_AFTER_BI + r"(?:[快慢]|[收夾貼]緊[^，。！？；,.!?;了]{0,4}?)(?:一點|一些)",
+            # 「下次…」（ROY-802 收窄）：後面 10 個字內接叫人改的說法才算（「下次可以…」「下次把手肘…」）；
+            # 「下次也這樣做」「下次一樣穩」「下次繼續保持」是叫人照這樣做，不算
+            r"下次(?!也|一樣|繼續|照樣|同樣|保持|維持)(?="
+            + _ZH_SENT
+            + r"{0,10}?(?:可以|試|把|讓|注意|不要|"
+            + "|".join((_ZH_YAO, _ZH_ZAI, _ZH_JIDE, _ZH_BIE, _ZH_BUNENG))
+            + "))",
             # 叫人別做：「不要讓手肘外飄」「身體不要擺」；「不要停」「不要放棄」是繼續保持的意思，不算
             r"不要(?!停|放棄)",
-            # 「應該…」＝英文 should
-            r"應該",
-            # 「要注意」「注意手肘」；「很注意」「有注意到」「注意得很好」是誇做到了，不算
-            r"(?<![很有都])注意(?![到了得])",
+            # ROY-802 補擋：要＋動詞、記得、別、不能（理由在上面各自的定義）
+            _ZH_YAO,
+            _ZH_JIDE,
+            _ZH_BIE,
+            _ZH_BUNENG,
+            # 「應該…」＝英文 should。ROY-802：後面接很、會、是、感覺、看起來（＝should be／feel／look）
+            # 是在說應該會怎樣（「應該很輕鬆」），不算；同一個分句後面又有「更」（「應該會更穩」）是建議，照擋
+            r"應該(?!(?:很|會|是|感覺|覺得|看起來)(?!" + _ZH_CLAUSE + r"*更))",
+            # 「要注意」「注意手肘」；「很注意」「有注意到」「注意得很好」是誇做到了，不算；
+            # 「注意力」是名詞（ROY-802），不算
+            r"(?<![很有都])注意(?![到了得力])",
             # 「要避免」「避免擺動」；「成功避免了」「有避免」「避免得很好」是做到了，不算
             r"(?<!成功)(?<![有都已經])避免(?![了得])",
-            # 叫人改：「要調整」「放慢下放」；「調整得很到位」「有放慢」「改善了」是做到了，不算
-            r"(?<![有都已經])(?:調整|改善|修正|放慢|加快)(?![了得好過到後])",
+            # 叫人改：「要調整」「放慢下放」；「調整得很到位」「有放慢」「改善了」是做到了，不算。
+            # 「放慢後」「放慢之後」「放慢以後」說的是放慢以後看到的結果（ROY-802 補「之後」「以後」），不算；
+            # 同一句後面有「會」（「放慢之後會更穩」）是還沒發生的事，是建議，照擋
+            r"(?<![有都已經])(?:調整|改善|修正|放慢|加快)(?![了得好過到])"
+            r"(?![之以]?後(?!" + _ZH_SENT + r"*會))",
         )
     )
 )
+_EN_CLAUSE = r"[^.!?;,]"  # 同一個分句裡的字
+# 比現在多做一些的比較級
+_EN_MORE = r"(?:tighter|closer|slower|faster|steadier|stiller|straighter|more|less)"
+# 不是繼續保持的 keep（keep it up、keep this up、keep up、keep going、keep doing、keep the same 不算）
+_EN_KEEP = r"\bkeep\b(?!\s+(?:(?:(?:it|this|that)\s+)?up|going|doing|the\s+same)\b)"
 # 英文：和中文同一套想法。單獨的 try、keep 不算（「Try this:」「Keep it up!」）。
 _CORRECTION_EN = re.compile(
     "|".join(
@@ -156,21 +198,51 @@ _CORRECTION_EN = re.compile(
             r"\btry(?:ing)?\s+(?:to|not)\b",
             # 「try keeping …」「try tucking …」
             r"\btry\s+\w+ing\b",
-            # 「you could keep …」「you should …」：叫人怎麼做；couldn't 不算（\b 擋掉）
-            r"\b(?:could|should)\b",
-            # 「next time …」：講下一次要怎麼做
-            r"\bnext\s+time\b",
+            # 「you could keep …」：叫人怎麼做；couldn't 不算（\b 擋掉）。
+            # ROY-802：could see／tell／notice 是在說看得出來（「You could see the control」），不算
+            r"\bcould\b(?!\s+(?:see|tell|notice)\b)",
+            # 「you should …」：叫人怎麼做。ROY-802：should feel／look／be 是在說應該會怎樣
+            # （「This should feel easy」「how a curl should look」），不算；同一個分句後面接比較級
+            # （「should be closer」）是叫人改，照擋
+            r"\bshould\b(?!\s+(?:feel|look|be)\b(?!" + _EN_CLAUSE + r"*\b" + _EN_MORE + r"\b))",
+            # ROY-802 補擋：「You shouldn't swing」＝叫人別做（should 的 \b 擋掉了 shouldn't）；
+            # shouldn't worry／need 是安撫，和 don't 一樣不算
+            r"\bshouldn['’]t\b(?!\s+(?:worry|need)\b)",
+            # 「next time …」（ROY-802 收窄）：同一句後面 20 個字內接叫人做動作的動詞才算
+            # （和這裡其他樣式用的動詞同一組）；「Next time, keep the same form」「Keep it up next time」
+            # 是叫人照這樣做，不算
+            r"\bnext\s+time\b(?=[^.!?;]{0,20}?(?:\b(?:try|remember|focus|watch|tuck|pull|squeeze"
+            r"|pin|brace|bring|lower|control)\b|" + _EN_KEEP + r"))",
             r"\bmake\s+sure\b",
-            # 叫人別做；「don't stop」「don't change a thing」「don't give up」是繼續保持的意思，不算
-            r"\b(?:don['’]t|do\s+not)\b(?!\s+(?:stop|change|give\s+up|quit)\b)",
+            # 叫人別做；「don't stop」「don't change a thing」「don't give up」是繼續保持的意思，不算；
+            # ROY-802：「Don't worry」是安撫，「You don't need to change anything」是說不用改，不算
+            r"\b(?:don['’]t|do\s+not)\b(?!\s+(?:stop|change|give\s+up|quit|worry|need)\b)",
             # 祈使的 avoid；avoided、avoiding 是做到了，不算（和中文「避免了」一樣）
             r"\bavoid\b",
             r"\b(?:slow\s+down|speed\s+up)\b",
-            # 祈使句開頭（句首、標點後）叫人做動作：「Tuck your elbows」「…, pull them in」
-            r"(?:^|(?<=[.!?;:,])|(?<=[.!?;:,]\s))(?:tuck|pull|squeeze|pin|brace)\b",
-            # 「keep … tighter」「keep … more still」：叫人比現在多做一些；「keep it up」不算
-            r"\bkeep\b[^.!?;]*?\b(?:tighter|closer|slower|faster|steadier|stiller|straighter"
-            r"|more|less)\b",
+            # 祈使句開頭（句首、標點後）叫人做動作：「Tuck your elbows」「…, pull them in」。
+            # ROY-802：pull off（做到）、brace yourself（準備好）是固定說法，不算；補 focus on、watch、
+            # control the／your。focus、control 單獨常是名詞（「Great focus」「Control was great」），
+            # 所以只認句首的祈使寫法
+            r"(?:^|(?<=[.!?;:,])|(?<=[.!?;:,]\s))(?:tuck|pull(?!\s+(?:(?:it|this|that)\s+)?off\b)"
+            r"|squeeze|pin|brace(?!\s+yourself\b)|focus\s+on|watch|control\s+(?:the|your))\b",
+            # 「keep … tighter」「keep … more still」：叫人比現在多做一些；ROY-802 補「keep … from
+            # drifting」（叫人別讓它跑掉）。中間不跨逗號（「Keep it up, … much more stable」是兩件事），
+            # keep it up／going／doing／the same 是繼續保持，不算
+            _EN_KEEP + _EN_CLAUSE + r"*?\b(?:" + _EN_MORE + r"|from)\b",
+            # ROY-802 補擋：「Keep your elbows tucked」：指定身體部位放哪裡＝動作指示（＝中文「手肘要…」）。
+            # 「Keep your elbows like that」也會被擋，那只是退回內建句（安全）
+            r"\bkeep\s+(?:your|the|those|both)\s+(?:elbows?|upper\s+arms?|arms?|wrists?|shoulders?"
+            r"|back|torso|body|core|hips?)\b",
+            # ROY-802 補擋：「Remember to keep …」＝中文「記得…」；remember to rest 是休息建議，不算
+            r"\bremember\s+to\b(?!\s+rest\b)",
+            # ROY-802 補擋：「Stop swinging」；never stop、don't stop、do not stop 是繼續保持，不算；
+            # stopped 是做到了（\b 擋掉）
+            r"(?<!never\s)(?<!not\s)(?<!n['’]t\s)\bstop\b",
+            # ROY-802 補擋：「Lower the weight more slowly」；lowered 是做到了（\s 擋掉），lower back 沒有 the
+            r"\blower\s+(?:the|your)\b",
+            # ROY-802 補擋：「Bring your elbows closer」；bring 單獨（「Bring that energy」）不算
+            r"\bbring\b" + _EN_CLAUSE + r"*?\b(?:closer|tighter)\b",
         )
     ),
     re.IGNORECASE,

@@ -589,10 +589,16 @@ def test_caution_is_added_by_the_program_if_the_model_drops_it():
     caution = "Stop the set if your shoulder hurts."
     with_caution = [s for s in d.to_fix if s.facts["caution"]]
     assert with_caution and all(s.facts["caution"] == caution for s in with_caution)
+    # 做得好那句用內建句：「Keep your body still.」是要改的提醒，寫進做得好會被當成更正句退回（ROY-802）
     data = {
         "overview": d.overview_sentence.default_text,
         "sentences": [
-            {"id": s.id, "rule_id": s.rule_id, "reps": s.reps, "text": "Keep your body still."}
+            {
+                "id": s.id,
+                "rule_id": s.rule_id,
+                "reps": s.reps,
+                "text": "Keep your body still." if s.section == "to_fix" else s.default_text,
+            }
             for s in [*d.to_fix, *([d.did_well] if d.did_well else [])]
         ],
         "next_set": {"rule_id": d.next_set_sentence.rule_id, "text": "Next set: stay still."},
