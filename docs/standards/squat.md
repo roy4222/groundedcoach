@@ -1,8 +1,9 @@
 # 徒手深蹲（`squat`）：規則、計次、出處
 
-動作資料夾：`src/groundedcoach/exercises/squat/`。這是期中做的徒手深蹲外掛，ROY-785 沿用，`rules.json`、`features.py` 都不改。
+動作資料夾：`src/groundedcoach/exercises/squat/`。這是期中做的徒手深蹲外掛，ROY-785 沿用，門檻、計次都不改。
+上架前（ROY-785 PR5a）改了兩處：`knee_valgus` 的提示句（見「每條的提示句」下面）、`hip_rise_first` 算速度比前先平滑（見規則表）。
 格式照 `docs/standards/README.md`（D4），這份只寫內容和理由。
-測試：`uv run pytest tests/test_counting_rules.py tests/counting/test_squat_side.py -q`（門檻鎖在 `test_squat_thresholds_match_table`）。
+測試：`uv run pytest tests/test_counting_rules.py tests/counting/test_squat_side.py tests/exercises/test_squat_hip_rise.py -q`（門檻鎖在 `test_squat_thresholds_match_table`）。
 
 ## 出處
 
@@ -27,7 +28,7 @@
 | `depth_shallow` 蹲得不夠深 | `min_knee`：這一下（計次那條腿）髖-膝-踝的最小膝角 | > 100 度 | 側拍、斜拍 | ACE Step 4「大腿和地面平行或接近平行」 | 大腿平行時膝角約 90 度；「接近平行」加上 2D 關鍵點誤差，放寬到 100 度 |
 | `trunk_lean` 上身前傾太多 | `max_trunk_tilt`：肩-髖連線對垂直的最大角度（引擎算） | > 50 度 | 側拍、斜拍 | ACE Step 2「挺胸」、Step 6「背、胸、頭保持向上」 | ACE 沒給角度，50 度是提案值；高腳杯深蹲收緊到 45 度（`goblet_squat.md`） |
 | `trunk_shin_parallel` 軀幹和小腿不平行 | `trunk_shin_diff_deg`：膝角最小那一幀，軀幹傾角（肩-髖對垂直）和小腿傾角（膝-踝對垂直）差的絕對值 | > 15 度 | 側拍、斜拍 | ACE Step 5「從側面看，小腿和軀幹應該互相平行」 | 「平行」換成角度差，15 度是提案值 |
-| `hip_rise_first` 髖先抬 | `hip_shoulder_rise_ratio`：最低點之後每幀「髖上升速度／肩上升速度」 | > 1.5，連續至少 0.2 秒（`min_duration_sec`） | 側拍、斜拍 | ACE Step 6「髖和軀幹要一起上升」 | 髖升得比肩快 1.5 倍＝臀部先抬、胸口落後；0.2 秒擋掉單幀雜訊。兩個數都是提案值 |
+| `hip_rise_first` 髖先抬 | `hip_shoulder_rise_ratio`：最低點之後每幀「髖上升速度／肩上升速度」。髖、肩高度先前後各 2 幀平均（同前端 `engine.ts` 的 `smooth`），再算相鄰兩幀的速度（ROY-785 PR5a） | > 1.5，連續至少 0.2 秒（`min_duration_sec`） | 側拍、斜拍 | ACE Step 6「髖和軀幹要一起上升」 | 髖升得比肩快 1.5 倍＝臀部先抬、胸口落後；0.2 秒擋掉單幀雜訊。兩個數都是提案值。不先平滑的話，骨架每點抖 ±3 像素，相鄰兩幀的速度比常掉到 0，連續 0.2 秒幾乎不會成立（合成資料：屁股先抬的那下改前判通過，前端判要改），測試 `tests/exercises/test_squat_hip_rise.py` |
 | `knee_valgus` 膝蓋內夾（只提醒） | `knee_ankle_ratio_min`：這一下「兩膝水平距離／兩踝水平距離」的最小值 | < 0.8 | 只有正面 | JOSPT 2018（2D 量額狀面效度差）；要領是 ACE Step 4「膝蓋對準第二根腳趾」 | 膝蓋往內夾時兩膝比兩踝近；0.8 是提案值。JOSPT 說 2D 量不準，所以訊息寫「僅提醒，正面 2D 量測不精確」 |
 
 每條的提示句（`message`）：
@@ -38,7 +39,13 @@
 | `trunk_lean` | 上身前傾太多，挺胸 | Your torso leans too far forward; keep your chest up |
 | `trunk_shin_parallel` | 最低點時軀幹和小腿盡量保持平行 | At the bottom, keep your torso roughly parallel to your shins |
 | `hip_rise_first` | 起身時髖和胸口一起上升，不要臀部先抬 | Rise with hips and chest together; don't lead with your hips |
-| `knee_valgus` | 膝蓋對準腳尖（僅提醒，正面 2D 量測不精確） | Keep your knees in line with your toes (reminder only; 2D front view is imprecise) |
+| `knee_valgus` | 膝蓋不要往內夾，兩膝保持和兩腳踝差不多寬（僅提醒，正面 2D 量測不精確） | Don't let your knees cave in; keep them about as wide apart as your ankles (reminder only; 2D front view is imprecise) |
+
+`knee_valgus` 原本寫「膝蓋對準腳尖」／"Keep your knees in line with your toes"（ACE Step 4 的說法）。ROY-785 PR5a 改掉：
+`unobservable` 有 `toe_alignment`（沒有腳尖點），Verifier C2 的關鍵字有「腳尖」「toes」，這條自己的提示句會被當成講看不到的項目擋掉
+（測試 `test_rule_messages_avoid_their_own_unobservable_keywords` 現在每個動作都跑）。
+沒有改成「深蹲自己的 `toe_alignment` 關鍵字拿掉腳尖」：那樣模型講「腳尖朝外」這種真的看不到的話也擋不到。
+新句子講的就是量的東西（兩膝距離÷兩踝距離 < 0.8），也和前端 `lib/coach/cues.ts` 的 `knee_valgus`（「膝蓋不要往內夾」）一致；前端沒有引用這句，不用改。
 
 ## 計次（`counter`）
 

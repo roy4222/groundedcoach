@@ -29,7 +29,7 @@
 |---|---|---|---|---|---|
 | `lunge_depth` 弓步蹲不夠低 | `min_front_thigh_angle`：這一下前腿大腿（髖→膝）高於水平的最小角度（平行是 0） | > 20 度 | 側拍、斜拍 | ACE 94「蹲到舒服的位置，或前腿大腿和地面平行」 | 理由同 `goblet_squat.md`：出處講的是「大腿平行」，不是膝角；膝角會跟著小腿前傾變，大腿還高於平行時膝角就已經很小。高腳杯深蹲用 15 度；ACE 這頁還允許「蹲到舒服的位置」，弓箭步多是初學者做，放寬到 20。比計次嚴：大腿 20–50 度之間膝角已經低於 130，照算一下，但會標 |
 | `trunk_lean` 上身前傾太多 | `max_trunk_tilt`：這一下肩-髖連線對垂直的最大角度（引擎算的共用特徵） | > 25 度 | 側拍、斜拍 | ACE 部落格「上身保持直立（torso tall）」 | 比深蹲 50、高腳杯 45 嚴：弓箭步的重心在兩腳之間，上身本來就該直（ACE 部落格、Farrokhi 的標準做法 "trunk erect"）；深蹲要往後坐，上身一定會前傾。不取 20：ACE 94 也寫「同時從髖往前彎一點、背保持平」，Farrokhi 的結論是前傾只是多用到髖伸肌，不是受傷動作，所以留 25 給一點前傾和 2D 的抖動 |
-| `front_knee_forward` 前膝太往前 | `front_shin_tilt_deg`：這一下最低點那幀，前腿小腿（膝→踝）對垂直的角度 | > 35 度 | 側拍、斜拍 | ACE 94「控制小腿往前移的量」「小腿稍微前傾」 | COCO 17 點沒有腳尖，判不了「膝蓋超過腳尖」，改看小腿前傾。估算（不是出處的數字）：腳踝到腳尖約是小腿長的一半，膝蓋剛好在腳尖正上方時小腿前傾約 asin(0.5) = 30 度。取派工單建議範圍 30–35 的上緣 35：ACE 說小腿「稍微前傾」是正常的，Fry 2003 指出硬擋膝蓋前移會把負荷推到髖和下背，所以只標明顯超過腳尖的 |
+| `front_knee_forward` 前膝太往前 | `front_shin_tilt_deg`：這一下最低點那幀，前腿小腿（膝→踝）往前傾幾度，有正負號：膝在踝前面（人面向的那一邊）是正、膝在踝後面是負（ROY-785 PR5a） | > 35 度 | 側拍、斜拍 | ACE 94「控制小腿往前移的量」「小腿稍微前傾」 | COCO 17 點沒有腳尖，判不了「膝蓋超過腳尖」，改看小腿前傾。估算（不是出處的數字）：腳踝到腳尖約是小腿長的一半，膝蓋剛好在腳尖正上方時小腿前傾約 asin(0.5) = 30 度。取派工單建議範圍 30–35 的上緣 35：ACE 說小腿「稍微前傾」是正常的，Fry 2003 指出硬擋膝蓋前移會把負荷推到髖和下背，所以只標明顯超過腳尖的 |
 
 `trunk_lean` 沿用深蹲、高腳杯深蹲的 id：量的特徵一樣（`max_trunk_tilt`），意思也一樣（上身往前傾太多）。
 中文名稱（「上身前傾」「上身前傾太多」）和「做得好」的中性名稱（「上身角度」／torso angle）用在弓箭步也對，不另開 id（測試 `test_trunk_lean_is_stricter_than_the_squats`、`test_rule_ids_do_not_reuse_another_exercises_id_with_a_new_meaning`）。
@@ -52,7 +52,17 @@
   站起來時兩條小腿都斜（合成資料約 13、37 度），比較分不出來；但那時大腿角很大（約 60 度以上），不會變成「這一下最低」的值。
 - 任一條腿的髖、膝、踝有一點信心不到 `conf_min`：分不出前後腿，這一幀前腿的特徵是 None。整下都是 None 時，
   `lunge_depth`、`front_knee_forward` 判成看不到（`low_confidence`），不標旗（測試 `test_far_leg_hidden_makes_the_front_leg_rules_low_confidence`）。
-- 「最低點」＝這一下前腿大腿角最小的那一幀；`front_shin_tilt_deg` 取那一幀的前腿小腿傾角。
+- 「最低點」＝這一下前腿大腿角最小的那一幀；`front_shin_tilt_deg` 取那一幀的前腿小腿前傾（有正負號）。
+- **最低點要可信才量**（ROY-785 PR5a）：只在蹲低那段分不出前腿時，以前只能從站高的幀挑最低點，大腿角量得偏大，
+  會誤標「蹲不夠低」（合成資料：蹲低那段右膝看不到，大腿實際 5 度量成 25.2 度）。現在這兩種情況兩條都判看不到（`low_confidence`）：
+  - 分不出前腿的幀超過 `counter.max_invisible_ratio`（0.3，和計次判「看不清楚」同一個比例）；
+  - 這一下蹲最低的地方（髖最低那一幀，前後各 2 幀）都分不出前腿。用髖、不用膝角找最低點：分不出前腿多半是某個膝點看不到，那時膝角也缺。
+  測試 `test_front_leg_unseen_for_much_of_the_rep_is_low_confidence`、`test_front_leg_unseen_only_at_the_bottom_is_low_confidence`，
+  只有一小段看不到時照量（`test_front_leg_unseen_briefly_still_measures`）。
+- **前傾分正負**（ROY-785 PR5a）：以前用 `shin_tilt_deg`（對垂直的角度，不分前後），膝在踝後面 40 度也標旗、提示「前膝不要往前推」，方向講反。
+  現在膝在踝前面是正、後面是負，只有往前傾超過 35 度才標。人面向哪邊看兩腳踝：前腳踝在後腳踝的哪一邊（弓箭步兩腳前後站定）；
+  兩腳踝的水平距離不到前腿小腿長的一半（`FACING_MIN_SPLIT`，提案值）就判不出面向，這一幀的前傾是 None，`front_knee_forward` 判看不到。
+  膝在踝前面時，值和以前一樣（測試 `test_front_knee_ahead_of_the_ankle_is_unchanged_either_facing`、`test_front_knee_behind_the_ankle_is_not_flagged`）。
 - 測試：左腳在前、右腳在前各一次（`test_either_foot_in_front_gives_the_same_result`）；同一幀左右對調、每隔一幀左右對調，結果都不變
   （`test_front_leg_features_do_not_depend_on_left_right_labels`、`test_left_right_labels_flipping_every_other_frame_change_nothing`）。
 
@@ -118,8 +128,10 @@ Verifier C2（看不到的項目）用 `verifier/checks/c2_unobservable.py` 的�
 - `heel_lift`、`toe_alignment`、`spine_flexion` 原本就有中英文關鍵字。
 - `torso_rotation` 原本不在表上，C2 退回用英文片語「torso rotation」比對，中文「轉身」「扭轉」擋不到。這個 PR 補上
   rotate／rotating／rotation／twist／twisting、旋轉／扭轉／轉身／扭身（也會作用在划船，划船的提示句沒有這些字，測試 `test_rule_messages_avoid_their_own_unobservable_keywords`）。
-- `knee_valgus_from_side` 故意沒有關鍵字（表上的註解，AC-36）：深蹲有正面判的 `knee_valgus`，給了關鍵字會把正面拍時講膝內夾的句子也擋掉。
-  所以弓箭步講「膝蓋內夾」的句子 C2 擋不到；句子掛的規則 id 不是弓箭步的規則時由 C4（規則存在）擋。
+- `knee_valgus_from_side` 在全域表故意沒有關鍵字（表上的註解，AC-36）：深蹲有正面判的 `knee_valgus`，給了關鍵字會把正面拍時講膝內夾的句子也擋掉。
+  弓箭步只側拍、一定看不出膝內夾，所以關鍵字放在弓箭步自己的 `rules.json`（選填欄 `unobservable_keywords`，優先於全域表；ROY-785 PR5a 起
+  `counting/rules.py` 的 `load_exercise` 會讀、會檢查型別）：valgus、cave／caves／caved／caving、knock-kneed、knees inward、collapse inward…，
+  中文「內夾」「內扣」「膝外翻」。只作用在弓箭步：深蹲、高腳杯深蹲講膝內夾照樣不擋（測試 `test_c2_knee_valgus_keywords_are_the_lunges_own`）。
 
 ## 題目（沒有 `questions.json`）
 
