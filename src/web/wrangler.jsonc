@@ -15,6 +15,11 @@
 	"observability": {
 		"enabled": true
 	},
+	// 公開站網址（ROY-784）：Cloudflare 在 roy422.dev 自動建 DNS 和憑證。
+	// workers.dev 網址照樣開著（有 routes 時 wrangler 預設會關掉它，所以寫明 true）。
+	// 兩個網址都在 Cloudflare Access 應用程式「GroundedCoach」後面，沒登入一律轉到登入頁。
+	"routes": [{ "pattern": "coach.roy422.dev", "custom_domain": true }],
+	"workers_dev": true,
 	"upload_source_maps": true
 	/**
 	 * Smart Placement

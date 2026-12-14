@@ -9,7 +9,7 @@ import type { Motion } from './motion-format'
 export type { PreviewEngine, PreviewMode }
 
 export interface ExercisePreviewProps {
-  /** 動作代號，對到 `motions/<exerciseId>.json`；沒有這個檔就顯示「還沒有 3D 示範」。 */
+  /** 動作代號，對到 `motions/<exerciseId>.json`；沒有這個檔就顯示「示範準備中」（ROY-785）。 */
   exerciseId: string
   /** demo＝正確示範（預設）；error＝常見錯誤版，出錯的部位標紅。 */
   mode?: PreviewMode
@@ -32,7 +32,7 @@ const strings = defineStrings({
     label: '3D demo of the exercise. Drag sideways to turn it; tap to enlarge.',
     labelEnlarged: '3D demo, enlarged. Drag sideways to turn it; tap or press Escape to shrink.',
     loading: 'Loading 3D…',
-    missing: 'No 3D demo for this exercise yet',
+    missing: 'Demo coming soon',
     failed: "Couldn't start the 3D demo",
     errorBadge: 'Mistake: ',
     shrinkHint: 'Tap to shrink',
@@ -41,7 +41,7 @@ const strings = defineStrings({
     label: '動作的 3D 示範。左右拖曳可以轉視角，點一下放大。',
     labelEnlarged: '放大的 3D 示範。左右拖曳可以轉視角，點一下或按 Esc 縮回。',
     loading: '3D 載入中…',
-    missing: '這個動作還沒有 3D 示範',
+    missing: '示範準備中',
     failed: '3D 示範開不起來',
     errorBadge: '常見錯誤：',
     shrinkHint: '點一下縮回',

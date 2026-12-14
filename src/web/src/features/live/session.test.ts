@@ -220,6 +220,37 @@ describe('LiveSession', () => {
     expect(s.sets.map(({ reason, reps }) => ({ reason, reps }))).toEqual([{ reason: 'idle', reps: 3 }])
   })
 
+  /**
+   * ROY-796：這組的計時（clockFrom）。第一組照舊從 Start 之後的第一幀算；一組自動結束後，鏡頭照樣有幀進來，
+   * 以前下一組的計時馬上從 00:00 又開始跑（休息的時間也算進下一組）。改成等開始動（離開「放開」的那一幀）才起算。
+   */
+  it('計時：第一組從第一幀起算；自動結束後的下一組休息時不起算，開始動才從離開「放開」那一幀算', async () => {
+    const s = setup({ recording: false })
+    await s.session.start()
+    const first = threeReps(5)
+    s.feed(first.slice(0, 30))
+    s.tick()
+    expect(s.session.getSnapshot().clockFrom).toBe(first[0].t)
+    s.feed(first.slice(30))
+    s.tick()
+    expect(s.sets).toHaveLength(1)
+    // 下一組：停在放開的姿勢 3 秒，不起算（畫面顯示 00:00）
+    const last = first.at(-1)!
+    const still = Array.from({ length: 36 }, (_, i) => ({ t: last.t + (i + 1) / 12, p: last.p }))
+    s.feed(still)
+    s.tick()
+    expect(s.session.getSnapshot().analysis).not.toBeNull()
+    expect(s.session.getSnapshot().clockFrom).toBeNull()
+    // 開始做下一組的第 1 下：從離開「放開」的那一幀起算（比站著的那 3 秒晚）
+    const t0 = still.at(-1)!.t
+    s.feed(fixture.frames.filter((f) => f.t <= 3.9).map((f) => ({ ...f, t: f.t + t0 + 1 / 12 })))
+    s.tick()
+    const from = s.session.getSnapshot().clockFrom
+    expect(from).not.toBeNull()
+    expect(from!).toBeGreaterThan(t0)
+    expect(from!).toBeLessThan(s.session.getSnapshot().now)
+  })
+
   it('每一幀都看有沒有剛結算的一下：不用等 0.15 秒的重算，結算的那一幀就出現在畫面上（ROY-781 驗收 1）', async () => {
     const s = setup()
     await s.session.start()

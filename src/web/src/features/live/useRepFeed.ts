@@ -12,13 +12,22 @@
  *   以前卡在前一下後面的那一下先中性、前一下回來才變色，沒問模型的那一下動畫會從頭再彈一次（#127 審查 P2-5b）。
  * - 次數歸零（這組結束、換下一組）時教練重來：長句數、講過的規則、連續做對都重算；還沒回的結果丟掉，judge 換新的 set_key。
  * - 同一次重算一次多了兩下以上（很少見）：每一下都餵給教練，畫面只跳最後一下。
+ * - ROY-796（Boss 12/14 07:33）：最新那一下還沒講時給 judging（泡泡寫「第 N 下：判斷中…」，不留著前一下的稱讚）；
+ *   每一下記下定案時間 judgedAt 和依據 source（model／rule-timeout／rule-only），畫面寫在 data-judged-at、data-judge-source。
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createRepCoach, repTone, type CoachSay, type ModelRep, type RepTone } from '@/lib/coach/live'
 import type { Lang } from '@/lib/i18n'
 import { applyModel } from '@/lib/live/repJudge'
 import type { ExerciseId, LiveAnalysis, Rep } from '@/lib/live/types'
 import type { LiveSession } from './session'
+
+/**
+ * 這一下怎麼定案的（ROY-796，主腦量延遲用；畫面上寫在 data-judge-source）：
+ * model＝模型在等待時間內回了、套上模型看法；rule-timeout＝問了但沒有模型結果（逾時、出錯、404、不合合約），照規則；
+ * rule-only＝這一下不問模型（沒同意、這組遇過 404、這個動作沒有規則可送、第 31 下以後），結算時就照規則定案。
+ */
+export type JudgeSource = 'model' | 'rule-timeout' | 'rule-only'
 
 export type RepEvent = {
   /** 這組第幾下（從 1 開始） */
@@ -35,10 +44,17 @@ export type RepEvent = {
   repEndToSettleSec: number
   /** 決策模型對這一下的看法（照總結頁的 itemOutcome 換成每一項對、錯、看不清楚）；沒問、沒回、逾時是 null */
   model: ModelRep | null
+  /** 這一下定案（顏色知道了）的時間（performance.now）；還在等模型是 null。沒問模型的那一下＝settledAt */
+  judgedAt: number | null
+  /** 這一下怎麼定案的；還在等模型是 null */
+  source: JudgeSource | null
 }
 
-/** 面板每一下的狀態：pending＝還在等模型（小卡用中性樣式）；model＝套到這一下檢查上的模型看法。 */
-export type RepVerdict = { pending: boolean; model: ModelRep | null }
+/**
+ * 面板每一下的狀態：pending＝還在等模型（小卡用中性樣式）；model＝套到這一下檢查上的模型看法；
+ * waited＝這一下有問模型；settledAt、judgedAt、source 同 RepEvent（小卡的 data-* 屬性、細節裡的 MCP 呼叫狀態用）。
+ */
+export type RepVerdict = { pending: boolean; model: ModelRep | null; waited: boolean; settledAt: number; judgedAt: number | null; source: JudgeSource | null }
 
 export type RepFeed = {
   /** 最新結算的那一下（畫面中央跳的次數） */
@@ -47,9 +63,14 @@ export type RepFeed = {
   say: RepEvent | null
   /** 這組每一下的狀態，和 analysis.reps 同一個順序 */
   verdicts: RepVerdict[]
+  /**
+   * 最新那一下還沒講（ROY-796）：在等模型，或前一下還在等、照下數排在後面。泡泡這時寫「第 N 下：判斷中…」，
+   * 不留著前一下的稱讚（Boss：做錯的那一下畫面還在說 Nice）。都講了是 null。
+   */
+  judging: number | null
 }
 
-const EMPTY_FEED: RepFeed = { pop: null, say: null, verdicts: [] }
+const EMPTY_FEED: RepFeed = { pop: null, say: null, verdicts: [], judging: null }
 
 /** 問模型：回最多 1.5 秒就有結果的 Promise；這一下不問回 null（馬上照規則）。見 RepJudge.ask。 */
 export type AskModel = (n: number, rep: Rep) => Promise<ModelRep | null> | null
@@ -70,10 +91,21 @@ export function recordLatency(x: RepLatency) {
   }
 }
 
-type Entry = { n: number; rep: Rep; settledAt: number; repEndToSettleSec: number; waited: boolean; done: boolean; model: ModelRep | null; say: CoachSay | null }
+type Entry = {
+  n: number
+  rep: Rep
+  settledAt: number
+  repEndToSettleSec: number
+  waited: boolean
+  done: boolean
+  model: ModelRep | null
+  say: CoachSay | null
+  judgedAt: number | null
+}
 
 /** 這一下的顏色：還在等模型是 null，不然照套上模型看法的檢查（和教練那一句的 tone 一樣）。 */
 const toneOf = (e: Entry): RepTone | null => (e.done ? repTone({ checks: applyModel(e.rep.checks, e.model) }) : null)
+const sourceOf = (e: Entry): JudgeSource | null => (!e.done ? null : !e.waited ? 'rule-only' : e.model ? 'model' : 'rule-timeout')
 
 export type RepFeedOptions = {
   exercise: ExerciseId
@@ -98,7 +130,17 @@ export function createRepFeed(o: RepFeedOptions) {
   let head = 0
   let feed: RepFeed = EMPTY_FEED
 
-  const event = (e: Entry): RepEvent => ({ n: e.n, say: e.say, waited: e.waited, tone: toneOf(e), settledAt: e.settledAt, repEndToSettleSec: e.repEndToSettleSec, model: e.model })
+  const event = (e: Entry): RepEvent => ({
+    n: e.n,
+    say: e.say,
+    waited: e.waited,
+    tone: toneOf(e),
+    settledAt: e.settledAt,
+    repEndToSettleSec: e.repEndToSettleSec,
+    model: e.model,
+    judgedAt: e.judgedAt,
+    source: sourceOf(e),
+  })
 
   /** 前面的都有結果了，就依序餵給教練；回最後講的那一句。 */
   const flush = (): RepEvent | null => {
@@ -112,7 +154,13 @@ export function createRepFeed(o: RepFeedOptions) {
   }
 
   const publish = (said: RepEvent | null, pop: RepEvent | null) => {
-    feed = { pop, say: said ?? feed.say, verdicts: entries.map((e) => ({ pending: !e.done, model: e.model })) }
+    const latest = entries.at(-1)
+    feed = {
+      pop,
+      say: said ?? feed.say,
+      verdicts: entries.map((e) => ({ pending: !e.done, model: e.model, waited: e.waited, settledAt: e.settledAt, judgedAt: e.judgedAt, source: sourceOf(e) })),
+      judging: latest && !latest.say ? latest.n : null,
+    }
     o.onChange(feed, said)
   }
 
@@ -142,15 +190,18 @@ export function createRepFeed(o: RepFeedOptions) {
       const settledAt = now()
       const my = gen
       for (let i = seen; i < reps.length; i++) {
-        const e: Entry = { n: i + 1, rep: reps[i], settledAt, repEndToSettleSec: snap.now - reps[i].end, waited: false, done: true, model: null, say: null }
+        const e: Entry = { n: i + 1, rep: reps[i], settledAt, repEndToSettleSec: snap.now - reps[i].end, waited: false, done: true, model: null, say: null, judgedAt: settledAt }
         const answer = o.ask?.(e.n, reps[i]) ?? null
         if (answer) {
           e.waited = true
           e.done = false
+          e.judgedAt = null
+          // 每一下的結果只寫回自己這一下（e）；逾時之後晚到的 200 早被 RepJudge.ask 的等待吃掉，不會再到這裡
           const settle = (model: ModelRep | null) => {
             if (disposed || my !== gen || e.done) return
             e.done = true
             e.model = model
+            e.judgedAt = now()
             const said = flush()
             const last = entries.at(-1)
             publish(said, last ? event(last) : null)
@@ -170,9 +221,33 @@ export function createRepFeed(o: RepFeedOptions) {
   }
 }
 
+type FeedState = { session: LiveSession; feed: RepFeed } | null
+
+/**
+ * 放這一頁的 feed 的小 store（給 useSyncExternalStore）。ROY-796：細節預設打開後，面板每 0.15 秒要畫的東西變多；
+ * 以前用 useState，次數的更新排在一般優先，和 session 快照（useSyncExternalStore，同步優先）分兩次畫，
+ * 中間瀏覽器常先畫一個畫面，機器忙時結算到次數掛上去多等約 100 毫秒。改成同一種 store，和快照在同一次同步重畫裡一起掛上去。
+ */
+function feedStore() {
+  let state: FeedState = null
+  const listeners = new Set<() => void>()
+  return {
+    get: () => state,
+    set(next: FeedState) {
+      state = next
+      for (const fn of [...listeners]) fn()
+    },
+    subscribe(fn: () => void) {
+      listeners.add(fn)
+      return () => void listeners.delete(fn)
+    },
+  }
+}
+
 export function useRepFeed(session: LiveSession | null, exercise: ExerciseId, lang: Lang, onRep?: (e: RepEvent) => void, ask?: AskModel, onSetReset?: () => void): RepFeed {
   // 記下狀態屬於哪個 session：換 session（換來源、重新開始）時，上一個的最後一下不再顯示
-  const [state, setState] = useState<{ session: LiveSession; feed: RepFeed } | null>(null)
+  const [store] = useState(feedStore)
+  const state = useSyncExternalStore(store.subscribe, store.get)
   const onRepRef = useRef(onRep)
   useEffect(() => {
     onRepRef.current = onRep
@@ -186,7 +261,7 @@ export function useRepFeed(session: LiveSession | null, exercise: ExerciseId, la
       ask,
       onSetReset,
       onChange: (feed, said) => {
-        setState({ session, feed })
+        store.set({ session, feed })
         if (said) onRepRef.current?.(said)
       },
     })
@@ -197,7 +272,7 @@ export function useRepFeed(session: LiveSession | null, exercise: ExerciseId, la
       off()
       core.dispose()
     }
-  }, [session, exercise, lang, ask, onSetReset])
+  }, [store, session, exercise, lang, ask, onSetReset])
 
   return state && state.session === session ? state.feed : EMPTY_FEED
 }

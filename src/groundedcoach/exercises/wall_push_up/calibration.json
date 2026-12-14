@@ -1,0 +1,8 @@
+{
+  "exercise": "wall_push_up",
+  "rules_version": "0.1.0",
+  "rules": [
+    {"rule_id": "shallow_bend", "proposed_value": 110, "calibrated": null},
+    {"rule_id": "body_line_break", "proposed_value": 160, "calibrated": null}
+  ]
+}

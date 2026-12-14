@@ -1,6 +1,7 @@
 """C5 evidence：每筆 evidence 的值要和數據列對得上；form／count／tempo 句不能沒有 evidence。
 
-欄位要是期中 18 欄之一，或是那一下的數據列實際帶的純量欄位。另外認兩種（ROY-683 D6b4）：
+欄位要是期中 18 欄之一，或是那一下的數據列實際帶的純量欄位；期中欄也要那一下的數據列真的有
+（ROY-797）。evidence 本身要是清單，None＝沒有證據。另外認兩種（ROY-683 D6b4）：
 - `metrics.<鍵>`：對那一下數據列的 metrics[鍵]（C1 合約的 RepRow.metrics）。
 - `judge.<題號>`：對決策模型那一下那一題的結果（ctx.judge_results）。值是字串 ⇒ 對 choice；
   數字 ⇒ 對被選項目的機率。`judge.<題號>.<選項>` ⇒ 對那個選項的機率。機率容許 ±0.02。
@@ -28,16 +29,31 @@ PROB_TOL = 0.02  # 決策模型的機率只到小數兩位（C1 合約）
 
 
 def _close(said, real, field_name: str, tol_deg: float, tol_rel: float) -> bool:
+    """said 是語言模型寫的，什麼型別都可能：型別對不上回 False，不丟例外（ROY-791）。"""
     if real is None or said is None:
         return said is real
     if isinstance(real, bool) or isinstance(said, bool):
         return said is real
     if isinstance(real, list):
-        return said in real if isinstance(said, str) else sorted(said) == sorted(real)
+        if isinstance(said, str):
+            return said in real
+        try:  # 清單混了不能比大小的型別（例 [1, "a"]）⇒ sorted 丟 TypeError
+            return isinstance(said, list) and sorted(said) == sorted(real)
+        except TypeError:
+            return False
     if isinstance(real, str) or isinstance(said, str):
         return said == real
+    if not (_is_num(said) and _is_num(real)):  # 清單、物件不拿去比
+        return False
     tol = tol_deg if field_name in ANGLE_FIELDS else tol_rel * abs(real)
-    return abs(float(said) - float(real)) <= tol
+    return _near(said, real, tol)
+
+
+def _near(said: float, real: float, tol: float) -> bool:
+    try:
+        return abs(float(said) - float(real)) <= tol
+    except OverflowError:  # 超大整數轉不成 float
+        return False
 
 
 def _is_scalar_extra_field(rows: dict, rep: object, fld: object) -> bool:
@@ -86,7 +102,7 @@ def _check_special(rows: dict, rep, fld: str, said, ctx: CheckContext) -> CheckR
             ok = said == real
         else:
             real = probs.get(option or str(res.get("choice")))
-            ok = _is_num(said) and _is_num(real) and abs(said - real) <= PROB_TOL
+            ok = _is_num(said) and _is_num(real) and _near(said, real, PROB_TOL)
     if not ok:
         return "contradicted", f"rep {rep} {fld}: claimed {said!r}, table {real!r}"
     return None
@@ -94,7 +110,13 @@ def _check_special(rows: dict, rep, fld: str, said, ctx: CheckContext) -> CheckR
 
 def _check_evidence(claim: dict, ctx: CheckContext) -> CheckResult | None:
     rows = {r["rep"]: r for r in ctx.session.get("reps", [])}
-    for ev in claim.get("evidence") or []:
+    evidence = claim.get("evidence")
+    if evidence is None:
+        return None
+    # 數字、bool、字串、物件都不是清單（ROY-797）：格式錯，和經 MCP 的 _objects 擋的一樣
+    if not isinstance(evidence, list):
+        return "contradicted", f"malformed evidence {evidence!r}"
+    for ev in evidence:
         if not isinstance(ev, dict) or not {"rep", "field", "value"} <= set(ev):
             return "contradicted", f"malformed evidence {ev!r}"
         rep, fld, said = ev["rep"], ev["field"], ev["value"]
@@ -107,8 +129,11 @@ def _check_evidence(claim: dict, ctx: CheckContext) -> CheckResult | None:
         # dict、list 這類值（metrics、rule_checks、時間序列）不認，免得不可信的 evidence 弄壞查核。
         if fld not in MIDTERM_FIELDS and not _is_scalar_extra_field(rows, rep, fld):
             return "contradicted", f"unknown field {fld!r}"
-        if rep not in rows:
+        if isinstance(rep, list | dict) or rep not in rows:  # list、dict 不能當表的鍵
             return "contradicted", f"rep {rep} not in table"
+        # 期中欄不一定每個後端都寫（12/13 真後端第 1 下就少 10 欄）：那一下沒有這欄就對不上（ROY-797）
+        if fld not in rows[rep]:
+            return "contradicted", f"unknown field {fld!r} in rep {rep}"
         real = rows[rep][fld]
         if not _close(said, real, fld, ctx.tol_deg, ctx.tol_rel):
             return "contradicted", f"rep {rep} {fld}: claimed {said!r}, table {real!r}"

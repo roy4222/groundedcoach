@@ -16,6 +16,7 @@ const FOREARM: [string, string] = ['elbow', 'wrist']
 const TORSO: [string, string] = ['shoulder', 'hip']
 const THIGH: [string, string] = ['hip', 'knee']
 const SHIN: [string, string] = ['knee', 'ankle']
+const LEG: [string, string] = ['hip', 'ankle'] // 扶牆挺身的身體直線只量肩-髖-踝，膝蓋不算
 
 export const FOCUS: Record<string, Record<string, Focus>> = {
   bicep_curl: {
@@ -53,6 +54,10 @@ export const FOCUS: Record<string, Record<string, Focus>> = {
     trunk_swing: f('top', ['shoulder', 'hip'], [TORSO]),
     short_pull: f('top', ['elbow'], [UPPER_ARM]),
     shrug: f('top', ['shoulder', 'ear']),
+  },
+  wall_push_up: {
+    shallow_bend: f('bottom', ['elbow'], [UPPER_ARM, FOREARM]),
+    body_line_break: f('bottom', ['shoulder', 'hip', 'ankle'], [TORSO, LEG]),
   },
 }
 

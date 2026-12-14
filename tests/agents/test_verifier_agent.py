@@ -208,6 +208,26 @@ def test_malformed_evidence_rep_does_not_crash_the_report(tmp_path):
     assert d6b3.calls_for(client, d6b3.GOOD_SWING) == 0  # 證據錯，改文字救不了，不叫語言模型
 
 
+@pytest.mark.parametrize(
+    "ev",
+    [
+        {"rep": 4, "field": "flags", "value": 3.0},  # ROY-791：表上是清單、引用數字
+        {"rep": 4, "field": "flags", "value": [1, "a"]},
+        {"rep": 4, "field": "trunk_swing_deg", "value": {"deg": 12.6}},
+        {"rep": [4], "field": "flags", "value": ["trunk_swing"]},
+    ],
+    ids=["flags_number", "flags_mixed_list", "number_dict", "rep_list"],
+)
+def test_wrong_evidence_type_does_not_crash_the_report(tmp_path, ev):
+    """evidence 型別對不上（語言模型寫錯格式）：C5 判不通過、換固定句，整份報告照出。"""
+    report = d6b3.draft()
+    report["claims"][1]["evidence"] = [ev]
+    client = d6b3.fake_llm(tmp_path)
+    out = _verify(client, report).report
+    s2 = _by_id(out)["s2"]
+    assert (s2["verifier"]["status"], s2["verifier"]["check"]) == ("undecidable", "evidence")
+
+
 def test_unobservable_joint_is_not_sent_to_rewrite(tmp_path):
     """C2 命中的是 joint 欄（程式填的）：只改文字永遠過不了，不叫語言模型，直接固定句。"""
     report = d6b3.draft()

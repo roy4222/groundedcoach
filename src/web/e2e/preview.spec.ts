@@ -147,11 +147,15 @@ test.describe('示範頁 /preview', () => {
     await expect(page.locator('html')).toHaveAttribute('data-preview-engines', '0')
   })
 
-  test('沒有動作檔的動作顯示「還沒有 3D 示範」，不報錯', async ({ page }) => {
+  test('沒有動作檔的動作顯示「示範準備中」（ROY-785），不報錯', async ({ page }) => {
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
     await page.goto('/preview?move=no_such_move')
-    await expect(page.locator('[data-testid="exercise-preview"][data-state="missing"]')).toBeVisible()
+    const missing = page.locator('[data-testid="exercise-preview"][data-state="missing"]')
+    await expect(missing).toHaveText('Demo coming soon')
+    await page.evaluate(() => localStorage.setItem('gc.settings.lang', JSON.stringify('zh')))
+    await page.reload()
+    await expect(missing).toHaveText('示範準備中')
     expect(errors).toEqual([])
   })
 

@@ -6,7 +6,7 @@ import { expect, test } from '@playwright/test'
 /**
  * ROY-760：小人元件（components/figure/Figure）與選動作元件（ExercisePicker），開發用展示頁 /dev/figure。
  *
- * 真後端的目錄是 5 個可用動作＋ squat 即將推出；mock 的範例檔（contracts/fixtures/catalog/exercises.json）
+ * 真後端的目錄是 5 個可用動作＋ squat、wall_push_up 即將推出；mock 的範例檔（contracts/fixtures/catalog/exercises.json）
  * 只有彎舉可用（合約測試定死）。所以「5 張卡」這支照後端 catalog.entries() 的規則，從動作資料夾組出真後端會回的目錄，
  * 用 page.route 回給畫面；另一支不攔，驗 mock 原樣也能跑。
  */
@@ -36,20 +36,21 @@ for (const viewport of [
   { width: 390, height: 844 },
   { width: 1440, height: 900 },
 ]) {
-  test(`真後端的目錄（${viewport.width}）：5 張卡各一個小人、沒有 squat、沒有巢狀 button；點卡片呼叫 onPick`, async ({ page }, info) => {
+  test(`真後端的目錄（${viewport.width}）：5 張卡各一個小人、沒有 squat 和 wall_push_up、沒有巢狀 button；點卡片呼叫 onPick`, async ({ page }, info) => {
     await page.setViewportSize(viewport)
     const catalog = backendCatalog()
     const available = catalog.exercises.filter((e) => e.status === 'available').map((e) => e.id)
-    // 前提（Spec）：5 個可用動作，squat 是即將推出；後端資料夾改了，這裡先紅，不是畫面的錯
+    const soon = catalog.exercises.filter((e) => e.status === 'coming_soon').map((e) => e.id)
+    // 前提（Spec）：5 個可用動作，squat、wall_push_up 是即將推出（ROY-785 上架前）；後端資料夾改了，這裡先紅，不是畫面的錯
     expect(available).toHaveLength(5)
-    expect(catalog.exercises.find((e) => e.id === 'squat')?.status).toBe('coming_soon')
+    expect(soon).toEqual(['squat', 'wall_push_up'])
     await page.route('**/api/exercises', (route) => route.fulfill({ json: catalog }))
 
     await page.goto('/dev/figure')
     const picker = page.getByTestId('exercise-picker')
     const cards = picker.locator(CARD)
     await expect(cards.first()).toBeVisible() // 清單一次畫完：有第一張就是載入好了，底下的「沒有」才有意義
-    await expect(picker.locator('[data-exercise="squat"]'), '即將推出的 squat 不該有卡').toHaveCount(0)
+    for (const id of soon) await expect(picker.locator(`[data-exercise="${id}"]`), `即將推出的 ${id} 不該有卡`).toHaveCount(0)
     await expect(cards).toHaveCount(5)
     expect(await cards.evaluateAll((els) => els.map((el) => el.getAttribute('data-exercise')))).toEqual(available)
     for (const card of await cards.all()) await expect(card.locator('[data-figure]')).toHaveCount(1)

@@ -19,6 +19,7 @@
 - 出現規則代號、特徵名、旗標、退件原因（清單由規則檔與退件原因組成），或其他底線代號
 - 有旗標或被退的下時，用了「完美」這類泛稱讚
 - 中文報告（lang=zh）的句子帶英文字；做得好的句子用了規則「要改」的訊息（ROY-759）
+- 鼓勵句（做得好、沒有重點的下一組）寫成叫人改的更正句（「可以試著…」「不要…」、try to …；ROY-776）
 「做得好」只能指到每一下都通過的規則：通過的檢查列（D6b5 outcome＝ok）由這裡先算好交給
 claims.build_candidates（和 62 站寫報告 reps[] 用同一個函式）。
 有傷病的提醒句（policy 的 cautions）由程式保證：模型寫的句子裡沒有，就補在句尾。
@@ -116,6 +117,70 @@ LLM_SCHEMA: dict[str, Any] = {
 # 擋了會誤殺正常句子（"you paused at the top"）。清單外的底線字也擋（code_like：模型自編的代號）。
 _CODE_TOKEN = re.compile(r"[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+")
 _IMAGE = re.compile(r"base64,|^\s*(?:/9j/|iVBOR)")
+# 鼓勵句（做得好、沒有重點的下一組）不能寫成更正句（ROY-776，emily 片）：要改的只放在要改的那一段，
+# 鼓勵句的事實是「這項檢查通過了」，叫人改的話沒有根據。只收叫人改的說法；「維持」「保持」照常收。
+# ROY-800：看上下文，不看單字。同一個詞有「叫人做」和「已經做到」兩種寫法：「要注意」是更正，
+# 「很注意」是誇獎；「避免擺動」是更正，「成功避免了」是誇獎。誤擋只是退回內建句（安全），
+# 漏擋才會把更正句當成鼓勵（ROY-776 的錯），所以動詞類只排除「已經做到」的寫法，其他都算更正。
+_CORRECTION_ZH = re.compile(
+    "|".join(
+        (
+            # 提示詞第 5 條的建議寫法「可以試著…」、「試試…」
+            r"(?:可以)?試著|試試",
+            # 「可以再貼近」「可以把手肘…」「可以讓…」：叫人怎麼做；「可以看出」這類不算
+            r"可以(?:再|把|讓|多|少|更|稍微)",
+            # 「再收一點」「再貼近一些」：叫人多做一些（同一個分句內）
+            r"再[^，。！？；,.!?;]{0,8}?(?:一點|一些)",
+            # 「快一點」「慢一點」：叫人改節奏
+            r"[快慢]一點",
+            # 「下次…」：講下一次要怎麼做；鼓勵句講的是這一組做到的事
+            r"下次",
+            # 叫人別做：「不要讓手肘外飄」「身體不要擺」；「不要停」「不要放棄」是繼續保持的意思，不算
+            r"不要(?!停|放棄)",
+            # 「應該…」＝英文 should
+            r"應該",
+            # 「要注意」「注意手肘」；「很注意」「有注意到」「注意得很好」是誇做到了，不算
+            r"(?<![很有都])注意(?![到了得])",
+            # 「要避免」「避免擺動」；「成功避免了」「有避免」「避免得很好」是做到了，不算
+            r"(?<!成功)(?<![有都已經])避免(?![了得])",
+            # 叫人改：「要調整」「放慢下放」；「調整得很到位」「有放慢」「改善了」是做到了，不算
+            r"(?<![有都已經])(?:調整|改善|修正|放慢|加快)(?![了得好過到後])",
+        )
+    )
+)
+# 英文：和中文同一套想法。單獨的 try、keep 不算（「Try this:」「Keep it up!」）。
+_CORRECTION_EN = re.compile(
+    "|".join(
+        (
+            # 提示詞第 5 條的「try to …」「try not to …」
+            r"\btry(?:ing)?\s+(?:to|not)\b",
+            # 「try keeping …」「try tucking …」
+            r"\btry\s+\w+ing\b",
+            # 「you could keep …」「you should …」：叫人怎麼做；couldn't 不算（\b 擋掉）
+            r"\b(?:could|should)\b",
+            # 「next time …」：講下一次要怎麼做
+            r"\bnext\s+time\b",
+            r"\bmake\s+sure\b",
+            # 叫人別做；「don't stop」「don't change a thing」「don't give up」是繼續保持的意思，不算
+            r"\b(?:don['’]t|do\s+not)\b(?!\s+(?:stop|change|give\s+up|quit)\b)",
+            # 祈使的 avoid；avoided、avoiding 是做到了，不算（和中文「避免了」一樣）
+            r"\bavoid\b",
+            r"\b(?:slow\s+down|speed\s+up)\b",
+            # 祈使句開頭（句首、標點後）叫人做動作：「Tuck your elbows」「…, pull them in」
+            r"(?:^|(?<=[.!?;:,])|(?<=[.!?;:,]\s))(?:tuck|pull|squeeze|pin|brace)\b",
+            # 「keep … tighter」「keep … more still」：叫人比現在多做一些；「keep it up」不算
+            r"\bkeep\b[^.!?;]*?\b(?:tighter|closer|slower|faster|steadier|stiller|straighter"
+            r"|more|less)\b",
+        )
+    ),
+    re.IGNORECASE,
+)
+
+
+def correction_cue(text: str) -> str | None:
+    """句子裡叫人改的說法（中文、英文各一組有上下文的樣式）；沒有回 None。"""
+    m = _CORRECTION_ZH.search(text) or _CORRECTION_EN.search(text)
+    return m.group(0) if m else None
 
 
 @dataclass
@@ -185,7 +250,9 @@ def _item(s: CoachSentence) -> dict[str, Any]:
         "section": s.section,
         "rule_id": s.rule_id,
         "reps": list(s.reps),
-        "certainty": s.certainty,
+        # 「做得好」是鼓勵句：不帶 suggestion，不然提示詞第 5 條（suggestion 就寫「try to …」、
+        # 中文「可以試著…」）會讓語言模型把它寫成更正句（ROY-776，emily 片）。報告的 certainty 不變。
+        "certainty": None if s.section == "did_well" else s.certainty,
         "facts": s.facts,
         "default_text": s.default_text,
     }
@@ -296,6 +363,8 @@ def check_text(s: CoachSentence, text: Any, draft: CoachDraft) -> str | None:
     low = text.casefold()
     if cue := next((b for b in s.banned if b.casefold() in low), None):
         return f"fix_cue_in_did_well:{cue}"
+    if (s.section == "did_well" or s.type == "encouragement") and (cue := correction_cue(text)):
+        return f"correction_in_encouragement:{cue}"
     for tok in _CODE_TOKEN.findall(text):
         kind = "code_word" if tok.lower() in draft.forbidden_codes else "code_like"
         return f"{kind}:{tok}"
@@ -494,10 +563,21 @@ async def write_report(
     )
     rules = await _read_json_resource(mcp, RULES_URI.format(exercise=exercise), "rules")
     system_text, prompt_ref = await _system_prompt(mcp, session_id, user_id, lang)
-    passing = _passing_checks(session, rules, judge_results, questions)
+    outcomes = _check_outcomes(session, rules, judge_results, questions)
+    passing = fixable = None
+    if outcomes is not None:
+        passing = {cid for cid, o in outcomes.items() if o == "ok"}
+        fixable = {cid for cid, o in outcomes.items() if o == "fix"}
     try:
         draft = build_candidates(
-            session, rules, judge_results, policy, rest_advice, lang, passing=passing
+            session,
+            rules,
+            judge_results,
+            policy,
+            rest_advice,
+            lang,
+            passing=passing,
+            fixable=fixable,
         )
     except ClaimsError as e:
         raise StationError("coach_input_invalid", str(e)) from None
@@ -555,16 +635,17 @@ async def write_report(
     return result
 
 
-def _passing_checks(
+def _check_outcomes(
     session: Any, rules: Any, judge_results: Any, questions: Any
-) -> set[str] | None:
-    """通過的檢查列 id（D6b5 的 reps[].checks[]，outcome＝ok）。算不出來（例：session 沒有 reps）
-    回 None：「做得好」只看規則，查核（60 站）照樣擋下引用不能講的檢查的句子。"""
+) -> dict[str, str] | None:
+    """檢查列 id → outcome（D6b5 的 reps[].checks[]：ok、fix、undecidable）。outcome＝ok 的給「做得好」挑，
+    fix 的給要改的、下一組挑（ROY-776）。算不出來（例：session 沒有 reps）回 None：claims 只看規則，
+    查核（60 站）照樣擋下引用不能講的檢查的句子。"""
     try:
         rows = build_rep_checks(session, rules, judge_results, questions=questions)
     except (GCError, LookupError, TypeError, ValueError):  # 格式不對：claims 自己會報清楚的錯
         return None
-    return {c["check_id"] for r in rows for c in r["checks"] if c["outcome"] == "ok"}
+    return {c["check_id"]: c["outcome"] for r in rows for c in r["checks"]}
 
 
 def load_client() -> LLMClient | None:

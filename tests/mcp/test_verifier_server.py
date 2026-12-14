@@ -146,6 +146,89 @@ def test_old_case_values():
     assert bad["reason"] == bad["detail"] and bad["checks"] == ["count"]
 
 
+# ---- ROY-791：證據型別錯（flags 是清單、引用數字）經 MCP 判 contradicted，不是工具出錯 ----
+@pytest.mark.parametrize(
+    ("rep", "field", "value"),
+    [(2, "flags", 3.0), (2, "min_elbow", [58]), ([2], "flags", 3.0)],
+    ids=["flags_number", "angle_list", "rep_list"],
+)
+def test_wrong_evidence_type_is_contradicted_through_mcp(rep, field, value):
+    out = _new(
+        {
+            "session_id": CURL_ID,
+            "claim_text": "Rep 2 had a flag",
+            "claim_type": "form",
+            "evidence": [{"rep": rep, "field": field, "value": value}],
+        }
+    )
+    _show(f"verifier_check_claim({field}={value!r})", out)
+    assert (out["verdict"], out["check"], out["status"]) == (
+        "contradicted",
+        "evidence",
+        "needs_action",
+    )
+
+
+# ---- ROY-797：引用期中欄、但那一下的數據列沒有這一欄 ⇒ contradicted，不是工具出錯 ----
+# 12/13 真後端那一場：第 1 下的數據列沒有 min_elbow（少了 10 個期中欄）
+MISSING_EV = {"rep": 1, "field": "min_elbow", "value": 58.0}
+
+
+def test_field_missing_from_the_session_row_is_contradicted_through_mcp(runs):
+    from groundedcoach.counting.session import write_session
+    from tests.agents.test_report_1213 import fx
+
+    session = fx()["session"]
+    assert "min_elbow" not in session["reps"][0]
+    write_session(session, runs)
+    out = _new(
+        {
+            "session_id": session["session_id"],
+            "claim_text": "Rep 1 elbow reached 58 degrees",
+            "claim_type": "form",
+            "evidence": [MISSING_EV],
+        }
+    )
+    _show("verifier_check_claim(min_elbow missing from rep 1)", out)
+    assert (out["verdict"], out["check"], out["status"], out["reason_code"]) == (
+        "contradicted",
+        "evidence",
+        "needs_action",
+        "evidence_contradicted",
+    )
+    assert out["detail"] == "unknown field 'min_elbow' in rep 1"
+
+
+def test_1213_job_citing_a_missing_field_finishes(tmp_path, monkeypatch):
+    """完整工作（50 Coach → 60 Verify 經 MCP 查核 → 62）：s2 多引用一筆第 1 下沒有的 min_elbow。
+    之前 verify 站 ToolError、整個工作失敗；現在工作照完成，那句判不通過、換固定句。"""
+    from groundedcoach.agents import verifier_agent
+    from tests.agents.test_report_1213 import fx, run_report
+
+    real = verifier_agent.verify_report
+
+    async def inject(report, session, rules, **kw):
+        s2 = next(c for c in report["claims"] if c["id"] == "s2")
+        s2["evidence"] = [*s2["evidence"], dict(MISSING_EV)]
+        return await real(report, session, rules, **kw)
+
+    monkeypatch.setattr(verifier_agent, "verify_report", inject)  # 從檔案重新載入的 60 站
+    f = fx()
+    keep: dict = {}
+    report = run_report(tmp_path, monkeypatch, f, "zh", f["coach_reply"], keep=keep)
+    verify = next(r for r in keep["records"] if r.name == "verify")
+    checks = [c for c in verify.tool_calls if c.name == "verifier_check_claim"]
+    print("verify", verify.status, [(c.name, c.ok) for c in checks])
+    assert verify.status == "done" and checks and all(c.ok for c in checks)
+    s2 = next(c for c in report["claims"] + report["removed"] if c["id"] == "s2")
+    _show("s2.verifier", s2["verifier"])
+    assert (s2["verifier"]["status"], s2["verifier"]["check"], s2["verifier"]["reason_code"]) == (
+        "undecidable",
+        "evidence",
+        "evidence_contradicted",
+    )
+
+
 # ---- 驗收 10：唯讀、不是假站、命名表 MATCH ----
 def test_components_are_real_and_read_only(monkeypatch):
     monkeypatch.setenv("GC_MCP_STUBS", "on")

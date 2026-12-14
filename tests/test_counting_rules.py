@@ -23,6 +23,7 @@ def test_list_exercises():
         "lateral_raise",
         "shoulder_press",
         "squat",
+        "wall_push_up",
     ]
 
 
@@ -64,7 +65,9 @@ def test_squat_thresholds_match_table():
         assert k in r.unobservable
 
 
-@pytest.mark.parametrize("name", ["bent_over_row", "bicep_curl", "goblet_squat", "squat"])
+@pytest.mark.parametrize(
+    "name", ["bent_over_row", "bicep_curl", "goblet_squat", "squat", "wall_push_up"]
+)
 def test_every_file_complete(name):
     d = json.loads((EX / name / "rules.json").read_text(encoding="utf-8"))
     assert set(COUNTER_FIELDS) <= set(d["counter"])
@@ -79,7 +82,8 @@ def test_every_file_complete(name):
 
 
 @pytest.mark.parametrize(
-    "name", ["bent_over_row", "bicep_curl", "goblet_squat", "shoulder_press", "squat"]
+    "name",
+    ["bent_over_row", "bicep_curl", "goblet_squat", "shoulder_press", "squat", "wall_push_up"],
 )
 def test_required_view_front_or_side_and_34(name):
     """下游只分 front／非 front，實測側拍會判 "34"：非 front 的檢查必須同時含 side 與 34。"""
