@@ -21,7 +21,7 @@ import re
 import pytest
 
 from groundedcoach.agents.claims import build_candidates
-from groundedcoach.agents.coach import check_text, llm_payload
+from groundedcoach.agents.coach import check_text, correction_cue, llm_payload
 from tests.agents.coach_data import FIX, RULES, load
 from tests.agents.test_report_1213 import cited_cannot_say, fx, judge_by_rep, run_report
 from tests.api.conftest import needs_zod, zod_errors
@@ -342,6 +342,108 @@ def test_correction_written_as_encouragement_is_rejected(lang, text):
     s, draft = _emily_did_well(lang)
     reason = check_text(s, text, draft)
     assert reason is not None and reason.startswith("correction_in_encouragement:"), reason
+
+
+# ROY-802：ROY-800 審查者用 61 句鼓勵句、30 句更正句測出來判錯的句子，加上這次放行、補擋的邊界。
+# 直接測 correction_cue：check_text 還有數字、外文、規則訊息這些檢查，會把「下一組」這類句子另外擋掉。
+@pytest.mark.parametrize(
+    "text",
+    [
+        # 「下次／next time」後面接「也、一樣」「keep the same」：叫人照這樣做，不是更正
+        "下次也這樣做就對了！",
+        "繼續保持，下次一樣穩。",
+        "Next time, keep the same form.",
+        "Keep it up next time.",
+        "下次也要這樣做。",  # 「也要這樣」＝照這樣做
+        "下次再接再厲！",
+        # 「沒有重點的下一組」那句（claims.py，type encouragement）和它可能被改寫的樣子：休息不是動作更正
+        "下一組：維持一樣的動作。先休息 60 秒。",
+        "Next set: keep the same form. Rest 60 seconds first.",
+        "下次維持一樣的動作，記得先休息 60 秒。",
+        "Remember to rest 60 seconds first.",
+        "做得好，可以多休息一下再開始下一組。",
+        # could see、brace yourself、pull off：不是叫人做動作
+        "You could see the control on every rep.",
+        "Brace yourself for an even better next set!",
+        "Pull off another set like that and you're golden.",
+        # keep…more 不跨逗號；keep it up／going／doing 是繼續保持
+        "Keep it up, your elbows are much more stable now.",
+        "Keep doing what you're doing, more of the same!",
+        # should、應該後面接 feel、look、be（很、會、是）：在說應該會怎樣，不是叫人怎麼做
+        "這樣的強度對你來說應該很輕鬆。",
+        "That's exactly how a curl should look.",
+        "This should feel easy now.",
+        # don't 後面接 worry、need
+        "You don't need to change anything.",
+        "Don't worry, this was a strong set.",
+        # 「注意力」是名詞
+        "注意力很集中，動作很穩。",
+        # 比較句：說的是放慢以後、和上一組比的結果
+        "放慢之後動作更穩了。",
+        "比上一組慢一點，控制更好了。",
+        # 新補擋的字在別的詞裡、或是鼓勵的固定說法
+        "第 3 下特別穩。",  # 特別
+        "兩下分別都通過檢查。",  # 分別
+        "別擔心，這組很穩。",
+        "別放棄，繼續保持！",
+        "只要維持這樣就好。",  # 只要
+        "最重要的是動作很穩。",  # 重要
+        "不需要改什麼。",  # 需要
+        "接下來也要繼續保持！",
+        "動作要領掌握得很好。",
+        "記得繼續保持！",
+        "好得不能再好了。",
+        "Never stop improving!",
+        "You stopped swinging the weight.",  # 過去式：做到了
+        "Great focus on every rep.",  # 名詞 focus 不在句首
+        "Control was great on every rep.",  # 名詞 control
+        "You lowered the weight slowly.",  # 過去式：做到了
+        "You shouldn't worry about this set.",
+    ],
+)
+def test_roy802_encouragement_is_not_a_correction(text):
+    assert correction_cue(text) is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # ROY-800 審查者列的漏擋
+        "手肘別往外張。",
+        "別借力甩上去。",
+        "手肘要貼緊身體。",
+        "記得把手肘收好。",
+        "手肘收緊一點。",
+        "手肘不能往前跑。",
+        "Remember to keep your elbows in.",
+        "Stop swinging the weight.",
+        "Focus on keeping still.",
+        "Watch your elbows on the way up.",
+        "Lower the weight more slowly.",
+        "Keep your elbows tucked.",
+        "Keep your elbows from drifting forward.",
+        "Bring your elbows closer to your body.",
+        "You shouldn't swing.",
+        # 「下次／next time」後面接叫人改的動詞，照擋
+        "下次把手肘收好。",
+        "下次要把手肘收好。",
+        "下次也要把手肘收好。",
+        "Next time keep them in.",
+        # 收窄之後還是要擋的
+        "Brace your core before each rep.",
+        "Pull your elbows in.",
+        "Your elbows should be closer to your body.",  # should be＋比較級
+        "手肘應該貼緊身體。",
+        "放慢之後會更穩。",  # 「會」：還沒發生
+        "慢一點比較好。",  # 「比」在後面：不是在跟上一組比
+        "手肘一定要貼緊。",
+        "Don't swing the weight.",
+        "Control the weight on the way down.",
+        "Keep the elbows tighter, more like the first rep.",  # keep…tighter 在同一個分句
+    ],
+)
+def test_roy802_correction_is_caught(text):
+    assert correction_cue(text) is not None
 
 
 def test_suggestion_in_to_fix_is_still_kept():
