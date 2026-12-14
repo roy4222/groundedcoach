@@ -336,7 +336,8 @@ describe('總結那一段', () => {
   })
 
   it('對照表沒有的規則：不露代號，中文用規則的中文名，英文用通用的一句', () => {
-    const r = mk([['fix', 'ok']], { rules: ['knee_valgus', 'mystery_rule'], exercise: 'squat' })
+    // 動作用一個 cues.ts 沒有的（以前用深蹲；ROY-785 PR4 起深蹲有教練話了），規則代號照樣是規則表有中文名的 knee_valgus
+    const r = mk([['fix', 'ok']], { rules: ['knee_valgus', 'mystery_rule'], exercise: 'not_in_cues' })
     const zh = buildSummary(r, 'zh')
     expect(zh.sentences[1]).toBe('不過「膝蓋內夾」這項再注意一下。')
     expect(zh.sentences[0]).toBe('動作蠻標準的，動作很穩。')

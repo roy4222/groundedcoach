@@ -22,6 +22,8 @@ export type RepRule = z.input<typeof LiveRepRule>
  * - 肩推不送（12/14 PM 代 Boss 決定）：兩條門檻一樣但量法不同（瀏覽器用肘角和軀幹擺動，後端用手臂上舉和後仰角），
  *   後端紀錄會掛錯量的名字；肩推只看瀏覽器規則，不問模型。
  * - 沒有對應的不送（例：到位、放到底、深蹲深度）：那幾項只看瀏覽器規則。
+ * - 徒手三個動作（深蹲、扶牆挺身、弓箭步，ROY-785 PR4）不送、不問模型（同肩推）：三個都沒有決策模型的題庫，
+ *   後端 judge_ask_live_rep 碰到空題庫會丟錯。門檻和後端一樣，對照在 exercises.ts 的 MIRRORS（不送）。
  */
 export const BACKEND_RULE: Record<ExerciseId, Partial<Record<CheckId, string>>> = {
   bicep_curl: { upper_arm_still: 'upper_arm_swing', body_still: 'trunk_swing', slow_lower: 'eccentric_fast' },
@@ -29,6 +31,9 @@ export const BACKEND_RULE: Record<ExerciseId, Partial<Record<CheckId, string>>> 
   lateral_raise: { no_momentum: 'momentum' },
   goblet_squat: { chest_up: 'trunk_lean' },
   bent_over_row: { torso_stable: 'trunk_swing' },
+  squat: {},
+  wall_push_up: {},
+  lunge: {},
 }
 
 /** 這個動作有沒有規則可以送（沒有就不問模型）。 */

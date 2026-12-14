@@ -19,6 +19,17 @@ const c = (fixZh: string, fixEn: string, goodZh: string, goodEn: string, liveZh:
 
 const slowLower = c('放下時慢一點，控制住', 'Lower it slowly', '放下的速度控制得很好', 'Nice slow lowering', '放下太快了，慢慢放、控制住', 'You dropped it too fast. Lower it slowly')
 
+// 徒手三個動作（ROY-785 PR4）：中文改寫自各自 rules.json 的 message（docs/standards/<動作>.md）。前端規則（exercises.ts）和對到的後端規則講同一句。
+const squatDepth = c('再蹲深一點，大腿蹲到接近和地面平行', 'Squat deeper, thighs close to level', '蹲得夠深', 'Good depth', '蹲得不夠深，屁股再往下坐到大腿接近平', 'Not deep enough. Sit down until your thighs are close to level')
+const squatLean = c('挺胸，上身不要倒太前面', "Chest up, don't fold forward", '胸口挺得很好', 'Chest stayed up', '上身往前倒太多了，挺胸再往下蹲', 'You leaned too far forward. Keep your chest up as you squat')
+const squatShin = c('蹲到底時，上身和小腿保持平行', 'Line your torso up with your shins', '上身和小腿角度很一致', 'Torso and shins in line', '上身和小腿沒有平行，蹲到底時上身跟著小腿斜', 'Your torso and shins were out of line. Lean your torso the same way as your shins')
+const squatHips = c('起身時屁股和胸口一起上來', 'Hips and chest up together', '起身很順', 'Smooth stand-up', '屁股先起來了，屁股和胸口一起上', 'Your hips came up first. Raise hips and chest together')
+const wallBend = c('手肘再彎深一點，胸口更靠近牆', 'Bend deeper, chest closer to the wall', '每下都彎得夠深', 'Deep bend every rep', '手肘彎不夠，胸口再靠近牆一點', "Your elbows didn't bend enough. Bring your chest closer to the wall")
+const wallLine = c('頭到腳跟保持一直線', 'Keep a straight line from head to heels', '身體很直', 'Body stayed straight', '身體沒成一直線，肚子收緊、屁股不要塌或翹', 'Your body broke the line. Tighten your belly and keep your hips in line')
+const lungeDepth = c('再蹲低一點，前腿大腿接近和地面平行', 'Lower until your front thigh is level', '蹲得夠低', 'Good depth', '蹲得不夠低，再往下蹲到前腿大腿接近平', 'Not low enough. Sink until your front thigh is close to level')
+const lungeLean = c('挺胸，上身保持直立', 'Chest up, stay tall', '上身站得很直', 'Stayed tall', '上身往前倒了，挺胸、上身直直往下', 'You leaned forward. Chest up and stay tall as you lower')
+const lungeKnee = c('前膝不要往前推太多，小腿接近直立', "Don't push the front knee too far forward", '前腿小腿很穩', 'Front shin upright', '前膝往前推太多了，直直往下蹲、小腿站直', 'Your front knee went too far forward. Sink straight down and keep your shin upright')
+
 export const CUES: Record<string, Record<string, Cue>> = {
   bicep_curl: {
     upper_arm_swing: c('手肘貼緊身體，不要往前甩', 'Keep your elbows at your sides', '上臂很穩', 'Arms stayed steady', '手肘往前跑了，夾緊身體再舉', 'Your elbow drifted forward. Pin it to your side'),
@@ -69,6 +80,35 @@ export const CUES: Record<string, Record<string, Cue>> = {
     torso_stable: c('上身固定，只動手臂', 'Keep your body still, move your arms', '上身很穩', 'Body stayed still', '上身在晃，固定住只動手臂', 'Your body moved. Keep it still and move only your arms'),
     slow_lower: slowLower,
   },
+  // 深蹲的膝蓋內夾只有正面拍才判（後端），即時頁不判，留給總結頁和整組總結用
+  squat: {
+    depth_shallow: squatDepth,
+    trunk_lean: squatLean,
+    trunk_shin_parallel: squatShin,
+    hip_rise_first: squatHips,
+    knee_valgus: c('膝蓋不要往內夾', 'Keep your knees from caving in', '膝蓋方向很穩', 'Knees stayed in line', '膝蓋往內夾了，蹲的時候膝蓋往外推', 'Your knees caved in. Push them out as you squat'),
+    // 前端即時規則
+    depth: squatDepth,
+    chest_up: squatLean,
+    shin_parallel: squatShin,
+    hips_with_chest: squatHips,
+  },
+  wall_push_up: {
+    shallow_bend: wallBend,
+    body_line_break: wallLine,
+    // 前端即時規則
+    bend_enough: wallBend,
+    body_straight: wallLine,
+  },
+  lunge: {
+    lunge_depth: lungeDepth,
+    trunk_lean: lungeLean,
+    front_knee_forward: lungeKnee,
+    // 前端即時規則
+    lunge_low: lungeDepth,
+    chest_up: lungeLean,
+    shin_upright: lungeKnee,
+  },
 }
 
 /** 找不到對照時回 null，呼叫端自己決定怎麼退（不要露出代號）。 */
@@ -114,6 +154,21 @@ export const WHY: Record<string, Partial<Record<string, Line>>> = {
     torso_stable: l('上身一晃就是在借力，背也容易受傷', 'Moving your body steals the work and strains your back'),
     slow_lower: whySlow,
   },
+  squat: {
+    depth: l('蹲夠深，臀部和大腿才練得到', 'Squatting deep enough trains your glutes and thighs'),
+    chest_up: l('上身倒太前面，重心會跑掉，也比較難站起來', 'Folding forward shifts your balance and makes standing up harder'),
+    shin_parallel: l('上身和小腿平行，重心才會穩穩落在腳的中間', 'With your torso and shins lined up, your weight stays over the middle of your feet'),
+    hips_with_chest: l('屁股先起來，上身就變成往前彎，大腿反而少出力', 'When your hips rise first, you fold forward and your thighs do less of the work'),
+  },
+  wall_push_up: {
+    bend_enough: l('彎得夠深，胸口和手臂才練得到', 'Bending deep enough works your chest and arms'),
+    body_straight: l('身體打直，肚子才會一起出力，動作也比較穩', 'A straight body keeps your belly working and the move steady'),
+  },
+  lunge: {
+    lunge_low: l('蹲夠低，前腿的大腿和臀部才練得到', 'Going low enough trains your front thigh and glutes'),
+    chest_up: l('上身挺直，重心才會穩在兩腳中間', 'Staying tall keeps your weight centered between your feet'),
+    shin_upright: l('前膝推太前面，壓力會集中在膝蓋', 'Pushing the front knee too far forward puts the load on your knee'),
+  },
 }
 
 /**
@@ -126,6 +181,9 @@ export const MID: Record<string, Partial<Record<string, Line>>> = {
   lateral_raise: { not_too_high: l('到肩膀高就停', 'Stop at shoulder height'), no_momentum: l('身體別甩', "Don't swing") },
   goblet_squat: { chest_up: l('胸口挺起來', 'Chest up') },
   bent_over_row: { torso_stable: l('上身別晃', 'Keep your body still') },
+  squat: { chest_up: l('胸口挺起來', 'Chest up') },
+  wall_push_up: { body_straight: l('身體打直', 'Body straight') },
+  lunge: { chest_up: l('上身挺直', 'Stay tall') },
 }
 
 /**

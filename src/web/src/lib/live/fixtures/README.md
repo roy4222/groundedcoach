@@ -1,5 +1,10 @@
 # 即時規則引擎的測試夾具
 
+## `synth.ts`（合成骨架，ROY-785 PR4 從 `engine.test.ts` 搬出來）
+
+- 用幾何算出 33 點，讓主角度照設計的曲線走；8 個動作各一個身體（`BODY`），`Pose` 的 `arm` 每個動作意思不同（檔案開頭有寫）。
+- `engine.test.ts`、`bodyweight.test.ts`（徒手三個動作）、`e2e/live-bodyweight.spec.ts`（重播骨架點）共用。不是真片，只證明規則的算法和方向，不算門檻校正。
+
 ## `bicep_curl_side_kimmerle.json`
 
 - 內容：側面（3/4 側）啞鈴彎舉，每幀 MediaPipe Pose 的 33 個骨架點（格式見 `../types.ts` 的 `PoseFrame`，外面多包 `w`、`h`、`fps`）。肉眼 10 下，`engine.test.ts` 期望計入 10 下。

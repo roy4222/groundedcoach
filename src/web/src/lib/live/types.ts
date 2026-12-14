@@ -9,7 +9,8 @@ export type Landmark = [x: number, y: number, vis: number]
 /** 一幀骨架：t 是秒；p 是 MediaPipe Pose 的 33 個點，照原始畫面（不鏡像）；這幀找不到人是 null。 */
 export type PoseFrame = { t: number; p: Landmark[] | null }
 
-export type ExerciseId = 'bicep_curl' | 'shoulder_press' | 'lateral_raise' | 'goblet_squat' | 'bent_over_row'
+/** 徒手的三個（ROY-785 PR4）：深蹲、扶牆挺身、弓箭步。目錄上架前（PR5）只能直接開 `/live/<動作>`，選動作卡片不列。 */
+export type ExerciseId = 'bicep_curl' | 'shoulder_press' | 'lateral_raise' | 'goblet_squat' | 'bent_over_row' | 'squat' | 'wall_push_up' | 'lunge'
 
 export type Side = 'left' | 'right'
 
@@ -17,23 +18,44 @@ export type Side = 'left' | 'right'
 export type PhaseKey =
   | 'ascent' | 'top' | 'descent' | 'bottom' // 彎舉、側平舉（舉起／頂點／下放／底部）
   | 'press' | 'shoulder' // 肩推（推起／頂點／下放／肩高）
-  | 'squat_down' | 'lowest' | 'stand_up' | 'standing' // 高腳杯深蹲（下蹲／最低點／起身／站直）
+  | 'squat_down' | 'lowest' | 'stand_up' | 'standing' // 高腳杯深蹲、深蹲、弓箭步（下蹲／最低點／起身／站直）
   | 'pull' | 'release' // 划船（拉起／頂點／放下／底部）
+  | 'lean_in' | 'near_wall' | 'push_away' | 'start_pos' // 扶牆挺身（靠向牆／最靠近牆／推回／起始姿勢）
 
 export type CheckId =
   | 'reach_top' | 'reach_bottom' | 'upper_arm_still' | 'body_still' | 'slow_lower' // 彎舉
   | 'lockout' | 'reach_shoulder' | 'no_lean_back' // 肩推
   | 'shoulder_height' | 'not_too_high' | 'no_momentum' // 側平舉
-  | 'depth' | 'chest_up' | 'slow_descent' // 高腳杯深蹲
+  | 'depth' | 'chest_up' | 'slow_descent' // 高腳杯深蹲（depth、chest_up 深蹲也用；chest_up 弓箭步也用）
   | 'full_pull' | 'torso_stable' // 划船
+  | 'shin_parallel' | 'hips_with_chest' // 深蹲
+  | 'bend_enough' | 'body_straight' // 扶牆挺身
+  | 'lunge_low' | 'shin_upright' // 弓箭步
 
 /**
  * 每一下量的值。角度是 °，時間是秒。
  * - `upper_arm_swing`：上臂和軀幹的夾角在這一下內離起點最遠的差距
  * - `trunk_sway`：軀幹（兩肩中點到兩髖中點）和垂直線夾角的最大減最小；`trunk_tilt_max`：同一個夾角絕對值的最大
  * - `eccentric_sec`：下放時間（頂點到結束）；先下後上的動作是下蹲時間（起點到最低點）
+ * ROY-785 PR4（徒手三個動作，量法照後端外掛 `src/groundedcoach/exercises/<動作>/features.py`）：
+ * - `trunk_shin_diff`：到位那一幀（主角度最小）軀幹傾角和小腿傾角（膝→踝對垂直）差的絕對值（深蹲 trunk_shin_diff_deg）
+ * - `hip_rise_ratio`：到位之後每幀「髖上升速度÷肩上升速度」，持續超過 0.2 秒的那段裡最小值的最大（沒有單位；深蹲 hip_shoulder_rise_ratio）
+ * - `body_line_min`：肩-髖-踝的夾角（一直線 180°）這一下的最小（扶牆挺身 min_body_line）
+ * - `front_thigh_min`：前腿大腿（髖→膝）高於水平的角度，這一下的最小（弓箭步 min_front_thigh_angle）
+ * - `front_shin_tilt`：前腿大腿最低那一幀，前腿小腿對垂直的角度（弓箭步 front_shin_tilt_deg）
  */
-export type Metric = 'min_angle' | 'max_angle' | 'upper_arm_swing' | 'trunk_sway' | 'trunk_tilt_max' | 'eccentric_sec'
+export type Metric =
+  | 'min_angle'
+  | 'max_angle'
+  | 'upper_arm_swing'
+  | 'trunk_sway'
+  | 'trunk_tilt_max'
+  | 'eccentric_sec'
+  | 'trunk_shin_diff'
+  | 'hip_rise_ratio'
+  | 'body_line_min'
+  | 'front_thigh_min'
+  | 'front_shin_tilt'
 
 /** ② 穩定度量：彎舉是上臂和軀幹的夾角，其他動作是軀幹傾角。 */
 export type Stability = 'upper_arm' | 'trunk_tilt'

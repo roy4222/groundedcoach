@@ -4,8 +4,9 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { analyze, isMidCheck, PEAK_RISE } from './engine'
 import { EXERCISES, EXERCISE_IDS, type Joint } from './exercises'
+import { FPS, H, IDX, indexAt, seeded, sequence, shake, synth, until, W, type Pose } from './fixtures/synth'
 import strings from './strings'
-import type { CheckId, ExerciseId, Landmark, PoseFrame, Rep, Side } from './types'
+import type { CheckId, ExerciseId, Landmark, PoseFrame, Rep } from './types'
 
 const outcomes = (rep: Rep) => Object.fromEntries(rep.checks.map((c) => [c.id, c.outcome]))
 const check = (rep: Rep, id: CheckId) => rep.checks.find((c) => c.id === id)
@@ -69,122 +70,7 @@ describe('側面片夾具（Kimmerle CC BY，MediaPipe full，約 12 fps）', ()
   })
 })
 
-// ---- 合成序列：用幾何算出 33 點，讓主角度照設計的曲線走 ----
-
-const W = 1280
-const H = 720
-const FPS = 30
-type Pt = [number, number]
-/** 主角度、軀幹傾角、上臂和軀幹的夾角（°） */
-type Pose = { angle: number; lean: number; arm: number }
-/** 花 sec 秒線性走到這個姿勢 */
-type Key = Pose & { sec: number }
-
-const IDX: Record<Joint, [left: number, right: number]> = {
-  shoulder: [11, 12],
-  elbow: [13, 14],
-  wrist: [15, 16],
-  hip: [23, 24],
-  knee: [25, 26],
-  ankle: [27, 28],
-}
-const rad = (d: number) => (d * Math.PI) / 180
-/** 從 vertex 出發、和 vertex→from 夾 deg 度、長 len 的點 */
-function place(vertex: Pt, from: Pt, deg: number, len: number): Pt {
-  const a = Math.atan2(from[1] - vertex[1], from[0] - vertex[0]) + rad(deg)
-  return [vertex[0] + len * Math.cos(a), vertex[1] + len * Math.sin(a)]
-}
-/** 從 hip 往上、偏離垂直 deg 度、長 len 的點（軀幹） */
-const above = (hip: Pt, deg: number, len = 200): Pt => [hip[0] + len * Math.sin(rad(deg)), hip[1] - len * Math.cos(rad(deg))]
-
-/** 每個動作的身體（像素座標）：主角度＝設計的 angle。 */
-const BODY: Record<ExerciseId, (p: Pose) => Record<Joint, Pt>> = {
-  bicep_curl: ({ angle, lean, arm }) => {
-    const hip: Pt = [640, 430]
-    const shoulder = above(hip, lean)
-    const elbow = place(shoulder, hip, arm, 110)
-    return { hip, shoulder, elbow, wrist: place(elbow, shoulder, angle, 100), knee: [640, 560], ankle: [640, 690] }
-  },
-  shoulder_press: ({ angle, lean, arm }) => {
-    const hip: Pt = [640, 480]
-    const shoulder = above(hip, lean)
-    const elbow = place(shoulder, hip, arm, 110)
-    return { hip, shoulder, elbow, wrist: place(elbow, shoulder, angle, 100), knee: [640, 590], ankle: [640, 700] }
-  },
-  lateral_raise: ({ angle, lean }) => {
-    const hip: Pt = [640, 480]
-    const shoulder = above(hip, lean)
-    const elbow = place(shoulder, hip, angle, 110)
-    return { hip, shoulder, elbow, wrist: place(elbow, shoulder, 175, 100), knee: [640, 590], ankle: [640, 700] }
-  },
-  goblet_squat: ({ angle, lean }) => {
-    const ankle: Pt = [640, 680]
-    const knee: Pt = [640, 540]
-    const hip = place(knee, ankle, angle, 140)
-    const shoulder = above(hip, lean)
-    const elbow = place(shoulder, hip, 30, 80)
-    return { hip, shoulder, elbow, wrist: place(elbow, shoulder, 60, 70), knee, ankle }
-  },
-  bent_over_row: ({ angle, lean, arm }) => {
-    const hip: Pt = [560, 450]
-    const shoulder = above(hip, lean)
-    const elbow = place(shoulder, hip, arm, 110)
-    return { hip, shoulder, elbow, wrist: place(elbow, shoulder, angle, 100), knee: [600, 580], ankle: [560, 700] }
-  },
-}
-
-/** 33 點：visible 那一側 0.95；另一側只有肩、髖看得到（軀幹要用兩側），手腳 0.3。 */
-function toFrame(t: number, body: Record<Joint, Pt>, visible: Side): PoseFrame {
-  const norm = ([x, y]: Pt, vis: number): Landmark => [x / W, y / H, vis]
-  const p = Array.from({ length: 33 }, () => norm(body.shoulder, 0.95))
-  for (const j of Object.keys(IDX) as Joint[]) {
-    const [near, far] = visible === 'left' ? IDX[j] : [IDX[j][1], IDX[j][0]]
-    p[near] = norm(body[j], 0.95)
-    p[far] = norm(body[j], j === 'shoulder' || j === 'hip' ? 0.95 : 0.3)
-  }
-  return { t, p }
-}
-
-/** angleNoise：每幀加在主角度上的雜訊（°） */
-function synth(exercise: ExerciseId, keys: Key[], visible: Side = 'right', angleNoise = () => 0): PoseFrame[] {
-  const times = keys.reduce<number[]>((acc, k, i) => [...acc, i ? acc[i - 1] + k.sec : 0], [])
-  const frames: PoseFrame[] = []
-  for (let i = 0; i <= Math.round(times.at(-1)! * FPS); i++) {
-    const t = i / FPS
-    let k = 1
-    while (k < keys.length - 1 && times[k] < t) k++
-    const u = Math.min(1, Math.max(0, (t - times[k - 1]) / (times[k] - times[k - 1] || 1)))
-    const mix = (f: keyof Pose) => keys[k - 1][f] + (keys[k][f] - keys[k - 1][f]) * u
-    const pose = { angle: mix('angle') + angleNoise(), lean: mix('lean'), arm: mix('arm') }
-    frames.push(toFrame(t, BODY[exercise](pose), visible))
-  }
-  return frames
-}
-
-/** 固定種子的亂數（mulberry32），回 [-1, 1) */
-function seeded(seed: number): () => number {
-  let s = seed >>> 0
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0
-    let x = Math.imul(s ^ (s >>> 15), s | 1)
-    x ^= x + Math.imul(x ^ (x >>> 7), x | 61)
-    return (((x ^ (x >>> 14)) >>> 0) / 4294967296) * 2 - 1
-  }
-}
-
-/** 每個點的 x、y 各加 ±px 像素的雜訊 */
-const shake = (frames: PoseFrame[], px: number, rand: () => number) =>
-  frames.map((f) => ({ ...f, p: f.p!.map(([x, y, vis]): Landmark => [x + (rand() * px) / W, y + (rand() * px) / H, vis]) }))
-
-/** 在起點停 0.6 s；每一下：1.0 s 走到 top、downSec（預設 1.5 s）回起點、停 1.0 s。第一下到位在 1.6 s、回到起點 3.1 s。 */
-function sequence(rest: Pose, tops: (Pose & { downSec?: number })[]): Key[] {
-  const keys: Key[] = [{ sec: 0, ...rest }, { sec: 0.6, ...rest }]
-  for (const { downSec = 1.5, ...top } of tops) keys.push({ sec: 1.0, ...top }, { sec: downSec, ...rest }, { sec: 1.0, ...rest })
-  return keys
-}
-
-const until = (frames: PoseFrame[], t: number) => frames.filter((f) => f.t <= t + 1e-9)
-const indexAt = (frames: PoseFrame[], t: number) => frames.findIndex((f) => Math.abs(f.t - t) < 1e-9)
+// ---- 合成序列：用幾何算出 33 點，讓主角度照設計的曲線走（./fixtures/synth.ts，ROY-785 PR4 搬出來和 bodyweight.test.ts、e2e 共用） ----
 
 type Case = { rest: Pose; top: Pose; second: Partial<Pose> & { downSec?: number }; fix: CheckId; stability: number }
 /** 每個動作兩下：第一下全過；第二下只有 fix 那一項要改。stability＝停在起點時的 ② 值。 */
@@ -195,6 +81,13 @@ const CASES: Record<ExerciseId, Case> = {
   lateral_raise: { rest: { angle: 15, lean: 0, arm: 0 }, top: { angle: 90, lean: 0, arm: 0 }, second: { angle: 120 }, fix: 'not_too_high', stability: 0 },
   goblet_squat: { rest: { angle: 175, lean: 10, arm: 0 }, top: { angle: 85, lean: 25, arm: 0 }, second: { angle: 108 }, fix: 'depth', stability: 10 },
   bent_over_row: { rest: { angle: 170, lean: 45, arm: 100 }, top: { angle: 80, lean: 45, arm: 100 }, second: { lean: 70 }, fix: 'torso_stable', stability: 45 },
+  // 徒手三個（ROY-785 PR4，arm 的意思見 fixtures/synth.ts）。往到位走一半（1.1 s）要在 active 和 rest 之間，起點、到位的角度照這個挑
+  // 深蹲：arm＝小腿前傾；到位時上身和小腿一樣斜（35°）；第二下只蹲到 108°（還算一下，但不夠深）
+  squat: { rest: { angle: 178, lean: 5, arm: 2 }, top: { angle: 88, lean: 35, arm: 35 }, second: { angle: 108 }, fix: 'depth', stability: 5 },
+  // 扶牆挺身：arm＝身體在髖折幾度；第二下折 25°（身體直線剩 155°）
+  wall_push_up: { rest: { angle: 170, lean: 25, arm: 0 }, top: { angle: 100, lean: 25, arm: 0 }, second: { arm: 25 }, fix: 'body_straight', stability: 25 },
+  // 弓箭步：arm＝前腿小腿前傾；第二下上身前傾 32°
+  lunge: { rest: { angle: 175, lean: 5, arm: 5 }, top: { angle: 88, lean: 8, arm: 8 }, second: { lean: 32 }, fix: 'chest_up', stability: 5 },
 }
 
 describe.each(EXERCISE_IDS)('合成序列：%s', (exercise) => {
@@ -379,6 +272,9 @@ describe('ROY-796：做到一半的這一下（pending）、幅度、左右', ()
       lateral_raise: ['not_too_high', 'no_momentum'],
       goblet_squat: ['chest_up'],
       bent_over_row: ['torso_stable'],
+      squat: ['chest_up'],
+      wall_push_up: ['body_straight'],
+      lunge: ['chest_up'],
     })
   })
 
