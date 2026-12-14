@@ -28,6 +28,8 @@ export const ZH = {
     knee_valgus: '膝蓋內夾',
     shallow_bend: '手肘彎不夠',
     body_line_break: '身體沒成一直線',
+    lunge_depth: '弓步蹲不夠低',
+    front_knee_forward: '前膝太往前',
   },
   /** 指標 key：每一下與整組的指標（metrics、set_metrics），以及規則量的特徵（feature）。 */
   metric: {
@@ -63,6 +65,8 @@ export const ZH = {
     knee_ankle_ratio_min: '膝距和踝距比（最小）',
     min_elbow: '手肘最小角度',
     min_body_line: '身體直線最小角度',
+    min_front_thigh_angle: '前腿大腿最低角度',
+    front_shin_tilt_deg: '前腿小腿前傾角度',
   },
   /** 角度 key（逐幀序列的 angles、angle_meta）。 */
   angle: {
@@ -256,6 +260,8 @@ export const EN: Partial<Record<ZhKind, Record<string, string>>> = {
     knee_ankle_ratio_min: 'knee-to-ankle width ratio (min)',
     min_elbow: 'smallest elbow angle',
     min_body_line: 'smallest body-line angle',
+    min_front_thigh_angle: 'lowest front-thigh angle',
+    front_shin_tilt_deg: 'front shin forward lean',
   },
   angle: {
     elbow_angle_left: 'Left elbow angle',

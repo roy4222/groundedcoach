@@ -88,6 +88,8 @@ TOPIC_NAMES_ZH: dict[str, str] = {
     "drift_forward": "啞鈴往前飄",
     "shallow_bend": "手肘彎得不夠",
     "body_line_break": "身體沒成一直線",
+    "lunge_depth": "弓箭步蹲得不夠低",
+    "front_knee_forward": "前膝太往前",
     # 骨架點量不到的項目（rules.json 的 unobservable）
     "wrist_flexion": "手腕彎曲",
     "grip_type": "握法",
@@ -143,6 +145,8 @@ CHECK_NAMES: dict[str, dict[str, str]] = {
     "drift_forward": {"en": "dumbbell position", "zh": "啞鈴位置"},
     "shallow_bend": {"en": "push-up depth", "zh": "下壓深度"},
     "body_line_break": {"en": "body line", "zh": "身體直線"},
+    "lunge_depth": {"en": "lunge depth", "zh": "弓箭步深度"},
+    "front_knee_forward": {"en": "front knee position", "zh": "前膝位置"},
 }
 
 

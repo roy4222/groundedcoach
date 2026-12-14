@@ -6,7 +6,7 @@ import { expect, test } from '@playwright/test'
 /**
  * ROY-760：小人元件（components/figure/Figure）與選動作元件（ExercisePicker），開發用展示頁 /dev/figure。
  *
- * 真後端的目錄是 5 個可用動作＋ squat、wall_push_up 即將推出；mock 的範例檔（contracts/fixtures/catalog/exercises.json）
+ * 真後端的目錄是 5 個可用動作＋ lunge、squat、wall_push_up 即將推出；mock 的範例檔（contracts/fixtures/catalog/exercises.json）
  * 只有彎舉可用（合約測試定死）。所以「5 張卡」這支照後端 catalog.entries() 的規則，從動作資料夾組出真後端會回的目錄，
  * 用 page.route 回給畫面；另一支不攔，驗 mock 原樣也能跑。
  */
@@ -36,14 +36,14 @@ for (const viewport of [
   { width: 390, height: 844 },
   { width: 1440, height: 900 },
 ]) {
-  test(`真後端的目錄（${viewport.width}）：5 張卡各一個小人、沒有 squat 和 wall_push_up、沒有巢狀 button；點卡片呼叫 onPick`, async ({ page }, info) => {
+  test(`真後端的目錄（${viewport.width}）：5 張卡各一個小人、沒有 lunge、squat 和 wall_push_up、沒有巢狀 button；點卡片呼叫 onPick`, async ({ page }, info) => {
     await page.setViewportSize(viewport)
     const catalog = backendCatalog()
     const available = catalog.exercises.filter((e) => e.status === 'available').map((e) => e.id)
     const soon = catalog.exercises.filter((e) => e.status === 'coming_soon').map((e) => e.id)
-    // 前提（Spec）：5 個可用動作，squat、wall_push_up 是即將推出（ROY-785 上架前）；後端資料夾改了，這裡先紅，不是畫面的錯
+    // 前提（Spec）：5 個可用動作，lunge、squat、wall_push_up 是即將推出（ROY-785 上架前）；後端資料夾改了，這裡先紅，不是畫面的錯
     expect(available).toHaveLength(5)
-    expect(soon).toEqual(['squat', 'wall_push_up'])
+    expect(soon).toEqual(['lunge', 'squat', 'wall_push_up'])
     await page.route('**/api/exercises', (route) => route.fulfill({ json: catalog }))
 
     await page.goto('/dev/figure')

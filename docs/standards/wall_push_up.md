@@ -14,7 +14,7 @@
 | RJAH | https://ourspace.rjah.nhs.uk/exercise/wall-press/ | 不帶結尾斜線的網址回 301，轉到這個網址 200 | The Robert Jones & Agnes Hunt NHS Foundation Trust 的 OurSpace（員工健康頁，2024-04-12 發布）"Wall Press"："Take a couple of tiny steps back, engage your tummy muscles, and slowly bend your arms at the elbows. Keep your back and neck straight and look at the wall in front of you"、"Lower yourself until you are a couple of inches away from the wall, then push yourself back up to your starting position"、"Make sure you lead with your chest so your arms are doing the work. Do not allow your back to arch" |
 | Columbia | https://www.columbiadoctors.org/health-library/multimedia/wall-push-ups/ | 200 | ColumbiaDoctors 健康資料庫（作者 WebMD Ignite Staff，"Current as of: May 1, 2026"）："Stand against a wall with your feet about 12 to 24 inches away from the wall."、"Place your hands on the wall slightly wider apart than your shoulders, and lean forward."、"Gently lean your body toward the wall. Then push back to your starting position. Keep the motion smooth and controlled." |
 | ACE 伏地挺身 | https://www.acefitness.org/resources/everyone/exercise-library/41/push-up/ | 200 | 地上的伏地挺身（不是扶牆）。Step 3："Do not allow your low back to sag or your hips to hike upwards during this downward phase."、"Allow your elbows to flare outwards during the lowering phase."；Step 4："Continue pressing until the arms are fully extended at the elbows." |
-| ACE 跪姿伏地挺身 | https://www.acefitness.org/education-and-resources/lifestyle/exercise-library/13/bent-knee-push-up/ | 不帶結尾斜線的網址回 301，轉到這個網址 200 | Step 3："Your elbows should remain close to the sides of your body or flare outwards slightly."；Step 4："Continue pressing until the arms are fully extended at the elbows." |
+| ACE 跪姿伏地挺身 | https://www.acefitness.org/resources/everyone/exercise-library/13/bent-knee-push-up/ | 2026-12-14 PR2 原本寫的 `…/education-and-resources/lifestyle/exercise-library/13/bent-knee-push-up/`（帶不帶結尾斜線都一樣）回 301，最後轉到這個網址 200（ROY-785 PR3 重新用 `curl` 確認，改成最終網址） | Step 3："Your elbows should remain close to the sides of your body or flare outwards slightly."；Step 4："Continue pressing until the arms are fully extended at the elbows." |
 | Pūioio | https://arxiv.org/abs/2308.02420（全文 https://arxiv.org/pdf/2308.02420） | 摘要頁 200、全文 PDF 200 | Sinclair, Kautai & Shahamiri。3.2 Thresholding："From the raw pose detection points, the internal joint angles are calculated."；Table 2：Push-ups 的角度 "θ < Lower Threshold" 是 Bottom、"θ > Upper Threshold" 是 Top；Table 3 "Exercise Thresholds"：Push-ups 的 Lower Threshold Angle 130°、Upper Threshold Angle 150°；Table 5："Application pause timeout 1.5s" |
 
 取不回、或沒有可引用文字的頁：
@@ -101,8 +101,11 @@
 | `scapular_elevation_detail` | 肩胛的細節沒有關鍵點。這一輪不判聳肩 |
 | `elbow_flare_from_side`（新） | 側拍時手肘往外張是朝鏡頭或背向鏡頭，2D 看不出來。ACE 伏地挺身頁甚至寫 "Allow your elbows to flare outwards"，跪姿頁寫 "flare outwards slightly"，扶牆的出處都沒提 |
 
-Verifier C2 的已知限制（共用程式，這個 PR 不改）：`elbow_flare_from_side` 不在 C2 的關鍵字表，C2 退回用英文片語「elbow flare from side」比對，
-中文「手肘外張」擋不到。C2 註解說可以在規則檔放 `unobservable_keywords`，但 `load_exercise` 不讀這個欄位（`docs/standards/lateral_raise.md` 已記）。
+Verifier C2：PR2 時 `elbow_flare_from_side` 不在 C2 的關鍵字表，C2 退回用英文片語「elbow flare from side」比對，中文「手肘外張」擋不到
+（C2 註解說可以在規則檔放 `unobservable_keywords`，但 `load_exercise` 不讀這個欄位，`docs/standards/lateral_raise.md` 已記）。
+ROY-785 PR3 在 `verifier/checks/c2_unobservable.py` 的關鍵字表補上 flare／flares／flared／flaring／elbows out、外張／外開／外飄：
+「手肘不要外張，貼近身體」「手肘往外開了」"Keep your elbows tucked; don't let them flare out" 都會被擋。只作用在 unobservable 有這個代號的動作（目前只有扶牆挺身），
+彎舉判得到的 `elbow_flare` 不受影響（測試在 `tests/verifier/test_checks_registry.py`）。
 
 ## 題目（沒有 `questions.json`）
 

@@ -1,0 +1,62 @@
+{
+  "exercise": "lunge",
+  "rules_version": "0.1.0",
+  "counter": {
+    "mode": "hysteresis",
+    "feature": "knee_angle",
+    "side_policy": "deepest",
+    "side_conf_margin": 0.1,
+    "enter_threshold": 130,
+    "exit_threshold": 150,
+    "single_threshold": null,
+    "direction": "down_then_up",
+    "min_frames_in_state": 3,
+    "min_rep_sec": 0.5,
+    "max_rep_sec": 8.0,
+    "conf_min": 0.3,
+    "max_invisible_ratio": 0.3,
+    "pause_sec": 1.5
+  },
+  "form_checks": [
+    {
+      "id": "lunge_depth",
+      "feature": "min_front_thigh_angle",
+      "op": ">",
+      "value": 20,
+      "message": {"zh": "再蹲低一點，讓前腿大腿接近和地面平行", "en": "Lower a bit more, until your front thigh is close to parallel with the floor"},
+      "required_joints": ["hip", "knee", "ankle"],
+      "required_view": ["side", "34"],
+      "applicable_views": ["side", "34"],
+      "source": "https://www.acefitness.org/resources/everyone/exercise-library/94/forward-lunge/",
+      "source_read_at": "2026-12-14",
+      "value_status": "proposed"
+    },
+    {
+      "id": "trunk_lean",
+      "feature": "max_trunk_tilt",
+      "op": ">",
+      "value": 25,
+      "message": {"zh": "上身前傾太多，挺胸、上身保持直立", "en": "Your torso leans too far forward; keep your chest up and your torso tall"},
+      "required_joints": ["shoulder", "hip"],
+      "required_view": ["side", "34"],
+      "applicable_views": ["side", "34"],
+      "source": "https://www.acefitness.org/resources/everyone/blog/6971/5-lunge-variations-for-leaner-legs/",
+      "source_read_at": "2026-12-14",
+      "value_status": "proposed"
+    },
+    {
+      "id": "front_knee_forward",
+      "feature": "front_shin_tilt_deg",
+      "op": ">",
+      "value": 35,
+      "message": {"zh": "前膝不要往前推太多，往下蹲時讓前腿小腿接近直立", "en": "Don't push your front knee too far forward; keep your front shin closer to upright as you lower"},
+      "required_joints": ["hip", "knee", "ankle"],
+      "required_view": ["side", "34"],
+      "applicable_views": ["side", "34"],
+      "source": "https://www.acefitness.org/resources/everyone/exercise-library/94/forward-lunge/",
+      "source_read_at": "2026-12-14",
+      "value_status": "proposed"
+    }
+  ],
+  "unobservable": ["knee_valgus_from_side", "heel_lift", "toe_alignment", "spine_flexion", "torso_rotation"]
+}

@@ -10,9 +10,11 @@ from types import SimpleNamespace
 import pytest
 
 from groundedcoach.config import EXERCISES_DIR
-from groundedcoach.counting.rules import load_exercise
+from groundedcoach.counting.rules import list_exercises, load_exercise
 from groundedcoach.errors import GCError
 from groundedcoach.verifier.checks import CHECKS_DIR, CheckContext, list_checks, load_checks
+from groundedcoach.verifier.checks.c2_unobservable import UNOBSERVABLE_KEYWORDS
+from groundedcoach.verifier.checks.c2_unobservable import run as c2_run
 from groundedcoach.verifier.outcome import (
     REASON_CODES,
     STATUS_OF_VERDICT,
@@ -324,3 +326,74 @@ def test_c2_reads_rule_file_keywords(curl_session):
     rules.unobservable_keywords = None
     v = verify_claim(_claim(text="elbow knee contact"), curl_session, rules)
     assert v.check == "unobservable_topic"
+
+
+# ---- C2 關鍵字表：手肘外張（扶牆挺身）、弓箭步的看不到項目（ROY-785 PR3） ----
+ELBOW_FLARE_TALK = (
+    "手肘不要外張，貼近身體",
+    "手肘往外開了",
+    "Keep your elbows tucked; don't let them flare out",
+)
+
+
+def _c2(exercise: str, rule_id: str, text: str):
+    rules = load_exercise(exercise, EXERCISES_DIR)
+    return c2_run({"type": "form", "rule_id": rule_id, "text": text}, CheckContext({}, rules))
+
+
+@pytest.mark.parametrize("said", ELBOW_FLARE_TALK)
+def test_c2_blocks_elbow_flare_talk_for_wall_push_up(said):
+    """扶牆挺身的 unobservable 有 elbow_flare_from_side（側拍看不出手肘外張）：中英文講手肘外張都要擋。"""
+    hit = _c2("wall_push_up", "shallow_bend", said)
+    assert hit is not None and hit[0] == "unobservable" and "elbow_flare_from_side" in hit[1], said
+
+
+@pytest.mark.parametrize(
+    "said", (*ELBOW_FLARE_TALK, "手肘夾緊，不要往外飄", "Keep your elbows tucked in")
+)
+def test_c2_does_not_block_elbow_flare_on_the_curl(said):
+    """彎舉的 elbow_flare 是判得到的規則（正面拍），unobservable 沒有 elbow_flare_from_side：同樣的句子不擋。"""
+    assert _c2("bicep_curl", "elbow_flare", said) is None, said
+
+
+def test_c2_elbow_flare_keywords_only_apply_where_it_is_unobservable():
+    """手肘外張的句子只在 unobservable 有 elbow_flare_from_side 的動作被擋，其他動作都不擋。"""
+    for name in list_exercises(EXERCISES_DIR):
+        rules = load_exercise(name, EXERCISES_DIR)
+        blocks = "elbow_flare_from_side" in rules.unobservable
+        rule_id = rules.form_checks[0]["id"]
+        for said in ELBOW_FLARE_TALK:
+            assert (_c2(name, rule_id, said) is not None) == blocks, (name, said)
+
+
+@pytest.mark.parametrize("exercise", ["lunge", "wall_push_up", "bent_over_row"])
+def test_c2_keywords_cover_unobservable_in_both_languages(exercise):
+    """這次動到的動作：unobservable 每個代號在關鍵字表都有英文和中文關鍵字（不再退回英文片語）。
+
+    knee_valgus_from_side 例外：故意不給（表上的註解，AC-36）。深蹲有正面判的 knee_valgus，
+    給了關鍵字會把正面拍時講膝內夾的句子也擋掉。
+    """
+    for code in load_exercise(exercise, EXERCISES_DIR).unobservable:
+        assert code in UNOBSERVABLE_KEYWORDS, code
+        kws = UNOBSERVABLE_KEYWORDS[code]
+        if code == "knee_valgus_from_side":
+            assert kws == []
+            continue
+        assert any(k.isascii() for k in kws) and any(not k.isascii() for k in kws), code
+
+
+@pytest.mark.parametrize("exercise", ["lunge", "wall_push_up", "bent_over_row"])
+def test_rule_messages_avoid_their_own_unobservable_keywords(exercise):
+    """補了關鍵字的動作：自己規則的提示句（中英文）不能被自己的 C2 擋掉。"""
+    for fc in load_exercise(exercise, EXERCISES_DIR).form_checks:
+        for text in fc["message"].values():
+            assert _c2(exercise, fc["id"], text) is None, (fc["id"], text)
+
+
+@pytest.mark.parametrize(
+    "said", ["上身不要扭轉", "不要轉身", "Don't twist your torso", "Avoid rotating your torso"]
+)
+def test_c2_blocks_torso_rotation_talk_for_the_row(said):
+    """划船的 unobservable 有 torso_rotation：補了中英文關鍵字後，講轉身、扭轉的句子要擋。"""
+    hit = _c2("bent_over_row", "trunk_swing", said)
+    assert hit is not None and "torso_rotation" in hit[1], said
