@@ -162,9 +162,19 @@ uv run python -m groundedcoach.mcp --transport stdio    # 給 MCP client（例 M
 | 徒手深蹲 | ACE：Bodyweight Squat | https://www.acefitness.org/resources/everyone/exercise-library/135/bodyweight-squat/ | 2026-12-14 |
 | 徒手深蹲 | JOSPT 2018（Lopes et al.，2D 額狀面效度） | https://pubmed.ncbi.nlm.nih.gov/29895235/ | 2026-12-14 |
 | 徒手深蹲 | Pūioio（計次門檻 130／150 度） | https://arxiv.org/abs/2308.02420 | 2026-12-14 |
+| 扶牆挺身 | University of Illinois Extension：Wall Push-Ups | https://eat-move-save.extension.illinois.edu/move/exercise/wall-push-ups | 2026-12-14 |
+| 扶牆挺身 | RJAH NHS Foundation Trust（OurSpace）：Wall Press | https://ourspace.rjah.nhs.uk/exercise/wall-press/ | 2026-12-14 |
+| 扶牆挺身 | ColumbiaDoctors（WebMD Ignite）：Wall push-ups | https://www.columbiadoctors.org/health-library/multimedia/wall-push-ups/ | 2026-12-14 |
+| 扶牆挺身 | ACE：Push-Ups（地上的伏地挺身，對照用） | https://www.acefitness.org/resources/everyone/exercise-library/41/push-up/ | 2026-12-14 |
+| 扶牆挺身 | ACE：Bent-Knee Push-Up（對照用） | https://www.acefitness.org/education-and-resources/lifestyle/exercise-library/13/bent-knee-push-up/ | 2026-12-14 |
+| 扶牆挺身 | Pūioio（計次門檻：伏地挺身 130／150 度） | https://arxiv.org/abs/2308.02420 | 2026-12-14 |
 
 徒手深蹲三列是 ROY-785 在 Mac mini 用 `curl` 取回的，不是上面那次。ACE、arXiv 回 HTTP 200。
 PubMed 頁面回 203（要開 cookie 的頁，取不回），摘要改用 NCBI E-utilities 取回（200）。引用的原句見 `docs/standards/squat.md`。
+
+扶牆挺身六列是 ROY-785 PR2 在 Mac mini 用 `curl -L` 取回的，最後都回 HTTP 200（RJAH、ACE 跪姿那兩頁先 301 轉到上表的網址）。
+另外兩頁沒有列：ACE 的 `exercise-library/220/push-up/` 回 302 轉到動作庫首頁（不是伏地挺身那頁）；NHS 的 Strength and Flex 影片頁只有影片標題，沒有文字要領。
+引用的原句和規則用了哪幾頁見 `docs/standards/wall_push_up.md`。
 
 ### 現有規則引用的出處
 
@@ -184,3 +194,4 @@ PubMed 頁面回 203（要開 cookie 的頁，取不回），摘要改用 NCBI E
 - 肩推、划船、側平舉只有 ACE 一個來源。
 - 現有的 `squat` 是期中的徒手深蹲，規則引用 ACE 的 Bodyweight Squat；高腳杯深蹲是 D12a 的新動作，用上表的兩個參考頁。
 - 彎舉的 4 條規則只引用 Pose Trainer 論文；只有 `upper_arm_swing` 的門檻是論文給的（`value_status: source`），其他 3 條是提案值。
+- 扶牆挺身的出處都只寫要領、沒有角度，兩條規則的門檻都是提案值；「推回去手臂沒伸直」計次引擎量不到，先不做（`docs/standards/wall_push_up.md`）。

@@ -1,10 +1,15 @@
+import { readdirSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { parseMotion } from '@/preview/motion-format'
 import { ruleName } from './rule-name'
 
 // 3D 示範頁「常見錯誤」一行的規則名稱（PM 第 2 輪驗收第 3 項：畫面上曾經是「規則 upper_arm_swing」）。
-// 規則代號從動作檔的 errors[].rule_id 和 6 個規則檔的 form_checks[].id 讀，不手抄。
+// 規則代號從動作檔的 errors[].rule_id 和每個動作資料夾規則檔的 form_checks[].id 讀，不手抄。
 type Obj = Record<string, unknown>
+// 動作資料夾（`__pycache__` 這類底線開頭的不算）：加動作不用改這裡的數字
+const exerciseDirs = readdirSync(new URL('../../../../../src/groundedcoach/exercises/', import.meta.url), { withFileTypes: true })
+  .filter((d) => d.isDirectory() && !d.name.startsWith('_') && !d.name.startsWith('.'))
+  .map((d) => d.name)
 const motions = Object.entries(import.meta.glob<string>('@motions/*.json', { eager: true, query: '?raw', import: 'default' }))
   .filter(([path]) => !path.endsWith('/motion.schema.json'))
   .map(([, src]) => parseMotion(src))
@@ -17,8 +22,9 @@ const errors = motions.flatMap((m) => m.errors)
 const SNAKE = /\b[a-z][a-z0-9]*_[a-z0-9_]+\b/
 
 describe('3D 示範頁的規則名稱', () => {
-  it('真的讀到動作檔的錯誤版與 6 個規則檔', () => {
-    expect(rules).toHaveLength(6)
+  it('真的讀到動作檔的錯誤版與每個動作資料夾的規則檔', () => {
+    expect(exerciseDirs.length).toBeGreaterThanOrEqual(6)
+    expect(rules).toHaveLength(exerciseDirs.length)
     expect(errors.length).toBeGreaterThan(0)
     expect(ruleIds.length).toBeGreaterThanOrEqual(19)
   })

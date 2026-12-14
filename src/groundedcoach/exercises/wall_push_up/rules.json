@@ -1,0 +1,49 @@
+{
+  "exercise": "wall_push_up",
+  "rules_version": "0.1.0",
+  "counter": {
+    "mode": "hysteresis",
+    "feature": "elbow_angle",
+    "side_policy": "deepest",
+    "side_conf_margin": 0.1,
+    "enter_threshold": 130,
+    "exit_threshold": 140,
+    "single_threshold": null,
+    "direction": "down_then_up",
+    "min_frames_in_state": 3,
+    "min_rep_sec": 0.5,
+    "max_rep_sec": 8.0,
+    "conf_min": 0.3,
+    "max_invisible_ratio": 0.3,
+    "pause_sec": 1.5
+  },
+  "form_checks": [
+    {
+      "id": "shallow_bend",
+      "feature": "min_elbow",
+      "op": ">",
+      "value": 110,
+      "message": {"zh": "手肘再彎深一點，讓胸口更靠近牆", "en": "Bend your elbows more and bring your chest closer to the wall"},
+      "required_joints": ["shoulder", "elbow", "wrist"],
+      "required_view": ["side", "34"],
+      "applicable_views": ["side", "34"],
+      "source": "https://ourspace.rjah.nhs.uk/exercise/wall-press/",
+      "source_read_at": "2026-12-14",
+      "value_status": "proposed"
+    },
+    {
+      "id": "body_line_break",
+      "feature": "min_body_line",
+      "op": "<",
+      "value": 160,
+      "message": {"zh": "身體從頭到腳跟保持一直線，臀部不要往前塌或往後翹", "en": "Keep your body in a straight line from head to heels; don't let your hips sag or stick out"},
+      "required_joints": ["shoulder", "hip", "ankle"],
+      "required_view": ["side", "34"],
+      "applicable_views": ["side", "34"],
+      "source": "https://eat-move-save.extension.illinois.edu/move/exercise/wall-push-ups",
+      "source_read_at": "2026-12-14",
+      "value_status": "proposed"
+    }
+  ],
+  "unobservable": ["spine_flexion", "lower_back_rounding", "scapular_elevation_detail", "elbow_flare_from_side"]
+}

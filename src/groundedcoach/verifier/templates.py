@@ -86,6 +86,8 @@ TOPIC_NAMES_ZH: dict[str, str] = {
     "uneven_arms": "左右手不一致",
     "lean_back": "上身後仰",
     "drift_forward": "啞鈴往前飄",
+    "shallow_bend": "手肘彎得不夠",
+    "body_line_break": "身體沒成一直線",
     # 骨架點量不到的項目（rules.json 的 unobservable）
     "wrist_flexion": "手腕彎曲",
     "grip_type": "握法",
@@ -98,6 +100,7 @@ TOPIC_NAMES_ZH: dict[str, str] = {
     "toe_alignment": "腳尖方向",
     "knee_valgus_from_side": "從側面看膝蓋內夾",
     "dumbbell_rotation": "啞鈴轉動",
+    "elbow_flare_from_side": "從側面看手肘外張",
     # 決策模型不對到規則的題（questions.json）
     "whole_body_in_frame": "全身入鏡",
     "arm_visible": "手臂看得到",
@@ -138,6 +141,8 @@ CHECK_NAMES: dict[str, dict[str, str]] = {
     "uneven_arms": {"en": "left-right balance", "zh": "左右平衡"},
     "lean_back": {"en": "torso posture", "zh": "上身姿勢"},
     "drift_forward": {"en": "dumbbell position", "zh": "啞鈴位置"},
+    "shallow_bend": {"en": "push-up depth", "zh": "下壓深度"},
+    "body_line_break": {"en": "body line", "zh": "身體直線"},
 }
 
 
