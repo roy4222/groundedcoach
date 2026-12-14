@@ -62,6 +62,16 @@ def _no_reply(rep, outcome, error_type, session=SID):
             "results": blank}  # fmt: skip
 
 
+def _view_not_supported(rep, session=SID):
+    """judge/service.py 在這一下沒有適合這個視角的題時寫的一列（ROY-798）：沒呼叫模型，question_ids 是空的。"""
+    blank = [{"question_id": q, "choice": None, "probabilities": {}, "raw_confidence": None, "verdict": None,
+              "judgeable": False} for q in ("torso_swing", "elbow_flare")]  # fmt: skip
+    return {"ts": "2026-12-13T13:40:50Z", "provider": "openrouter", "model": None, "upstream": None,
+            "session_id": session, "exercise": "bicep_curl", "rep": rep, "question_ids": [],
+            "keyframe_ids": [f"rep{rep}_mid"], "latency_ms": 0.0, "cost_usd": None,
+            "outcome": "view_not_supported", "error_type": None, "results": blank}  # fmt: skip
+
+
 def _llm(session=SID):
     return {"call_id": "c1", "ts": "2026-12-13T13:40:54+00:00", "model": "qwen/qwen4-35b-a3b", "mode": "coach",
             "lang": "zh", "session_id": session, "prompt_ref": "coach_report_v1", "prompt": PROMPT_TEXT,
@@ -251,6 +261,7 @@ def test_model_timeout_without_a_model_is_still_listed(api_settings):
             {"question_id": "torso_swing", "choice": None, "probability": None, "judgeable": False},
             {"question_id": "elbow_flare", "choice": None, "probability": None, "judgeable": False},
         ],
+        "question_ids": ["torso_swing", "elbow_flare"],
     }  # fmt: skip
     assert contract_errors("mcp_calls", body) == []
 
@@ -264,6 +275,54 @@ def test_model_timeout_without_a_model_passes_the_zod_contract(api_settings, tmp
     )
     body = _get(app).json()
     assert [j["model"] for j in body["judge"]] == [None]
+    assert zod_errors("McpCalls", body, tmp_path / "zod") == []
+
+
+def test_judge_rows_carry_the_questions_actually_asked(api_settings):
+    """ROY-798：每一列回寫入端記的 question_ids（這一下實際問模型的題）。逾時那一下這個視角不問的題不在裡面；
+    整下都不問（view_not_supported）是空陣列；舊紀錄沒有這欄、或這欄壞掉（不是非空字串的清單）就不給這個鍵，
+    畫面照舊推（合約裡是 optional）。"""
+    app = create_app(api_settings)
+    _setup(app, api_settings.runs_dir)
+    timeout_one = {**_no_reply(2, "timeout", "TimeoutError"), "question_ids": ["torso_swing"]}
+    old = {k: v for k, v in _judge(3, 1396.0).items() if k != "question_ids"}
+    broken = [
+        {**_judge(4, 1.0), "question_ids": bad}
+        for bad in ("torso_swing", ["torso_swing", ""], [1], None)
+    ]
+    _write_lines(api_settings.runs_dir / "judge_calls.jsonl",
+                 [_judge(1, 1396.0), timeout_one, _view_not_supported(5), old, *broken])  # fmt: skip
+    body = _get(app).json()
+    missing = "（沒有這個鍵）"
+    assert [(j["rep"], j["outcome"], j.get("question_ids", missing)) for j in body["judge"]] == [
+        (1, "ok", ["torso_swing"]),
+        (2, "timeout", ["torso_swing"]),
+        (5, "view_not_supported", []),
+        (3, "ok", missing),
+        (4, "ok", missing),
+        (4, "ok", missing),
+        (4, "ok", missing),
+        (4, "ok", missing),
+    ]
+    # 每題的回答照舊回全部的題（沒問的也在），問了哪些看 question_ids
+    assert [a["question_id"] for a in body["judge"][1]["answers"]] == ["torso_swing", "elbow_flare"]
+    assert contract_errors("mcp_calls", body) == []
+
+
+@needs_zod
+def test_judge_rows_with_question_ids_pass_the_zod_contract(api_settings, tmp_path):
+    app = create_app(api_settings)
+    _setup(app, api_settings.runs_dir)
+    old = {k: v for k, v in _judge(3, 1396.0).items() if k != "question_ids"}
+    _write_lines(api_settings.runs_dir / "judge_calls.jsonl",
+                 [_judge(1, 1396.0), _no_reply(2, "timeout", "TimeoutError"), _view_not_supported(5), old])  # fmt: skip
+    body = _get(app).json()
+    assert [j.get("question_ids") for j in body["judge"]] == [
+        ["torso_swing"],
+        ["torso_swing", "elbow_flare"],
+        [],
+        None,
+    ]
     assert zod_errors("McpCalls", body, tmp_path / "zod") == []
 
 

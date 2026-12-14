@@ -1,4 +1,4 @@
-import { ArrowRight, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Server } from 'lucide-react'
+import { ArrowRight, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleMinus, Server } from 'lucide-react'
 import { Fragment, useState, type ReactNode } from 'react'
 import { useParams, useSearchParams } from 'react-router'
 import { ApiError } from '@/lib/api/errors'
@@ -8,6 +8,7 @@ import {
   type Data,
   type JudgeCall,
   OTHER_MAX,
+  answerState,
   clock,
   costKnown,
   elapsed,
@@ -21,8 +22,10 @@ import {
   noReply,
   nsStats,
   stageMs,
+  stageSkipped,
   summary,
   timeline,
+  viewNotAsked,
 } from './stats'
 import strings from './strings'
 import { type Refresh, useAgentLog } from './useAgentLog'
@@ -75,6 +78,10 @@ const nsColor = (ns: string) => NS_COLOR[ns] ?? 'var(--gc-status-unknown)'
 function dur(ms: number | null | undefined): string {
   if (ms === null || ms === undefined) return '—'
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`
+}
+/** 「整站 3.7 s」；被跳過的站（ms 是 0）寫「整站 略過」，不寫 0 ms（ROY-785 沒有題庫時決策模型那站，ROY-798）。 */
+function stageText(data: Data, id: string, t: T): string {
+  return `${t.stage} ${stageSkipped(data, id) ? t.stage_skipped : dur(stageMs(data, id))}`
 }
 function fill(tpl: string, vars: Record<string, string | number>): string {
   return tpl.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? ''))
@@ -224,7 +231,8 @@ function Flow({ data, t, live }: { data: Data; t: T; live: boolean }) {
         </Box>
         <Arrow />
         <Box ns="judge" count={counts.judge} title={t.box_judge} sub={t.box_judge_sub} mcp>
-          <Metric big={String(counts.judge)} unit={t.calls} small={`${t.mean} ${dur(jd.mean)} · ${t.stage} ${dur(stageMs(data, 'judge'))}`} />
+          {/* 跳過的站（ROY-785）沒有呼叫：不寫「平均 0 ms」，整站寫「略過」（ROY-798） */}
+          <Metric big={String(counts.judge)} unit={t.calls} small={`${jd.n ? `${t.mean} ${dur(jd.mean)} · ` : ''}${stageText(data, 'judge', t)}`} />
           {jModel && <ModelTag label={t.model} model={jModel} />}
         </Box>
         <Arrow />
@@ -235,7 +243,7 @@ function Flow({ data, t, live }: { data: Data; t: T; live: boolean }) {
             small={[
               co.n ? `${t.mean} ${dur(co.mean)}` : null,
               coachLlm[0] ? `${t.llm} ${dur(mean(coachLlm.map((l) => l.latency_ms ?? 0)))}` : null,
-              `${t.stage} ${dur(stageMs(data, 'coach'))}`,
+              stageText(data, 'coach', t),
             ]
               .filter(Boolean)
               .join(' · ')}
@@ -244,7 +252,11 @@ function Flow({ data, t, live }: { data: Data; t: T; live: boolean }) {
         </Box>
         <Arrow />
         <Box ns="verifier" count={counts.verifier} title={t.box_verifier} sub={t.box_verifier_sub} dashed={counts.verifier === 0} mcp={counts.verifier > 0}>
-          <Metric big={String(counts.verifier)} unit={t.calls} small={`${vf.n ? `${t.mean} ${dur(vf.mean)} · ` : ''}${t.stage} ${dur(v?.ms)}`} />
+          <Metric
+            big={String(counts.verifier)}
+            unit={t.calls}
+            small={`${vf.n ? `${t.mean} ${dur(vf.mean)} · ` : ''}${t.stage} ${stageSkipped(data, 'verify') ? t.stage_skipped : dur(v?.ms)}`}
+          />
           {v && (
             <div className="mt-2 flex gap-3 text-sm">
               <span className="text-(--gc-ok)">
@@ -375,6 +387,7 @@ function Timeline({ data, t, failed, live, other = false }: { data: Data; t: T; 
   const llms = llmFor(data)
   const bads = failures(data)
   const rows = timeline(data)
+  const skips = [...judges.values()].some(viewNotAsked)
   // 預設展開哪幾列：網址 ?open=12,18（call.seq，截圖用）；點整列切換。
   const [params] = useSearchParams()
   const [open, setOpen] = useState<Set<number>>(
@@ -406,6 +419,12 @@ function Timeline({ data, t, failed, live, other = false }: { data: Data; t: T; 
             <span className="size-2.5 rounded-full bg-(--gc-fix)" />
             {t.legend_fail}
           </span>
+          {skips && (
+            <span className="flex items-center gap-1.5" data-testid="legend-skip">
+              <span className="size-2.5 rounded-full bg-(--gc-status-unknown)" />
+              {t.legend_skip}
+            </span>
+          )}
           <span className={failed ? 'text-(--gc-fix)' : 'text-(--gc-ok)'}>
             {failed ? fill(other ? t.legend_some_other : t.legend_some, { n: failed }) : other ? t.legend_none_other : t.legend_none}
           </span>
@@ -437,6 +456,8 @@ function Timeline({ data, t, failed, live, other = false }: { data: Data; t: T; 
                   <LlmDetail llm={llm} t={t} />
                 ) : null
               const bad = bads.has(c.seq)
+              // 這個視角不問模型（ROY-798）：中性色，不算失敗；MCP 回錯照樣是失敗
+              const skip = !bad && judge !== undefined && viewNotAsked(judge)
               const isOpen = open.has(c.seq)
               const cell = 'whitespace-nowrap border-t border-(--gc-border) px-2 py-1.5 align-middle'
               const step = c.step_id ? (lang === 'zh' ? (STEP_ZH[c.step_id] ?? c.step_id) : c.step_id) : null
@@ -447,6 +468,7 @@ function Timeline({ data, t, failed, live, other = false }: { data: Data; t: T; 
                     data-row={c.seq}
                     data-ns={c.namespace}
                     data-failed={bad || undefined}
+                    data-skipped={skip || undefined}
                     onClick={detail ? () => toggle(c.seq) : undefined}
                     className={`${bad ? 'bg-(--gc-status-fix-bg)' : isOpen ? 'bg-white/[0.06]' : ''} ${detail ? 'cursor-pointer hover:bg-white/[0.05]' : ''}`}
                   >
@@ -501,11 +523,11 @@ function Timeline({ data, t, failed, live, other = false }: { data: Data; t: T; 
                     <td className={`${cell} text-right font-num text-base tabular-nums`}>{dur(c.ms)}</td>
                     <td className={`${cell} px-5`}>
                       <OkMark
-                        ok={!bad}
+                        tone={bad ? 'fail' : skip ? 'skip' : 'ok'}
                         label={[
-                          !c.ok ? t.failed : judge && judge.outcome !== 'ok' ? judge.outcome : llmBad ? null : t.ok,
-                          // 問了模型但沒拿到回應（逾時、出錯）：不寫「N 題答案」（ROY-795）
-                          judge ? (noReply(judge) ? t.no_reply : fill(t.answers_n, { n: judge.answers.length })) : null,
+                          !c.ok ? t.failed : skip ? t.view_not_asked : judge && judge.outcome !== 'ok' ? judge.outcome : llmBad ? null : t.ok,
+                          // 問了模型但沒拿到回應（逾時、出錯）：不寫「N 題答案」（ROY-795）；這個視角不問模型：只寫那一句（ROY-798）
+                          judge && !viewNotAsked(judge) ? (noReply(judge) ? t.no_reply : fill(t.answers_n, { n: judge.answers.length })) : null,
                           llmBad
                             ? llmBad.ok
                               ? fill(t.llm_fallback, { from: llmBad.fallback_from ?? '' })
@@ -538,10 +560,13 @@ function Timeline({ data, t, failed, live, other = false }: { data: Data; t: T; 
   )
 }
 
-function OkMark({ ok, label }: { ok: boolean; label: string }) {
+/** 結果欄：成功（綠）、失敗（紅）、這個視角不問模型（中性灰，不算失敗，ROY-798）。 */
+function OkMark({ tone, label }: { tone: 'ok' | 'fail' | 'skip'; label: string }) {
+  const Icon = tone === 'ok' ? CircleCheck : tone === 'fail' ? CircleAlert : CircleMinus
+  const color = tone === 'ok' ? 'text-(--gc-ok)' : tone === 'fail' ? 'text-(--gc-fix)' : 'text-(--gc-status-unknown)'
   return (
-    <span className={`flex items-center gap-1.5 text-sm ${ok ? 'text-(--gc-ok)' : 'text-(--gc-fix)'}`}>
-      {ok ? <CircleCheck className="size-4 shrink-0" aria-hidden /> : <CircleAlert className="size-4 shrink-0" aria-hidden />}
+    <span className={`flex items-center gap-1.5 text-sm ${color}`} data-tone={tone}>
+      <Icon className="size-4 shrink-0" aria-hidden />
       {label}
     </span>
   )
@@ -569,7 +594,11 @@ function JudgeDetail({ call, judge, t }: { call: Call; judge: JudgeCall | undefi
         {judge && (
           <Kv
             k={t.d_outcome}
-            v={<span className={judge.outcome === 'ok' ? 'text-(--gc-ok)' : 'text-(--gc-fix)'}>{[judge.outcome, judge.error_type].filter(Boolean).join(' · ')}</span>}
+            v={
+              <span className={judge.outcome === 'ok' ? 'text-(--gc-ok)' : viewNotAsked(judge) ? 'text-(--gc-status-unknown)' : 'text-(--gc-fix)'}>
+                {[judge.outcome, judge.error_type].filter(Boolean).join(' · ')}
+              </span>
+            }
           />
         )}
       </div>
@@ -577,25 +606,31 @@ function JudgeDetail({ call, judge, t }: { call: Call; judge: JudgeCall | undefi
         <>
           <p className="text-xs text-(--gc-muted)">{t.d_answers}</p>
           <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
-            {judge.answers.map((a) => (
-              <div key={a.question_id} data-answer={a.question_id} className="rounded-lg border border-(--gc-border) bg-(--gc-panel) px-3 py-2">
-                <p className="truncate font-mono text-[11px] text-(--gc-muted)">{a.question_id}</p>
-                <p className={`font-num text-xl font-bold leading-tight ${a.choice === null ? 'text-(--gc-muted)' : ''}`}>
-                  {a.choice ?? (noReply(judge) ? '—' : t.not_judgeable)}
-                </p>
-                {a.probability !== null ? (
-                  <div className="mt-1 flex items-center gap-2">
-                    <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
-                      <span className="block h-full rounded-full" style={{ width: `${Math.round(a.probability * 100)}%`, background: NS_COLOR.judge }} />
-                    </span>
-                    <span className="font-num text-sm tabular-nums">{a.probability.toFixed(2)}</span>
-                  </div>
-                ) : (
-                  // 沒有機率：模型逾時、出錯那一下是題都問了、只是沒回（ROY-795）；其他是這個視角不問這題
-                  <p className="mt-1 text-[11px] text-(--gc-muted)">{noReply(judge) ? t.no_reply : t.d_not_asked}</p>
-                )}
-              </div>
-            ))}
+            {judge.answers.map((a) => {
+              // 有問有答、問了沒回、有問但沒有機率、這個視角不問：照寫入端記的 question_ids 分（ROY-798）
+              const state = answerState(judge, a)
+              return (
+                <div key={a.question_id} data-answer={a.question_id} data-answer-state={state} className="rounded-lg border border-(--gc-border) bg-(--gc-panel) px-3 py-2">
+                  <p className="truncate font-mono text-[11px] text-(--gc-muted)">{a.question_id}</p>
+                  <p className={`font-num text-xl font-bold leading-tight ${a.choice === null ? 'text-(--gc-muted)' : ''}`}>
+                    {a.choice ?? (state === 'no_reply' ? '—' : t.not_judgeable)}
+                  </p>
+                  {a.probability !== null ? (
+                    <div className="mt-1 flex items-center gap-2">
+                      <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
+                        <span className="block h-full rounded-full" style={{ width: `${Math.round(a.probability * 100)}%`, background: NS_COLOR.judge }} />
+                      </span>
+                      <span className="font-num text-sm tabular-nums">{a.probability.toFixed(2)}</span>
+                    </div>
+                  ) : (
+                    // 沒有機率：問了沒回（逾時、出錯，ROY-795）、模型有回但這題沒有機率、這個視角不問這題
+                    <p className="mt-1 text-[11px] text-(--gc-muted)">
+                      {state === 'no_reply' ? t.no_reply : state === 'not_asked' ? t.d_not_asked : t.d_no_answer}
+                    </p>
+                  )}
+                </div>
+              )
+            })}
           </div>
         </>
       ) : (

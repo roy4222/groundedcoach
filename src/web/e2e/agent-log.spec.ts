@@ -99,6 +99,30 @@ test('Coach 的語言模型失敗：取提示詞那列標色、失敗數算進�
   await expect(coachRow).toContainText('語言模型失敗')
 })
 
+test('決策模型那站被跳過（動作沒有題庫，ROY-785）：Judge 格寫「整站 略過」，不寫 0 ms、平均（mock 改範例，ROY-798）', async ({ page }) => {
+  const done = JSON.parse(readFileSync(new URL('../../../contracts/fixtures/mcp_calls/done.json', import.meta.url), 'utf8'))
+  const skipped = {
+    ...done,
+    stages: done.stages.map((s: { id: string }) => (s.id === 'judge' ? { ...s, state: 'skipped', ms: 0 } : s)),
+    // 跳過的站沒有呼叫：拿掉 Judge 的列，seq 照合約重編成從 1 起連續
+    calls: done.calls
+      .filter((c: { namespace: string }) => c.namespace !== 'judge')
+      .map((c: Record<string, unknown>, i: number) => ({ ...c, seq: i + 1 })),
+    judge: [],
+  }
+  await page.route('**/api/jobs/*/mcp/calls', (route) => route.fulfill({ json: skipped }))
+  await page.addInitScript(() => localStorage.setItem('gc.settings.lang', '"zh"'))
+  await page.goto(`/agent-log/${JOB}`)
+  await expect(page.getByTestId('agent-log')).toHaveAttribute('data-state', 'ready')
+  const judge = page.locator('[data-flow-ns="judge"]')
+  await expect(judge).toHaveAttribute('data-flow-count', '0')
+  await expect(judge).toContainText('整站 略過')
+  await expect(judge).not.toContainText('0 ms')
+  await expect(judge).not.toContainText('平均')
+  await expect(page.locator('[data-flow-ns="coach"]')).toContainText('整站 4.9 s') // 照常跑完的站照舊寫耗時
+  await expect(page.locator('tr[data-row]')).toHaveCount(done.calls.length - 8)
+})
+
 // ---- 即時那組（ROY-781 第 3b 階段）：/agent-log/web-<set_key>，每 2 秒自動更新 ----------------------
 
 const SET = 'web-1b4e28ba-2fa1-41d2-883f-0016d3cca427'
@@ -406,7 +430,8 @@ test('一般工作：第 6 下模型逾時（沒有模型）：那一下的 Judg
   const detail = page.locator(`tr[data-detail="${await rep6.getAttribute('data-row')}"]`)
   await expect(detail).toContainText('timeout · TimeoutError')
   await expect(detail).not.toContainText('google/gemini-decision-1')
-  // 題都問了、只是模型沒回：不寫「這個視角不問」，結果欄不寫「N 題答案」（ROY-795 第 1 輪 P1）
+  // 題都問了、只是模型沒回：不寫「這個視角不問」，結果欄不寫「N 題答案」（ROY-795 第 1 輪 P1）。
+  // done.json 是舊紀錄的樣子（沒有 question_ids，ROY-798）：照原本的寫法，逾時那一下當題都問了
   await expect(detail).not.toContainText('這個視角不問')
   await expect(detail).not.toContainText('不適用')
   await expect(detail.locator('[data-answer]')).toHaveCount(6)
@@ -429,16 +454,22 @@ test('即時那組：第 2 下模型逾時（合約範例 live_timeout.json）�
   await expect(page.getByTestId('summary-failed')).toContainText('1')
   await expect(page.getByTestId('timeline')).toContainText('稽核檔記下的結束先後')
   await expect(page.getByTestId('timeline')).toContainText('時間可能比上一列小')
-  // 逾時那一下（seq 3）：題都問了、只是模型沒回，不寫「這個視角不問」、不寫「3 題答案」（ROY-795 第 1 輪 P1）
+  // 逾時那一下（seq 3）：有問的題只是模型沒回，不寫「3 題答案」（ROY-795 第 1 輪 P1）
   const rep2 = page.locator('tr[data-row="3"]')
   await expect(rep2).toContainText('timeout · 沒拿到模型回應')
   await expect(rep2).not.toContainText('題答案')
   await rep2.getByRole('button', { name: '展開細節' }).click()
   const detail = page.locator('tr[data-detail="3"]')
   await expect(detail).toContainText('timeout · TimeoutError')
-  await expect(detail).not.toContainText('這個視角不問')
-  await expect(detail).not.toContainText('不適用')
-  await expect(detail.locator('[data-answer]', { hasText: '沒拿到模型回應' })).toHaveCount(3)
+  // 照 question_ids 分（ROY-798 P2-1）：有問的兩題寫「沒拿到模型回應」；這個視角本來就不問的 elbow_flare 寫「這個視角不問」
+  await expect(detail.locator('[data-answer]', { hasText: '沒拿到模型回應' })).toHaveCount(2)
+  for (const q of ['upper_arm_swing', 'torso_swing']) {
+    await expect(detail.locator(`[data-answer="${q}"]`)).toContainText('沒拿到模型回應')
+    await expect(detail.locator(`[data-answer="${q}"]`)).not.toContainText('這個視角不問')
+    await expect(detail.locator(`[data-answer="${q}"]`)).not.toContainText('不適用')
+  }
+  await expect(detail.locator('[data-answer="elbow_flare"]')).toContainText('這個視角不問')
+  await expect(detail.locator('[data-answer="elbow_flare"]')).not.toContainText('沒拿到模型回應')
   // 有回應的第 1 下（seq 1）：這個視角真的沒問的 elbow_flare 照舊寫「這個視角不問」，結果欄照舊「3 題答案」
   const rep1 = page.locator('tr[data-row="1"]')
   await expect(rep1).toContainText('3 題答案')
@@ -447,6 +478,82 @@ test('即時那組：第 2 下模型逾時（合約範例 live_timeout.json）�
   await expect(detail1.locator('[data-answer="elbow_flare"]')).toContainText('這個視角不問')
   await expect(detail1).not.toContainText('沒拿到模型回應')
   await page.screenshot({ path: info.outputPath('agent-log-live-timeout.png'), fullPage: true })
+})
+
+// ---- ROY-798：Judge 列照實寫原因（這個視角不問不算失敗、每題卡片照 question_ids 分）-------------------------
+
+/** 寫入端在這一下沒有適合這個視角的題時寫的一列：沒問模型，model、cost 是 null，question_ids 是空的。 */
+const viewNotSupported = (j: { answers: Record<string, unknown>[] }) => ({
+  ...timedOut(j),
+  latency_ms: 0,
+  outcome: 'view_not_supported',
+  error_type: null,
+  question_ids: [],
+})
+
+test('一般工作：每一下都是「這個視角不問」：不算失敗、列是中性色，結果欄寫「這個視角不問模型」（ROY-798）', async ({ page }, info) => {
+  const done = fixture('done.json')
+  const json = { ...done, judge: done.judge.map(viewNotSupported) }
+  await page.route('**/api/jobs/*/mcp/calls', (route) => route.fulfill({ json }))
+  await page.addInitScript(() => localStorage.setItem('gc.settings.lang', '"zh"'))
+  await page.goto(`/agent-log/${JOB}`)
+  await expect(page.getByTestId('agent-log')).toHaveAttribute('data-state', 'ready')
+  // 摘要：失敗 0（綠），時間軸寫「這組 0 次失敗」
+  await expect(page.getByTestId('summary-failed').locator('dd')).toHaveText('0')
+  await expect(page.getByTestId('summary-failed').locator('dd')).toHaveClass(/gc-ok/)
+  await expect(page.getByTestId('timeline')).toContainText('這組 0 次失敗')
+  await expect(page.getByTestId('timeline')).not.toContainText(/這組 [1-9]\d* 次失敗/)
+  // 8 列 Judge：不是失敗色，是中性色；結果欄只寫「這個視角不問模型」
+  const judgeRows = page.locator('tr[data-row][data-ns="judge"]')
+  await expect(judgeRows).toHaveCount(8)
+  await expect(page.locator('tr[data-failed]')).toHaveCount(0)
+  await expect(page.locator('tr[data-skipped]')).toHaveCount(8)
+  await expect(judgeRows.locator('[data-tone="skip"]')).toHaveCount(8)
+  await expect(judgeRows.locator('[data-tone="fail"]')).toHaveCount(0)
+  for (const cls of await judgeRows.evaluateAll((els) => els.map((e) => e.className))) expect(cls).not.toContain('status-fix-bg')
+  await expect(judgeRows.filter({ hasText: '這個視角不問模型' })).toHaveCount(8)
+  await expect(page.getByTestId('timeline')).not.toContainText('題答案')
+  await expect(page.getByTestId('timeline')).not.toContainText('沒拿到模型回應')
+  await expect(page.getByTestId('legend-skip')).toHaveText('這個視角不問（不算失敗）')
+  // 展開第 6 下：outcome 照實寫 view_not_supported；每題都寫「這個視角不問」
+  const rep6 = judgeRows.filter({ hasText: '第 6 下' })
+  await rep6.getByRole('button', { name: '展開細節' }).click()
+  const detail = page.locator(`tr[data-detail="${await rep6.getAttribute('data-row')}"]`)
+  await expect(detail).toContainText('view_not_supported')
+  await expect(detail.locator('[data-answer]')).toHaveCount(6)
+  await expect(detail.locator('[data-answer]', { hasText: '這個視角不問' })).toHaveCount(6)
+  await expect(detail).not.toContainText('沒拿到模型回應')
+  await page.screenshot({ path: info.outputPath('agent-log-view-not-supported.png'), fullPage: true })
+})
+
+test('即時那組：每一下都是「這個視角不問」：失敗數 0、列不是失敗色（ROY-798）', async ({ page }) => {
+  const judge = [viewNotSupported(liveJudge(1, null)), viewNotSupported(liveJudge(2, null))]
+  await page.route(`**/api/jobs/${SET}/mcp/calls`, (route) => route.fulfill({ json: fastLive(judge) }))
+  await page.addInitScript(() => localStorage.setItem('gc.settings.lang', '"zh"'))
+  await page.goto(`/agent-log/${SET}`)
+  await expect(page.getByTestId('agent-log')).toHaveAttribute('data-state', 'ready')
+  await expect(page.getByTestId('summary-failed').locator('dd')).toHaveText('0')
+  await expect(page.getByTestId('timeline')).toContainText('這組 0 次失敗')
+  await expect(page.locator('tr[data-failed]')).toHaveCount(0)
+  await expect(page.locator('tr[data-skipped]')).toHaveCount(2)
+  await expect(page.locator('tr[data-row][data-ns="judge"]').filter({ hasText: '這個視角不問模型' })).toHaveCount(2)
+})
+
+test('模型有回、但有問的題沒有機率（model 有值的 bad_response）：卡片寫「有問，沒有機率」，不寫「這個視角不問」（ROY-798 P2-2）', async ({ page }) => {
+  // torso_swing 有答（0.91）；elbow_drift 有問（在 question_ids）但模型回得不合格，沒有機率
+  const judge = [{ ...liveJudge(1, 0.00012), outcome: 'bad_response', question_ids: ['torso_swing', 'elbow_drift'] }]
+  await page.route(`**/api/jobs/${SET}/mcp/calls`, (route) => route.fulfill({ json: fastLive(judge) }))
+  await page.addInitScript(() => localStorage.setItem('gc.settings.lang', '"zh"'))
+  await page.goto(`/agent-log/${SET}`)
+  await expect(page.getByTestId('agent-log')).toHaveAttribute('data-state', 'ready')
+  const rep1 = page.locator('tr[data-row="1"]')
+  await expect(rep1).toHaveAttribute('data-failed', 'true') // bad_response 照樣算失敗
+  await rep1.getByRole('button', { name: '展開細節' }).click()
+  const detail = page.locator('tr[data-detail="1"]')
+  await expect(detail.locator('[data-answer="torso_swing"]')).toContainText('0.91')
+  await expect(detail.locator('[data-answer="elbow_drift"]')).toContainText('有問，沒有機率')
+  await expect(detail).not.toContainText('這個視角不問')
+  await expect(detail).not.toContainText('沒拿到模型回應')
 })
 
 // ---- 不屬於任何工作的呼叫（ROY-789）：/agent-log/other，稽核 job_id 是 null 的最近幾列 ------------------

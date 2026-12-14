@@ -30,12 +30,12 @@ export const McpCall = z.strictObject({
   step_id: Slug.nullable(),
 });
 
-/** 決策模型對一題的回答。 */
+/** 決策模型對一題的回答。題庫裡的每一題都有一筆，沒問的也有；這一下實際問了哪些看 JudgeCall.question_ids。 */
 export const JudgeAnswer = z.strictObject({
   question_id: Id,
-  /** 選了哪個選項；這題沒問（例：要正面視角）是 null。 */
+  /** 選了哪個選項；這題沒問（例：要正面視角）、或問了沒拿到回答是 null。 */
   choice: Id.nullable(),
-  /** 選到的選項的機率；沒問是 null。 */
+  /** 選到的選項的機率；沒問、或問了沒拿到是 null。 */
   probability: z.number().min(0).max(1).nullable(),
   judgeable: z.boolean(),
 });
@@ -53,6 +53,12 @@ export const JudgeCall = z.strictObject({
   /** 失敗時的例外類別名，成功是 null。 */
   error_type: Id.nullable(),
   answers: z.array(JudgeAnswer),
+  /**
+   * 這一下實際問模型的題（judge_calls.jsonl 的 question_ids，ROY-798）：這個視角不問的題不在裡面，
+   * 整下都不問（outcome 是 view_not_supported）是空陣列。逾時那一下也照這個分得出哪些題有問、哪些本來就不問。
+   * 舊紀錄沒有這欄時不給（不是 null）：畫面照 outcome 推（逾時、出錯當題都問了）。
+   */
+  question_ids: z.array(Id).optional(),
 });
 
 /** llm_calls.jsonl 的一列：Coach agent（或改寫句子時）呼叫一次語言模型。不含提示詞與回的原文。 */
@@ -163,7 +169,8 @@ export const endpoints: Endpoint[] = [
 export const fixtures: FixtureManifest = {
   "done.json": "McpCalls",
   "other.json": "McpCalls",
-  /** 即時那組第 2 下模型逾時：judge 那一列 model 是 null、outcome 是 timeout（ROY-795）。 */
+  /** 即時那組第 2 下模型逾時：judge 那一列 model 是 null、outcome 是 timeout（ROY-795）。
+   * 每一下都帶 question_ids：這個視角只問 upper_arm_swing、torso_swing，elbow_flare 沒問（ROY-798）。 */
   "live_timeout.json": "McpCalls",
   "invalid/seq_gap.json": { schema: "McpCalls", expect: "seq 要從 1 開始連續" },
   "invalid/verifier_count.json": { schema: "McpCalls", expect: "verifier.mcp_calls 要等於 namespace 是 verifier 的列數" },

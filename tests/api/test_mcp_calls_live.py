@@ -332,13 +332,15 @@ def test_live_set_judge_comes_from_judge_calls_log(api_settings):
          "answers": [
              {"question_id": "torso_swing", "choice": "none", "probability": 0.91, "judgeable": True},
              {"question_id": "elbow_drift", "choice": None, "probability": None, "judgeable": False},
-         ]},
+         ],
+         "question_ids": ["torso_swing", "elbow_drift"]},
         {"ts": "2026-12-14T08:00:06Z", "rep": 2, "model": "fake-judge-1", "latency_ms": 1432.5,
          "cost_usd": 0.00034, "outcome": "timeout", "error_type": "TimeoutError",
          "answers": [
              {"question_id": "torso_swing", "choice": "none", "probability": 0.91, "judgeable": True},
              {"question_id": "elbow_drift", "choice": None, "probability": None, "judgeable": False},
-         ]},
+         ],
+         "question_ids": ["torso_swing", "elbow_drift"]},
     ]  # fmt: skip
     assert body["llm"] == []  # 語言模型的紀錄照舊不讀
     assert len(body["calls"]) == 4  # 稽核的列不受影響
