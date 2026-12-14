@@ -1,12 +1,17 @@
+import { readdirSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { Phase } from '@contracts/series'
 import strings from './coach.strings'
 import { labelOf, stageLabel, TOPIC, topicLabel, ZH, type ZhKind } from './zh'
 
 /**
- * 把合約範例檔（invalid/ 以外）與 6 個動作的規則檔裡出現的 key 全掃一遍，列出中文對照表對不到的。
+ * 把合約範例檔（invalid/ 以外）與每個動作資料夾的規則檔裡出現的 key 全掃一遍，列出中文對照表對不到的。
  * 路徑從 src/web/src/lib/coach 往上 5 層是 repo 根目錄。
  */
+/** 動作資料夾（src/groundedcoach/exercises/ 底下的資料夾，`__pycache__` 這類底線開頭的不算）：加動作不用改這裡的數字。 */
+const exerciseDirs = readdirSync(new URL('../../../../../src/groundedcoach/exercises/', import.meta.url), { withFileTypes: true })
+  .filter((d) => d.isDirectory() && !d.name.startsWith('_') && !d.name.startsWith('.'))
+  .map((d) => d.name)
 type Obj = Record<string, unknown>
 const glob = (files: Record<string, unknown>) => Object.values(files) as Obj[]
 const reports = glob(import.meta.glob('../../../../../contracts/fixtures/report/*.json', { eager: true, import: 'default' }))
@@ -172,12 +177,13 @@ describe('中文對照表：後端會寫進 verifier.reason_code 的代號', () 
   })
 })
 
-describe('中文對照表：合約範例檔與 6 個動作規則檔的 key 都對得到中文', () => {
+describe('中文對照表：合約範例檔與每個動作規則檔的 key 都對得到中文', () => {
   const found = scan()
 
-  it('真的掃到東西（6 個規則檔、每一類都有 key）', () => {
-    expect(rules).toHaveLength(6)
-    expect(Object.keys(featurePy)).toHaveLength(6)
+  it('真的掃到東西（每個動作資料夾都有規則檔和 features.py、每一類都有 key）', () => {
+    expect(exerciseDirs.length).toBeGreaterThanOrEqual(6)
+    expect(rules).toHaveLength(exerciseDirs.length)
+    expect(Object.keys(featurePy)).toHaveLength(exerciseDirs.length)
     expect(found.rule.size).toBeGreaterThanOrEqual(19)
     for (const kind of Object.keys(ZH) as ZhKind[]) expect(found[kind].size, kind).toBeGreaterThan(0)
   })
@@ -221,7 +227,7 @@ describe('labelOf', () => {
 describe('看不到的項目、步驟名、英文介面的代號', () => {
   const unobservable = [...new Set(rules.flatMap((r) => (Array.isArray(r.unobservable) ? (r.unobservable as string[]) : [])))].sort()
 
-  it('6 個規則檔的 unobservable 都有中文、英文名稱；中文沒有英文字母', () => {
+  it('每個規則檔的 unobservable 都有中文、英文名稱；中文沒有英文字母', () => {
     expect(unobservable).toEqual(expect.arrayContaining(['wrist_flexion', 'grip_type', 'scapular_elevation_detail', 'load_kg']))
     expect(unobservable.filter((k) => !Object.hasOwn(TOPIC.zh, k))).toEqual([])
     expect(unobservable.filter((k) => !Object.hasOwn(TOPIC.en, k))).toEqual([])
