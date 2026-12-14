@@ -101,14 +101,31 @@ export const BODY: Record<ExerciseId, (p: Pose) => Body> = {
   lunge: ({ angle, lean, arm: shin }) => {
     const ankle: Pt = [760, 690]
     const knee = up(ankle, shin, 140)
-    const hip = place(knee, ankle, angle, 150)
-    const shoulder = above(hip, lean)
-    const elbow = place(shoulder, hip, 10, 110)
-    const back = rad(Math.max(0, Math.min(15, ((angle - 90) / 80) * 15)))
-    const backKnee: Pt = [hip[0] - 150 * Math.sin(back), hip[1] + 150 * Math.cos(back)]
-    return { hip, shoulder, elbow, wrist: place(elbow, shoulder, 170, 100), knee, ankle, far: { knee: backKnee, ankle: place(backKnee, hip, -angle, 140) } }
+    return lungeBody(ankle, knee, place(knee, ankle, angle, 150), angle, lean)
   },
 }
+
+/** 弓箭步：前腿的踝、膝和髖給好，接上身和後腿（後膝角＝angle，見 BODY.lunge）。 */
+function lungeBody(ankle: Pt, knee: Pt, hip: Pt, angle: number, lean: number): Body {
+  const shoulder = above(hip, lean)
+  const elbow = place(shoulder, hip, 10, 110)
+  const back = rad(Math.max(0, Math.min(15, ((angle - 90) / 80) * 15)))
+  const backKnee: Pt = [hip[0] - 150 * Math.sin(back), hip[1] + 150 * Math.cos(back)]
+  return { hip, shoulder, elbow, wrist: place(elbow, shoulder, 170, 100), knee, ankle, far: { knee: backKnee, ankle: place(backKnee, hip, -angle, 140) } }
+}
+
+/**
+ * 弓箭步的另一種身體（ROY-785 PR5b，照後端 tests/exercises/test_lunge.py 的合成模型）：前腿大腿高於水平 arm 度（站直約 75、蹲到底 5），
+ * 小腿跟著往下蹲從直立走到往前傾 phi 度（大腿 5° 時剛好 phi；負的＝膝在踝後面）；後腿照 BODY.lunge 接，後膝角＝angle。
+ * 膝在踝後面時前膝角不會小於 130°（大腿要在膝上面），靠後腿計次：兩側可見度一樣時主角度挑左邊（visible 用預設的 right 時是後腿）。
+ */
+export const lungeShin =
+  (phi: number) =>
+  ({ angle, lean, arm: thigh }: Pose): Body => {
+    const ankle: Pt = [760, 650]
+    const knee = up(ankle, phi * Math.min(1, Math.max(0, (90 - thigh) / 85)), 140)
+    return lungeBody(ankle, knee, [knee[0] - 150 * Math.cos(rad(thigh)), knee[1] - 150 * Math.sin(rad(thigh))], angle, lean)
+  }
 
 /** 33 點：visible 那一側 0.95；另一側只有肩、髖看得到（軀幹要用兩側），手腳 0.3；body.far 有的點用它的位置、0.95。 */
 export function toFrame(t: number, body: Body, visible: Side): PoseFrame {
@@ -123,8 +140,8 @@ export function toFrame(t: number, body: Body, visible: Side): PoseFrame {
   return { t, p }
 }
 
-/** angleNoise：每幀加在主角度上的雜訊（°） */
-export function synth(exercise: ExerciseId, keys: Key[], visible: Side = 'right', angleNoise = () => 0): PoseFrame[] {
+/** angleNoise：每幀加在主角度上的雜訊（°）；body：不用這個動作預設的身體（例：lungeShin） */
+export function synth(exercise: ExerciseId, keys: Key[], visible: Side = 'right', angleNoise = () => 0, body = BODY[exercise]): PoseFrame[] {
   const times = keys.reduce<number[]>((acc, k, i) => [...acc, i ? acc[i - 1] + k.sec : 0], [])
   const frames: PoseFrame[] = []
   for (let i = 0; i <= Math.round(times.at(-1)! * FPS); i++) {
@@ -134,7 +151,7 @@ export function synth(exercise: ExerciseId, keys: Key[], visible: Side = 'right'
     const u = Math.min(1, Math.max(0, (t - times[k - 1]) / (times[k] - times[k - 1] || 1)))
     const mix = (f: keyof Pose) => keys[k - 1][f] + (keys[k][f] - keys[k - 1][f]) * u
     const pose = { angle: mix('angle') + angleNoise(), lean: mix('lean'), arm: mix('arm') }
-    frames.push(toFrame(t, BODY[exercise](pose), visible))
+    frames.push(toFrame(t, body(pose), visible))
   }
   return frames
 }

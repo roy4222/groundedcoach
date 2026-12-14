@@ -137,3 +137,50 @@ for (const ex of Object.keys(CASES) as Bodyweight[]) {
     expect(errors).toEqual([])
   })
 }
+
+/**
+ * 同意框照實寫（ROY-785 PR5b）：徒手三個動作沒有決策模型的題庫，整組影片照樣上傳給 AI 教練分析，但關鍵幀不送模型；
+ * 肩推即時頁也不問模型，但有題庫，上傳後每一下照樣送 3 張關鍵幀，照原本的寫。細節面板寫一句「以報告的查核為準」（中性，不放大、不用警告色）。
+ */
+const CONSENT = {
+  squat: { rest: CASES.squat.rest, noModel: true },
+  wall_push_up: { rest: CASES.wall_push_up.rest, noModel: true },
+  lunge: { rest: CASES.lunge.rest, noModel: true },
+  shoulder_press: { rest: { angle: 80, lean: 0, arm: 80 }, noModel: false },
+} as const
+const CONSENT_TEXT = {
+  zh: {
+    noModel: '會錄下這組，整組影片上傳給 AI 教練分析；這個動作不問雲端決策模型，關鍵幀不會送給模型。影片與關鍵幀 24 小時後刪除。只拍你自己。',
+    keyframes: '會錄下這組，每一下 3 張關鍵幀送雲端決策模型；影片與關鍵幀 24 小時後刪除。只拍你自己。',
+    final: '即時判斷用瀏覽器規則算，最後以報告的查核為準',
+  },
+  en: {
+    noModel:
+      'Each set is recorded and the whole video is uploaded for the AI coach to analyze. This exercise does not ask the cloud AI model, so no still frames go to it. Video and frames are deleted after 24 hours. Only film yourself.',
+    keyframes: 'Each set is recorded. For each rep, 3 still frames go to a cloud AI model. Video and frames are deleted after 24 hours. Only film yourself.',
+    final: "Live checks are computed by browser rules; the report's check is final.",
+  },
+} as const
+
+for (const [ex, c] of Object.entries(CONSENT) as [keyof typeof CONSENT, (typeof CONSENT)[keyof typeof CONSENT]][]) {
+  for (const lang of ['zh', 'en'] as const) {
+    test(`${ex}（${lang}）：沒同意時的同意框照實寫${c.noModel ? '（關鍵幀不送模型）' : '（每一下 3 張關鍵幀）'}；細節寫「以報告的查核為準」`, async ({ page }) => {
+      const errors: string[] = []
+      page.on('pageerror', (e) => errors.push(e.message))
+      const url = `/__e2e__/consent-${ex}.json`
+      await page.route(`**${url}`, (route) => route.fulfill({ json: { w: W, h: H, fps: FPS, frames: synth(ex, [{ sec: 0, ...c.rest }, { sec: 3, ...c.rest }]) } }))
+      await serveBackendCatalog(page)
+      await page.addInitScript((l) => localStorage.setItem('gc.settings.lang', JSON.stringify(l)), lang)
+      await page.goto(`/live/${ex}?pose=${encodeURIComponent(url)}&idle=30`)
+      const text = CONSENT_TEXT[lang]
+      await expect(page.getByTestId('live-consent')).toHaveAttribute('data-state', 'ask')
+      await expect(page.getByTestId('live-consent-body')).toHaveText(c.noModel ? text.noModel : text.keyframes)
+      const note = page.getByTestId('live-status-final')
+      await expect(note).toHaveText(text.final)
+      // 中性：小字、不用要改（紅）的顏色
+      await expect(note).toHaveClass(/text-xs/)
+      await expect(note).not.toHaveClass(/gc-fix|gc-accent/)
+      expect(errors).toEqual([])
+    })
+  }
+}

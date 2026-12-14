@@ -543,6 +543,51 @@ test('即時那組：每一下都是「這個視角不問」：失敗數 0、列
   await expect(page.locator('tr[data-row][data-ns="judge"]').filter({ hasText: '這個視角不問模型' })).toHaveCount(2)
 })
 
+/** 後端 judge_ask_live_rep 碰到空題庫時寫的一列（徒手三個動作，ROY-785 PR5a）：沒問模型，model、cost 是 null，question_ids、answers 都是空的。 */
+const noQuestions = (j: Record<string, unknown>) => ({
+  ...j,
+  model: null,
+  cost_usd: null,
+  latency_ms: 0,
+  outcome: 'no_questions',
+  error_type: null,
+  answers: [],
+  question_ids: [],
+})
+
+test('即時那組：每一下都是「這個動作沒有題庫」（no_questions）：不算失敗、列是中性色，結果欄寫「這個動作沒有題庫，沒問模型」（ROY-785 PR5b）', async ({ page }, info) => {
+  const judge = [noQuestions(liveJudge(1, null)), noQuestions(liveJudge(2, null))]
+  await page.route(`**/api/jobs/${SET}/mcp/calls`, (route) => route.fulfill({ json: fastLive(judge) }))
+  await page.addInitScript(() => localStorage.setItem('gc.settings.lang', '"zh"'))
+  await page.goto(`/agent-log/${SET}`)
+  await expect(page.getByTestId('agent-log')).toHaveAttribute('data-state', 'ready')
+  // 摘要：失敗 0（綠），時間軸寫「這組 0 次失敗」
+  await expect(page.getByTestId('summary-failed').locator('dd')).toHaveText('0')
+  await expect(page.getByTestId('summary-failed').locator('dd')).toHaveClass(/gc-ok/)
+  await expect(page.getByTestId('timeline')).toContainText('這組 0 次失敗')
+  // 兩列 Judge：中性色、不是失敗色；結果欄只寫那一句，不寫「沒拿到模型回應」「N 題答案」
+  const judgeRows = page.locator('tr[data-row][data-ns="judge"]')
+  await expect(judgeRows).toHaveCount(2)
+  await expect(page.locator('tr[data-failed]')).toHaveCount(0)
+  await expect(page.locator('tr[data-skipped]')).toHaveCount(2)
+  await expect(judgeRows.locator('[data-tone="skip"]')).toHaveCount(2)
+  for (const cls of await judgeRows.evaluateAll((els) => els.map((e) => e.className))) expect(cls).not.toContain('status-fix-bg')
+  await expect(judgeRows.filter({ hasText: '這個動作沒有題庫，沒問模型' })).toHaveCount(2)
+  await expect(page.getByTestId('timeline')).not.toContainText('沒拿到模型回應')
+  await expect(page.getByTestId('timeline')).not.toContainText('題答案')
+  await expect(page.getByTestId('timeline')).not.toContainText('這個視角不問')
+  await expect(page.getByTestId('legend-no-bank')).toHaveText('這個動作沒有題庫（不算失敗）')
+  await expect(page.getByTestId('legend-skip')).toHaveCount(0)
+  // 展開第 1 下：outcome 照實寫 no_questions（中性色）；沒有空的答案格，寫那一句
+  await page.locator('tr[data-row="1"]').getByRole('button', { name: '展開細節' }).click()
+  const detail = page.locator('tr[data-detail="1"]')
+  await expect(detail).toContainText('no_questions')
+  await expect(detail.getByText('no_questions')).toHaveClass(/gc-status-unknown/)
+  await expect(detail.locator('[data-answer]')).toHaveCount(0)
+  await expect(detail.getByTestId('judge-no-bank')).toHaveText('這個動作沒有題庫，沒問模型')
+  await page.screenshot({ path: info.outputPath('agent-log-no-questions.png'), fullPage: true })
+})
+
 test('模型有回、但有問的題沒有機率（model 有值的 bad_response）：卡片寫「有問，沒有機率」，不寫「這個視角不問」（ROY-798 P2-2）', async ({ page }) => {
   // torso_swing 有答（0.91）；elbow_drift 有問（在 question_ids）但模型回得不合格，沒有機率
   const judge = [{ ...liveJudge(1, 0.00012), outcome: 'bad_response', question_ids: ['torso_swing', 'elbow_drift'] }]

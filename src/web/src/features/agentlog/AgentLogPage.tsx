@@ -20,7 +20,9 @@ import {
   llmFailed,
   llmFor,
   mean,
+  noQuestionBank,
   noReply,
+  notAsked,
   nsStats,
   stageMs,
   stageSkipped,
@@ -389,6 +391,7 @@ function Timeline({ data, t, failed, live, other = false }: { data: Data; t: T; 
   const bads = failures(data)
   const rows = timeline(data)
   const skips = [...judges.values()].some(viewNotAsked)
+  const noBank = [...judges.values()].some(noQuestionBank)
   // 預設展開哪幾列：網址 ?open=12,18（call.seq，截圖用）；點整列切換。
   const [params] = useSearchParams()
   const [open, setOpen] = useState<Set<number>>(
@@ -426,6 +429,12 @@ function Timeline({ data, t, failed, live, other = false }: { data: Data; t: T; 
               {t.legend_skip}
             </span>
           )}
+          {noBank && (
+            <span className="flex items-center gap-1.5" data-testid="legend-no-bank">
+              <span className="size-2.5 rounded-full bg-(--gc-status-unknown)" />
+              {t.legend_no_bank}
+            </span>
+          )}
           <span className={failed ? 'text-(--gc-fix)' : 'text-(--gc-ok)'}>
             {failed ? fill(other ? t.legend_some_other : t.legend_some, { n: failed }) : other ? t.legend_none_other : t.legend_none}
           </span>
@@ -457,8 +466,9 @@ function Timeline({ data, t, failed, live, other = false }: { data: Data; t: T; 
                   <LlmDetail llm={llm} t={t} />
                 ) : null
               const bad = bads.has(c.seq)
-              // 這個視角不問模型（ROY-798）：中性色，不算失敗；MCP 回錯照樣是失敗
-              const skip = !bad && judge !== undefined && viewNotAsked(judge)
+              // 這個視角不問模型（ROY-798）、動作沒有題庫（ROY-785）：中性色，不算失敗；MCP 回錯照樣是失敗
+              const skip = !bad && judge !== undefined && notAsked(judge)
+              const skipLabel = judge && noQuestionBank(judge) ? t.no_bank : t.view_not_asked
               const isOpen = open.has(c.seq)
               const cell = 'whitespace-nowrap border-t border-(--gc-border) px-2 py-1.5 align-middle'
               const step = c.step_id ? (lang === 'zh' ? (STEP_ZH[c.step_id] ?? c.step_id) : c.step_id) : null
@@ -526,10 +536,10 @@ function Timeline({ data, t, failed, live, other = false }: { data: Data; t: T; 
                       <OkMark
                         tone={bad ? 'fail' : skip ? 'skip' : 'ok'}
                         label={[
-                          !c.ok ? t.failed : skip ? t.view_not_asked : judge && judge.outcome !== 'ok' ? judge.outcome : llmBad ? null : t.ok,
-                          // 問了模型但沒拿到回應（逾時、出錯）：不寫「N 題答案」（ROY-795）；這個視角不問模型：只寫那一句（ROY-798）
+                          !c.ok ? t.failed : skip ? skipLabel : judge && judge.outcome !== 'ok' ? judge.outcome : llmBad ? null : t.ok,
+                          // 問了模型但沒拿到回應（逾時、出錯）：不寫「N 題答案」（ROY-795）；這個視角不問模型、動作沒有題庫：只寫那一句（ROY-798、ROY-785）
                           // N 是這一下實際問的題數（照 question_ids；舊紀錄照 answers 的筆數，ROY-807）
-                          judge && !viewNotAsked(judge) ? (noReply(judge) ? t.no_reply : fill(t.answers_n, { n: answersCount(judge) })) : null,
+                          judge && !notAsked(judge) ? (noReply(judge) ? t.no_reply : fill(t.answers_n, { n: answersCount(judge) })) : null,
                           llmBad
                             ? llmBad.ok
                               ? fill(t.llm_fallback, { from: llmBad.fallback_from ?? '' })
@@ -562,7 +572,7 @@ function Timeline({ data, t, failed, live, other = false }: { data: Data; t: T; 
   )
 }
 
-/** 結果欄：成功（綠）、失敗（紅）、這個視角不問模型（中性灰，不算失敗，ROY-798）。 */
+/** 結果欄：成功（綠）、失敗（紅）、照設計沒問模型（這個視角不問、動作沒有題庫：中性灰，不算失敗，ROY-798、ROY-785）。 */
 function OkMark({ tone, label }: { tone: 'ok' | 'fail' | 'skip'; label: string }) {
   const Icon = tone === 'ok' ? CircleCheck : tone === 'fail' ? CircleAlert : CircleMinus
   const color = tone === 'ok' ? 'text-(--gc-ok)' : tone === 'fail' ? 'text-(--gc-fix)' : 'text-(--gc-status-unknown)'
@@ -597,14 +607,19 @@ function JudgeDetail({ call, judge, t }: { call: Call; judge: JudgeCall | undefi
           <Kv
             k={t.d_outcome}
             v={
-              <span className={judge.outcome === 'ok' ? 'text-(--gc-ok)' : viewNotAsked(judge) ? 'text-(--gc-status-unknown)' : 'text-(--gc-fix)'}>
+              <span className={judge.outcome === 'ok' ? 'text-(--gc-ok)' : notAsked(judge) ? 'text-(--gc-status-unknown)' : 'text-(--gc-fix)'}>
                 {[judge.outcome, judge.error_type].filter(Boolean).join(' · ')}
               </span>
             }
           />
         )}
       </div>
-      {judge ? (
+      {judge && noQuestionBank(judge) ? (
+        // 動作沒有題庫（ROY-785）：沒問模型、沒有題，不畫空的答案格
+        <p className="text-xs text-(--gc-muted)" data-testid="judge-no-bank">
+          {t.no_bank}
+        </p>
+      ) : judge ? (
         <>
           <p className="text-xs text-(--gc-muted)">{t.d_answers}</p>
           <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">

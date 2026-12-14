@@ -478,6 +478,48 @@ describe('結果欄「N 題答案」的題數（ROY-807）', () => {
   })
 })
 
+// ---- ROY-785 PR5b：動作沒有題庫（no_questions）也不算失敗 -----------------------------------------------
+
+/** 後端 judge_ask_live_rep 碰到空題庫時寫的一列（ROY-785 PR5a）：沒呼叫模型，model、cost 是 null，question_ids、answers 都是空的。 */
+const noQuestions = (j: Data['judge'][number]): Data['judge'][number] => ({
+  ...j,
+  model: null,
+  cost_usd: null,
+  latency_ms: 0,
+  outcome: 'no_questions',
+  error_type: null,
+  answers: [],
+  question_ids: [],
+})
+
+describe('動作沒有題庫（no_questions）不算失敗，比照這個視角不問（ROY-785 PR5b）', () => {
+  it('isFailed：no_questions 不算；MCP 回錯照樣算', () => {
+    const call = fixture.calls.find((c) => c.name === 'judge_ask_rep')!
+    const judge = judgeFor(fixture).get(call.seq)!
+    expect(isFailed(call, noQuestions(judge))).toBe(false)
+    expect(isFailed({ ...call, ok: false }, noQuestions(judge))).toBe(true)
+  })
+
+  it('noReply：沒有題庫是真的沒問，不是「問了沒回」', () => {
+    expect(noReply(noQuestions(judgeRow(1, null)))).toBe(false)
+    expect(noReply(timedOut(judgeRow(1, null)))).toBe(true) // 逾時照舊是
+  })
+
+  it('即時那組：每一下都 no_questions，失敗數 0、Judge 格失敗 0；混一下逾時只算那一下', () => {
+    const all = fastLive([noQuestions(judgeRow(1, null)), noQuestions(judgeRow(2, null))])
+    expect(summary(all).failed).toBe(0)
+    expect(nsStats(all, 'judge').failed).toBe(0)
+    const mixed = fastLive([noQuestions(judgeRow(1, null)), timedOut(judgeRow(2, null))])
+    expect([...failures(mixed)]).toEqual([3])
+  })
+
+  it('字串：結果欄寫「這個動作沒有題庫，沒問模型」（中英）', () => {
+    expect(strings.zh.no_bank).toBe('這個動作沒有題庫，沒問模型')
+    expect(strings.en.no_bank).toBe('No question bank for this exercise; model not asked')
+    expect(strings.zh.legend_no_bank).toBe('這個動作沒有題庫（不算失敗）')
+  })
+})
+
 describe('被跳過的站（ROY-785、ROY-798 第 3 項）', () => {
   it('沒有題庫時決策模型那站是 skipped：認得出來（畫面寫「略過」不寫 0 ms）；照常跑完的站不是', () => {
     const skipped = McpCalls.parse({

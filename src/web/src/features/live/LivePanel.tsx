@@ -193,6 +193,10 @@ function LiveStatus({ views, active, last, halves, t }: { views: RepView[]; acti
       <p data-testid="live-status-judging" data-pending={pending.join(',') || undefined} className={pending.length ? 'font-semibold text-(--gc-accent)' : 'opacity-70'}>
         {judging}
       </p>
+      {/* 即時判斷是瀏覽器算的，角度比後端鈍 2–3°，靠近門檻的那一下可能和報告不一樣（ROY-785 PR5b）：中性說明，不放大、不用警告色 */}
+      <p data-testid="live-status-final" className="text-xs opacity-60">
+        {t.statusFinal}
+      </p>
       <p data-testid="live-status-mcp" className="opacity-80">
         {asked.length ? fill(t.statusMcp, { asked: asked.length, ok, miss, wait: asked.length - ok - miss }) : t.statusMcpNone}
       </p>
