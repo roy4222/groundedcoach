@@ -4,7 +4,8 @@
  *   做對當下直接播，不在頁面上呼叫 TTS。數字、短提示、長句都不念。
  * - 做錯（ROY-796）：念那條規則的建議句（cues.ts 的 live 句，scripts/gen-cue-voice.ts 預錄到 public/audio/cue/），
  *   頁面打開就先載這個動作、這個語言的（preload）；檔不在（還沒錄）就不出聲，記一筆 voice-skip，畫面照常。
- *   稱讚、建議句都在這一下定案後才播（模型還沒回時不出聲）。
+ *   稱讚、建議句都在這一下定案後才播（模型還沒回時不出聲）。同一時間只放一段（play）：新的一下優先，
+ *   前一段還在念就先停掉；只有前一句建議還沒念完時，稱讚詞跳過。
  * - 背景音樂（CC0，docs/standards/SOURCES.md）循環播放，音量比稱讚詞小；稱讚詞響的時候音樂再壓低一點。
  * - Start 之後的 3、2、1、GO 每一拍一聲嗶（beep），用振盪器現場產生，不用音檔；跟著「語音」開關。
  * - 用 Web Audio：解碼好的聲音一叫就響（HTMLAudioElement 每次播都有幾十到幾百毫秒的延遲）。
@@ -24,7 +25,7 @@ const BGM_GAIN = 0.16
 /** 稱讚詞響的時候音樂壓到這麼小 */
 const BGM_DUCK = 0.06
 
-export type AudioEvent = { at: number; what: 'voice' | 'voice-skip' | 'beep' | 'bgm-start' | 'bgm-stop' | 'unlock'; name?: string; state: string }
+export type AudioEvent = { at: number; what: 'voice' | 'voice-skip' | 'voice-stop' | 'beep' | 'bgm-start' | 'bgm-stop' | 'unlock'; name?: string; state: string }
 
 type Ctor = typeof AudioContext
 
@@ -38,6 +39,8 @@ export class LiveAudio {
   private master: GainNode | null = null
   private bgmGain: GainNode | null = null
   private ready = new Map<string, AudioBuffer>()
+  /** 正在念的那一段語音（建議句或稱讚詞）；念完、被停掉是 null */
+  private speaking: { src: AudioBufferSourceNode; name: string; kind: 'cue' | 'praise' } | null = null
   private loading = new Map<string, Promise<AudioBuffer | null>>()
   private bgm: AudioBufferSourceNode | null = null
   private wantBgm = false
@@ -66,9 +69,10 @@ export class LiveAudio {
     if (import.meta.env.DEV) (globalThis as unknown as { __gcLiveAudio?: LiveAudio }).__gcLiveAudio = this
   }
 
-  /** 停音樂、關 AudioContext。 */
+  /** 停音樂和正在念的語音、關 AudioContext。 */
   detach() {
     this.stopBgm()
+    this.stopSpeaking()
     const ctx = this.ctx
     this.ctx = null
     this.master = null
@@ -105,24 +109,35 @@ export class LiveAudio {
 
   /** 做對一下：播稱讚詞。聲音還沒解碼好、被擋、關了語音都不響（回 false）。 */
   praise(word: PraiseWord): boolean {
-    return this.play(voiceUrl(word), word)
+    return this.play(voiceUrl(word), word, 'praise')
   }
 
   /** 做錯一下（ROY-796）：播這條規則的建議句（public/audio/cue/）。檔不在、還沒解碼好、被擋、關了語音都不響（回 false）。 */
   cue(exercise: string, rule: string, lang: Lang): boolean {
-    return this.play(cueVoiceUrl(exercise, rule, lang), `cue:${cueVoiceName(exercise, rule, lang)}`)
+    return this.play(cueVoiceUrl(exercise, rule, lang), `cue:${cueVoiceName(exercise, rule, lang)}`, 'cue')
   }
 
-  private play(url: string, name: string): boolean {
+  /**
+   * 同一時間只放一段語音（ROY-796 審查 P1：建議句 2–5 秒，一下約 3 秒，模型回應又會浮動，兩句會疊在一起）：
+   * - 新的一下優先：要播的時候前一段還在念，就先停掉前一段（記一筆 voice-stop）。
+   * - 例外：前一段是建議句還沒念完，這次是稱讚詞，就不念稱讚（記一筆 voice-skip），不把建議句切掉。
+   */
+  private play(url: string, name: string, kind: 'cue' | 'praise'): boolean {
     const ctx = this.ctx
     const buf = this.ready.get(url)
-    if (!ctx || !this.master || !this.voiceOn || ctx.state !== 'running' || !buf) {
+    if (!ctx || !this.master || !this.voiceOn || ctx.state !== 'running' || !buf || (kind === 'praise' && this.speaking?.kind === 'cue')) {
       this.note('voice-skip', name)
       return false
     }
+    this.stopSpeaking()
     const src = ctx.createBufferSource()
     src.buffer = buf
     src.connect(this.master)
+    const now = { src, name, kind }
+    this.speaking = now
+    src.onended = () => {
+      if (this.speaking === now) this.speaking = null
+    }
     src.start()
     if (this.bgmGain) {
       const g = this.bgmGain.gain
@@ -132,6 +147,20 @@ export class LiveAudio {
     }
     this.note('voice', name)
     return true
+  }
+
+  /** 停掉正在念的那一段（有的話），記一筆 voice-stop。 */
+  private stopSpeaking() {
+    const s = this.speaking
+    if (!s) return
+    this.speaking = null
+    try {
+      s.src.stop()
+    } catch {
+      // 已經停了
+    }
+    s.src.disconnect()
+    this.note('voice-stop', s.name)
   }
 
   /** 倒數的嗶聲：3、2、1 是短的低音，GO 是長一點的高音（像賽車遊戲起跑）。瀏覽器還沒放行時排著，放行就響。 */

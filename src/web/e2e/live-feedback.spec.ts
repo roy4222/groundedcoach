@@ -264,7 +264,8 @@ test('b、e：兩邊都說錯的那一下講「錯在哪＋怎麼改」（cues.t
   await page.goto(`${FAST3}&judgeWait=8000`)
   const log = await record(page)
   await unlockAudio(page)
-  await expect.poll(async () => (await log()).texts.filter((s) => s.startsWith('第 3 下：')).length, { timeout: 60_000 }).toBeGreaterThan(0)
+  // 等第 3 下定案（「第 3 下：判斷中…」不算，審查 P2-2）
+  await expect.poll(async () => (await log()).texts.some((s) => s.startsWith('第 3 下：') && !s.endsWith('判斷中…')), { timeout: 60_000 }).toBe(true)
   const { texts, pops } = await log()
   const fix = texts.find((s) => s.startsWith('第 1 下：') && !s.endsWith('判斷中…'))!
   const cue = (CUES.bicep_curl.slow_lower as unknown as { live: { zh: string } }).live.zh
@@ -405,7 +406,11 @@ test('e2：語音檔在的時候（public/audio/cue 錄好的 mp3），做錯那
   const events = await page.evaluate(() => ((window as unknown as { __gcLiveAudio: { log: Ev[] } }).__gcLiveAudio.log).map((e) => ({ at: e.at, what: e.what, name: e.name })))
   const cues = events.filter((e) => e.name?.startsWith('cue:'))
   expect(cues, '整組只念一次建議句，就是第 1 下那條規則的那一句').toEqual([{ at: expect.any(Number), what: 'voice', name: 'cue:zh/bicep_curl.slow_lower' }])
-  expect(events.filter((e) => e.what === 'voice').map((e) => e.name), '第 1 下念建議句，第 2、3 下念稱讚').toEqual(['cue:zh/bicep_curl.slow_lower', 'Good', 'Good'])
+  // 第 2、3 下做對：各有一次稱讚（念了，或第 1 句建議還沒念完所以跳過，審查 P1），跳過的那次一定在建議句念完之前
+  const goods = events.filter((e) => e.name === 'Good')
+  expect(goods.map((e) => e.what).filter((w) => w === 'voice' || w === 'voice-skip'), '第 2、3 下各一次稱讚').toHaveLength(2)
+  const cueSec = await page.evaluate(async () => (await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await (await fetch('/audio/cue/zh/bicep_curl.slow_lower.mp3')).arrayBuffer())).duration)
+  for (const g of goods.filter((e) => e.what === 'voice-skip')) expect(g.at, '跳過的稱讚：建議句還在念').toBeLessThan(cues[0].at + cueSec * 1000)
   const [judged1, settled2] = await Promise.all([card(page, 1).getAttribute('data-judged-at'), card(page, 2).getAttribute('data-settled-at')])
   expect(cues[0].at, '在第 1 下定案之後才念').toBeGreaterThanOrEqual(Number(judged1))
   expect(cues[0].at, '在第 2 下結算之前就念了（綁的是第 1 下）').toBeLessThan(Number(settled2))
@@ -413,7 +418,65 @@ test('e2：語音檔在的時候（public/audio/cue 錄好的 mp3），做錯那
   expect(errors).toEqual([])
 })
 
-test('c：導覽列的 AI 流程紀錄：這組還沒拿過 200 時進入口頁；拿到 200 後點下去進這一組（/agent-log/web-<set_key>）', async ({ page }, info) => {
+/**
+ * 同一時間只有一個語音（ROY-796 審查 P1）：建議句長 2–5 秒，一下約 3 秒，模型回應又會浮動，兩次定案可能隔不到一句的長度。
+ * 第 1 下模型晚 1.3 秒回、第 2 下馬上回：第 2 下的話開始時，第 1 句還在念。
+ * - cue→cue：第 2 下也做錯 → 新的一下優先，先停掉第 1 句再念第 2 句。
+ * - cue→praise：第 2 下做對 → 第 1 句建議還沒念完，稱讚詞跳過，不疊上去。
+ * 斷言：任兩段播出去的語音，後一段開始時前一段已經念完、或已經停掉（voice-stop）。每段多長從真的 mp3 解出來。
+ */
+for (const second of ['fix', 'ok'] as const) {
+  test(`P1：同一時間只有一個語音（第 1 下模型晚回、第 2 下${second === 'fix' ? '也做錯：停掉第 1 句再念' : '做對：第 1 句沒念完就不念稱讚'}）`, async ({ page }) => {
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const { errors } = await setup(page, { lang: 'zh', consentCloud: true })
+    await liveReps(page, (meta) => ({
+      status: 200,
+      body: liveRepResult(meta, (r) => (meta.rep === 2 && second === 'ok' ? false : r.flagged)),
+      wait: meta.rep === 1 ? new Promise<void>((ok) => setTimeout(ok, 1300)) : undefined,
+    }))
+    await page.goto(`${FAST3}&judgeWait=8000`)
+    const log = await record(page)
+    await unlockAudio(page)
+    await expect.poll(async () => (await log()).texts.some((s) => s.startsWith('第 3 下：') && !s.endsWith('判斷中…')), { timeout: 60_000 }).toBe(true)
+    await page.waitForTimeout(500)
+    type Ev = { at: number; what: string; name?: string }
+    const events = await page.evaluate(() => ((window as unknown as { __gcLiveAudio: { log: Ev[] } }).__gcLiveAudio.log).map((e) => ({ at: e.at, what: e.what, name: e.name })))
+    const played = events.filter((e) => e.what === 'voice')
+    // 每段語音多長：從真的 mp3 解出來（和頁面播的是同一個檔）
+    const urlOf = (name: string) => (name.startsWith('cue:') ? `/audio/cue/${name.slice(4)}.mp3` : `/audio/voice/${name.toLowerCase()}.mp3`)
+    const durations = await page.evaluate(async (urls) => {
+      const ctx = new OfflineAudioContext(1, 1, 44100)
+      const out: Record<string, number> = {}
+      for (const u of urls) out[u] = (await ctx.decodeAudioData(await (await fetch(u)).arrayBuffer())).duration
+      return out
+    }, [...new Set(played.map((e) => urlOf(e.name!)))])
+    const overlaps: string[] = []
+    for (let i = 1; i < played.length; i++) {
+      const [prev, next] = [played[i - 1], played[i]]
+      const end = prev.at + durations[urlOf(prev.name!)] * 1000
+      const stopped = events.some((e) => e.what === 'voice-stop' && e.name === prev.name && e.at >= prev.at && e.at <= next.at + 1)
+      if (next.at < end - 30 && !stopped) overlaps.push(`${prev.name}@${Math.round(prev.at)}（念到 ${Math.round(end)}）和 ${next.name}@${Math.round(next.at)} 疊在一起`)
+    }
+    const summary = events.filter((e) => e.what.startsWith('voice')).map((e) => `${e.what}:${e.name}@${Math.round(e.at)}`).join(' ')
+    expect(overlaps, `兩段語音不能疊在一起（全部：${summary}）`).toEqual([])
+    expect(played[0]?.name, '第 1 下念建議句').toBe('cue:zh/bicep_curl.slow_lower')
+    if (second === 'fix') {
+      expect(played.filter((e) => e.name?.startsWith('cue:')).length, `三下都做錯：三句建議都念了（${summary}）`).toBe(3)
+      expect(events.some((e) => e.what === 'voice-stop'), `第 2 句開始時停掉第 1 句（${summary}）`).toBe(true)
+    } else {
+      expect(events.some((e) => e.what === 'voice-skip' && e.name === 'Good'), `第 1 句沒念完：第 2 下的稱讚跳過（${summary}）`).toBe(true)
+      expect(played.map((e) => e.name), `稱讚沒有播出去（${summary}）`).not.toContain('Good')
+    }
+    expect(errors).toEqual([])
+  })
+}
+
+/**
+ * 即時頁上點導覽列的 AI 流程（審查 P2-3）：用新分頁開，原分頁留在即時頁，這組做到一半的不會因為切頁被丟掉。
+ * 其他頁照舊同分頁。窄螢幕頁首右上角那個入口一樣。
+ */
+test('c：導覽列的 AI 流程紀錄：即時頁上用新分頁開（還沒拿過 200 進入口頁、拿到 200 進這一組），原分頁留在即時頁；別的頁同分頁', async ({ page, context }, info) => {
   test.setTimeout(90_000)
   await page.setViewportSize({ width: 1440, height: 900 })
   await setup(page, { lang: 'zh', consentCloud: true })
@@ -422,19 +485,32 @@ test('c：導覽列的 AI 流程紀錄：這組還沒拿過 200 時進入口頁�
   const sent = await liveReps(page, (meta) => ({ status: 200, body: liveRepResult(meta, () => false), wait: meta.rep === 1 ? gate : undefined }))
   await page.goto(`${LIVE}&judgeWait=8000`)
   const nav = page.getByRole('navigation', { name: '主選單' }).getByRole('link', { name: 'AI 流程' })
+  const head = page.getByTestId('header-agent-log')
   await expect(nav).toHaveAttribute('href', '/agent-log')
+  for (const link of [nav, head]) {
+    await expect(link, '即時頁上：新分頁開').toHaveAttribute('target', '_blank')
+    await expect(link).toHaveAttribute('rel', /noopener/)
+  }
   await expect.poll(() => sent.length, { timeout: 60_000 }).toBeGreaterThanOrEqual(1)
   await expect(nav, '還沒拿到 200：進入口頁').toHaveAttribute('href', '/agent-log')
   release()
   const href = `/agent-log/web-${sent[0].meta.set_key}`
   await expect(nav).toHaveAttribute('href', href, { timeout: 10_000 })
+  await expect(head).toHaveAttribute('href', href)
   await page.screenshot({ path: info.outputPath('nav-log-entry-live.png') })
-  await nav.click()
-  await expect(page).toHaveURL(new RegExp(`${href}$`))
-  // 回到別的頁：導覽列回到入口頁；入口頁列出剛才那組
+  const liveUrl = page.url()
+  const [tab] = await Promise.all([context.waitForEvent('page'), nav.click()])
+  await tab.waitForLoadState()
+  expect(new URL(tab.url()).pathname, '新分頁是這一組的 log').toBe(href)
+  expect(page.url(), '原分頁還在即時頁').toBe(liveUrl)
+  await expect(page.getByTestId('live-page')).toBeVisible()
+  await tab.close()
+  // 回到別的頁：同分頁、進入口頁；入口頁列出剛才那組
   await page.goto('/history')
   await expect(nav).toHaveAttribute('href', '/agent-log')
+  for (const link of [nav, head]) await expect(link, '別的頁：同分頁').not.toHaveAttribute('target', /.+/)
   await nav.click()
+  await expect(page).toHaveURL(/\/agent-log$/)
   await expect(page.getByTestId('agent-log-home-live')).toHaveAttribute('href', href)
 })
 

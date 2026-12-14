@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getCurrentLiveLog, lastLiveLog, liveLogJobId, setCurrentLiveLog, subscribeLiveLog } from './liveLog'
+import { getCurrentLiveLog, isLivePageOpen, lastLiveLog, liveLogJobId, setCurrentLiveLog, setLivePageOpen, subscribeLiveLog } from './liveLog'
 
 const KEY = '0b6f7b4e-1f6a-4c1e-9d2a-5d3e2b1a0c9f'
 let store: Map<string, string>
@@ -25,6 +25,19 @@ describe('即時這組的 AI 流程紀錄（導覽列入口用，ROY-796）', ()
     expect(fn).toHaveBeenCalledTimes(1)
     setCurrentLiveLog(null)
     expect(getCurrentLiveLog()).toBeNull()
+    expect(fn).toHaveBeenCalledTimes(2)
+    off()
+  })
+
+  it('即時頁開著（導覽列入口用新分頁開，審查 P2-3）：掛上 true、離開 false，有變才通知', () => {
+    const fn = vi.fn()
+    const off = subscribeLiveLog(fn)
+    expect(isLivePageOpen()).toBe(false)
+    setLivePageOpen(true)
+    setLivePageOpen(true)
+    expect(isLivePageOpen()).toBe(true)
+    setLivePageOpen(false)
+    expect(isLivePageOpen()).toBe(false)
     expect(fn).toHaveBeenCalledTimes(2)
     off()
   })

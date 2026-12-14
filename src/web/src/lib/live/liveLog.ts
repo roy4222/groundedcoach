@@ -4,6 +4,7 @@
  *   這組還沒拿到 200、換到下一組、離開即時頁都是 null（導覽列這時進入口頁 `/agent-log`）。
  * - last：最近一組拿過 200 的即時，記在這個瀏覽器（localStorage），入口頁列「最近一組即時」用；重新整理、隔天都還在。
  *   set_key 是隨機的 UUID，不含個人資料。
+ * - livePageOpen：即時頁開著，導覽列的入口用新分頁開（setLivePageOpen）。
  */
 export type LiveLogSet = { key: string; exercise: string; at: number }
 
@@ -28,6 +29,20 @@ export function setCurrentLiveLog(set: { key: string; exercise: string } | null,
 }
 
 export const getCurrentLiveLog = (): LiveLogSet | null => current
+
+let livePageOpen = false
+
+/**
+ * 即時頁開著（ROY-796 審查 P2-3）：導覽列的 AI 流程紀錄這時用新分頁開，原分頁留在即時頁，
+ * 這組做到一半的不會因為切頁、即時頁卸載而丟掉。即時頁掛上時給 true、離開時給 false。
+ */
+export function setLivePageOpen(open: boolean) {
+  if (livePageOpen === open) return
+  livePageOpen = open
+  for (const fn of [...listeners]) fn()
+}
+
+export const isLivePageOpen = (): boolean => livePageOpen
 
 export function subscribeLiveLog(fn: () => void): () => void {
   listeners.add(fn)

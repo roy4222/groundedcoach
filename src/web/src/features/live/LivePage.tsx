@@ -35,7 +35,7 @@ import type { ModelSize } from '@/lib/live/sources/landmarker'
 import { createReplaySource } from '@/lib/live/sources/replay'
 import { createCameraSource, createVideoSource } from '@/lib/live/sources/videoPose'
 import type { ExerciseId, PoseFrame, Side } from '@/lib/live/types'
-import { setCurrentLiveLog } from '@/lib/live/liveLog'
+import { setCurrentLiveLog, setLivePageOpen } from '@/lib/live/liveLog'
 import { liveCueUrls } from '@/lib/coach/cueVoice'
 import { setSetting } from '@/lib/settings'
 import { LiveAudio, useSoundPref } from './audio'
@@ -164,7 +164,14 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
   const logKey = judgeSnap.logSetKey ?? judgeSnap.prevLogSetKey
   // 左邊導覽列的 AI 流程紀錄入口（ROY-796）：這組拿過 200 才直接進這組，不然進入口頁；離開即時頁就清掉
   useEffect(() => setCurrentLiveLog(judgeSnap.logSetKey ? { key: judgeSnap.logSetKey, exercise } : null), [judgeSnap.logSetKey, exercise])
-  useEffect(() => () => setCurrentLiveLog(null), [])
+  useEffect(() => {
+    // 即時頁開著時導覽列的 AI 流程用新分頁開（審查 P2-3：同分頁切過去，這組做到一半的就丟了）
+    setLivePageOpen(true)
+    return () => {
+      setLivePageOpen(false)
+      setCurrentLiveLog(null)
+    }
+  }, [])
   const ask = useCallback<AskModel>((n, rep) => judge.ask(n, rep), [judge])
   const nextSetKey = useCallback(() => judge.newSet(), [judge])
 

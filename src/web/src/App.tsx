@@ -7,7 +7,7 @@ import { Status } from '@/app/Status'
 import shell from '@/app/strings'
 import { useSetting } from '@/app/user'
 import { HTML_LANG, useLang, useStrings } from '@/lib/i18n'
-import { getCurrentLiveLog, liveLogJobId, subscribeLiveLog } from '@/lib/live/liveLog'
+import { getCurrentLiveLog, isLivePageOpen, liveLogJobId, subscribeLiveLog } from '@/lib/live/liveLog'
 
 /** AI 流程紀錄的入口（ROY-796）：即時頁這組拿過 200 時直接進這組（/agent-log/web-<set_key>），不然進入口頁。 */
 const AGENT_LOG = 'agentLog'
@@ -30,10 +30,17 @@ const NAV: { to: string; label: keyof (typeof shell)['en']; Icon: LucideIcon; en
   { to: PATHS.settings, label: 'nav_settings', Icon: Settings },
 ]
 
-/** AI 流程紀錄要連到哪：即時頁這組拿過 200 就是這組，不然是入口頁。 */
-function useAgentLogHref(): string {
+/**
+ * AI 流程紀錄要連到哪：即時頁這組拿過 200 就是這組，不然是入口頁。
+ * 即時頁開著時用新分頁開（審查 P2-3）：同分頁切過去即時頁會卸載，這組做到一半的就丟了。其他頁照舊同分頁。
+ */
+function useAgentLogLink(): { to: string; newTab: { target: '_blank'; rel: 'noopener' } | Record<string, never> } {
   const live = useSyncExternalStore(subscribeLiveLog, getCurrentLiveLog)
-  return live ? toPath(PATHS.agentLog, { jobId: liveLogJobId(live) }) : PATHS.agentLogHome
+  const onLive = useSyncExternalStore(subscribeLiveLog, isLivePageOpen)
+  return {
+    to: live ? toPath(PATHS.agentLog, { jobId: liveLogJobId(live) }) : PATHS.agentLogHome,
+    newTab: onLive ? { target: '_blank', rel: 'noopener' } : {},
+  }
 }
 const hasHome = routes.some((r) => r.path === PATHS.home)
 const MODE_COLOR = { mock: 'bg-(--gc-mode-mock)', live: 'bg-(--gc-mode-live)', replay: 'bg-(--gc-mode-replay)' }
@@ -80,7 +87,7 @@ function Home() {
  */
 function MainNav() {
   const t = useStrings(shell)
-  const agentLog = useAgentLogHref()
+  const agentLog = useAgentLogLink()
   return (
     <nav
       aria-label={t.navLabel}
@@ -96,7 +103,8 @@ function MainNav() {
         {NAV.map(({ to, label, Icon, end }) => (
           <li key={to} className={`flex flex-1 lg:w-14 lg:flex-none lg:last:mt-auto ${to === AGENT_LOG ? 'max-[359px]:hidden' : ''}`}>
             <NavLink
-              to={to === AGENT_LOG ? agentLog : to}
+              to={to === AGENT_LOG ? agentLog.to : to}
+              {...(to === AGENT_LOG ? agentLog.newTab : {})}
               end={end}
               className={({ isActive }) =>
                 `flex min-h-(--gc-tap) min-w-(--gc-tap) flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-0.5 py-(--gc-space-1) text-[10px] font-medium whitespace-nowrap lg:px-(--gc-space-1) lg:text-(length:--gc-text-2xs) ${isActive ? 'bg-(--gc-rail-active) text-(--gc-accent)' : 'text-(--gc-muted) hover:text-(--gc-fg)'}`
@@ -117,10 +125,11 @@ function MainNav() {
 /** 窄於 360 px：底部導覽放不下 AI 流程紀錄，放在頁首右上角（44 px 的圖示鈕，名字給螢幕報讀）。 */
 function HeaderAgentLog() {
   const t = useStrings(shell)
-  const to = useAgentLogHref()
+  const { to, newTab } = useAgentLogLink()
   return (
     <NavLink
       to={to}
+      {...newTab}
       data-testid="header-agent-log"
       aria-label={t.nav_agentLog}
       className={({ isActive }) =>
