@@ -12,6 +12,7 @@
  * 暫停（pause／resume，ROY-781）：暫停時新來的幀只拿來畫骨架，不算進這組（不計次、不計時、不倒數），錄影也暫停。
  *   繼續之後幀的時間扣掉暫停的那段（鏡頭的時間是經過的秒數），這組的計時、4 秒規則、55 秒上限都接著暫停前算。
  *   Start 之前和 3、2、1 倒數時也是暫停狀態（頁面一建好 session 就先 pause）。
+ * 這組的計時（clockFrom，ROY-796）：第一組從第一幀起算；自動結束後的下一組等開始動才起算（休息時畫面停在 00:00）。
  */
 import { EXERCISES } from '@/lib/live/exercises'
 import { analyze } from '@/lib/live/engine'
@@ -47,6 +48,16 @@ export function judgeSet(c: SetClock, idleSec = IDLE_SEC, capSec = CAP_SEC): { e
   return { end: null, countdown: quiet >= COUNTDOWN_AFTER_SEC ? Math.max(1, Math.ceil(idleSec - quiet)) : null }
 }
 
+/** 活動量第一次離開「放開」的幀時間（這組開始動的時候，ROY-796 的計時用）；還沒動回 null。 */
+export function firstAwayAt(exercise: ExerciseId, angle: readonly (number | null)[], frames: readonly PoseFrame[]): number | null {
+  const cfg = EXERCISES[exercise]
+  for (let i = 0; i < angle.length; i++) {
+    const a = angle[i]
+    if (a != null && (cfg.dir === 'down' ? a : 180 - a) <= cfg.rest) return frames[i].t
+  }
+  return null
+}
+
 /** 活動量最後一次離開「放開」（< rest 門檻）的幀時間；照整段重算，不靠取樣，0.15 秒的重算間隔漏掉的動作也算得到。 */
 export function lastAwayAt(exercise: ExerciseId, angle: readonly (number | null)[], frames: readonly PoseFrame[]): number | null {
   const cfg = EXERCISES[exercise]
@@ -65,6 +76,12 @@ export type SessionSnapshot = {
   times: number[]
   /** 最新一幀的 t */
   now: number
+  /**
+   * 這組的計時從哪一幀的 t 起算（畫面的「這組做了多久」＝now − clockFrom）；還不起算是 null（顯示 00:00）。
+   * 第一組（Start 之後）從第一幀起算；一組自動結束（4 秒規則、55 秒上限、丟掉重錄）後的下一組，等開始動
+   * （活動量第一次離開「放開」）才起算，休息的時間不算進下一組（ROY-796）。
+   */
+  clockFrom: number | null
   countdown: number | null
   recording: boolean
   stats: PoseSourceStats
@@ -109,7 +126,9 @@ export class LiveSession {
   private lastRaw: number | null = null
   /** 上一下結算之後到過頂點了（見 mayCount）：這時才每一幀看有沒有剛結算的一下 */
   private armed = true
-  private snap: SessionSnapshot = { state: 'starting', error: null, analysis: null, times: [], now: 0, countdown: null, recording: false, stats: { fps: 0, msPerFrame: null }, size: null }
+  /** 這組的計時從第一幀起算（第一組）；false＝等開始動才起算（自動結束後的下一組） */
+  private clockAtFirstFrame = true
+  private snap: SessionSnapshot = { state: 'starting', error: null, analysis: null, times: [], now: 0, clockFrom: null, countdown: null, recording: false, stats: { fps: 0, msPerFrame: null }, size: null }
   private readonly listeners = new Set<() => void>()
   private readonly frameListeners = new Set<() => void>()
   private readonly o: SessionOptions
@@ -299,17 +318,22 @@ export class LiveSession {
       const reps = analysis?.reps ?? []
       const lastAway = analysis ? lastAwayAt(this.o.exercise, analysis.angle, frames) : null
       const j = judgeSet({ reps: reps.length, lastEnd: reps.at(-1)?.end ?? null, lastAway, now, segStart: this.segStart }, this.o.idleSec)
-      if (j.end === 'discard') return this.newSet()
+      if (j.end === 'discard') {
+        this.clockAtFirstFrame = false
+        return this.newSet()
+      }
       if (j.end) return this.finish(j.end, reps.length)
       countdown = j.countdown
     }
     this.armed = this.mayCount(analysis, frames)
-    this.update({ analysis, times: frames.map((f) => f.t), now, countdown, stats: this.o.source.stats(), size })
+    const clockFrom = this.snap.clockFrom ?? (this.clockAtFirstFrame ? (frames[0]?.t ?? null) : analysis ? firstAwayAt(this.o.exercise, analysis.angle, frames) : null)
+    this.update({ analysis, times: frames.map((f) => f.t), now, clockFrom, countdown, stats: this.o.source.stats(), size })
   }
 
   private finish(reason: SetEndReason, reps: number) {
     const clip = this.segment?.finish() ?? null
     this.segment = null
+    this.clockAtFirstFrame = false
     this.newSet()
     this.o.onSet({ reason, reps, clip })
   }
@@ -325,7 +349,7 @@ export class LiveSession {
     this.gapPending = false
     this.armed = true
     if (this.paused) this.segment?.pause?.()
-    this.update({ analysis: null, times: [], countdown: null, recording: this.segment !== null })
+    this.update({ analysis: null, times: [], clockFrom: null, countdown: null, recording: this.segment !== null })
   }
 
   private fail(error: unknown) {

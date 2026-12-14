@@ -7,6 +7,8 @@
  * 做的時候可以暫停（影片、計時、計次、音樂都停）。重播骨架點（開發、e2e）不用按 Start。
  * ROY-781 第 3a 階段：同意送雲端後，每結算一下就把這一下的 3 張關鍵幀和規則結果送後端問決策模型（`./repJudge`）。
  * 次數照樣馬上跳；顏色、分數、Coach G 的反應等模型最多 1.5 秒，只有兩邊都說錯才算錯。沒同意就不送，和以前一樣。
+ * ROY-796（Boss 12/14）：模型還沒回時泡泡寫「第 N 下：判斷中…」、定案才稱讚或糾正（每句帶第幾下）；做錯念建議句的預錄語音；
+ * 細節預設打開；左邊導覽列的 AI 流程紀錄入口跟著這組（`@/lib/live/liveLog`）；暫停時組間休息倒數也停（`live_pause` 事件）。
  * - `/live` 沒帶動作：顯示選動作卡片。`/live/:exerciseId`：直播。換動作＝整個重掛（錄到一半的片段丟掉）。
  * - 來源：鏡頭（預設）、範例影片（只有授權的 Kimmerle 彎舉側面片，`scripts/pose-assets.ts --sample` 放進 public/pose/samples）。
  * - 開發模式（e2e 用）：`?pose=<骨架點夾具網址>&speed=<倍速>&idle=<秒>` 改用重播骨架點來源，不開鏡頭、不載 MediaPipe；
@@ -33,6 +35,8 @@ import type { ModelSize } from '@/lib/live/sources/landmarker'
 import { createReplaySource } from '@/lib/live/sources/replay'
 import { createCameraSource, createVideoSource } from '@/lib/live/sources/videoPose'
 import type { ExerciseId, PoseFrame, Side } from '@/lib/live/types'
+import { setCurrentLiveLog } from '@/lib/live/liveLog'
+import { liveCueUrls } from '@/lib/coach/cueVoice'
 import { setSetting } from '@/lib/settings'
 import { LiveAudio, useSoundPref } from './audio'
 import { bubbleLine, clock } from './bubble'
@@ -158,6 +162,9 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
   const judgeSnap = useSyncExternalStore(judge.subscribe, judge.getSnapshot)
   // AI 流程紀錄的連結：這組拿過 200 就是這組；還沒有就是上一組（寫明「上一組」）
   const logKey = judgeSnap.logSetKey ?? judgeSnap.prevLogSetKey
+  // 左邊導覽列的 AI 流程紀錄入口（ROY-796）：這組拿過 200 才直接進這組，不然進入口頁；離開即時頁就清掉
+  useEffect(() => setCurrentLiveLog(judgeSnap.logSetKey ? { key: judgeSnap.logSetKey, exercise } : null), [judgeSnap.logSetKey, exercise])
+  useEffect(() => () => setCurrentLiveLog(null), [])
   const ask = useCallback<AskModel>((n, rep) => judge.ask(n, rep), [judge])
   const nextSetKey = useCallback(() => judge.newSet(), [judge])
 
@@ -239,6 +246,14 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
     return () => video.removeEventListener('play', hold)
   }, [kind, video])
   useEffect(() => () => countTimers.current.forEach(clearTimeout), [])
+  // 暫停時全域的組間休息倒數也停（ROY-796：Boss「按了暫停，計時還在跑」——這組的計時本來就會停，跑的是休息倒數），
+  // 按繼續、按結束、離開這頁就接著倒數
+  const holding = paused && stopped === 'no'
+  useEffect(() => {
+    if (!holding) return
+    emit('live_pause', { paused: true })
+    return () => emit('live_pause', { paused: false })
+  }, [holding])
 
   // 聲音：頁面打開就開 AudioContext、先下載解碼；瀏覽器擋自動播放時，第一次點或按鍵才放行
   useEffect(() => {
@@ -255,8 +270,17 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
   // 背景音樂：正在做（GO 之後、沒暫停、還沒按結束、範例片還沒播完）才播
   useEffect(() => audio.setActive(snap.state === 'live' && phase === 'go' && !paused && stopped === 'no' && !lapDone), [audio, snap.state, phase, paused, stopped, lapDone])
 
-  // 每結算一下：中央的次數（pop，馬上跳）；有問模型的那一下等結果回來，才有教練那一句、做對時的稱讚語音（say）
-  const onRep = useCallback((e: RepEvent) => void (e.say?.praise && audio.praise(e.say.praise)), [audio])
+  // 每結算一下：中央的次數（pop，馬上跳）；有問模型的那一下等結果回來（定案），才有教練那一句和語音：
+  // 做對播稱讚詞，做錯（ROY-796）念那條規則的建議句（預錄的檔不在就不出聲）
+  const onRep = useCallback(
+    (e: RepEvent) => {
+      const s = e.say
+      if (s?.praise) audio.praise(s.praise)
+      else if (s?.rule && (s.kind === 'fix' || s.kind === 'long')) audio.cue(exercise, s.rule, lang)
+    },
+    [audio, exercise, lang],
+  )
+  useEffect(() => audio.preload(liveCueUrls(exercise, lang)), [audio, exercise, lang])
   const feed = useRepFeed(session, exercise, lang, onRep, ask, nextSetKey)
   const said = feed.say?.say ? feed.say : null
   const bubble = bubbleLine({
@@ -266,6 +290,7 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
     stoppedEmpty: stopped === 'empty',
     ready: phase !== 'go' && stopped === 'no',
     paused: paused && stopped === 'no',
+    judging: feed.judging,
     coach,
     t,
     lang,
@@ -365,7 +390,8 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
     setPhase(gated ? 'ready' : 'go')
     setRun((r) => r + 1)
   }
-  const elapsed = snap.times.length ? snap.now - snap.times[0] : 0
+  // 這組的計時：第一組從 GO 起算；自動結束後的下一組等開始動才起算（ROY-796，session 的 clockFrom）
+  const elapsed = snap.clockFrom != null ? snap.now - snap.clockFrom : 0
   const hint =
     kind === 'sample'
       ? wide
@@ -559,7 +585,7 @@ function useRestRunning() {
   return on
 }
 
-const EMPTY: SessionSnapshot = { state: 'starting', error: null, analysis: null, times: [], now: 0, countdown: null, recording: false, stats: { fps: 0, msPerFrame: null }, size: null }
+const EMPTY: SessionSnapshot = { state: 'starting', error: null, analysis: null, times: [], now: 0, clockFrom: null, countdown: null, recording: false, stats: { fps: 0, msPerFrame: null }, size: null }
 const NO_SNAP = () => EMPTY
 const NO_FRAME = () => null
 const NO_SUB = () => () => {}

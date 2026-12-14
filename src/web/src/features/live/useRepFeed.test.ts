@@ -36,19 +36,19 @@ describe('每一下的事件：等模型（ROY-781 第 3a 階段）', () => {
     const h = harness({ ask: false })
     h.core.update(snap([rep(0, 'fix')]))
     expect(h.last().pop).toMatchObject({ n: 1, waited: false, say: { tone: 'fix', kind: 'fix' } })
-    expect(h.last().verdicts).toEqual([{ pending: false, model: null }])
+    expect(h.last().verdicts).toEqual([{ pending: false, model: null, waited: false, settledAt: 1000, judgedAt: 1000, source: 'rule-only' }])
   })
 
   it('問模型：次數先跳（say 是 null、pending），結果回來才講；規則說錯、模型說對 → 綠、稱讚', async () => {
     const h = harness()
     h.core.update(snap([rep(0, 'fix')]))
     expect(h.last().pop).toMatchObject({ n: 1, waited: true, say: null })
-    expect(h.last().verdicts).toEqual([{ pending: true, model: null }])
+    expect(h.last().verdicts).toEqual([{ pending: true, model: null, waited: true, settledAt: 1000, judgedAt: null, source: null }])
     expect(h.said).toEqual([])
     h.answers.get(1)!({ slow_lower: 'ok' })
     await tick()
     expect(h.last().pop).toMatchObject({ n: 1, say: { tone: 'ok', kind: 'praise' } })
-    expect(h.last().verdicts).toEqual([{ pending: false, model: { slow_lower: 'ok' } }])
+    expect(h.last().verdicts).toEqual([{ pending: false, model: { slow_lower: 'ok' }, waited: true, settledAt: 1000, judgedAt: 1000, source: 'model' }])
     expect(h.said.map((e) => e.say?.tone)).toEqual(['ok'])
   })
 
@@ -134,5 +134,90 @@ describe('每一下的事件：等模型（ROY-781 第 3a 階段）', () => {
     await tick()
     expect(h.last().pop).toMatchObject({ n: 2, tone: 'ok', say: { tone: 'ok' } })
     expect(h.said.map((e) => e.n)).toEqual([2])
+  })
+})
+
+/**
+ * ROY-796（Boss 12/14 07:33）：模型還沒回時不先稱讚（judging＝泡泡寫「第 N 下：判斷中…」），每一句都綁定第幾下，
+ * 晚到的結果只管它自己那一下；每一下記下定案時間和定案的依據（主腦量延遲用：data-judged-at、data-judge-source）。
+ */
+describe('判斷中、定案時間與依據（ROY-796）', () => {
+  function clocked(notAsked: number[] = []) {
+    let t = 1000
+    const answers = new Map<number, (m: ModelRep | null) => void>()
+    const feeds: RepFeed[] = []
+    const said: RepEvent[] = []
+    const core = createRepFeed({
+      exercise: 'bicep_curl',
+      lang: 'zh',
+      ask: (n) => (notAsked.includes(n) ? null : new Promise<ModelRep | null>((ok) => answers.set(n, ok))),
+      onChange: (f, s) => {
+        feeds.push(f)
+        if (s) said.push(s)
+      },
+      now: () => t,
+    })
+    return { core, answers, said, last: () => feeds.at(-1)!, at: (ms: number) => void (t = ms) }
+  }
+
+  it('問模型的那一下：結果回來之前 judging＝這一下、沒有任何一句；回來才講，judging 清掉', async () => {
+    const h = clocked()
+    h.core.update(snap([rep(0, 'ok')]))
+    expect(h.last().judging).toBe(1)
+    expect(h.last().say).toBeNull()
+    h.answers.get(1)!({ slow_lower: 'ok' })
+    await tick()
+    expect(h.last().judging).toBeNull()
+    expect(h.last().say).toMatchObject({ n: 1, say: { n: 1, kind: 'praise' } })
+  })
+
+  it('不問模型的那一下：結算時就定案（不出現判斷中），依據 rule-only，定案時間＝結算時間', () => {
+    const h = clocked([1])
+    h.at(1234)
+    h.core.update(snap([rep(0, 'fix')]))
+    expect(h.last().judging).toBeNull()
+    expect(h.last().verdicts[0]).toMatchObject({ pending: false, source: 'rule-only', settledAt: 1234, judgedAt: 1234 })
+    expect(h.last().pop).toMatchObject({ source: 'rule-only', judgedAt: 1234 })
+  })
+
+  it('模型回了＝model、沒回或逾時＝rule-timeout；定案時間是結果回來的那一刻', async () => {
+    const h = clocked()
+    h.at(1000)
+    h.core.update(snap([rep(0, 'fix')]))
+    expect(h.last().verdicts[0]).toMatchObject({ pending: true, waited: true, source: null, judgedAt: null })
+    h.at(1800)
+    h.answers.get(1)!({ slow_lower: 'fix' })
+    await tick()
+    expect(h.last().verdicts[0]).toMatchObject({ pending: false, source: 'model', settledAt: 1000, judgedAt: 1800 })
+    h.at(4000)
+    h.core.update(snap([rep(0, 'fix'), rep(1, 'fix')]))
+    h.at(5500)
+    h.answers.get(2)!(null)
+    await tick()
+    expect(h.last().verdicts[1]).toMatchObject({ pending: false, source: 'rule-timeout', settledAt: 4000, judgedAt: 5500 })
+  })
+
+  it('最新那一下還在等（前一下已經講了）：judging 是最新那一下，泡泡不留著前一下的稱讚', async () => {
+    const h = clocked()
+    h.core.update(snap([rep(0, 'ok')]))
+    h.answers.get(1)!({ slow_lower: 'ok' })
+    await tick()
+    h.core.update(snap([rep(0, 'ok'), rep(1, 'fix')]))
+    expect(h.last().judging).toBe(2)
+    expect(h.last().say?.n).toBe(1)
+  })
+
+  it('結果晚到、順序顛倒：每一下只套自己的結果，講的那一句帶自己的下數', async () => {
+    const h = clocked()
+    h.core.update(snap([rep(0, 'fix')]))
+    h.core.update(snap([rep(0, 'fix'), rep(1, 'fix')]))
+    // 第 2 下先回「對」、第 1 下後回「錯」：不能互相套錯
+    h.answers.get(2)!({ slow_lower: 'ok' })
+    await tick()
+    h.answers.get(1)!({ slow_lower: 'fix' })
+    await tick()
+    expect(h.last().verdicts.map((v) => v.model)).toEqual([{ slow_lower: 'fix' }, { slow_lower: 'ok' }])
+    expect(h.last().say).toMatchObject({ n: 2, say: { n: 2, tone: 'ok' } })
+    expect(h.said.map((e) => [e.n, e.say?.n, e.say?.tone])).toEqual([[2, 2, 'ok']])
   })
 })

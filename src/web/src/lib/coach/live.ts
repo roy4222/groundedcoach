@@ -2,9 +2,11 @@
  * 即時頁「教練一次只講一句」（ROY-781）：每結算一下，挑出這一下要講的那一句（純函式，不碰 React）。
  * - 做對（判得出的規則都通過）：一句簡短的稱讚，幾句輪流用；另外給一個英文稱讚詞（語音用，cues.ts 的 praiseFor），
  *   連續做對越多下越強。
- * - 做錯：只講最重要的那一條（照動作設定裡規則的順序，exercises.ts）。句子用 cues.ts 的教練口吻，不寫秒數和角度
+ * - 做錯：只講最重要的那一條（照動作設定裡規則的順序，exercises.ts）。每一下做錯都講（ROY-796，Boss 12/14：
+ *   以前第一次做錯只講一句「怎麼改」，看不出錯在哪），句子用 cues.ts 的 live 句「錯在哪＋怎麼改」，不寫秒數和角度
  *   （數據畫在小卡的速度條上）；對照表查不到時退回規則的中文名，不露出代號。
- * - 同一條規則連續錯 2 下：換成一句長一點的建議（longAdvice，之後會換成 LLM）。一組最多 3 句長句，同一條規則講過就不再講。
+ * - 同一條規則連續錯 2 下：換成一句長一點的建議（longAdvice，固定句型組的，不讓 AI 現寫）。一組最多 3 句長句，同一條規則講過就不再講。
+ *   長句本身就是「要改時怎麼講＋你連兩下都怎麼了＋下一下怎麼做」，一樣講得出錯在哪，所以保留（ROY-796 決定）。
  * - 每條都看不到：「這下看不清楚」。
  * 「連續」照下數算：中間有一下這條規則看不到（unknown）或通過，就重新算。
  * 一組做完、查核回來後的一句總結是 `setSummary`。
@@ -66,9 +68,14 @@ export type LongAdviceInput = { exercise: ExerciseId; check: CheckId; reps: { n:
 /** 產生長句的函式：預設用固定句型（templateLongAdvice），之後換成 LLM 時換掉這個。 */
 export type LongAdvice = (input: LongAdviceInput) => string
 
-/** 做錯時的那一句：cues.ts 的教練口吻；查不到退回規則的中文名（`@/lib/live/strings` 的 check_*）。 */
+/** 長句開頭的那一句：cues.ts 的「要改時怎麼講」；查不到退回規則的中文名（`@/lib/live/strings` 的 check_*）。 */
 export function fixLine(exercise: ExerciseId, check: CheckId, lang: Lang): string {
   return cueFor(exercise, check)?.fix[lang] ?? pick(liveStrings, lang)[`check_${check}`]
+}
+
+/** 做錯那一下的那一句（ROY-796）：cues.ts 的 live 句，「錯在哪＋怎麼改」；查不到一樣退回規則名。 */
+export function liveLine(exercise: ExerciseId, check: CheckId, lang: Lang): string {
+  return cueFor(exercise, check)?.live[lang] ?? pick(liveStrings, lang)[`check_${check}`]
 }
 
 /** 預設的長句：教練那一句＋「你連兩下都…」＋下一下怎麼做，用固定句型組；不寫數字。 */
@@ -119,7 +126,7 @@ export function createRepCoach({ exercise, lang, longAdvice = templateLongAdvice
         return { n, tone, kind: 'long', rule: due.id, streak, text: longAdvice({ exercise, check: due.id, reps: runs.get(due.id)!, lang }) }
       }
       const first = fixes[0]
-      return { n, tone, kind: 'fix', rule: first.id, streak, text: fixLine(exercise, first.id, lang) }
+      return { n, tone, kind: 'fix', rule: first.id, streak, text: liveLine(exercise, first.id, lang) }
     },
     reset() {
       runs = new Map()

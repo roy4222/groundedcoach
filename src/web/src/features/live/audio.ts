@@ -1,7 +1,10 @@
 /**
  * 即時頁的聲音（ROY-781，12/13 Boss 定案）：做對一下播英文稱讚詞、做的時候循環播背景音樂。
  * - 稱讚詞（Good、Nice、Great、Perfect）是預先生成的小 mp3（scripts/gen-praise-voice.ts），頁面打開就下載並解碼好，
- *   做對當下直接播，不在頁面上呼叫 TTS。數字、短提示、長句都不念；做錯不出聲。
+ *   做對當下直接播，不在頁面上呼叫 TTS。數字、短提示、長句都不念。
+ * - 做錯（ROY-796）：念那條規則的建議句（cues.ts 的 live 句，scripts/gen-cue-voice.ts 預錄到 public/audio/cue/），
+ *   頁面打開就先載這個動作、這個語言的（preload）；檔不在（還沒錄）就不出聲，記一筆 voice-skip，畫面照常。
+ *   稱讚、建議句都在這一下定案後才播（模型還沒回時不出聲）。
  * - 背景音樂（CC0，docs/standards/SOURCES.md）循環播放，音量比稱讚詞小；稱讚詞響的時候音樂再壓低一點。
  * - Start 之後的 3、2、1、GO 每一拍一聲嗶（beep），用振盪器現場產生，不用音檔；跟著「語音」開關。
  * - 用 Web Audio：解碼好的聲音一叫就響（HTMLAudioElement 每次播都有幾十到幾百毫秒的延遲）。
@@ -10,7 +13,8 @@
  * - 開發模式把自己掛在 `window.__gcLiveAudio`（e2e 看播放紀錄 log、用 tap() 錄下實際輸出的聲音）。
  */
 import { useCallback, useState } from 'react'
-import type { PraiseWord } from '@/lib/coach/cues'
+import type { Lang, PraiseWord } from '@/lib/coach/cues'
+import { cueVoiceName, cueVoiceUrl } from '@/lib/coach/cueVoice'
 
 export const voiceUrl = (word: PraiseWord) => `/audio/voice/${word.toLowerCase()}.mp3`
 export const BGM_URL = '/audio/bgm/juhani-junkala-level-1.mp3'
@@ -39,6 +43,8 @@ export class LiveAudio {
   private wantBgm = false
   private voiceOn = true
   private musicOn = true
+  /** preload 給的其他語音網址（建議句） */
+  private extra: string[] = []
 
   /** 開 AudioContext、下載並解碼稱讚詞和背景音樂。已經開了就不再開。 */
   attach() {
@@ -55,6 +61,7 @@ export class LiveAudio {
     this.ready = new Map()
     this.loading = new Map()
     for (const w of WORDS) void this.load(voiceUrl(w))
+    for (const u of this.extra) void this.load(u)
     void this.load(BGM_URL)
     if (import.meta.env.DEV) (globalThis as unknown as { __gcLiveAudio?: LiveAudio }).__gcLiveAudio = this
   }
@@ -87,12 +94,30 @@ export class LiveAudio {
     this.sync()
   }
 
+  /**
+   * 頁面打開時先下載解碼的其他語音（ROY-796：這個動作、這個語言的建議句）。還沒 attach 就先記著，attach 時再載。
+   * 檔不在（還沒錄：dev server、部署站都回首頁的 HTML）就當沒有，不報錯。
+   */
+  preload(urls: readonly string[]) {
+    this.extra = [...urls]
+    if (this.ctx) for (const u of this.extra) void this.load(u)
+  }
+
   /** 做對一下：播稱讚詞。聲音還沒解碼好、被擋、關了語音都不響（回 false）。 */
   praise(word: PraiseWord): boolean {
+    return this.play(voiceUrl(word), word)
+  }
+
+  /** 做錯一下（ROY-796）：播這條規則的建議句（public/audio/cue/）。檔不在、還沒解碼好、被擋、關了語音都不響（回 false）。 */
+  cue(exercise: string, rule: string, lang: Lang): boolean {
+    return this.play(cueVoiceUrl(exercise, rule, lang), `cue:${cueVoiceName(exercise, rule, lang)}`)
+  }
+
+  private play(url: string, name: string): boolean {
     const ctx = this.ctx
-    const buf = this.ready.get(voiceUrl(word))
+    const buf = this.ready.get(url)
     if (!ctx || !this.master || !this.voiceOn || ctx.state !== 'running' || !buf) {
-      this.note('voice-skip', word)
+      this.note('voice-skip', name)
       return false
     }
     const src = ctx.createBufferSource()
@@ -105,7 +130,7 @@ export class LiveAudio {
       g.setTargetAtTime(BGM_DUCK, ctx.currentTime, 0.03)
       g.setTargetAtTime(BGM_GAIN, ctx.currentTime + buf.duration, 0.15)
     }
-    this.note('voice', word)
+    this.note('voice', name)
     return true
   }
 

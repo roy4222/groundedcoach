@@ -5,6 +5,7 @@ export default defineStrings({
   en: {
     region: 'Rest timer',
     resting: 'Rest',
+    paused: 'Rest · paused',
     remaining: 'Rest time left',
     minus: '−{sec} s',
     plus: '+{sec} s',
@@ -18,6 +19,7 @@ export default defineStrings({
   zh: {
     region: '休息倒數',
     resting: '休息',
+    paused: '休息・暫停中',
     remaining: '休息剩下',
     minus: '−{sec} 秒',
     plus: '+{sec} 秒',
