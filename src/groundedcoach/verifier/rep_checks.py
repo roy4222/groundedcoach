@@ -449,8 +449,18 @@ def _from_standards(r: dict) -> dict:
     }
 
 
+def _keywords(rules: dict) -> dict[str, list[str]]:
+    """規則檔選填的 unobservable_keywords（Verifier C2 用，ROY-785 PR5a）照抄；沒有或形狀不對 ⇒ {}。
+    standards 的 rules 文件照合約沒有這欄（只有 unobservable），所以從它轉來的規則沒有動作專屬關鍵字。"""
+    kws = rules.get("unobservable_keywords")
+    if not isinstance(kws, dict):
+        return {}
+    return {str(code): list(words) for code, words in kws.items() if isinstance(words, list)}
+
+
 def normalize_rules(rules: Any) -> tuple[ExerciseRules, list[dict]]:
-    """認三種規則：ExerciseRules、rules.json 的內容、standards 的 rules 文件。"""
+    """認三種規則：ExerciseRules、rules.json 的內容、standards 的 rules 文件。
+    unobservable_keywords 要帶過來（ROY-785 PR5b-1）：不帶的話弓箭步的膝內夾關鍵字會被丟掉，C2 擋不到。"""
     if isinstance(rules, ExerciseRules):
         return rules, list(rules.form_checks)
     if isinstance(rules, dict) and isinstance(rules.get("form_checks"), list):
@@ -465,6 +475,7 @@ def normalize_rules(rules: Any) -> tuple[ExerciseRules, list[dict]]:
         counter=dict(rules.get("counter") or {}),
         form_checks=fcs,
         unobservable=list(rules.get("unobservable") or []),
+        unobservable_keywords=_keywords(rules),
     )
     return obj, fcs
 

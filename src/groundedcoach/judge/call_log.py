@@ -27,7 +27,9 @@ CALL_FIELDS = (
     "keyframe_ids",
     "latency_ms",
     "cost_usd",
-    "outcome",  # ok／not_visible／timeout／provider_error／bad_response
+    # ok／not_visible／timeout／provider_error／bad_response／view_not_supported（題目都不適用這一下的
+    # 角度，沒呼叫模型）／no_questions（動作沒有題庫，沒呼叫模型；judge/service.py）
+    "outcome",
     "error_type",  # 例外的類別名；沒出錯是 None。不寫例外訊息（可能帶金鑰或網址）
     "results",  # 每題 {question_id, choice, probabilities, raw_confidence, verdict, judgeable}
 )

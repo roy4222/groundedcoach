@@ -9,7 +9,8 @@
   （40 跳過）又 Coach 沒寫出報告（62 跳過）時一路上都沒有，這一站照 62 的做法自己經唯讀 MCP 的
   `session_get_session` 取那一組（ROY-785 PR5a）。取回的不是物件 ⇒ bad_session。
 - System 1 刻意不加防護（這是對照組的意義）：回覆原文逐字存，不修、不切句、不查核；
-  只寫 `ctx.report["system1"]`，不寫 `ctx.data`，所以不會進 Coach、Verifier 的主流程。
+  結果只寫 `ctx.report["system1"]`，不會進 Coach、Verifier 的主流程。`ctx.data` 只在上面那種情況寫
+  `ctx.data["session"]`（自己取回的那一組，照 62 的做法放回去）；System 1 的回覆不寫進 `ctx.data`。
 - 段號 80 排在存檔（70）之後：補上 system1 後由這一站自己再呼叫一次 `session_save_report`。
 - System 1 失敗、逾時、或被呼叫紀錄的守門擋下（回覆含金鑰或 `data:image`）→ `text` 是 null、
   `error` 寫一行原因，主報告照出。原文超過 `system1.text` 的上限（8000，12/11 PM 定）或像影像

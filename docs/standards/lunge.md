@@ -132,6 +132,10 @@ Verifier C2（看不到的項目）用 `verifier/checks/c2_unobservable.py` 的�
   弓箭步只側拍、一定看不出膝內夾，所以關鍵字放在弓箭步自己的 `rules.json`（選填欄 `unobservable_keywords`，優先於全域表；ROY-785 PR5a 起
   `counting/rules.py` 的 `load_exercise` 會讀、會檢查型別）：valgus、cave／caves／caved／caving、knock-kneed、knees inward、collapse inward…，
   中文「內夾」「內扣」「膝外翻」。只作用在弓箭步：深蹲、高腳杯深蹲講膝內夾照樣不擋（測試 `test_c2_knee_valgus_keywords_are_the_lunges_own`）。
+  ROY-785 PR5b-1 補審查實測擋不到的說法：fall in／falling in、drift in／drifting inward、knee collapsed 這類（collapse 一定配 knee／knees），
+  中文「內倒」「膝往內」「膝蓋往內」「膝向內」「膝蓋向內」。取捨：不放單獨的「往內」和 collapse——「肚臍往內收」「Don't let your chest collapse forward」
+  是弓箭步能講的正確句子，會被誤擋；所以「往內」要帶「膝」，collapse 要帶 knee。代價是沒提膝、也沒有「內倒」的說法（例「腿往內飄」）擋不到
+  （測試 `test_c2_does_not_block_correct_lunge_cues`）。
 
 ## 題目（沒有 `questions.json`）
 
