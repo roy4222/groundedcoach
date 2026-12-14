@@ -159,6 +159,12 @@ uv run python -m groundedcoach.mcp --transport stdio    # 給 MCP client（例 M
 | 啞鈴肩推 | ACE：Seated Shoulder Press（坐姿） | https://www.acefitness.org/resources/everyone/exercise-library/186/seated-shoulder-press/ | 2026-12-11 |
 | 啞鈴划船 | ACE：Bent-Over Row | https://www.acefitness.org/resources/everyone/exercise-library/12/bent-over-row/ | 2026-12-11 |
 | 側平舉 | ACE：Lateral Raise | https://www.acefitness.org/resources/everyone/exercise-library/26/lateral-raise/ | 2026-12-11 |
+| 徒手深蹲 | ACE：Bodyweight Squat | https://www.acefitness.org/resources/everyone/exercise-library/135/bodyweight-squat/ | 2026-12-14 |
+| 徒手深蹲 | JOSPT 2018（Lopes et al.，2D 額狀面效度） | https://pubmed.ncbi.nlm.nih.gov/29895235/ | 2026-12-14 |
+| 徒手深蹲 | Pūioio（計次門檻 130／150 度） | https://arxiv.org/abs/2308.02420 | 2026-12-14 |
+
+徒手深蹲三列是 ROY-785 在 Mac mini 用 `curl` 取回的，不是上面那次。ACE、arXiv 回 HTTP 200。
+PubMed 頁面回 203（要開 cookie 的頁，取不回），摘要改用 NCBI E-utilities 取回（200）。引用的原句見 `docs/standards/squat.md`。
 
 ### 現有規則引用的出處
 

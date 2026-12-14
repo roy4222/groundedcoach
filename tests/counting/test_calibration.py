@@ -116,6 +116,19 @@ def test_until_calibrated_every_backend_uses_the_rules_json_thresholds(rules, po
         assert [a["value"] for a in got.get("or", [])] == [a["value"] for a in want.get("or", [])]
 
 
+@pytest.mark.parametrize("pose", (*POSES, "fake_sine", None))
+def test_squat_record_is_only_a_record_and_changes_no_threshold(pose):
+    """ROY-785：徒手深蹲的 calibration.json 每條都還沒校正、沒有 by_backend，分析時的規則和 rules.json 完全一樣。"""
+    squat = load_exercise("squat", EXERCISES_DIR)
+    cal = load_calibration(squat, EXERCISES_DIR)
+    assert cal is not None
+    assert [(r["rule_id"], r["proposed_value"], r["calibrated"]) for r in cal["rules"]] == [
+        (fc["id"], fc["value"], None) for fc in squat.form_checks
+    ]
+    assert all("by_backend" not in r for r in cal["rules"])
+    assert rules_for_backend(squat, pose, EXERCISES_DIR) is squat  # 沒有可換的就原樣回傳
+
+
 # ---- 後端名 → by_backend 的鍵 ----
 
 
