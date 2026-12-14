@@ -3,7 +3,7 @@
 介面（ROY-654 定）：
 
     build_candidates(session, rules, judge_results, policy, rest_advice=None, lang="en",
-                     passing=None) -> CoachDraft
+                     passing=None, fixable=None) -> CoachDraft
 
 - 四段：這組概況、要改的（新手最多 2 個、其他最多 3 個）、做得好的（最多 1 個）、下一組建議（含休息秒數）；
   看不到的項目另放 cannot_judge，不佔名額；被名額擠掉的放 omitted，不是消失。
@@ -19,6 +19,13 @@
   outcome＝ok：規則沒觸發、和決策模型的裁定也能講）；給了就照它挑，沒給（None）只看規則。
   句子說「通過「檢查名稱」這項檢查」，名稱用 verifier/templates.py 的 CHECK_NAMES（中性的名稱），
   不用規則檔的訊息、也不用缺點的名字（那是要改的提醒，放在做得好會自相矛盾）。
+- 要改的、下一組只引用能講的檢查（ROY-776）：`fixable` 是 D6b5 檢查列 outcome＝fix 的 id（規則有旗標、
+  和決策模型的裁定也能講）。查核擋句的單位是句子引用的檢查，所以：
+  - 一條規則有的下能講、有的下不能講 → 句子只引用能講的那幾下；
+  - 一下都不能講（或這一場的主要視角不是規則要的，查核 C3 會擋）→ 照舊放全部的下讓查核擋、寫進
+    cannot_judge，但排在能講的後面：不佔能講的名額；
+  - 下一組的重點是要改的裡排最前面、能講的那條；要改的都不能講時，改用被擠掉的候選裡能講的那條。
+  沒給（None）就每下都當能講（舊行為）。
 - 句子照 lang：中文報告的項目名稱用 verifier/templates.py 的 TOPIC_NAMES_ZH，不放英文代號。
 
 `rules` 可以是規則檔（exercises/<動作>/rules.json，`form_checks[].id`）或 standards resource 的內容
@@ -553,6 +560,7 @@ class CoachSentence:
     allowed_numbers: tuple[float, ...] = ()
     reps: list[int] = field(default_factory=list)
     banned: tuple[str, ...] = ()  # 這句不能出現的話（做得好的：規則「要改」的訊息，ROY-759）
+    sayable: bool = True  # 要改的候選：引用的檢查都能講（ROY-776）；False＝查核一定擋下
 
     def __post_init__(self) -> None:
         if not self.default_text:
@@ -1088,6 +1096,7 @@ def build_candidates(
     rest_advice: Mapping[str, Any] | None = None,
     lang: str = "en",
     passing: Collection[str] | None = None,
+    fixable: Collection[str] | None = None,
 ) -> CoachDraft:
     if lang not in LANGS:
         raise ClaimsError(f"lang must be one of {LANGS}, got {lang!r}")
@@ -1116,7 +1125,10 @@ def build_candidates(
         if not flagged:
             continue
         rule = rs.rules[rid]
-        cands.append(_fix_candidate(rule, flagged, pol, judge, rs, keyframes, lang))
+        sayable = _sayable(rule, flagged, view, fixable)
+        cands.append(
+            _fix_candidate(rule, sayable or flagged, pol, judge, rs, keyframes, lang, bool(sayable))
+        )
     cands.sort(key=lambda kc: kc[0])
     to_fix: list[CoachSentence] = []
     omitted: list[dict[str, Any]] = []
@@ -1155,7 +1167,7 @@ def build_candidates(
         "framing_ok": (session.get("framing") or {}).get("ok"),
     }
     overview_s = _overview_sentence(overview, lang)
-    focus = to_fix[0] if to_fix else None
+    focus = _focus(to_fix, omitted_sents)
     next_set = _next_set(focus, rest_advice, lang)
     next_s = _next_set_sentence(focus, rs, next_set, lang)
 
@@ -1215,6 +1227,29 @@ def _cautions_for(rule: Rule, pol: Policy) -> list[str]:
     return out
 
 
+def _sayable(
+    rule: Rule, flagged: Sequence[Finding], view: str, fixable: Collection[str] | None
+) -> list[Finding]:
+    """能講的那幾下（ROY-776）：檢查列 outcome＝fix（r<第幾下>:<規則>），而且這一場的主要視角是規則要的
+    （查核 C3 照主要視角擋，view_unobservable）。fixable 是 None（算不出檢查列）＝每下都當能講。"""
+    if fixable is None:
+        return list(flagged)
+    if rule.views and view not in rule.views:
+        return []
+    return [f for f in flagged if f"r{f.rep}:{rule.id}" in fixable]
+
+
+def _focus(
+    to_fix: Sequence[CoachSentence], omitted: Sequence[CoachSentence]
+) -> CoachSentence | None:
+    """下一組的重點（ROY-776）：要改的裡排最前面、能講的那條。要改的都不能講（查核一定擋下）時，
+    改用被擠掉的候選（over_quota、below_min_severity）裡排最前面、能講的那條，不讓一條判斷不了的規則
+    把下一組也拿掉；都沒有就照舊用第一條（查核換固定句）。沒有要改的 ⇒ None（維持一樣的動作）。"""
+    if not to_fix:
+        return None
+    return next((c for c in [*to_fix, *omitted] if c.sayable), to_fix[0])
+
+
 def _fix_candidate(
     rule: Rule,
     flagged: Sequence[Finding],
@@ -1223,6 +1258,7 @@ def _fix_candidate(
     rs: RuleSet,
     keyframes: Sequence[Mapping[str, Any]],
     lang: str,
+    sayable: bool = True,
 ) -> tuple[tuple, CoachSentence]:
     flagged = sorted(flagged, key=lambda f: f.rep)
     reps = [f.rep for f in flagged]
@@ -1307,9 +1343,11 @@ def _fix_candidate(
         facts=facts,
         allowed_numbers=allowed,
         reps=reps,
+        sayable=sayable,
     )
-    # 排序：要優先報的關節 → 嚴重度 → 出現幾下 → 規則檔順序（同一份輸入順序固定）
-    key = (not priority, -SEVERITIES.index(severity), -len(reps), rs.order(rule.id))
+    # 排序：能講的 → 要優先報的關節 → 嚴重度 → 出現幾下 → 規則檔順序（同一份輸入順序固定）
+    # 不能講的排最後（ROY-776）：查核一定擋下，不能佔掉能講的名額
+    key = (not sayable, not priority, -SEVERITIES.index(severity), -len(reps), rs.order(rule.id))
     return key, s
 
 
@@ -1510,7 +1548,7 @@ def _next_set(
 def _next_set_sentence(
     focus: CoachSentence | None, rs: RuleSet, ns: Mapping[str, Any], lang: str
 ) -> CoachSentence:
-    """下一組建議：重點是排第一的要改的那條；句子裡的數字只能是休息秒數。"""
+    """下一組建議：重點是 _focus 挑的那條（要改的裡排最前面、能講的）；句子裡的數字只能是休息秒數。"""
     rest = ns["rest_sec"]
     tail = ""
     if rest is not None:
@@ -1537,6 +1575,8 @@ def _next_set_sentence(
         rule_id=focus.rule_id,
         joint=focus.joint,
         required_view=list(focus.required_view) if focus.required_view else None,
+        # 引用和重點那句一樣的檢查：查核照引用的檢查擋（cited_checks，ROY-776），不只看規則代號
+        check_ids=list(focus.check_ids),
         basis=_basis("rule", dict(focus.basis["rule"])),
         certainty=focus.certainty,
         facts={"focus_cue": cue, "rest_sec": rest},

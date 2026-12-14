@@ -1,0 +1,155 @@
+{
+ "_note": "ROY-776：emily 正面彎舉片（bicep_curl_front_half_full_isohold_emily）。session 是 MediaPipe 姿勢管線實跑的輸出（gc analyze，只留報告用得到的欄位、不含影像與路徑）：計入第 3、4 下，第 1、2 下太慢沒算，計入的下沒有任何規則觸發。judge_results 與 coach_reply 是合成的（沒有呼叫付費模型）：決策模型每題都和規則一致；coach_reply 照提示詞第 5 條與中文 language_note（certainty 是 suggestion 時寫「可以試著…」）把「做得好」和「下一組」寫成更正句。",
+ "policy": {
+  "user_id": "demo_user",
+  "exercise": "bicep_curl",
+  "level": "beginner",
+  "max_to_fix": 2,
+  "tone": "plain",
+  "report_min_severity": "medium",
+  "escalate_joints": [],
+  "cautions": [],
+  "rest_multiplier": 1.2,
+  "fallback": true,
+  "value_status": "proposed"
+ },
+ "session": {
+  "session_id": "s_emily_front_curl",
+  "user_id": "demo_user",
+  "exercise": "bicep_curl",
+  "model": {"pose": "mediapipe_full"},
+  "summary": {
+   "reps_counted": 2,
+   "reps_rejected": 2,
+   "duration_sec": 62.367,
+   "dominant_view": "front",
+   "mean_keypoint_conf": 0.959
+  },
+  "framing": {"ok": false},
+  "unobservable": ["wrist_flexion", "grip_type", "scapular_elevation_detail", "load_kg"],
+  "keyframes": [
+   {"id": "rep3_bottom", "rep": 3, "role": "bottom"},
+   {"id": "rep3_mid", "rep": 3, "role": "mid"},
+   {"id": "rep3_top", "rep": 3, "role": "top"},
+   {"id": "rep4_bottom", "rep": 4, "role": "bottom"},
+   {"id": "rep4_mid", "rep": 4, "role": "mid"},
+   {"id": "rep4_top", "rep": 4, "role": "top"}
+  ],
+  "reps": [
+   {
+    "rep": 1,
+    "counted": false,
+    "reject_reason": "too_slow",
+    "side": "left",
+    "t_start": 16.733,
+    "t_end": 34.433,
+    "view": "front",
+    "view_confidence": 0.317,
+    "visible_joints": ["left_shoulder", "left_elbow", "left_wrist", "left_hip"],
+    "flags": ["too_slow"],
+    "trunk_swing_deg": 3.953,
+    "elbow_hip_dx_norm_max": 0.3,
+    "eccentric_sec": 3.067,
+    "keypoint_conf": 0.945,
+    "rule_checks": [
+     {"rule_id": "upper_arm_swing", "status": "unobservable", "reason": "view_not_supported", "feature": "upper_arm_range_deg", "op": ">", "threshold": 35.0, "value": null, "triggered_by": null},
+     {"rule_id": "trunk_swing", "status": "unobservable", "reason": "view_not_supported", "feature": "trunk_swing_deg", "op": ">", "threshold": 10.0, "value": null, "triggered_by": null},
+     {"rule_id": "elbow_flare", "status": "ok", "reason": null, "feature": "elbow_hip_dx_norm_max", "op": ">", "threshold": 0.35, "value": 0.3, "triggered_by": null},
+     {"rule_id": "eccentric_fast", "status": "ok", "reason": null, "feature": "eccentric_sec", "op": "<", "threshold": 0.8, "value": 3.067, "triggered_by": null}
+    ]
+   },
+   {
+    "rep": 2,
+    "counted": false,
+    "reject_reason": "too_slow",
+    "side": "left",
+    "t_start": 36.667,
+    "t_end": 44.8,
+    "view": "front",
+    "view_confidence": 0.285,
+    "visible_joints": ["left_shoulder", "left_elbow", "left_wrist", "left_hip"],
+    "flags": ["too_slow"],
+    "trunk_swing_deg": 3.287,
+    "elbow_hip_dx_norm_max": 0.281,
+    "eccentric_sec": 2.633,
+    "keypoint_conf": 0.977,
+    "rule_checks": [
+     {"rule_id": "upper_arm_swing", "status": "unobservable", "reason": "view_not_supported", "feature": "upper_arm_range_deg", "op": ">", "threshold": 35.0, "value": null, "triggered_by": null},
+     {"rule_id": "trunk_swing", "status": "unobservable", "reason": "view_not_supported", "feature": "trunk_swing_deg", "op": ">", "threshold": 10.0, "value": null, "triggered_by": null},
+     {"rule_id": "elbow_flare", "status": "ok", "reason": null, "feature": "elbow_hip_dx_norm_max", "op": ">", "threshold": 0.35, "value": 0.281, "triggered_by": null},
+     {"rule_id": "eccentric_fast", "status": "ok", "reason": null, "feature": "eccentric_sec", "op": "<", "threshold": 0.8, "value": 2.633, "triggered_by": null}
+    ]
+   },
+   {
+    "rep": 3,
+    "counted": true,
+    "reject_reason": null,
+    "side": "left",
+    "t_start": 47.4,
+    "t_end": 54.233,
+    "view": "front",
+    "view_confidence": 0.404,
+    "visible_joints": ["left_shoulder", "left_elbow", "left_wrist", "left_hip"],
+    "flags": [],
+    "trunk_swing_deg": 3.953,
+    "elbow_hip_dx_norm_max": 0.289,
+    "eccentric_sec": 2.133,
+    "keypoint_conf": 0.975,
+    "rule_checks": [
+     {"rule_id": "upper_arm_swing", "status": "unobservable", "reason": "view_not_supported", "feature": "upper_arm_range_deg", "op": ">", "threshold": 35.0, "value": null, "triggered_by": null},
+     {"rule_id": "trunk_swing", "status": "unobservable", "reason": "view_not_supported", "feature": "trunk_swing_deg", "op": ">", "threshold": 10.0, "value": null, "triggered_by": null},
+     {"rule_id": "elbow_flare", "status": "ok", "reason": null, "feature": "elbow_hip_dx_norm_max", "op": ">", "threshold": 0.35, "value": 0.289, "triggered_by": null},
+     {"rule_id": "eccentric_fast", "status": "ok", "reason": null, "feature": "eccentric_sec", "op": "<", "threshold": 0.8, "value": 2.133, "triggered_by": null}
+    ]
+   },
+   {
+    "rep": 4,
+    "counted": true,
+    "reject_reason": null,
+    "side": "left",
+    "t_start": 55.9,
+    "t_end": 61.633,
+    "view": "front",
+    "view_confidence": 0.296,
+    "visible_joints": ["left_shoulder", "left_elbow", "left_wrist", "left_hip"],
+    "flags": [],
+    "trunk_swing_deg": 2.506,
+    "elbow_hip_dx_norm_max": 0.273,
+    "eccentric_sec": 1.533,
+    "keypoint_conf": 0.973,
+    "rule_checks": [
+     {"rule_id": "upper_arm_swing", "status": "unobservable", "reason": "view_not_supported", "feature": "upper_arm_range_deg", "op": ">", "threshold": 35.0, "value": null, "triggered_by": null},
+     {"rule_id": "trunk_swing", "status": "unobservable", "reason": "view_not_supported", "feature": "trunk_swing_deg", "op": ">", "threshold": 10.0, "value": null, "triggered_by": null},
+     {"rule_id": "elbow_flare", "status": "ok", "reason": null, "feature": "elbow_hip_dx_norm_max", "op": ">", "threshold": 0.35, "value": 0.273, "triggered_by": null},
+     {"rule_id": "eccentric_fast", "status": "ok", "reason": null, "feature": "eccentric_sec", "op": "<", "threshold": 0.8, "value": 1.533, "triggered_by": null}
+    ]
+   }
+  ]
+ },
+ "judge_results": {
+  "3": [
+   {"rep": 3, "question_id": "arm_visible", "kind": "visibility", "choice": "true", "probabilities": {"true": 0.9, "false": 0.1}, "confidence": 0.9, "verdict": "true", "judgeable": true, "reason": null, "used_frames": ["rep3_bottom", "rep3_mid", "rep3_top"], "model": "synthetic-judge", "maps_to_rule": null},
+   {"rep": 3, "question_id": "whole_body_in_frame", "kind": "form", "choice": "cut_off", "probabilities": {"in_frame": 0.2, "cut_off": 0.75, "cannot_tell": 0.05}, "confidence": 0.75, "verdict": "cut_off", "judgeable": true, "reason": null, "used_frames": ["rep3_bottom", "rep3_mid", "rep3_top"], "model": "synthetic-judge", "maps_to_rule": null},
+   {"rep": 3, "question_id": "upper_arm_swing", "kind": "form", "choice": "none", "probabilities": {"none": 0.8, "slight": 0.12, "large": 0.05, "cannot_tell": 0.03}, "confidence": 0.8, "verdict": "none", "judgeable": true, "reason": null, "used_frames": ["rep3_bottom", "rep3_mid", "rep3_top"], "model": "synthetic-judge", "maps_to_rule": "upper_arm_swing"},
+   {"rep": 3, "question_id": "torso_swing", "kind": "form", "choice": "none", "probabilities": {"none": 0.85, "slight": 0.1, "large": 0.03, "cannot_tell": 0.02}, "confidence": 0.85, "verdict": "none", "judgeable": true, "reason": null, "used_frames": ["rep3_bottom", "rep3_mid", "rep3_top"], "model": "synthetic-judge", "maps_to_rule": "trunk_swing"},
+   {"rep": 3, "question_id": "top_range", "kind": "form", "choice": "full", "probabilities": {"full": 0.8, "partial": 0.15, "cannot_tell": 0.05}, "confidence": 0.8, "verdict": "full", "judgeable": true, "reason": null, "used_frames": ["rep3_bottom", "rep3_mid", "rep3_top"], "model": "synthetic-judge", "maps_to_rule": null},
+   {"rep": 3, "question_id": "elbow_flare", "kind": "form", "choice": "none", "probabilities": {"none": 0.85, "slight": 0.08, "large": 0.05, "cannot_tell": 0.02}, "confidence": 0.85, "verdict": "none", "judgeable": true, "reason": null, "used_frames": ["rep3_bottom", "rep3_mid", "rep3_top"], "model": "synthetic-judge", "maps_to_rule": "elbow_flare"}
+  ],
+  "4": [
+   {"rep": 4, "question_id": "arm_visible", "kind": "visibility", "choice": "true", "probabilities": {"true": 0.9, "false": 0.1}, "confidence": 0.9, "verdict": "true", "judgeable": true, "reason": null, "used_frames": ["rep4_bottom", "rep4_mid", "rep4_top"], "model": "synthetic-judge", "maps_to_rule": null},
+   {"rep": 4, "question_id": "whole_body_in_frame", "kind": "form", "choice": "cut_off", "probabilities": {"in_frame": 0.2, "cut_off": 0.75, "cannot_tell": 0.05}, "confidence": 0.75, "verdict": "cut_off", "judgeable": true, "reason": null, "used_frames": ["rep4_bottom", "rep4_mid", "rep4_top"], "model": "synthetic-judge", "maps_to_rule": null},
+   {"rep": 4, "question_id": "upper_arm_swing", "kind": "form", "choice": "none", "probabilities": {"none": 0.8, "slight": 0.12, "large": 0.05, "cannot_tell": 0.03}, "confidence": 0.8, "verdict": "none", "judgeable": true, "reason": null, "used_frames": ["rep4_bottom", "rep4_mid", "rep4_top"], "model": "synthetic-judge", "maps_to_rule": "upper_arm_swing"},
+   {"rep": 4, "question_id": "torso_swing", "kind": "form", "choice": "none", "probabilities": {"none": 0.85, "slight": 0.1, "large": 0.03, "cannot_tell": 0.02}, "confidence": 0.85, "verdict": "none", "judgeable": true, "reason": null, "used_frames": ["rep4_bottom", "rep4_mid", "rep4_top"], "model": "synthetic-judge", "maps_to_rule": "trunk_swing"},
+   {"rep": 4, "question_id": "top_range", "kind": "form", "choice": "full", "probabilities": {"full": 0.8, "partial": 0.15, "cannot_tell": 0.05}, "confidence": 0.8, "verdict": "full", "judgeable": true, "reason": null, "used_frames": ["rep4_bottom", "rep4_mid", "rep4_top"], "model": "synthetic-judge", "maps_to_rule": null},
+   {"rep": 4, "question_id": "elbow_flare", "kind": "form", "choice": "none", "probabilities": {"none": 0.85, "slight": 0.08, "large": 0.05, "cannot_tell": 0.02}, "confidence": 0.85, "verdict": "none", "judgeable": true, "reason": null, "used_frames": ["rep4_bottom", "rep4_mid", "rep4_top"], "model": "synthetic-judge", "maps_to_rule": "elbow_flare"}
+  ]
+ },
+ "rest_advice": null,
+ "coach_reply": {
+  "overview": "這組從正面拍攝，計入 2 下，另有 2 下太慢沒算。",
+  "sentences": [
+   {"id": "s2", "rule_id": "elbow_flare", "reps": [3, 4], "text": "第 3、4 下可以試著讓手肘一直貼近身體。"}
+  ],
+  "next_set": {"rule_id": null, "text": "下一組：可以試著每一下都做快一點。"}
+ }
+}

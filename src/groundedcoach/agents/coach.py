@@ -19,6 +19,7 @@
 - 出現規則代號、特徵名、旗標、退件原因（清單由規則檔與退件原因組成），或其他底線代號
 - 有旗標或被退的下時，用了「完美」這類泛稱讚
 - 中文報告（lang=zh）的句子帶英文字；做得好的句子用了規則「要改」的訊息（ROY-759）
+- 鼓勵句（做得好、沒有重點的下一組）寫成叫人改的更正句（「可以試著…」「不要…」、try to …；ROY-776）
 「做得好」只能指到每一下都通過的規則：通過的檢查列（D6b5 outcome＝ok）由這裡先算好交給
 claims.build_candidates（和 62 站寫報告 reps[] 用同一個函式）。
 有傷病的提醒句（policy 的 cautions）由程式保證：模型寫的句子裡沒有，就補在句尾。
@@ -116,6 +117,26 @@ LLM_SCHEMA: dict[str, Any] = {
 # 擋了會誤殺正常句子（"you paused at the top"）。清單外的底線字也擋（code_like：模型自編的代號）。
 _CODE_TOKEN = re.compile(r"[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+")
 _IMAGE = re.compile(r"base64,|^\s*(?:/9j/|iVBOR)")
+# 鼓勵句（做得好、沒有重點的下一組）不能寫成更正句（ROY-776，emily 片）：要改的只放在要改的那一段，
+# 鼓勵句的事實是「這項檢查通過了」，叫人改的話沒有根據。只收叫人改的說法；「維持」「保持」照常收。
+CORRECTION_CUES_ZH = (
+    "可以試著", "試著", "試試", "不要", "避免", "應該", "注意", "改善", "修正", "調整", "放慢",
+    "加快", "快一點", "慢一點",
+)  # fmt: skip
+# 英文：提示詞第 5 條的「try to …」與叫人別做、該做的說法（單獨的 try 不算，例「Try this:」）
+_CORRECTION_EN = re.compile(
+    r"\b(?:try(?:ing)? (?:to|not)|don['’]t|do not|avoid|should|make sure|slow down|speed up)\b",
+    re.IGNORECASE,
+)
+
+
+def correction_cue(text: str) -> str | None:
+    """句子裡叫人改的說法（中文子字串、英文單字）；沒有回 None。"""
+    hit = next((c for c in CORRECTION_CUES_ZH if c in text), None)
+    if hit is not None:
+        return hit
+    m = _CORRECTION_EN.search(text)
+    return m.group(0) if m else None
 
 
 @dataclass
@@ -185,7 +206,9 @@ def _item(s: CoachSentence) -> dict[str, Any]:
         "section": s.section,
         "rule_id": s.rule_id,
         "reps": list(s.reps),
-        "certainty": s.certainty,
+        # 「做得好」是鼓勵句：不帶 suggestion，不然提示詞第 5 條（suggestion 就寫「try to …」、
+        # 中文「可以試著…」）會讓語言模型把它寫成更正句（ROY-776，emily 片）。報告的 certainty 不變。
+        "certainty": None if s.section == "did_well" else s.certainty,
         "facts": s.facts,
         "default_text": s.default_text,
     }
@@ -296,6 +319,8 @@ def check_text(s: CoachSentence, text: Any, draft: CoachDraft) -> str | None:
     low = text.casefold()
     if cue := next((b for b in s.banned if b.casefold() in low), None):
         return f"fix_cue_in_did_well:{cue}"
+    if (s.section == "did_well" or s.type == "encouragement") and (cue := correction_cue(text)):
+        return f"correction_in_encouragement:{cue}"
     for tok in _CODE_TOKEN.findall(text):
         kind = "code_word" if tok.lower() in draft.forbidden_codes else "code_like"
         return f"{kind}:{tok}"
@@ -494,10 +519,21 @@ async def write_report(
     )
     rules = await _read_json_resource(mcp, RULES_URI.format(exercise=exercise), "rules")
     system_text, prompt_ref = await _system_prompt(mcp, session_id, user_id, lang)
-    passing = _passing_checks(session, rules, judge_results, questions)
+    outcomes = _check_outcomes(session, rules, judge_results, questions)
+    passing = fixable = None
+    if outcomes is not None:
+        passing = {cid for cid, o in outcomes.items() if o == "ok"}
+        fixable = {cid for cid, o in outcomes.items() if o == "fix"}
     try:
         draft = build_candidates(
-            session, rules, judge_results, policy, rest_advice, lang, passing=passing
+            session,
+            rules,
+            judge_results,
+            policy,
+            rest_advice,
+            lang,
+            passing=passing,
+            fixable=fixable,
         )
     except ClaimsError as e:
         raise StationError("coach_input_invalid", str(e)) from None
@@ -555,16 +591,17 @@ async def write_report(
     return result
 
 
-def _passing_checks(
+def _check_outcomes(
     session: Any, rules: Any, judge_results: Any, questions: Any
-) -> set[str] | None:
-    """通過的檢查列 id（D6b5 的 reps[].checks[]，outcome＝ok）。算不出來（例：session 沒有 reps）
-    回 None：「做得好」只看規則，查核（60 站）照樣擋下引用不能講的檢查的句子。"""
+) -> dict[str, str] | None:
+    """檢查列 id → outcome（D6b5 的 reps[].checks[]：ok、fix、undecidable）。outcome＝ok 的給「做得好」挑，
+    fix 的給要改的、下一組挑（ROY-776）。算不出來（例：session 沒有 reps）回 None：claims 只看規則，
+    查核（60 站）照樣擋下引用不能講的檢查的句子。"""
     try:
         rows = build_rep_checks(session, rules, judge_results, questions=questions)
     except (GCError, LookupError, TypeError, ValueError):  # 格式不對：claims 自己會報清楚的錯
         return None
-    return {c["check_id"] for r in rows for c in r["checks"] if c["outcome"] == "ok"}
+    return {c["check_id"]: c["outcome"] for r in rows for c in r["checks"]}
 
 
 def load_client() -> LLMClient | None:
