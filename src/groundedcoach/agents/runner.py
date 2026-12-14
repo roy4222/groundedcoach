@@ -18,7 +18,8 @@ ctx.data 的鍵（D1f 定，之後的站照用；新的鍵要加在這裡，test
   verifier_outcomes、grounding   60 Verifier 的逐句結果與根據率（D6b3）
   llm_client             60 Verifier 改寫用的語言模型 client（測試放假的；沒放＝建預設的）
   retention              90 到期清理刪了什麼（D7a3）
-ctx.report 是最終報告：50／60 寫；都沒寫時 65_report_fallback 填合約範例並標 meta.source=fixture。
+ctx.report 是最終報告：50／60 寫；都沒寫時 65_report_fallback 填合約範例並標 meta.source=fixture
+（Coach 因為輸入錯誤 coach_input_invalid 失敗時不填，工作失敗，ROY-806）。
 """
 
 from __future__ import annotations

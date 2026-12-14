@@ -4,7 +4,8 @@
 judge_results（40 站，以第幾下為鍵）；鍵名照 D1f。ctx.report 還是空的（Coach 還沒到位）就跳過，
 由 65 帶範例報告。資料平常都已經在 ctx.data，這一站不呼叫 MCP。
 規則經 verifier.rep_checks.report_rules 換成 session 姿勢後端那組的門檻，和 50 Coach、60 Verifier
-同一份（ROY-790／773）；校正紀錄不合格 ⇒ StationError(bad_input)。
+同一份（ROY-790／773）；校正紀錄不合格 ⇒ StationError(bad_input)。ctx 放的是已經換過門檻的
+ExerciseRules 時原樣用，和 60 一樣（report_rules 冪等，ROY-806）。
 
 例外（ROY-785）：從既有 session 開始的工作（options.start_from_session，即時模式）30 站跳過，
 session 平常由 40 決策模型取進 ctx.data；40 因為動作沒有題庫而跳過時 ctx.data 沒有 session，
