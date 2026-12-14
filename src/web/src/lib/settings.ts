@@ -117,6 +117,30 @@ function onOtherTab(event: Event) {
   notify(name)
 }
 
+/** 記下「已經做過 mock→live 遷移」的鍵；不在 gc.settings. 底下，不是設定、設定頁也不列。 */
+export const LIVE_DEFAULT_MIGRATED = 'gc.migrated.live-default-1'
+
+/**
+ * 一次性遷移（ROY-811）：coach.roy422.dev 以前是 Worker 上的 mock 站，12/14 起改接真後端、建置預設 live。
+ * 在這個網址開過舊站的瀏覽器存著 mode=mock，會一直停在 mock（結尾永遠是範例報告）。
+ * 建置預設是 live 時，清掉舊的 mock 一次並記下已遷移；之後使用者自己在設定頁切回 mock 照他切的。
+ * 建置預設不是 live（本機開發、e2e、workers.dev 的 mock 站）什麼都不做。回傳有沒有清掉舊的 mock。
+ */
+export function migrateStoredMode(defaults: Pick<Settings, 'mode'> = DEFAULT_SETTINGS, storage: Storage | undefined = browserStorage()): boolean {
+  if (defaults.mode !== 'live' || !storage) return false
+  try {
+    if (storage.getItem(LIVE_DEFAULT_MIGRATED) !== null) return false
+    const stale = storage.getItem(PREFIX + 'mode') === JSON.stringify('mock')
+    if (stale) storage.removeItem(PREFIX + 'mode')
+    storage.setItem(LIVE_DEFAULT_MIGRATED, '1')
+    return stale
+  } catch {
+    return false // 瀏覽器不給讀寫：照預設值走，不擋載入
+  }
+}
+
+migrateStoredMode()
+
 /** 訂閱設定變更，回傳取消訂閱的函式。可直接給 React 的 useSyncExternalStore 用。 */
 export function subscribe(listener: (key: SettingKey) => void): () => void {
   listeners.add(listener)

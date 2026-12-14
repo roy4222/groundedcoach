@@ -166,4 +166,36 @@ describe('展示用建置的預設資料來源（VITE_GC_DEFAULT_MODE）', () =>
     expect((await loadWith('Live')).getSetting('mode')).toBe('mock')
     expect((await loadWith('')).getSetting('mode')).toBe('mock')
   })
+
+  it('ROY-811：舊站存過 mode=mock 的瀏覽器，換成預設 live 的建置後改接真後端（只遷移一次）', async () => {
+    store.setItem('gc.settings.mode', JSON.stringify('mock'))
+    const demo = await loadWith('live')
+    expect(demo.getSetting('mode')).toBe('live')
+    expect(store.getItem(demo.LIVE_DEFAULT_MIGRATED)).toBe('1')
+    // 遷移過後使用者自己切回 mock：重新載入也照他切的，不會再被改回 live
+    demo.setSetting('mode', 'mock')
+    const again = await loadWith('live')
+    expect(again.getSetting('mode')).toBe('mock')
+  })
+
+  it('ROY-811：遷移只動 mock；存的是 replay 照舊，其他設定不動', async () => {
+    store.setItem('gc.settings.mode', JSON.stringify('replay'))
+    store.setItem('gc.settings.lang', JSON.stringify('zh'))
+    const demo = await loadWith('live')
+    expect(demo.getSetting('mode')).toBe('replay')
+    expect(demo.getSetting('lang')).toBe('zh')
+  })
+
+  it('ROY-811：建置預設不是 live（本機、e2e、workers.dev 的 mock 站）不遷移、不寫記號', async () => {
+    store.setItem('gc.settings.mode', JSON.stringify('mock'))
+    const plain = await loadWith(undefined)
+    expect(plain.getSetting('mode')).toBe('mock')
+    expect(store.getItem(plain.LIVE_DEFAULT_MIGRATED)).toBeNull()
+  })
+
+  it('ROY-811：瀏覽器不給讀寫時不擋載入，照預設值走', async () => {
+    store.broken = true
+    const demo = await loadWith('live')
+    expect(demo.getSetting('mode')).toBe('live')
+  })
 })
