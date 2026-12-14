@@ -9,6 +9,7 @@ import {
   OTHER_LOG,
   POLL_MS,
   SIDE,
+  answerState,
   clock,
   costKnown,
   elapsed,
@@ -26,6 +27,8 @@ import {
   median,
   noReply,
   nsStats,
+  stageMs,
+  stageSkipped,
   summary,
   timeline,
   type Data,
@@ -356,5 +359,112 @@ describe('模型逾時的那一下（ROY-795）', () => {
     expect(strings.zh.log_note_live).toContain('比上一列小')
     expect(strings.en.log_note_live).toContain('finished')
     expect(strings.en.log_note_live).toContain('smaller than the row above')
+  })
+})
+
+// ---- ROY-798：Judge 列照實寫原因 ---------------------------------------------------------------------
+
+/** 寫入端在這一下沒有適合這個視角的題時寫的一列：沒呼叫模型，model、cost 是 null，question_ids 是空的。 */
+const viewNotSupported = (j: Data['judge'][number]): Data['judge'][number] => ({
+  ...timedOut(j),
+  latency_ms: 0,
+  outcome: 'view_not_supported',
+  error_type: null,
+  question_ids: [],
+})
+
+describe('這個視角不問不算失敗（ROY-798 第 1 項）', () => {
+  it('isFailed：view_not_supported 不算；timeout、provider_error、bad_response 照樣算', () => {
+    const call = fixture.calls.find((c) => c.name === 'judge_ask_rep')!
+    const judge = judgeFor(fixture).get(call.seq)!
+    expect(isFailed(call, viewNotSupported(judge))).toBe(false)
+    expect(isFailed(call, { ...judge, outcome: 'timeout' })).toBe(true)
+    expect(isFailed(call, { ...judge, outcome: 'provider_error' })).toBe(true)
+    expect(isFailed(call, { ...judge, outcome: 'bad_response' })).toBe(true)
+    expect(isFailed({ ...call, ok: false }, viewNotSupported(judge))).toBe(true) // MCP 回錯照樣算
+  })
+
+  it('一般工作：每一下都 view_not_supported，失敗數 0', () => {
+    const data = McpCalls.parse({ ...fixture, judge: fixture.judge.map(viewNotSupported) })
+    expect(failures(data).size).toBe(0)
+    expect(summary(data).failed).toBe(0)
+    expect(nsStats(data, 'judge').failed).toBe(0)
+  })
+
+  it('即時那組：每一下都 view_not_supported，失敗數 0；混一下逾時只算那一下', () => {
+    const all = fastLive([viewNotSupported(judgeRow(1, null)), viewNotSupported(judgeRow(2, null))])
+    expect(summary(all).failed).toBe(0)
+    const mixed = fastLive([viewNotSupported(judgeRow(1, null)), timedOut(judgeRow(2, null))])
+    expect([...failures(mixed)]).toEqual([3])
+  })
+})
+
+describe('每題卡片照實寫有問有答、問了沒回、這個視角不問（ROY-798 第 2 項）', () => {
+  const answer = (j: Data['judge'][number], qid: string) => j.answers.find((a) => a.question_id === qid)!
+  /** 合約範例 live_timeout.json：第 2 下逾時；這個視角只問 upper_arm_swing、torso_swing，elbow_flare 沒問。 */
+  const live: Data = McpCalls.parse(
+    JSON.parse(readFileSync(new URL('../../../../../contracts/fixtures/mcp_calls/live_timeout.json', import.meta.url), 'utf8')),
+  )
+
+  it('逾時那一下：有問的題是「問了沒回」，沒問的題（不在 question_ids）是「這個視角不問」', () => {
+    const rep2 = live.judge.find((j) => j.rep === 2)!
+    expect(rep2.question_ids).toEqual(['upper_arm_swing', 'torso_swing'])
+    expect(answerState(rep2, answer(rep2, 'upper_arm_swing'))).toBe('no_reply')
+    expect(answerState(rep2, answer(rep2, 'torso_swing'))).toBe('no_reply')
+    expect(answerState(rep2, answer(rep2, 'elbow_flare'))).toBe('not_asked')
+  })
+
+  it('有回應那一下：有機率是「有問有答」，沒問的是「這個視角不問」', () => {
+    const rep1 = live.judge.find((j) => j.rep === 1)!
+    expect(answerState(rep1, answer(rep1, 'torso_swing'))).toBe('answered')
+    expect(answerState(rep1, answer(rep1, 'elbow_flare'))).toBe('not_asked')
+  })
+
+  it('模型有回、但有問的題沒有機率（not_visible、model 有值的 bad_response）：是「有問、沒有機率」，不是「這個視角不問」', () => {
+    const ok = { ...judgeRow(1, 0.00012), question_ids: ['torso_swing', 'elbow_drift'] }
+    const blank = { question_id: 'elbow_drift', choice: null, probability: null, judgeable: false }
+    for (const outcome of ['not_visible', 'bad_response']) {
+      const j = { ...ok, outcome, answers: [...ok.answers, blank] }
+      expect(answerState(j, answer(j, 'elbow_drift')), outcome).toBe('no_answer')
+      expect(answerState(j, answer(j, 'torso_swing')), outcome).toBe('answered')
+    }
+  })
+
+  it('整下都不問（view_not_supported，question_ids 空的）：每題都是「這個視角不問」', () => {
+    const j = viewNotSupported(judgeRow(1, null))
+    expect(answerState(j, answer(j, 'torso_swing'))).toBe('not_asked')
+  })
+
+  it('舊紀錄沒有 question_ids：照原本的寫法（逾時、出錯當題都問了；其他沒機率的當這個視角不問）', () => {
+    const rep6 = fixture.judge.find((j) => j.rep === 6)!
+    expect(rep6.question_ids).toBeUndefined()
+    expect(answerState(rep6, answer(rep6, 'torso_swing'))).toBe('answered')
+    expect(answerState(rep6, answer(rep6, 'elbow_flare'))).toBe('not_asked')
+    const t = timedOut(rep6)
+    expect(answerState(t, answer(t, 'torso_swing'))).toBe('no_reply')
+    expect(answerState(t, answer(t, 'elbow_flare'))).toBe('no_reply')
+  })
+
+  it('字串：結果欄寫「這個視角不問模型」；卡片三種寫法', () => {
+    expect(strings.zh.view_not_asked).toBe('這個視角不問模型')
+    expect(strings.zh.d_not_asked).toBe('這個視角不問')
+    expect(strings.zh.no_reply).toBe('沒拿到模型回應')
+    expect(strings.zh.d_no_answer).toBe('有問，沒有機率')
+  })
+})
+
+describe('被跳過的站（ROY-785、ROY-798 第 3 項）', () => {
+  it('沒有題庫時決策模型那站是 skipped：認得出來（畫面寫「略過」不寫 0 ms）；照常跑完的站不是', () => {
+    const skipped = McpCalls.parse({
+      ...fixture,
+      stages: fixture.stages.map((s) => (s.id === 'judge' ? { ...s, state: 'skipped', ms: 0 } : s)),
+    })
+    expect(stageSkipped(skipped, 'judge')).toBe(true)
+    expect(stageMs(skipped, 'judge')).toBe(0)
+    expect(stageSkipped(fixture, 'judge')).toBe(false)
+    expect(stageSkipped(fixture, 'coach')).toBe(false)
+    expect(stageSkipped(fixture, 'report_fallback')).toBe(true) // 範例裡本來就跳過的站
+    expect(stageSkipped(fixture, 'no_such_stage')).toBe(false)
+    expect(strings.zh.stage_skipped).toBe('略過')
   })
 })

@@ -74,7 +74,8 @@
         { "question_id": "upper_arm_swing", "choice": "none", "probability": 0.84, "judgeable": true },
         { "question_id": "torso_swing", "choice": "none", "probability": 0.91, "judgeable": true },
         { "question_id": "elbow_flare", "choice": null, "probability": null, "judgeable": false }
-      ]
+      ],
+      "question_ids": ["upper_arm_swing", "torso_swing"]
     },
     {
       "ts": "2026-12-14T08:00:08Z",
@@ -88,7 +89,8 @@
         { "question_id": "upper_arm_swing", "choice": null, "probability": null, "judgeable": false },
         { "question_id": "torso_swing", "choice": null, "probability": null, "judgeable": false },
         { "question_id": "elbow_flare", "choice": null, "probability": null, "judgeable": false }
-      ]
+      ],
+      "question_ids": ["upper_arm_swing", "torso_swing"]
     }
   ],
   "llm": [],

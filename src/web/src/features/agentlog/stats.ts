@@ -59,6 +59,23 @@ export const judgeModel = (data: Data): string | null => data.judge.find((j) => 
 export const noReply = (j: JudgeCall): boolean =>
   j.model === null && j.outcome !== 'ok' && j.outcome !== 'view_not_supported'
 
+/** 這一下沒有適合這個視角的題，寫入端沒問模型（outcome view_not_supported）：照設計跳過，不算失敗（ROY-798）。 */
+export const viewNotAsked = (j: JudgeCall): boolean => j.outcome === 'view_not_supported'
+
+export type Answer = JudgeCall['answers'][number]
+/** 每題卡片寫哪一種（ROY-798）：有問有答（有機率）、問了沒回（整下沒拿到模型回應）、有問但沒有機率
+ * （模型有回，例：not_visible、這題回得不合格）、這個視角不問。 */
+export type AnswerState = 'answered' | 'no_reply' | 'no_answer' | 'not_asked'
+
+/** 有問沒問看寫入端記的 question_ids（這一下實際問模型的題）。舊紀錄沒有這欄時照原本的寫法推：
+ * 沒拿到模型回應那一下當題都問了，其他沒有機率的當這個視角不問。 */
+export function answerState(j: JudgeCall, a: Answer): AnswerState {
+  const asked = j.question_ids ? j.question_ids.includes(a.question_id) : a.probability !== null || noReply(j)
+  if (!asked) return 'not_asked'
+  if (a.probability !== null) return 'answered'
+  return noReply(j) ? 'no_reply' : 'no_answer'
+}
+
 /** Coach 取提示詞的列（prompt、namespace coach）→ 接著的語言模型呼叫（role coach）。照順序一對一，多出來的
  * （例：失敗後改用備援，多一列）都掛在最後一個取提示詞的列。key 是 call.seq。 */
 export function llmFor(data: Data): Map<number, LlmCall[]> {
@@ -78,9 +95,9 @@ export function llmFor(data: Data): Map<number, LlmCall[]> {
 export const llmFailed = (l: LlmCall) => !l.ok || l.fallback_from !== null
 
 /** 要標顏色的列：MCP 回錯；決策模型不是 ok（逾時、失敗、改用規則判斷；逾時那一下 model 是 null，ROY-795）；
- * 接著的語言模型失敗或改用備援。 */
+ * 接著的語言模型失敗或改用備援。這個視角不問模型（view_not_supported）不算（ROY-798）。 */
 export function isFailed(call: Call, judge?: JudgeCall, llms: LlmCall[] = []): boolean {
-  return !call.ok || (judge !== undefined && judge.outcome !== 'ok') || llms.some(llmFailed)
+  return !call.ok || (judge !== undefined && judge.outcome !== 'ok' && !viewNotAsked(judge)) || llms.some(llmFailed)
 }
 
 /** 這一組要標顏色的列（call.seq）：摘要的失敗數、每一格的失敗數、時間軸的顏色都用這一份。 */
@@ -118,6 +135,11 @@ export function costKnown(data: Data): boolean {
 
 export function stageMs(data: Data, id: string): number | null {
   return data.stages.find((s) => s.id === id)?.ms ?? null
+}
+
+/** 這一站被跳過（例：動作沒有題庫時決策模型那站，ROY-785）。跳過的站 ms 是 0，畫面寫「略過」不寫 0 ms（ROY-798）。 */
+export function stageSkipped(data: Data, id: string): boolean {
+  return data.stages.find((s) => s.id === id)?.state === 'skipped'
 }
 
 export function summary(data: Data) {
