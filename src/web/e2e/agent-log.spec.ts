@@ -99,29 +99,6 @@ test('Coach 的語言模型失敗：取提示詞那列標色、失敗數算進�
   await expect(coachRow).toContainText('語言模型失敗')
 })
 
-test('決策模型那站被跳過（動作沒有題庫，ROY-785）：Judge 格寫「整站 略過」，不寫 0 ms（mock 改範例）', async ({ page }) => {
-  const done = JSON.parse(readFileSync(new URL('../../../contracts/fixtures/mcp_calls/done.json', import.meta.url), 'utf8'))
-  const skipped = {
-    ...done,
-    stages: done.stages.map((s: { id: string }) => (s.id === 'judge' ? { ...s, state: 'skipped', ms: 0 } : s)),
-    // 跳過的站沒有呼叫：拿掉 Judge 的列，seq 照合約重編成從 1 起連續
-    calls: done.calls
-      .filter((c: { namespace: string }) => c.namespace !== 'judge')
-      .map((c: Record<string, unknown>, i: number) => ({ ...c, seq: i + 1 })),
-    judge: [],
-  }
-  await page.route('**/api/jobs/*/mcp/calls', (route) => route.fulfill({ json: skipped }))
-  await page.addInitScript(() => localStorage.setItem('gc.settings.lang', '"zh"'))
-  await page.goto(`/agent-log/${JOB}`)
-  await expect(page.getByTestId('agent-log')).toHaveAttribute('data-state', 'ready')
-  const judge = page.locator('[data-flow-ns="judge"]')
-  await expect(judge).toHaveAttribute('data-flow-count', '0')
-  await expect(judge).toContainText('整站 略過')
-  await expect(judge).not.toContainText('0 ms')
-  await expect(page.locator('[data-flow-ns="coach"]')).toContainText('整站 4.9 s') // 照常跑完的站照舊寫耗時
-  await expect(page.locator('tr[data-row]')).toHaveCount(done.calls.length - 8)
-})
-
 // ---- 即時那組（ROY-781 第 3b 階段）：/agent-log/web-<set_key>，每 2 秒自動更新 ----------------------
 
 const SET = 'web-1b4e28ba-2fa1-41d2-883f-0016d3cca427'

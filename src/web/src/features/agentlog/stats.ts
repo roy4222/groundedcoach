@@ -110,11 +110,6 @@ export function stageMs(data: Data, id: string): number | null {
   return data.stages.find((s) => s.id === id)?.ms ?? null
 }
 
-/** 這一站被跳過（例：動作沒有題庫時決策模型那站，ROY-785）。跳過的站 ms 是 0，畫面寫「略過」不寫 0 ms。 */
-export function stageSkipped(data: Data, id: string): boolean {
-  return data.stages.find((s) => s.id === id)?.state === 'skipped'
-}
-
 export function summary(data: Data) {
   const cost =
     data.judge.reduce((n, j) => n + (j.cost_usd ?? 0), 0) + data.llm.reduce((n, l) => n + (l.cost_usd ?? 0), 0)
