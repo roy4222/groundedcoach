@@ -59,6 +59,12 @@ export const FOCUS: Record<string, Record<string, Focus>> = {
     shallow_bend: f('bottom', ['elbow'], [UPPER_ARM, FOREARM]),
     body_line_break: f('bottom', ['shoulder', 'hip', 'ankle'], [TORSO, LEG]),
   },
+  // 弓箭步：前腿是哪條由後端每幀判斷（不看左右），這裡不分左右，兩條腿都圈
+  lunge: {
+    lunge_depth: f('bottom', ['hip', 'knee'], [THIGH]),
+    trunk_lean: f('bottom', ['shoulder', 'hip'], [TORSO]),
+    front_knee_forward: f('bottom', ['knee', 'ankle'], [SHIN]),
+  },
 }
 
 export function focusFor(exercise: string, ruleId: string): Focus | null {

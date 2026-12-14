@@ -12,6 +12,8 @@ APPLIES_TO = None
 # rules.unobservable 代號 → 英中關鍵字。英文用單字邊界比對、不分大小寫；中文用子字串。
 # knee_valgus_from_side 故意不給關鍵字：膝內夾交給 C3 用 required_view 判（AC-36）。
 # 新動作要新關鍵字：放在那個動作規則檔的選填欄 unobservable_keywords（代號 → 關鍵字），優先於這張表。
+# 注意：counting/rules.py 的 load_exercise 目前不讀 unobservable_keywords（ExerciseRules 沒有這欄），
+# 真的規則檔放了也不生效；新代號要擋中文說法，先加在這張表（ROY-785 PR3）。
 UNOBSERVABLE_KEYWORDS: dict[str, list[str]] = {
     "wrist_flexion": ["wrist", "wrists", "手腕"],
     "grip_type": ["grip", "握法", "握距"],
@@ -28,6 +30,30 @@ UNOBSERVABLE_KEYWORDS: dict[str, list[str]] = {
     "heel_lift": ["heel", "heels", "腳跟"],
     "toe_alignment": ["toe", "toes", "腳尖", "腳趾"],
     "knee_valgus_from_side": [],
+    # 只影響 unobservable 有這兩個代號的動作（扶牆挺身；划船、弓箭步）：彎舉的 elbow_flare 是判得到的規則，不受影響
+    "elbow_flare_from_side": [
+        "flare",
+        "flares",
+        "flared",
+        "flaring",
+        "elbows out",
+        "外張",
+        "外開",
+        "外飄",
+    ],
+    "torso_rotation": [
+        "rotate",
+        "rotates",
+        "rotating",
+        "rotation",
+        "twist",
+        "twists",
+        "twisting",
+        "旋轉",
+        "扭轉",
+        "轉身",
+        "扭身",
+    ],
 }
 
 

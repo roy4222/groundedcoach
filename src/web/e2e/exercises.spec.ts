@@ -11,14 +11,14 @@ for (const viewport of [
   { width: 390, height: 844 },
   { width: 1440, height: 900 },
 ]) {
-  test(`真後端的目錄（${viewport.width}）：5 張可用卡各有即時、上傳；深蹲、扶牆挺身是即將推出卡、沒有按鈕；小人不超過 6 個`, async ({ page }, info) => {
+  test(`真後端的目錄（${viewport.width}）：5 張可用卡各有即時、上傳；弓箭步、深蹲、扶牆挺身是即將推出卡、沒有按鈕；小人不超過 6 個`, async ({ page }, info) => {
     await page.setViewportSize(viewport)
     const errors = collectErrors(page)
     const catalog = await serveBackendCatalog(page)
     const available = catalog.exercises.filter((e) => e.status === 'available').map((e) => e.id)
-    // 前提（Spec）：5 個可用動作，squat、wall_push_up 是即將推出（ROY-785 上架前）；後端資料夾改了，這裡先紅，不是畫面的錯
+    // 前提（Spec）：5 個可用動作，lunge、squat、wall_push_up 是即將推出（ROY-785 上架前，照資料夾名排序）；後端資料夾改了，這裡先紅，不是畫面的錯
     expect(available).toHaveLength(5)
-    expect(catalog.exercises.filter((e) => e.status === 'coming_soon').map((e) => e.id)).toEqual(['squat', 'wall_push_up'])
+    expect(catalog.exercises.filter((e) => e.status === 'coming_soon').map((e) => e.id)).toEqual(['lunge', 'squat', 'wall_push_up'])
 
     await page.goto('/exercises')
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Exercises')
@@ -41,11 +41,11 @@ for (const viewport of [
     await expect(page.locator('[data-figure="bicep_curl"] [data-testid="exercise-preview"][data-state="ready"]')).toBeVisible()
     await expect(page.locator(`${CARD}[data-exercise="bicep_curl"]`).getByTestId('exercise-views')).toHaveText('Film from: Side / 45° angle')
 
-    // 即將推出：squat、wall_push_up 兩張，名字不是代號，沒有任何按鈕或連結，也沒有小人
+    // 即將推出：lunge、squat、wall_push_up 三張，名字不是代號，沒有任何按鈕或連結，也沒有小人
     const soon = page.locator(SOON)
-    await expect(soon).toHaveCount(2)
-    expect(await soon.evaluateAll((els) => els.map((el) => el.getAttribute('data-exercise')))).toEqual(['squat', 'wall_push_up'])
-    await expect(soon.getByRole('heading', { level: 2 })).toHaveText(['Squat', 'Wall push-up'])
+    await expect(soon).toHaveCount(3)
+    expect(await soon.evaluateAll((els) => els.map((el) => el.getAttribute('data-exercise')))).toEqual(['lunge', 'squat', 'wall_push_up'])
+    await expect(soon.getByRole('heading', { level: 2 })).toHaveText(['Lunge', 'Squat', 'Wall push-up'])
     for (const card of await soon.all()) await expect(card).toContainText('Coming soon')
     await expect(soon.getByRole('link')).toHaveCount(0)
     await expect(soon.getByRole('button')).toHaveCount(0)
@@ -56,7 +56,7 @@ for (const viewport of [
     expect(await page.locator('canvas').count()).toBeLessThanOrEqual(6)
     await screenshot(page, info.outputPath(`exercises-en-${viewport.width}.png`))
 
-    // 中文：動作名、常見錯誤是中文短名（lib/coach/zh.ts），即將推出的是「深蹲」「扶牆挺身」；畫面上沒有英文代號
+    // 中文：動作名、常見錯誤是中文短名（lib/coach/zh.ts），即將推出的是「弓箭步」「深蹲」「扶牆挺身」；畫面上沒有英文代號
     await page.evaluate(() => localStorage.setItem('gc.settings.lang', JSON.stringify('zh')))
     await page.reload()
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('動作庫')
@@ -67,7 +67,7 @@ for (const viewport of [
       '手肘外飄',
       '下放太快',
     ])
-    await expect(soon.getByRole('heading', { level: 2 })).toHaveText(['深蹲', '扶牆挺身'])
+    await expect(soon.getByRole('heading', { level: 2 })).toHaveText(['弓箭步', '深蹲', '扶牆挺身'])
     for (const card of await soon.all()) await expect(card).toContainText('即將推出')
     const codes = catalog.exercises.flatMap((e) => [e.id, ...e.common_errors.map((c) => c.rule_id)])
     expect(await codesOnPage(page, codes), '中文介面露出英文代號').toEqual([])

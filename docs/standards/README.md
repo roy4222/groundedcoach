@@ -166,15 +166,26 @@ uv run python -m groundedcoach.mcp --transport stdio    # 給 MCP client（例 M
 | 扶牆挺身 | RJAH NHS Foundation Trust（OurSpace）：Wall Press | https://ourspace.rjah.nhs.uk/exercise/wall-press/ | 2026-12-14 |
 | 扶牆挺身 | ColumbiaDoctors（WebMD Ignite）：Wall push-ups | https://www.columbiadoctors.org/health-library/multimedia/wall-push-ups/ | 2026-12-14 |
 | 扶牆挺身 | ACE：Push-Ups（地上的伏地挺身，對照用） | https://www.acefitness.org/resources/everyone/exercise-library/41/push-up/ | 2026-12-14 |
-| 扶牆挺身 | ACE：Bent-Knee Push-Up（對照用） | https://www.acefitness.org/education-and-resources/lifestyle/exercise-library/13/bent-knee-push-up/ | 2026-12-14 |
+| 扶牆挺身 | ACE：Bent-Knee Push-Up（對照用） | https://www.acefitness.org/resources/everyone/exercise-library/13/bent-knee-push-up/ | 2026-12-14 |
 | 扶牆挺身 | Pūioio（計次門檻：伏地挺身 130／150 度） | https://arxiv.org/abs/2308.02420 | 2026-12-14 |
+| 弓箭步 | ACE：Forward Lunge | https://www.acefitness.org/resources/everyone/exercise-library/94/forward-lunge/ | 2026-12-14 |
+| 弓箭步 | ACE 部落格：5 Lunge Variations for Stronger Legs | https://www.acefitness.org/resources/everyone/blog/6971/5-lunge-variations-for-leaner-legs/ | 2026-12-14 |
+| 弓箭步 | JOSPT 2008（Farrokhi et al.，軀幹前傾改變前腿負荷，PMID 18591759） | https://pubmed.ncbi.nlm.nih.gov/18591759/ | 2026-12-14 |
+| 弓箭步 | JSCR 2003（Fry et al.，限制膝蓋前移把負荷推到髖和下背，PMID 14636100） | https://pubmed.ncbi.nlm.nih.gov/14636100/ | 2026-12-14 |
+| 弓箭步 | Pūioio（計次門檻：類比深蹲 130／150 度，論文沒有弓箭步） | https://arxiv.org/abs/2308.02420 | 2026-12-14 |
 
 徒手深蹲三列是 ROY-785 在 Mac mini 用 `curl` 取回的，不是上面那次。ACE、arXiv 回 HTTP 200。
 PubMed 頁面回 203（要開 cookie 的頁，取不回），摘要改用 NCBI E-utilities 取回（200）。引用的原句見 `docs/standards/squat.md`。
 
-扶牆挺身六列是 ROY-785 PR2 在 Mac mini 用 `curl -L` 取回的，最後都回 HTTP 200（RJAH、ACE 跪姿那兩頁先 301 轉到上表的網址）。
+扶牆挺身六列是 ROY-785 PR2 在 Mac mini 用 `curl -L` 取回的，最後都回 HTTP 200（RJAH 那頁先 301 轉到上表的網址）。
+ACE 跪姿那列 PR2 原本寫 `…/education-and-resources/lifestyle/exercise-library/13/bent-knee-push-up/`，帶不帶結尾斜線都 301，最後轉到上表的網址（200）；
+ROY-785 PR3 在 2026-12-14 重新用 `curl` 確認後改成最終網址。
 另外兩頁沒有列：ACE 的 `exercise-library/220/push-up/` 回 302 轉到動作庫首頁（不是伏地挺身那頁）；NHS 的 Strength and Flex 影片頁只有影片標題，沒有文字要領。
 引用的原句和規則用了哪幾頁見 `docs/standards/wall_push_up.md`。
+
+弓箭步五列是 ROY-785 PR3 在 Mac mini 用 `curl -L` 取回的：ACE 兩頁回 200（Forward Lunge 不帶 www 的網址先 301 轉到上表的網址）；
+PubMed 兩頁回 203（取不回），PMID 用 E-utilities `esearch` 查、摘要用 `efetch` 取回（都 200）；arXiv 摘要頁、全文 PDF 都 200。
+引用的原句和規則用了哪幾頁見 `docs/standards/lunge.md`。
 
 ### 現有規則引用的出處
 
@@ -195,3 +206,4 @@ PubMed 頁面回 203（要開 cookie 的頁，取不回），摘要改用 NCBI E
 - 現有的 `squat` 是期中的徒手深蹲，規則引用 ACE 的 Bodyweight Squat；高腳杯深蹲是 D12a 的新動作，用上表的兩個參考頁。
 - 彎舉的 4 條規則只引用 Pose Trainer 論文；只有 `upper_arm_swing` 的門檻是論文給的（`value_status: source`），其他 3 條是提案值。
 - 扶牆挺身的出處都只寫要領、沒有角度，兩條規則的門檻都是提案值；「推回去手臂沒伸直」計次引擎量不到，先不做（`docs/standards/wall_push_up.md`）。
+- 弓箭步的三條規則只引用 ACE（兩頁），門檻都是提案值；ACE 的 Forward Lunge 是往前跨步，不是原地。Fry 2003 量的是槓鈴深蹲，只用來定前膝門檻的寬嚴（`docs/standards/lunge.md`）。

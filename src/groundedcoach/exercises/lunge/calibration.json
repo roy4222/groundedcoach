@@ -1,0 +1,9 @@
+{
+  "exercise": "lunge",
+  "rules_version": "0.1.0",
+  "rules": [
+    {"rule_id": "lunge_depth", "proposed_value": 20, "calibrated": null},
+    {"rule_id": "trunk_lean", "proposed_value": 25, "calibrated": null},
+    {"rule_id": "front_knee_forward", "proposed_value": 35, "calibrated": null}
+  ]
+}
