@@ -154,14 +154,30 @@ WebSocket 的關閉碼（`WS_CLOSE_CODES`）：
 
 ## 8. 即時頁每一下問模型（ROY-781 prototype）
 
-正本是 `src/live_rep.ts`（`LiveRepMeta`、`LiveRepResult`、`LIVE_REP_LIMITS`、`LIVE_REP_ERRORS`）；範例在 `fixtures/live_rep/`；匯出檔 `schema/live_rep.schema.json` 整個檔就是一則 `LiveRepResult`。後端要 `GC_LIVE_JUDGE=on` 才開這個端點，而且會真的呼叫付費模型，所以不在 `api:list`、`api:check`、mock 裡。
+正本是 `src/live_rep.ts`（`LiveRepMeta`、`LiveRepResult`、`LiveRepPeak`、`LIVE_REP_LIMITS`、`LIVE_REP_ERRORS`）；範例在 `fixtures/live_rep/`；匯出檔 `schema/live_rep.schema.json` 整個檔就是一則 `LiveRepResult`（peak 的回應用 `$defs/LiveRepPeak`）。後端要 `GC_LIVE_JUDGE=on` 才開這個端點，而且會真的呼叫付費模型，所以不在 `api:list`、`api:check`、mock 裡。
 
 | 方法 | 路徑 | 成功 | 驗證 | 請求 | 回應 |
 |---|---|---|---|---|---|
 | POST | `/api/live/reps` | 200 | 示範碼（`GC_API_OPEN=1` 或 `GC_API_NO_CODE=1` 時不用） | multipart：`meta`（LiveRepMeta 的 JSON，≤ 8 KB）＋`bottom`（必填）、`mid`、`top` | LiveRepResult |
+| POST | `/api/live/reps`（`meta.phase` 是 `peak`） | 200 | 同上 | multipart：`meta`＋`bottom`（必填）、`mid`、`top`；`rules` 可不給 | LiveRepPeak |
+| POST | `/api/live/reps`（`meta.phase` 是 `final`） | 200 | 同上 | multipart：只有 `meta`（要有 `rules`，不帶圖） | LiveRepResult |
 
 - 圖：JPEG 或 PNG（看檔頭），每張 ≤ 300,000 bytes，每邊 256–1568 px；整個請求 ≤ 1,000,000 bytes（`GC_LIVE_REP_MAX_BYTES`）。
 - 後端把圖存成 `keyframes/web-<set_key>/rep<k>_<role>.jpg`，經 MCP 依序呼叫 `judge_ask_live_rep`、`verifier_check_rep`（`mcp_audit.jsonl` 每一下兩列，`job_id` 是 `web-<set_key>`）。
 - 模型失敗（逾時、出錯、看不到）也回 200：`model.judgeable` 是 false、`reason` 寫原因，`checks` 只靠規則。
 - `checks` 只列 `meta.rules` 送了的規則；規則一方是瀏覽器算的（`rule_source: "browser"`），報告用後端的規則，兩邊可能不一樣。瀏覽器的旗標和規則檔門檻對不上時，那一列的 `rule.value` 填 null。
-- 錯誤：400 `bad_request`（part 或 meta 不對）、401 `unauthorized`、404 `not_found`（`GC_LIVE_JUDGE` 沒開）、413 `too_large`、415 `unsupported_media_type`（不是 multipart）、422 `bad_image`（解碼前先看檔頭的寬高；檔頭讀不出寬高也擋）、429 `rate_limited`（每個示範碼每分鐘 40 下，附 `Retry-After`）、429 `set_cap`（同一個 `set_key` 最多 30 個請求，同一下重送也算一次）、503 `busy`（同時 4 下在問，不排隊，附 `Retry-After: 1`）、500 `internal`（設定壞了、關鍵幀寫不進去、verifier 出錯；寫不進去時不扣額度）。三個上限在驗圖之前先查（滿了不解碼）。每分鐘、每組、同時三個上限是擋費用的，`GC_API_OPEN=1`、`GC_API_NO_CODE=1` 時照樣有效。
+- 錯誤：400 `bad_request`（part 或 meta 不對；phase 和 part 對不上）、401 `unauthorized`、404 `not_found`（`GC_LIVE_JUDGE` 沒開）、413 `too_large`、415 `unsupported_media_type`（不是 multipart）、422 `bad_image`（解碼前先看檔頭的寬高；檔頭讀不出寬高也擋）、429 `rate_limited`（每個示範碼每分鐘 40 下，附 `Retry-After`；final 另一個窗）、429 `set_cap`（同一個 `set_key` 最多 30 個請求，同一下重送也算一次；final 不算）、503 `busy`（同時 4 下在問，不排隊，附 `Retry-After: 1`；final 不佔）、500 `internal`（設定壞了、關鍵幀寫不進去、verifier 出錯；寫不進去時不扣額度）。三個上限在驗圖之前先查（滿了不解碼）。每分鐘、每組、同時三個上限是擋費用的，`GC_API_OPEN=1`、`GC_API_NO_CODE=1` 時照樣有效。
+
+### 分兩段送：最高點先送幀（ROY-796，`meta.phase`）
+
+目的：模型在使用者放下時就開始判斷，不用等結算（規則引擎固定約 600 ms）之後才送圖。不給 `phase` 就是上面一次做完，舊前端照樣能用。
+
+1. **peak**：動作到位（最高點）時送 `meta`（`phase: "peak"`，`rules` 可不給、空陣列或目前知道的幾條，後端不用；送了照樣驗）＋`bottom`（必填）、`mid`、`top`。後端存圖、只呼叫 `judge_ask_live_rep`，把結果暫存在記憶體，回 `LiveRepPeak`：`{set_key, rep, phase: "peak", model, timing: {model_ms, total_ms}}`，沒有 `checks`。模型失敗也回 200（`model.reason` 寫原因）。算進每分鐘、每組、同時三個上限；同時名額佔到模型問完（peak 的連線斷了，模型照樣問完、暫存）。
+2. **final**：這一下結算時只送 `meta`（`phase: "final"`，最終的 `rules` 1–16 條），**不帶圖**（帶了回 400）。後端找同一下（`set_key`＋`rep`，`exercise` 也要一樣）peak 的結果：peak 還在跑就等，最多 `GC_LIVE_JUDGE_TIMEOUT_S`（預設 3 秒，不會取消 peak）；再呼叫 `verifier_check_rep`，回完整的 `LiveRepResult`。`model` 就是 peak 那次的摘要；`checks[].keyframes` 是 peak 送的圖。
+   - 沒有 peak（沒送、被 429／503 擋掉、過期、被擠掉）→ `model.reason` 是 `no_peak`；等超過 `GC_LIVE_JUDGE_TIMEOUT_S` → `timeout`；peak 的模型失敗 → 照它的原因。以上都只靠規則（`cross_check` 是 `no_model_result`）。
+   - `timing.model_ms` 是這次請求等 peak 的時間（peak 早就問完或沒有 peak 是 0）；模型本身多久看 `model.latency_ms`。
+   - final 不呼叫模型：不算每組上限（不然一下算兩次）、不佔同時名額；每分鐘另外一個窗，數字和 peak 一樣（`per_min`），超過回 429 `rate_limited`（訊息寫 final）。
+3. **暫存**：key 是 `set_key`＋`rep`，從 peak 開始問起算 `peak_ttl_s`（60 秒）過期，整個後端最多 512 下（滿了丟最舊的），重啟就沒了。同一下再送 peak，換成後到的。final 拿了不刪：final 重送拿得到一樣的模型結果（會多一列 verifier 稽核）。
+4. **稽核**：peak 寫一列 `judge_ask_live_rep`、final 寫一列 `verifier_check_rep`，`job_id` 都是 `web-<set_key>`，所以流程紀錄頁照舊每一下兩列（兩列中間可能夾著下一下的 peak）。
+5. `phase` 只收 `peak`、`final`；其他值（含 null）回 400。peak 沒有 `bottom` 回 400，final 少 `rules` 回 400。
+6. **順序**：後端只等「已經收到」的 peak（peak 的整個請求讀完、圖驗完存好才登記）。上傳慢時，很小的 final 可能比帶圖的 peak 先到，後端就當沒有 peak（`no_peak`），peak 那次的模型照樣花錢。前端要避免的話，final 等 peak 的請求有結果（回應、錯誤或自己放棄）再送；只想省一次來回的話可以直接送，後端會等已登記、還在問的 peak。peak 被 429／503 擋掉時照樣送 final（只靠規則），或改送不給 `phase` 的整包。
