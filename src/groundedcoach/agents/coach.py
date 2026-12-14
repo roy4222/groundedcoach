@@ -22,6 +22,8 @@
 - 鼓勵句（做得好、沒有重點的下一組）寫成叫人改的更正句（「可以試著…」「不要…」、try to …；ROY-776）
 「做得好」只能指到每一下都通過的規則：通過的檢查列（D6b5 outcome＝ok）由這裡先算好交給
 claims.build_candidates（和 62 站寫報告 reps[] 用同一個函式）。
+規則讀進來後經 verifier.rep_checks.report_rules 換成 session 姿勢後端那組的門檻（calibration.json 的
+by_backend），挑句子、算檢查列都用這份，和 60 Verifier、62 逐下檢查同一份（ROY-790／773）。
 有傷病的提醒句（policy 的 cautions）由程式保證：模型寫的句子裡沒有，就補在句尾。
 語言模型壞掉（逾時、格式錯、沒金鑰）也有報告：全部用內建訊息，meta.llm_fallback 是 true、meta.model 是 null。
 語言模型有回答時，meta.model 記實際回答的那顆（主用或備援的 id）。
@@ -37,7 +39,7 @@ import math
 import os
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from groundedcoach.agents.base import ReadOnlyMcpCaller, StationError
@@ -51,7 +53,7 @@ from groundedcoach.agents.claims import (
 )
 from groundedcoach.errors import GCError, MissingAPIKey
 from groundedcoach.verifier.checks.c6_praise import PRAISE_WORDS
-from groundedcoach.verifier.rep_checks import build_rep_checks
+from groundedcoach.verifier.rep_checks import build_rep_checks, report_rules
 from groundedcoach.verifier.templates import latin_words
 
 if TYPE_CHECKING:
@@ -633,9 +635,14 @@ async def write_report(
         await mcp.call_tool(POLICY_TOOL, {"user_id": user_id, "exercise": exercise, "lang": lang}),
         POLICY_TOOL,
     )
-    rules = await _read_json_resource(mcp, RULES_URI.format(exercise=exercise), "rules")
+    raw_rules = await _read_json_resource(mcp, RULES_URI.format(exercise=exercise), "rules")
+    try:  # 門檻換成這份 session 姿勢後端那組，和 60、62 同一個函式（ROY-790／773）
+        calibrated = report_rules(raw_rules, session)
+    except (GCError, LookupError, TypeError, ValueError) as e:  # 規則格式不對、校正紀錄不合格
+        raise StationError("coach_input_invalid", f"rules: {_one_line(e)}") from None
+    rules = asdict(calibrated)  # claims 收 rules.json 形狀的 dict
     system_text, prompt_ref = await _system_prompt(mcp, session_id, user_id, lang)
-    outcomes = _check_outcomes(session, rules, judge_results, questions)
+    outcomes = _check_outcomes(session, calibrated, judge_results, questions)
     passing = fixable = None
     if outcomes is not None:
         passing = {cid for cid, o in outcomes.items() if o == "ok"}
