@@ -132,9 +132,17 @@ Verifier C2（看不到的項目）用 `verifier/checks/c2_unobservable.py` 的�
   弓箭步只側拍、一定看不出膝內夾，所以關鍵字放在弓箭步自己的 `rules.json`（選填欄 `unobservable_keywords`，優先於全域表；ROY-785 PR5a 起
   `counting/rules.py` 的 `load_exercise` 會讀、會檢查型別）：valgus、cave／caves／caved／caving、knock-kneed、knees inward、collapse inward…，
   中文「內夾」「內扣」「膝外翻」。只作用在弓箭步：深蹲、高腳杯深蹲講膝內夾照樣不擋（測試 `test_c2_knee_valgus_keywords_are_the_lunges_own`）。
-  ROY-785 PR5b-1 補審查實測擋不到的說法：fall in／falling in、drift in／drifting inward、knee collapsed 這類（collapse 一定配 knee／knees），
-  中文「內倒」「膝往內」「膝蓋往內」「膝向內」「膝蓋向內」。取捨：不放單獨的「往內」和 collapse——「肚臍往內收」「Don't let your chest collapse forward」
-  是弓箭步能講的正確句子，會被誤擋；所以「往內」要帶「膝」，collapse 要帶 knee。代價是沒提膝、也沒有「內倒」的說法（例「腿往內飄」）擋不到
+  ROY-785 PR5b-1 補審查實測擋不到的說法：fall／drift 配 inward（falling inward、drifting inward…）、knees fall in、knee collapsed 這類
+  （collapse 一定配 knee／knees），中文「內倒」「膝往內」「膝蓋往內」「膝向內」「膝蓋向內」。取捨：不放單獨的「往內」和 collapse——
+  「肚臍往內收」「Don't let your chest collapse forward」是弓箭步能講的正確句子，會被誤擋；所以「往內」要帶「膝」，collapse 要帶 knee。
+  英文只寫 in 的說法也會誤擋（C2 是整個詞片語比對，不能排除後面接的字）：drift in／fall in 會吃到 "drifts in front of your ankle"
+  （前膝太前，`front_knee_forward` 判得到）、"let your hips fall in line…"；單數 knee collapse 原形和 knee collapsing 會吃到
+  "Don't let your back knee collapse onto the floor"、"Avoid your back knee collapsing onto the floor"（後膝控制下放）。
+  所以 drift 只留 inward；fall in 只留複數 knees 開頭（弓箭步只有一個前膝，複數不會是在講前膝太前）；單數 knee 配 collapse 只留描述毛病的
+  collapses／collapsed／is collapsing。代價（擋不到，接受）：沒提膝、也沒有「內倒」的說法（例「腿往內飄」）；單數又沒寫 inward 的
+  "Don't let your front knee fall in／drift in／collapse"、"Watch for knee collapse"。接受的理由：這些句子漏擋，教練只是多講一句側拍判不了的話；
+  反過來誤擋，會把前膝太前、控制下放這類判得到的正確提示刪掉。還會誤擋的：描述後膝砸地的 "your back knee collapsed onto the floor"、
+  "knees fall in line with…"——前者不是弓箭步判得到的規則，後者通常接 toes，本來就被 `toe_alignment` 擋
   （測試 `test_c2_does_not_block_correct_lunge_cues`）。
 
 ## 題目（沒有 `questions.json`）
