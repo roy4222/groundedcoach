@@ -45,7 +45,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, TypeGuard
 
-from groundedcoach.counting.rules import ExerciseRules
+from groundedcoach.counting.rules import ExerciseRules, load_exercise
 from groundedcoach.errors import GCError
 
 CALIBRATION_FILE = "calibration.json"
@@ -255,34 +255,17 @@ def applied_for_session(rules: ExerciseRules, session: Any, exercises_dir: Path)
     """rules 已經是 rules_for_session 換過門檻的結果（同一份 session、同一份校正紀錄）⇒ True（ROY-806）。
 
     換過的規則，門檻是後端那筆的值，和校正紀錄的提案值對不上，再換一次 load_calibration 會報錯。
-    這裡把換過的門檻還原成提案值：還原後要通過 validate_calibration，而且再換一次要和 rules
-    一模一樣（主門檻、「或」條件的門檻、value_status 都是這個後端那筆），才算換過。
-    讀不到、不合格、沒有可換的 ⇒ False。
+    這裡拿真正的 rules.json（load_exercise）照這份 session 換一次（rules_for_backend，校正紀錄要
+    通過 load_calibration），結果要和 rules 一模一樣（主門檻、「或」條件的門檻、value_status）才算。
+    不拿 rules 自己還原再自己驗（ROY-809）：提案值打錯、by_backend 剛好等於 rules.json 時會誤認。
+    沒有姿勢、讀不到、不合格、沒有可換的 ⇒ False。
     """
     pose = _session_pose(session)
-    path = calibration_path(rules.exercise, exercises_dir)
-    if pose is None or not path.is_file():
+    if pose is None:
         return False
-    where = f"{rules.exercise}/{CALIBRATION_FILE}"
     try:
-        data = _read_json(path, where)
+        real = load_exercise(rules.exercise, exercises_dir)
+        switched = rules_for_backend(real, pose, exercises_dir)
     except GCError:
         return False
-    records = data.get("rules") if isinstance(data, dict) else None
-    if not isinstance(records, list):
-        return False
-    by_rule = {r.get("rule_id"): r for r in records if isinstance(r, dict)}
-    before: list[dict] = []
-    for fc in rules.form_checks:
-        rec = by_rule.get(fc.get("id")) or {}
-        by_backend = rec.get("by_backend")
-        if not isinstance(by_backend, dict) or backend_key(pose, by_backend) is None:
-            before.append(fc)
-            continue
-        if not is_num(rec.get("proposed_value")):
-            return False
-        before.append({**fc, "value": rec["proposed_value"]})
-    raw = dataclasses.replace(rules, form_checks=before)
-    if validate_calibration(data, raw, where):
-        return False
-    return apply_backend(raw, data, pose) == rules
+    return switched is not real and switched == rules
