@@ -15,10 +15,9 @@
 	"observability": {
 		"enabled": true
 	},
-	// 公開站網址（ROY-784）：Cloudflare 在 roy422.dev 自動建 DNS 和憑證。
-	// workers.dev 網址照樣開著（有 routes 時 wrangler 預設會關掉它，所以寫明 true）。
-	// 兩個網址都在 Cloudflare Access 應用程式「GroundedCoach」後面，沒登入一律轉到登入頁。
-	"routes": [{ "pattern": "coach.roy422.dev", "custom_domain": true }],
+	// 這個 Worker 只剩 workers.dev 網址：mock 站，給開發和測試用（在 Cloudflare Access 應用程式「GroundedCoach」後面）。
+	// 正式站 coach.roy422.dev 從 ROY-811 起改走 Cloudflare Tunnel 接 Mac mini 上的真前後端，不再綁這個 Worker；
+	// 這裡不要再加回 coach.roy422.dev 的 routes，不然 deploy 會把 DNS 搶回來、正式站變回 mock。
 	"workers_dev": true,
 	"upload_source_maps": true
 	/**
