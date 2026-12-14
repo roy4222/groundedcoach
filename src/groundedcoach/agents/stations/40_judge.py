@@ -14,6 +14,10 @@
   （姿勢那一站還是假站時，假站不寫 runs/sessions/<id>.json）。
 - session 沒有在 ctx.data（30 被 start_from_session 跳過）時，用 session_get_session 取
   options.start_from_session 那一組。
+- 動作沒有題庫（10 站讀到的 questions 是空清單，例：沒有 questions.json 的 squat）時整站跳過
+  （skip_if，ROY-785）：不呼叫 judge_ask_rep、不放 judge_results，這一步標 skipped、不是 failed。
+  judge_ask_rep 遇到空題庫會丟錯，不跳過的話每一下都失敗。10 站沒讀到題庫（ctx.data 沒有
+  questions）時照舊問。
 """
 
 from __future__ import annotations
@@ -65,6 +69,12 @@ def rule_links(questions: Any) -> dict[str, str | None]:
     return out
 
 
+def no_questions(questions: Any) -> bool:
+    """10 站讀到題庫、而且一題都沒有（gc://standards/questions/{exercise} 的 questions 是 []）。"""
+    items = questions.get("questions") if isinstance(questions, dict) else None
+    return isinstance(items, list) and not items
+
+
 def with_rule_links(result: Any, links: dict[str, str | None]) -> Any:
     """judge_ask_rep 回的 judge_result[] 每題補 maps_to_rule（已經有就不動）。"""
     if not isinstance(result, list):
@@ -98,6 +108,9 @@ class JudgeStation(Station):
     display_name = "Ask decision model"
     required = False
     timeout_s = 300.0
+
+    def skip_if(self, ctx: JobContext) -> bool:
+        return no_questions(ctx.data.get("questions"))
 
     async def run(self, ctx: JobContext) -> None:
         mcp = require_mcp(ctx)

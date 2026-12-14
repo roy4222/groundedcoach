@@ -1,0 +1,11 @@
+{
+  "exercise": "squat",
+  "rules_version": "0.2.0",
+  "rules": [
+    {"rule_id": "depth_shallow", "proposed_value": 100, "calibrated": null},
+    {"rule_id": "trunk_lean", "proposed_value": 50, "calibrated": null},
+    {"rule_id": "trunk_shin_parallel", "proposed_value": 15, "calibrated": null},
+    {"rule_id": "hip_rise_first", "proposed_value": 1.5, "calibrated": null},
+    {"rule_id": "knee_valgus", "proposed_value": 0.8, "calibrated": null}
+  ]
+}

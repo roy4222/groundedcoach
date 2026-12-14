@@ -89,6 +89,8 @@ TOP --(角度 < 下門檻)--> BOTTOM --(角度 > 上門檻)--> TOP  => count += 
 
 ## 2. 深蹲 Squat（徒手）
 
+> 現行的規則、計次和出處原句（動作資料夾 `exercises/squat/`）：見 `docs/standards/squat.md`（ROY-785）。這一節是期中原稿，留著對照。
+
 ### 2.1 正確要領（ACE Bodyweight Squat）
 - 雙腳略寬於髖、腳尖微向外；核心「繃緊」(bracing)，挺胸。
 - 先把髖往後、再往下，像「髖鉸鏈」，髖膝同時屈曲；控制小腿往前的幅度。
