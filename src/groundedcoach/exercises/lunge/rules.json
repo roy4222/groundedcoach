@@ -58,5 +58,8 @@
       "value_status": "proposed"
     }
   ],
-  "unobservable": ["knee_valgus_from_side", "heel_lift", "toe_alignment", "spine_flexion", "torso_rotation"]
+  "unobservable": ["knee_valgus_from_side", "heel_lift", "toe_alignment", "spine_flexion", "torso_rotation"],
+  "unobservable_keywords": {
+    "knee_valgus_from_side": ["valgus", "cave", "caves", "caved", "caving", "knock-kneed", "knees inward", "knee inward", "collapse inward", "collapses inward", "collapsing inward", "內夾", "內扣", "膝外翻"]
+  }
 }

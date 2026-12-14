@@ -76,7 +76,7 @@
       "feature": "knee_ankle_ratio_min",
       "op": "<",
       "value": 0.8,
-      "message": {"zh": "膝蓋對準腳尖（僅提醒，正面 2D 量測不精確）", "en": "Keep your knees in line with your toes (reminder only; 2D front view is imprecise)"},
+      "message": {"zh": "膝蓋不要往內夾，兩膝保持和兩腳踝差不多寬（僅提醒，正面 2D 量測不精確）", "en": "Don't let your knees cave in; keep them about as wide apart as your ankles (reminder only; 2D front view is imprecise)"},
       "required_joints": ["knee", "ankle"],
       "required_view": ["front"],
       "applicable_views": ["front"],
