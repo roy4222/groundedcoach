@@ -1,6 +1,7 @@
 """C5 evidence：每筆 evidence 的值要和數據列對得上；form／count／tempo 句不能沒有 evidence。
 
-欄位要是期中 18 欄之一，或是那一下的數據列實際帶的純量欄位。另外認兩種（ROY-683 D6b4）：
+欄位要是期中 18 欄之一，或是那一下的數據列實際帶的純量欄位；期中欄也要那一下的數據列真的有
+（ROY-797）。evidence 本身要是清單，None＝沒有證據。另外認兩種（ROY-683 D6b4）：
 - `metrics.<鍵>`：對那一下數據列的 metrics[鍵]（C1 合約的 RepRow.metrics）。
 - `judge.<題號>`：對決策模型那一下那一題的結果（ctx.judge_results）。值是字串 ⇒ 對 choice；
   數字 ⇒ 對被選項目的機率。`judge.<題號>.<選項>` ⇒ 對那個選項的機率。機率容許 ±0.02。
@@ -109,7 +110,13 @@ def _check_special(rows: dict, rep, fld: str, said, ctx: CheckContext) -> CheckR
 
 def _check_evidence(claim: dict, ctx: CheckContext) -> CheckResult | None:
     rows = {r["rep"]: r for r in ctx.session.get("reps", [])}
-    for ev in claim.get("evidence") or []:
+    evidence = claim.get("evidence")
+    if evidence is None:
+        return None
+    # 數字、bool、字串、物件都不是清單（ROY-797）：格式錯，和經 MCP 的 _objects 擋的一樣
+    if not isinstance(evidence, list):
+        return "contradicted", f"malformed evidence {evidence!r}"
+    for ev in evidence:
         if not isinstance(ev, dict) or not {"rep", "field", "value"} <= set(ev):
             return "contradicted", f"malformed evidence {ev!r}"
         rep, fld, said = ev["rep"], ev["field"], ev["value"]
@@ -124,6 +131,9 @@ def _check_evidence(claim: dict, ctx: CheckContext) -> CheckResult | None:
             return "contradicted", f"unknown field {fld!r}"
         if isinstance(rep, list | dict) or rep not in rows:  # list、dict 不能當表的鍵
             return "contradicted", f"rep {rep} not in table"
+        # 期中欄不一定每個後端都寫（12/13 真後端第 1 下就少 10 欄）：那一下沒有這欄就對不上（ROY-797）
+        if fld not in rows[rep]:
+            return "contradicted", f"unknown field {fld!r} in rep {rep}"
         real = rows[rep][fld]
         if not _close(said, real, fld, ctx.tol_deg, ctx.tol_rel):
             return "contradicted", f"rep {rep} {fld}: claimed {said!r}, table {real!r}"
