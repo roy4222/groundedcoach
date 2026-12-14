@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from groundedcoach.config import load_settings
-from groundedcoach.counting.calibration import rules_for_backend
+from groundedcoach.counting.calibration import rules_for_backend, rules_for_session
 from groundedcoach.counting.rules import ExerciseRules
 from groundedcoach.counting.session import assert_no_image
 from groundedcoach.errors import GCError
@@ -463,3 +463,15 @@ def normalize_rules(rules: Any) -> tuple[ExerciseRules, list[dict]]:
         unobservable=list(rules.get("unobservable") or []),
     )
     return obj, fcs
+
+
+def report_rules(rules: Any, session: Any, exercises_dir: Path | None = None) -> ExerciseRules:
+    """一份報告用的規則（ROY-790／773）：50 Coach 挑句子、60 Verifier、62 逐下檢查都叫這個。
+
+    三種規則都收（normalize_rules），門檻換成這份 session 姿勢後端那組（rules_for_session，和 MCP 的
+    verifier_check_claim、計次時的旗標同一組）。這樣 calibration.json 的 by_backend 和提案值不同時，
+    三處的門檻、value_status 也一樣。校正紀錄不合格 ⇒ GCError。
+    """
+    obj, _ = normalize_rules(rules)
+    d = exercises_dir if exercises_dir is not None else load_settings().exercises_dir
+    return rules_for_session(obj, session, d)

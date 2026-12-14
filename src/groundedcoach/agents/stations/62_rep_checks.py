@@ -3,6 +3,8 @@
 在 60 Verifier 之後、65 報告保底之前。讀 ctx.data 的 session（30 站）、rules 與 questions（10 站）、
 judge_results（40 站，以第幾下為鍵）；鍵名照 D1f。ctx.report 還是空的（Coach 還沒到位）就跳過，
 由 65 帶範例報告。資料平常都已經在 ctx.data，這一站不呼叫 MCP。
+規則經 verifier.rep_checks.report_rules 換成 session 姿勢後端那組的門檻，和 50 Coach、60 Verifier
+同一份（ROY-790／773）；校正紀錄不合格 ⇒ StationError(bad_input)。
 
 例外（ROY-785）：從既有 session 開始的工作（options.start_from_session，即時模式）30 站跳過，
 session 平常由 40 決策模型取進 ctx.data；40 因為動作沒有題庫而跳過時 ctx.data 沒有 session，
@@ -14,7 +16,7 @@ from __future__ import annotations
 from groundedcoach.agents.base import JobContext, StationError
 from groundedcoach.agents.runner import tool_data
 from groundedcoach.errors import GCError
-from groundedcoach.verifier.rep_checks import build_rep_checks
+from groundedcoach.verifier.rep_checks import build_rep_checks, report_rules
 
 SESSION_TOOL = "session_get_session"
 MCP_TIMEOUT_S = 10.0
@@ -45,9 +47,11 @@ class RepChecksStation:
         if missing:
             raise StationError("missing_input", f"ctx.data has no {', '.join(missing)}")
         try:
+            # 門檻換成這份 session 姿勢後端那組，和 50 Coach、60 Verifier 同一個函式（ROY-790／773）
+            rules = report_rules(ctx.data["rules"], ctx.data["session"])
             reps = build_rep_checks(
                 ctx.data["session"],
-                ctx.data["rules"],
+                rules,
                 ctx.data.get("judge_results"),
                 questions=ctx.data.get("questions"),
             )

@@ -3,7 +3,8 @@
 - 輸入：ctx.report（50 Coach 寫的草稿，合約 C1 步驟 2 的 Report 形狀）；session 優先用
   ctx.data["session"]，沒有就經唯讀 MCP 呼叫 `session_get_session`；規則用 ctx.data["rules"]，
   沒有就讀動作外掛資料夾的 rules.json（GC_EXERCISES_DIR），門檻換成 session.model.pose 那個後端的
-  （calibration.json 的 by_backend，ROY-714）。決策模型結果放 ctx.data["judge_results"]。
+  （calibration.json 的 by_backend，ROY-714；verifier.rep_checks.report_rules，和 50 Coach、62 逐下
+  檢查同一個函式，ROY-790／773）。決策模型結果放 ctx.data["judge_results"]。
 - 查核（ROY-788）：每一句（含改寫後再查）經 ctx.mcp_readonly 呼叫 `verifier_check_claim`，帶這句的
   欄位、段落、引用的檢查和決策模型的結果（judge_rows 攤平），session 用 session 檔的代號
   （session.session_id；即時模式和這個工作的代號不同）。裁定和程序內直接呼叫 check_claim 的一樣。
@@ -51,6 +52,7 @@ from groundedcoach.errors import GCError
 from groundedcoach.verifier.grounding import grounding
 from groundedcoach.verifier.judge_results import judge_rows
 from groundedcoach.verifier.outcome import STATUS_OF_VERDICT
+from groundedcoach.verifier.rep_checks import report_rules
 from groundedcoach.verifier.rewrite import REWRITE_PROMPT, Rewriter
 from groundedcoach.verifier.rules_verifier import ClaimVerdict
 from groundedcoach.verifier.vlog import append_row
@@ -94,10 +96,9 @@ def _rules(ctx: JobContext, session: dict) -> ExerciseRules:
         raise StationError("no_exercise", "job has no exercise")
     exercises_dir = load_settings().exercises_dir
     try:
-        # ROY-714：門檻換成這份 session 的姿勢後端那組（calibration.json 的 by_backend）
-        return rules_for_session(
-            load_exercise(str(exercise), exercises_dir), session, exercises_dir
-        )
+        # ROY-714：門檻換成這份 session 的姿勢後端那組（calibration.json 的 by_backend）；
+        # 和 50 Coach、62 逐下檢查同一個函式（ROY-790／773）
+        return report_rules(load_exercise(str(exercise), exercises_dir), session, exercises_dir)
     except GCError as exc:
         # 訊息帶規則資料夾的路徑：事件裡只放代碼與固定說明，細節進本機 log
         logger.warning("verify: %s", exc)
