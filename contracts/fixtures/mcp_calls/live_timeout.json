@@ -1,0 +1,96 @@
+{
+  "job_id": "web-1b4e28ba-2fa1-41d2-883f-0016d3cca427",
+  "session_id": "web-1b4e28ba-2fa1-41d2-883f-0016d3cca427",
+  "exercise": null,
+  "started_at": "2026-12-14T08:00:01.549Z",
+  "total_ms": null,
+  "reps_counted": null,
+  "namespaces": ["vision", "standards", "judge", "verifier", "profile", "session", "coach"],
+  "stages": [],
+  "calls": [
+    {
+      "seq": 1,
+      "ts": "2026-12-14T08:00:03Z",
+      "kind": "tool",
+      "name": "judge_ask_live_rep",
+      "namespace": "judge",
+      "ok": true,
+      "ms": 1450.5,
+      "arg_keys": ["session_id", "exercise", "rep", "keyframe_ids", "view"],
+      "rep": 1,
+      "t_ms": 0.0,
+      "step_id": "live_rep"
+    },
+    {
+      "seq": 2,
+      "ts": "2026-12-14T08:00:03Z",
+      "kind": "tool",
+      "name": "verifier_check_rep",
+      "namespace": "verifier",
+      "ok": true,
+      "ms": 3.2,
+      "arg_keys": ["exercise", "rep_row", "judge_results"],
+      "rep": 1,
+      "t_ms": 1447.3,
+      "step_id": "live_rep"
+    },
+    {
+      "seq": 3,
+      "ts": "2026-12-14T08:00:08Z",
+      "kind": "tool",
+      "name": "judge_ask_live_rep",
+      "namespace": "judge",
+      "ok": true,
+      "ms": 3012.4,
+      "arg_keys": ["session_id", "exercise", "rep", "keyframe_ids", "view"],
+      "rep": 2,
+      "t_ms": 3438.1,
+      "step_id": "live_rep"
+    },
+    {
+      "seq": 4,
+      "ts": "2026-12-14T08:00:08Z",
+      "kind": "tool",
+      "name": "verifier_check_rep",
+      "namespace": "verifier",
+      "ok": true,
+      "ms": 3.1,
+      "arg_keys": ["exercise", "rep_row", "judge_results"],
+      "rep": 2,
+      "t_ms": 6447.4,
+      "step_id": "live_rep"
+    }
+  ],
+  "judge": [
+    {
+      "ts": "2026-12-14T08:00:03Z",
+      "rep": 1,
+      "model": "google/gemini-decision-1-20261111",
+      "latency_ms": 1432.5,
+      "cost_usd": 0.00012,
+      "outcome": "ok",
+      "error_type": null,
+      "answers": [
+        { "question_id": "upper_arm_swing", "choice": "none", "probability": 0.84, "judgeable": true },
+        { "question_id": "torso_swing", "choice": "none", "probability": 0.91, "judgeable": true },
+        { "question_id": "elbow_flare", "choice": null, "probability": null, "judgeable": false }
+      ]
+    },
+    {
+      "ts": "2026-12-14T08:00:08Z",
+      "rep": 2,
+      "model": null,
+      "latency_ms": 3001.2,
+      "cost_usd": null,
+      "outcome": "timeout",
+      "error_type": "TimeoutError",
+      "answers": [
+        { "question_id": "upper_arm_swing", "choice": null, "probability": null, "judgeable": false },
+        { "question_id": "torso_swing", "choice": null, "probability": null, "judgeable": false },
+        { "question_id": "elbow_flare", "choice": null, "probability": null, "judgeable": false }
+      ]
+    }
+  ],
+  "llm": [],
+  "verifier": null
+}

@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { analyze } from '@/lib/live/engine'
 import { EXERCISES } from '@/lib/live/exercises'
-import { keyframeTimes } from '@/lib/live/repJudge'
+import { KEYFRAME_ROLES, keyframeTimes } from '@/lib/live/repJudge'
 import type { PhaseKey, PoseFrame } from '@/lib/live/types'
 import { fitSize, FrameRing, nearest } from './keyframes'
 
@@ -39,7 +39,7 @@ describe('挑最接近的候選幀', () => {
  * 還回來的 canvas 也全部留著重複用。手機（iOS Safari）壓力大，這裡鎖住上限張數。
  * vitest 跑在 node、沒有 DOM：用假的 canvas，記下建過幾張、現在還佔著像素（寬高不是 0）的有幾張。
  */
-describe('候選幀的上限（鏡頭每秒 30 幀，1280x720）', () => {
+describe('候選幀的上限（1280x720；沒寫幀率的是鏡頭每秒 30 幀）', () => {
   const SIZE = { w: 1280, h: 720 }
   const draw = () => {}
   function fakeCanvases() {
@@ -95,6 +95,41 @@ describe('候選幀的上限（鏡頭每秒 30 幀，1280x720）', () => {
       t0 = settle
     }
     expect(most).toBeLessThanOrEqual(34)
+  })
+
+  /**
+   * 幀率低的時候（ROY-794，#129 審查 P2-1）：以前「相鄰兩張差不到 0.3 秒才拿掉」在每秒 12、13 幀時一張都拿不掉
+   * （兩張候選幀差 0.167、0.154 秒），硬上限 30 張先砍最舊的，只往回約 5 秒，慢的一下（舉 2 秒、放 4 秒）沒有 mid。
+   * 掃各種幀率 × 快慢：每下都要挑得到三張、候選幀一直不超過 30 張。
+   * 挑到的差多少：每 0.3 秒一格留一張，最多差（0.3＋兩張候選幀的間隔）的一半；每秒 8 幀以上間隔不到 0.2 秒，所以不超過 0.25 秒。
+   */
+  const FPS = [8, 10, 12, 13, 15, 24, 30, 60]
+  const TEMPO = [
+    { up: 0.5, down: 1 },
+    { up: 1, down: 2 },
+    { up: 2, down: 4 },
+  ]
+  const CASES = FPS.flatMap((fps) => TEMPO.map((tempo) => ({ fps, ...tempo })))
+  it.each(CASES)('每秒 $fps 幀、舉 $up 秒放 $down 秒：每下都挑得到 bottom、mid、top（差不到 0.25 秒），候選幀最多 30 張', ({ fps, up, down }) => {
+    fakeCanvases()
+    const ring = new FrameRing()
+    let [i, t0] = [0, 0]
+    for (let k = 0; k < 3; k++) {
+      // 站 2 秒 → start → 舉 → top → 放 → end → 再 0.6 秒結算
+      const start = t0 + 2
+      const [top, end] = [start + up, start + up + down]
+      const settle = end + 0.6
+      for (let t = i / fps; t <= settle; t = ++i / fps) {
+        ring.push(t, SIZE, draw, t < start)
+        expect(ring.size).toBeLessThanOrEqual(30)
+      }
+      const times = keyframeTimes('bicep_curl', { start, top, end })
+      const picked = ring.take(times)
+      expect(Object.keys(picked.times).sort(), `第 ${k + 1} 下`).toEqual(['bottom', 'mid', 'top'])
+      for (const role of KEYFRAME_ROLES) expect(Math.abs(picked.times[role]! - times[role]), `第 ${k + 1} 下 ${role}`).toBeLessThanOrEqual(0.25)
+      picked.release()
+      t0 = settle
+    }
   })
 
   /**

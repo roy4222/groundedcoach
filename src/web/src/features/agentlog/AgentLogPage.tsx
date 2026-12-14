@@ -14,9 +14,11 @@ import {
   failures,
   flowCounts,
   judgeFor,
+  judgeModel,
   llmFailed,
   llmFor,
   mean,
+  noReply,
   nsStats,
   stageMs,
   summary,
@@ -207,6 +209,7 @@ function Flow({ data, t, live }: { data: Data; t: T; live: boolean }) {
   const co = nsStats(data, 'coach')
   const vf = nsStats(data, 'verifier')
   const coachLlm = data.llm.filter((l) => l.role === 'coach')
+  const jModel = judgeModel(data)
   const v = data.verifier
   const camera = [stageMs(data, 'upload'), stageMs(data, 'ingest')].filter((x): x is number => x !== null)
   return (
@@ -222,7 +225,7 @@ function Flow({ data, t, live }: { data: Data; t: T; live: boolean }) {
         <Arrow />
         <Box ns="judge" count={counts.judge} title={t.box_judge} sub={t.box_judge_sub} mcp>
           <Metric big={String(counts.judge)} unit={t.calls} small={`${t.mean} ${dur(jd.mean)} · ${t.stage} ${dur(stageMs(data, 'judge'))}`} />
-          {data.judge[0] && <ModelTag label={t.model} model={data.judge[0].model} />}
+          {jModel && <ModelTag label={t.model} model={jModel} />}
         </Box>
         <Arrow />
         <Box ns="coach" count={counts.coach} title={t.box_coach} sub={t.box_coach_sub} mcp>
@@ -501,7 +504,8 @@ function Timeline({ data, t, failed, live, other = false }: { data: Data; t: T; 
                         ok={!bad}
                         label={[
                           !c.ok ? t.failed : judge && judge.outcome !== 'ok' ? judge.outcome : llmBad ? null : t.ok,
-                          judge ? fill(t.answers_n, { n: judge.answers.length }) : null,
+                          // 問了模型但沒拿到回應（逾時、出錯）：不寫「N 題答案」（ROY-795）
+                          judge ? (noReply(judge) ? t.no_reply : fill(t.answers_n, { n: judge.answers.length })) : null,
                           llmBad
                             ? llmBad.ok
                               ? fill(t.llm_fallback, { from: llmBad.fallback_from ?? '' })
@@ -558,7 +562,7 @@ function JudgeDetail({ call, judge, t }: { call: Call; judge: JudgeCall | undefi
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap gap-x-8 gap-y-2">
         <Kv k={t.d_tool} v={`${call.name} · ${fill(t.rep_n, { n: call.rep ?? '' })}`} mono />
-        {judge && <Kv k={t.d_model} v={judge.model} mono />}
+        {judge && <Kv k={t.d_model} v={judge.model ?? '—'} mono />}
         <Kv k={t.d_mcp_ms} v={dur(call.ms)} />
         {judge && <Kv k={t.d_model_ms} v={dur(judge.latency_ms)} />}
         {judge?.cost_usd != null && <Kv k={t.d_cost} v={`$${judge.cost_usd.toFixed(5)}`} />}
@@ -576,7 +580,9 @@ function JudgeDetail({ call, judge, t }: { call: Call; judge: JudgeCall | undefi
             {judge.answers.map((a) => (
               <div key={a.question_id} data-answer={a.question_id} className="rounded-lg border border-(--gc-border) bg-(--gc-panel) px-3 py-2">
                 <p className="truncate font-mono text-[11px] text-(--gc-muted)">{a.question_id}</p>
-                <p className={`font-num text-xl font-bold leading-tight ${a.choice === null ? 'text-(--gc-muted)' : ''}`}>{a.choice ?? t.not_judgeable}</p>
+                <p className={`font-num text-xl font-bold leading-tight ${a.choice === null ? 'text-(--gc-muted)' : ''}`}>
+                  {a.choice ?? (noReply(judge) ? '—' : t.not_judgeable)}
+                </p>
                 {a.probability !== null ? (
                   <div className="mt-1 flex items-center gap-2">
                     <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
@@ -585,7 +591,8 @@ function JudgeDetail({ call, judge, t }: { call: Call; judge: JudgeCall | undefi
                     <span className="font-num text-sm tabular-nums">{a.probability.toFixed(2)}</span>
                   </div>
                 ) : (
-                  <p className="mt-1 text-[11px] text-(--gc-muted)">{t.d_not_asked}</p>
+                  // 沒有機率：模型逾時、出錯那一下是題都問了、只是沒回（ROY-795）；其他是這個視角不問這題
+                  <p className="mt-1 text-[11px] text-(--gc-muted)">{noReply(judge) ? t.no_reply : t.d_not_asked}</p>
                 )}
               </div>
             ))}

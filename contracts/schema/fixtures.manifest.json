@@ -468,6 +468,12 @@
       "valid": true
     },
     {
+      "fixture": "fixtures/mcp_calls/live_timeout.json",
+      "schema_file": "schema/mcp_calls.schema.json",
+      "def": "McpCalls",
+      "valid": true
+    },
+    {
       "fixture": "fixtures/mcp_calls/invalid/seq_gap.json",
       "schema_file": "schema/mcp_calls.schema.json",
       "def": "McpCalls",

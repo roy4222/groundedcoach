@@ -42,13 +42,27 @@ describe('createRepCoach：每一下挑一句', () => {
     expect(says.map((s) => s.text)).toEqual(['漂亮', '很穩', '就是這樣'])
   })
 
-  it('做錯：只講最重要的一條（照規則順序），用教練口吻、不寫數字', () => {
+  it('做錯：只講最重要的一條（照規則順序），講錯在哪＋怎麼改（cues.ts 的 live 句，ROY-796）、不寫數字', () => {
     const s = createRepCoach({ exercise: 'bicep_curl', lang: 'zh' }).next(fast(0.6), 1)
-    expect(s).toMatchObject({ kind: 'fix', tone: 'fix', rule: 'slow_lower', text: '放下時慢一點，控制住' })
+    expect(s).toMatchObject({ kind: 'fix', tone: 'fix', rule: 'slow_lower', text: '放下太快了，慢慢放、控制住' })
     // 同時錯兩條：講規則順序在前面的那條（舉到頂排在慢慢放前面）
     const two = createRepCoach({ exercise: 'bicep_curl', lang: 'zh' }).next(curl({ reach_top: ['fix', 72.4], slow_lower: ['fix', 0.5] }), 1)
-    expect(two).toMatchObject({ kind: 'fix', rule: 'reach_top', text: '再往上彎一點，彎到底' })
-    expect(createRepCoach({ exercise: 'bicep_curl', lang: 'en' }).next(fast(0.6), 1).text).toBe('Lower it slowly')
+    expect(two).toMatchObject({ kind: 'fix', rule: 'reach_top', text: '沒彎到頂，再往上彎到底' })
+    expect(createRepCoach({ exercise: 'bicep_curl', lang: 'en' }).next(fast(0.6), 1).text).toBe('You dropped it too fast. Lower it slowly')
+  })
+
+  it('每一下做錯都講（ROY-796：第一次做錯也講錯在哪），不用等連錯 2 下', () => {
+    const coach = createRepCoach({ exercise: 'bicep_curl', lang: 'zh' })
+    const says = [
+      coach.next(curl({ upper_arm_still: ['fix', 40] }), 1),
+      coach.next(curl(), 2),
+      coach.next(curl({ body_still: ['fix', 14] }), 3),
+    ]
+    expect(says.map((s) => [s.kind, s.text])).toEqual([
+      ['fix', '手肘往前跑了，夾緊身體再舉'],
+      ['praise', '漂亮'],
+      ['fix', '身體在晃，站穩只動手肘'],
+    ])
   })
 
   it('對照表查不到：退回規則的中文名，不露出代號', () => {
@@ -88,7 +102,7 @@ describe('createRepCoach：每一下挑一句', () => {
     const says = pairs.flatMap((id, k) => [1, 2].map((j) => coach.next(curl({ [id]: ['fix', value[id]] }), k * 2 + j)))
     expect(says.filter((s) => s.kind === 'long').map((s) => s.rule)).toEqual(['reach_top', 'reach_bottom', 'upper_arm_still'])
     expect(says.filter((s) => s.kind === 'long')).toHaveLength(MAX_LONG_PER_SET)
-    expect(says.at(-1)).toMatchObject({ kind: 'fix', rule: 'body_still', text: '身體站穩，只動手肘' })
+    expect(says.at(-1)).toMatchObject({ kind: 'fix', rule: 'body_still', text: '身體在晃，站穩只動手肘' })
     for (const s of says) expect(s.text).toMatch(NO_DIGITS)
     coach.reset()
     coach.next(curl({ body_still: ['fix', 15] }), 1)

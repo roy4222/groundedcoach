@@ -18,6 +18,8 @@ export const FALLBACK_REST_SEC = 90
 export type RestState =
   | { phase: 'idle' }
   | { phase: 'running'; endsAt: number; totalSec: number }
+  /** 即時頁按了暫停（ROY-796）：記下還剩幾毫秒，繼續時從這裡接著倒 */
+  | { phase: 'paused'; leftMs: number; totalSec: number }
   | { phase: 'done'; totalSec: number }
 
 export type Clock = {
@@ -50,6 +52,10 @@ export type RestTimer = {
   remaining: () => number
   /** 時間到了就轉成結束（回前景、畫面計時時呼叫；計時器被暫停過也會補上） */
   sync: () => void
+  /** 暫停倒數（即時頁按暫停，ROY-796）；不在倒數時沒反應 */
+  pause: () => void
+  /** 從暫停時剩的秒數接著倒；不在暫停時沒反應 */
+  resume: () => void
 }
 
 export function createRestTimer(opts: { clock?: Clock; onDone?: () => void } = {}): RestTimer {
@@ -97,6 +103,15 @@ export function createRestTimer(opts: { clock?: Clock; onDone?: () => void } = {
         set({ phase: 'running', endsAt: clock.now() + clampSec(deltaSec) * 1000, totalSec: clampSec(deltaSec) })
         return
       }
+      if (state.phase === 'paused') {
+        const leftMs = Math.min(MAX_REST_SEC * 1000, Math.max(0, state.leftMs + deltaSec * 1000))
+        if (leftMs > 0) set({ phase: 'paused', leftMs, totalSec: clampSec(state.totalSec + deltaSec) })
+        else {
+          set({ phase: 'done', totalSec: state.totalSec })
+          opts.onDone?.()
+        }
+        return
+      }
       if (state.phase !== 'running') return
       const now = clock.now()
       const leftMs = Math.min(MAX_REST_SEC * 1000, Math.max(0, state.endsAt - now + deltaSec * 1000))
@@ -107,9 +122,25 @@ export function createRestTimer(opts: { clock?: Clock; onDone?: () => void } = {
       generation += 1
       set({ phase: 'idle' })
     },
-    remaining: () => (state.phase === 'running' ? Math.max(0, Math.ceil((state.endsAt - clock.now()) / 1000)) : 0),
+    remaining: () =>
+      state.phase === 'running' ? Math.max(0, Math.ceil((state.endsAt - clock.now()) / 1000)) : state.phase === 'paused' ? Math.ceil(state.leftMs / 1000) : 0,
     sync,
+    pause: () => {
+      if (state.phase !== 'running') return
+      const leftMs = state.endsAt - clock.now()
+      if (leftMs <= 0) return sync()
+      set({ phase: 'paused', leftMs, totalSec: state.totalSec })
+    },
+    resume: () => {
+      if (state.phase !== 'paused') return
+      set({ phase: 'running', endsAt: clock.now() + state.leftMs, totalSec: state.totalSec })
+    },
   }
+}
+
+/** 即時頁的暫停、繼續（`live_pause` 事件，ROY-796）：休息倒數跟著停、接著倒。回傳取消訂閱的函式。 */
+export function listenLivePause(timer: RestTimer): () => void {
+  return on('live_pause', ({ paused }) => (paused ? timer.pause() : timer.resume()))
 }
 
 type CatalogData = z.output<typeof Catalog>
