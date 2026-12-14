@@ -475,9 +475,10 @@ def report_rules(rules: Any, session: Any, exercises_dir: Path | None = None) ->
     三種規則都收（normalize_rules），門檻換成這份 session 姿勢後端那組（rules_for_session，和 MCP 的
     verifier_check_claim、計次時的旗標同一組）。這樣 calibration.json 的 by_backend 和提案值不同時，
     三處的門檻、value_status 也一樣。校正紀錄不合格 ⇒ GCError。
-    冪等（ROY-806）：傳進來的已經是這份 session 換過門檻的規則（例：這個函式的回傳）⇒ 原樣回傳，
-    不再換一次（counting.calibration.applied_for_session：拿真正的 rules.json 照這份 session 換一次，
-    要一模一樣；校正紀錄不合格照樣 GCError）。
+    冪等（ROY-806）：傳進來的已經是這份 session 換過門檻的規則 ⇒ 原樣回傳，不再換一次
+    （counting.calibration.applied_for_session：拿真正的 rules.json 照這份 session 換一次，要一模一樣；
+    校正紀錄不合格照樣 GCError）。只保證 rules.json 形狀的輸入（ExerciseRules、rules.json dict，和用它們
+    叫這個函式的回傳）；standards 文件轉來的規則（counter 是空的）換過門檻後再傳回來會 GCError（ROY-809）。
     """
     obj, _ = normalize_rules(rules)
     d = exercises_dir if exercises_dir is not None else load_settings().exercises_dir
