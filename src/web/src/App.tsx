@@ -7,7 +7,8 @@ import { Status } from '@/app/Status'
 import shell from '@/app/strings'
 import { useSetting } from '@/app/user'
 import { HTML_LANG, useLang, useStrings } from '@/lib/i18n'
-import { getCurrentLiveLog, isLivePageOpen, liveLogJobId, subscribeLiveLog } from '@/lib/live/liveLog'
+import { getCurrentLiveLog, liveLogJobId, subscribeLiveLog } from '@/lib/live/liveLog'
+import { useLiveNewTab } from '@/lib/live/useLiveNewTab'
 
 /** AI 流程紀錄的入口（ROY-796）：即時頁這組拿過 200 時直接進這組（/agent-log/web-<set_key>），不然進入口頁。 */
 const AGENT_LOG = 'agentLog'
@@ -34,13 +35,10 @@ const NAV: { to: string; label: keyof (typeof shell)['en']; Icon: LucideIcon; en
  * AI 流程紀錄要連到哪：即時頁這組拿過 200 就是這組，不然是入口頁。
  * 即時頁開著時用新分頁開（審查 P2-3）：同分頁切過去即時頁會卸載，這組做到一半的就丟了。其他頁照舊同分頁。
  */
-function useAgentLogLink(): { to: string; newTab: { target: '_blank'; rel: 'noopener' } | Record<string, never> } {
+function useAgentLogLink(): { to: string; newTab: ReturnType<typeof useLiveNewTab> } {
   const live = useSyncExternalStore(subscribeLiveLog, getCurrentLiveLog)
-  const onLive = useSyncExternalStore(subscribeLiveLog, isLivePageOpen)
-  return {
-    to: live ? toPath(PATHS.agentLog, { jobId: liveLogJobId(live) }) : PATHS.agentLogHome,
-    newTab: onLive ? { target: '_blank', rel: 'noopener' } : {},
-  }
+  const newTab = useLiveNewTab()
+  return { to: live ? toPath(PATHS.agentLog, { jobId: liveLogJobId(live) }) : PATHS.agentLogHome, newTab }
 }
 const hasHome = routes.some((r) => r.path === PATHS.home)
 const MODE_COLOR = { mock: 'bg-(--gc-mode-mock)', live: 'bg-(--gc-mode-live)', replay: 'bg-(--gc-mode-replay)' }

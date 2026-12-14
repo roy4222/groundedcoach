@@ -46,8 +46,22 @@ export type Outcome = 'ok' | 'fix' | 'unknown'
 
 export type CheckResult = CheckSpec & { value: number | null; outcome: Outcome }
 
-/** 一下：起點／到位／結束時間（秒，同 PoseFrame.t）、每項檢查、分數（100 減每項要改 15，最低 40）。 */
-export type Rep = { start: number; top: number; end: number; checks: CheckResult[]; score: number }
+/**
+ * 一下：起點／到位／結束時間（秒，同 PoseFrame.t）、每項檢查、分數（100 減每項要改 15，最低 40）。
+ * ROY-796 C（細節、整組趨勢用，規則引擎給的；手寫的 Rep 可以不給）：
+ * - rom：整下（起點到結束）主角度的最小、最大（°）。
+ * - sym：左右差（°，兩側主角度幅度相差多少）。只有雙手一起做的動作（exercises.ts 的 bilateral）才量；
+ *   量不到（側面拍、另一側看不清楚）是 null，不量的動作是 undefined。
+ */
+export type Rep = { start: number; top: number; end: number; checks: CheckResult[]; score: number; rom?: { min: number; max: number }; sym?: { diff: number } | null }
+
+/**
+ * 做到一半、還沒結算的這一下（ROY-796 第 2 個 PR）：
+ * - start：起點；top：到目前為止的到位那刻（活動量最小），還沒到位（還沒進 active）是 null。
+ * - pastTop：已經過了到位（從極值往回走 PEAK_RISE 度以上，或已經回到起點區在等結算）：頁面這時先送 peak（B）。
+ * - checks：做到一半就看得出來的檢查（engine 的 isMidCheck），到目前為止的值和對錯：一超過門檻就提醒（A），不扣分。
+ */
+export type PendingRep = { start: number; top: number | null; pastTop: boolean; checks: CheckResult[] }
 
 export type LiveAnalysis = {
   exercise: ExerciseId
@@ -63,4 +77,6 @@ export type LiveAnalysis = {
   reps: Rep[]
   /** 最後一幀的階段；看不到是 null */
   phase: PhaseKey | null
+  /** 做到一半、還沒結算的這一下（ROY-796）；在起點、看不到、來源結束（final）是 null。手寫的 analysis 可以不給 */
+  pending?: PendingRep | null
 }

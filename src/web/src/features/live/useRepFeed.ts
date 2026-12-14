@@ -14,12 +14,20 @@
  * - 同一次重算一次多了兩下以上（很少見）：每一下都餵給教練，畫面只跳最後一下。
  * - ROY-796（Boss 12/14 07:33）：最新那一下還沒講時給 judging（泡泡寫「第 N 下：判斷中…」，不留著前一下的稱讚）；
  *   每一下記下定案時間 judgedAt 和依據 source（model／rule-timeout／rule-only），畫面寫在 data-judged-at、data-judge-source。
+ * - ROY-796 第 2 個 PR：
+ *   - B：做到一半的這一下（analysis.pending）過了到位就叫 peak 一次（第 n 下＝已結算的下數＋1，RepJudge.peak 送幀）；
+ *     送出去的時間記在這一下（peakSentAt，小卡的 data-peak-sent-at，量「到位→定案」用）。換組重新算。
+ *   - A：做到一半就看得出來的檢查一超過門檻就提醒（alert：第幾下、哪一條），同一下同一條只提醒一次；只提醒、不扣分、不定案，
+ *     不出聲。換組清掉。
+ *   - C：教練吃整個 rep（時間、幅度、左右，算整組趨勢），Profile 每一下從 profile() 讀（背景晚到也不用重建）。
  */
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { DEFAULT_PROFILE, type CoachProfile } from '@/lib/coach/insights'
 import { createRepCoach, repTone, type CoachSay, type ModelRep, type RepTone } from '@/lib/coach/live'
 import type { Lang } from '@/lib/i18n'
 import { applyModel } from '@/lib/live/repJudge'
-import type { ExerciseId, LiveAnalysis, Rep } from '@/lib/live/types'
+import type { CheckId, ExerciseId, LiveAnalysis, PendingRep, Rep } from '@/lib/live/types'
+import type { PeakAt } from './repJudge'
 import type { LiveSession } from './session'
 
 /**
@@ -52,9 +60,13 @@ export type RepEvent = {
 
 /**
  * 面板每一下的狀態：pending＝還在等模型（小卡用中性樣式）；model＝套到這一下檢查上的模型看法；
- * waited＝這一下有問模型；settledAt、judgedAt、source 同 RepEvent（小卡的 data-* 屬性、細節裡的 MCP 呼叫狀態用）。
+ * waited＝這一下有問模型；settledAt、judgedAt、source 同 RepEvent（小卡的 data-* 屬性、細節裡的 MCP 呼叫狀態用）；
+ * peakSentAt＝到位時送 peak 的時間（performance.now，ROY-796 B），這一下沒送 peak 是 undefined。
  */
-export type RepVerdict = { pending: boolean; model: ModelRep | null; waited: boolean; settledAt: number; judgedAt: number | null; source: JudgeSource | null }
+export type RepVerdict = { pending: boolean; model: ModelRep | null; waited: boolean; settledAt: number; judgedAt: number | null; source: JudgeSource | null; peakSentAt?: number }
+
+/** 做到一半的提醒（ROY-796 A）：第幾下（還沒結算的那一下）、哪一條規則。 */
+export type MidAlert = { n: number; rule: CheckId }
 
 export type RepFeed = {
   /** 最新結算的那一下（畫面中央跳的次數） */
@@ -68,12 +80,16 @@ export type RepFeed = {
    * 不留著前一下的稱讚（Boss：做錯的那一下畫面還在說 Nice）。都講了是 null。
    */
   judging: number | null
+  /** 最近一次做到一半的提醒（ROY-796 A）；這組還沒有、換組後是 null。畫面只在那一下還沒結算時顯示（bubble.ts 的 midAlert） */
+  alert: MidAlert | null
 }
 
-const EMPTY_FEED: RepFeed = { pop: null, say: null, verdicts: [], judging: null }
+const EMPTY_FEED: RepFeed = { pop: null, say: null, verdicts: [], judging: null, alert: null }
 
 /** 問模型：回最多 1.5 秒就有結果的 Promise；這一下不問回 null（馬上照規則）。見 RepJudge.ask。 */
 export type AskModel = (n: number, rep: Rep) => Promise<ModelRep | null> | null
+/** 第 n 下過了到位：先送幀（ROY-796 B），回 true＝送出去了。見 RepJudge.peak。 */
+export type PeakModel = (n: number, at: PeakAt) => boolean
 
 /**
  * 每一下量到的延遲；開發模式另外掛在 window.__gcRepLatency。
@@ -101,6 +117,7 @@ type Entry = {
   model: ModelRep | null
   say: CoachSay | null
   judgedAt: number | null
+  peakSentAt?: number
 }
 
 /** 這一下的顏色：還在等模型是 null，不然照套上模型看法的檢查（和教練那一句的 tone 一樣）。 */
@@ -111,6 +128,10 @@ export type RepFeedOptions = {
   exercise: ExerciseId
   lang: Lang
   ask?: AskModel
+  /** 做到一半的這一下過了到位：先送幀（ROY-796 B） */
+  peak?: PeakModel
+  /** 教練參考的 Profile（ROY-796 C），每一下讀一次；不給＝新手、無傷病 */
+  profile?: () => CoachProfile
   /** 次數歸零（這組結束）：judge 換新的 set_key */
   onSetReset?: () => void
   /** 狀態變了；said＝這次剛講的那一句（稱讚語音用），沒有是 null */
@@ -120,7 +141,7 @@ export type RepFeedOptions = {
 
 /** 不碰 React 的核心（測試直接餵 analysis）：useRepFeed 每次 session 重算就呼叫 update。 */
 export function createRepFeed(o: RepFeedOptions) {
-  const coach = createRepCoach({ exercise: o.exercise, lang: o.lang })
+  const coach = createRepCoach({ exercise: o.exercise, lang: o.lang, profile: o.profile })
   const now = o.now ?? (() => performance.now())
   let seen = 0
   let gen = 0
@@ -129,6 +150,11 @@ export function createRepFeed(o: RepFeedOptions) {
   /** 下一個要餵給教練的（照下數依序） */
   let head = 0
   let feed: RepFeed = EMPTY_FEED
+  /** 這組叫過 peak 的那幾下（送出去的記時間，沒送的記 undefined）；換組清掉 */
+  let peaked = new Map<number, number | undefined>()
+  /** 這組每一下提醒過的規則；換組清掉 */
+  let alerted = new Map<number, Set<CheckId>>()
+  let alert: MidAlert | null = null
 
   const event = (e: Entry): RepEvent => ({
     n: e.n,
@@ -147,7 +173,8 @@ export function createRepFeed(o: RepFeedOptions) {
     let said: RepEvent | null = null
     while (head < entries.length && entries[head].done) {
       const e = entries[head++]
-      e.say = coach.next({ checks: applyModel(e.rep.checks, e.model) }, e.n)
+      // 教練吃整個 rep（ROY-796 C：時間、幅度、左右算整組趨勢），檢查換成套上模型看法的
+      e.say = coach.next({ ...e.rep, checks: applyModel(e.rep.checks, e.model) }, e.n)
       said = event(e)
     }
     return said
@@ -158,39 +185,61 @@ export function createRepFeed(o: RepFeedOptions) {
     feed = {
       pop,
       say: said ?? feed.say,
-      verdicts: entries.map((e) => ({ pending: !e.done, model: e.model, waited: e.waited, settledAt: e.settledAt, judgedAt: e.judgedAt, source: sourceOf(e) })),
+      verdicts: entries.map((e) => ({ pending: !e.done, model: e.model, waited: e.waited, settledAt: e.settledAt, judgedAt: e.judgedAt, source: sourceOf(e), peakSentAt: e.peakSentAt })),
       judging: latest && !latest.say ? latest.n : null,
+      alert,
     }
     o.onChange(feed, said)
+  }
+
+  /**
+   * 做到一半的第 n 下（ROY-796）：過了到位就叫 peak 一次（B）；做到一半就看得出來的檢查新標了要改就提醒（A）。
+   * 回 true＝有新的提醒（要通知畫面）。
+   */
+  const watchPending = (n: number, p: PendingRep, at: number): boolean => {
+    if (p.pastTop && p.top !== null && o.peak && !peaked.has(n)) peaked.set(n, o.peak(n, { start: p.start, top: p.top, now: at }) ? now() : undefined)
+    const said = alerted.get(n) ?? new Set<CheckId>()
+    const fresh = p.checks.filter((c) => c.outcome === 'fix' && !said.has(c.id))
+    if (!fresh.length) return false
+    for (const c of fresh) said.add(c.id)
+    alerted.set(n, said)
+    alert = { n, rule: fresh[0].id }
+    return true
   }
 
   return {
     update(snap: { analysis: LiveAnalysis | null; now: number }) {
       if (disposed) return
       const reps = snap.analysis?.reps ?? []
+      const pending = snap.analysis?.pending ?? null
       if (reps.length === 0) {
         if (seen > 0) {
           coach.reset()
           gen++
           entries = []
           head = 0
+          peaked = new Map()
+          alerted = new Map()
+          alert = null
           o.onSetReset?.()
           // 還在等模型的那一下不會有結果了：中央的次數收起來，不要停在中性色
           publish(null, feed.pop?.tone ? feed.pop : null)
         }
         seen = 0
+        if (pending && watchPending(1, pending, snap.now)) publish(null, feed.pop)
         return
       }
       if (reps.length <= seen) {
         seen = reps.length
         entries.length = Math.min(entries.length, seen)
         head = Math.min(head, seen)
+        if (pending && watchPending(seen + 1, pending, snap.now)) publish(null, feed.pop)
         return
       }
       const settledAt = now()
       const my = gen
       for (let i = seen; i < reps.length; i++) {
-        const e: Entry = { n: i + 1, rep: reps[i], settledAt, repEndToSettleSec: snap.now - reps[i].end, waited: false, done: true, model: null, say: null, judgedAt: settledAt }
+        const e: Entry = { n: i + 1, rep: reps[i], settledAt, repEndToSettleSec: snap.now - reps[i].end, waited: false, done: true, model: null, say: null, judgedAt: settledAt, peakSentAt: peaked.get(i + 1) }
         const answer = o.ask?.(e.n, reps[i]) ?? null
         if (answer) {
           e.waited = true
@@ -212,6 +261,8 @@ export function createRepFeed(o: RepFeedOptions) {
       }
       entries.length = reps.length
       seen = reps.length
+      // 同一次重算裡下一下已經在做（很少見：直接進 active）：一樣看要不要送 peak、提醒
+      if (pending) watchPending(seen + 1, pending, snap.now)
       const said = flush()
       publish(said, event(entries.at(-1)!))
     },
@@ -244,14 +295,27 @@ function feedStore() {
   }
 }
 
-export function useRepFeed(session: LiveSession | null, exercise: ExerciseId, lang: Lang, onRep?: (e: RepEvent) => void, ask?: AskModel, onSetReset?: () => void): RepFeed {
+export type UseRepFeedOptions = {
+  exercise: ExerciseId
+  lang: Lang
+  onRep?: (e: RepEvent) => void
+  ask?: AskModel
+  peak?: PeakModel
+  onSetReset?: () => void
+  /** 教練參考的 Profile（ROY-796 C）；背景晚到時只換掉這個，不重建（不會把這組做到一半的重來） */
+  profile?: CoachProfile
+}
+
+export function useRepFeed(session: LiveSession | null, { exercise, lang, onRep, ask, peak, onSetReset, profile }: UseRepFeedOptions): RepFeed {
   // 記下狀態屬於哪個 session：換 session（換來源、重新開始）時，上一個的最後一下不再顯示
   const [store] = useState(feedStore)
   const state = useSyncExternalStore(store.subscribe, store.get)
   const onRepRef = useRef(onRep)
+  const profileRef = useRef(profile)
   useEffect(() => {
     onRepRef.current = onRep
-  }, [onRep])
+    profileRef.current = profile
+  }, [onRep, profile])
 
   useEffect(() => {
     if (!session) return
@@ -259,7 +323,9 @@ export function useRepFeed(session: LiveSession | null, exercise: ExerciseId, la
       exercise,
       lang,
       ask,
+      peak,
       onSetReset,
+      profile: () => profileRef.current ?? DEFAULT_PROFILE,
       onChange: (feed, said) => {
         store.set({ session, feed })
         if (said) onRepRef.current?.(said)
@@ -272,7 +338,7 @@ export function useRepFeed(session: LiveSession | null, exercise: ExerciseId, la
       off()
       core.dispose()
     }
-  }, [store, session, exercise, lang, ask, onSetReset])
+  }, [store, session, exercise, lang, ask, peak, onSetReset])
 
   return state && state.session === session ? state.feed : EMPTY_FEED
 }

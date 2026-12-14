@@ -8,8 +8,11 @@
  * - 同一條規則連續錯 2 下：換成一句長一點的建議（longAdvice，固定句型組的，不讓 AI 現寫）。一組最多 3 句長句，同一條規則講過就不再講。
  *   長句本身就是「要改時怎麼講＋你連兩下都怎麼了＋下一下怎麼做」，一樣講得出錯在哪，所以保留（ROY-796 決定）。
  * - 每條都看不到：「這下看不清楚」。
+ * - 整組趨勢（ROY-796 第 2 個 PR，C，`./insights`）：做對的那一下，最近 3 下有趨勢（越做越快、開始借力、幅度越來越小、
+ *   左右不平均）就講趨勢句（cues.ts 的固定模板，新手用溫和版本）代替稱讚；每種趨勢一組講一次。做錯照舊優先講錯在哪。
+ * - 有傷病（Profile）：這組第一次糾正或講趨勢時，句子後面加「不舒服就停」（只顯示，語音照原句）。
  * 「連續」照下數算：中間有一下這條規則看不到（unknown）或通過，就重新算。
- * 一組做完、查核回來後的一句總結是 `setSummary`。
+ * 一組做完、查核回來後的一句總結是 `setSummary`；語音念不寫數字的版本（`setSummaryVoice`）。
  */
 import type { z } from 'zod'
 import type { Report as ReportSchema } from '@contracts/report'
@@ -17,7 +20,9 @@ import { pick, type Lang } from '@/lib/i18n'
 import { EXERCISES } from '@/lib/live/exercises'
 import liveStrings from '@/lib/live/strings'
 import type { CheckId, CheckResult, ExerciseId, Outcome, Rep } from '@/lib/live/types'
-import { cueFor, praiseFor, type PraiseWord } from './cues'
+import { CARE_TAIL, cueFor, praiseFor, type PraiseWord } from './cues'
+import { SET_OK_KEY, setClipKey } from './cueVoice'
+import { DEFAULT_PROFILE, repStats, trendLine, trendOf, trendVoice, type CoachProfile, type RepStats, type TrendKind } from './insights'
 import strings from './live.strings'
 import { labelOf } from './zh'
 
@@ -45,14 +50,18 @@ export type CoachSay = {
   /** 第幾下（這組從 1 開始） */
   n: number
   tone: RepTone
-  kind: 'praise' | 'fix' | 'long' | 'unseen'
+  kind: 'praise' | 'fix' | 'long' | 'unseen' | 'trend'
   text: string
   /** fix、long：講的是哪一條規則 */
   rule?: CheckId
   /** 連續做對幾下（做錯歸零；看不清楚的那下不算、也不歸零） */
   streak: number
-  /** 做對：要念的英文稱讚詞 */
+  /** 做對：要念的英文稱讚詞（trend 也有：中央次數下面照樣寫；語音念趨勢句，檔不在才念稱讚詞） */
   praise?: PraiseWord
+  /** trend：哪一種趨勢（ROY-796 C） */
+  trend?: TrendKind
+  /** trend：要念的語音（public/audio/cue/<lang>/ 底下的名字，cueVoice.ts） */
+  voice?: string
 }
 
 /**
@@ -84,13 +93,18 @@ export const templateLongAdvice: LongAdvice = ({ exercise, check, lang }) => {
   return fill(t.long, { fix: fixLine(exercise, check, lang), miss: t[`miss_${check}`], next: t[`next_${check}`] })
 }
 
-export type RepCoachOptions = { exercise: ExerciseId; lang: Lang; longAdvice?: LongAdvice }
+/** profile：教練參考的 Profile（ROY-796 C），每一下讀一次（頁面讀到背景之後才有，不用重建教練）；不給＝新手、無傷病。 */
+export type RepCoachOptions = { exercise: ExerciseId; lang: Lang; longAdvice?: LongAdvice; profile?: () => CoachProfile }
+
+/** 教練吃的一下：檢查（套上模型看法的）一定要有；時間、幅度、左右（趨勢用）規則引擎給的才有。 */
+export type CoachRep = Pick<Rep, 'checks'> & Partial<Pick<Rep, 'start' | 'top' | 'end' | 'rom' | 'sym'>>
 
 /**
  * 一組的教練：照順序餵每一下（next），回這一下要講的一句。換下一組呼叫 reset。
- * 內部只記：每條規則連續錯到第幾下、這組講過長句的規則、長句數、連續做對幾下、稱讚輪到哪一句。
+ * 內部只記：每條規則連續錯到第幾下、這組講過長句的規則、長句數、連續做對幾下、稱讚輪到哪一句、
+ * 每一下的數據（趨勢）、講過的趨勢、有沒有提醒過「不舒服就停」。
  */
-export function createRepCoach({ exercise, lang, longAdvice = templateLongAdvice }: RepCoachOptions) {
+export function createRepCoach({ exercise, lang, longAdvice = templateLongAdvice, profile = () => DEFAULT_PROFILE }: RepCoachOptions) {
   const t = pick(strings, lang)
   const order = EXERCISES[exercise].checks.map((c) => c.id)
   const rank = (id: CheckId) => {
@@ -102,10 +116,21 @@ export function createRepCoach({ exercise, lang, longAdvice = templateLongAdvice
   let longCount = 0
   let streak = 0
   let praiseAt = 0
+  let history: RepStats[] = []
+  let trends = new Set<TrendKind>()
+  let cared = false
+  /** 有傷病：這組第一次糾正或講趨勢加「不舒服就停」 */
+  const care = (text: string, who: CoachProfile) => {
+    if (!who.injured || cared) return text
+    cared = true
+    return CARE_TAIL[lang].replace('{text}', text.replace(/[。.]$/, ''))
+  }
 
   return {
-    next(rep: Pick<Rep, 'checks'>, n: number): CoachSay {
+    next(rep: CoachRep, n: number): CoachSay {
       const tone = repTone(rep)
+      const who = profile()
+      history.push(repStats(exercise, { start: 0, top: 0, end: 0, ...rep }))
       // 連續錯：這下要改的接上去，通過或看不到的斷掉
       const next = new Map<CheckId, { n: number; check: CheckResult }[]>()
       for (const c of rep.checks) if (c.outcome === 'fix') next.set(c.id, [...(runs.get(c.id) ?? []), { n, check: c }])
@@ -114,8 +139,14 @@ export function createRepCoach({ exercise, lang, longAdvice = templateLongAdvice
       if (tone === 'unseen') return { n, tone, kind: 'unseen', text: t.unseen, streak }
       if (tone === 'ok') {
         streak++
+        const praise = praiseFor(streak) ?? 'Good'
+        const trend = trendOf(exercise, history)
+        if (trend && !trends.has(trend)) {
+          trends.add(trend)
+          return { n, tone, kind: 'trend', trend, text: care(trendLine(exercise, trend, who, lang), who), streak, praise, voice: trendVoice(exercise, trend, who) }
+        }
         const text = t[`praise_${praiseAt++ % PRAISE_COUNT}` as keyof T]
-        return { n, tone, kind: 'praise', text, streak, praise: praiseFor(streak) ?? 'Good' }
+        return { n, tone, kind: 'praise', text, streak, praise }
       }
       streak = 0
       const fixes = rep.checks.filter((c) => c.outcome === 'fix').sort((x, y) => rank(x.id) - rank(y.id))
@@ -123,10 +154,10 @@ export function createRepCoach({ exercise, lang, longAdvice = templateLongAdvice
       if (due) {
         spoken.add(due.id)
         longCount++
-        return { n, tone, kind: 'long', rule: due.id, streak, text: longAdvice({ exercise, check: due.id, reps: runs.get(due.id)!, lang }) }
+        return { n, tone, kind: 'long', rule: due.id, streak, text: care(longAdvice({ exercise, check: due.id, reps: runs.get(due.id)!, lang }), who) }
       }
       const first = fixes[0]
-      return { n, tone, kind: 'fix', rule: first.id, streak, text: liveLine(exercise, first.id, lang) }
+      return { n, tone, kind: 'fix', rule: first.id, streak, text: care(liveLine(exercise, first.id, lang), who) }
     },
     reset() {
       runs = new Map()
@@ -134,6 +165,9 @@ export function createRepCoach({ exercise, lang, longAdvice = templateLongAdvice
       longCount = 0
       streak = 0
       praiseAt = 0
+      history = []
+      trends = new Set()
+      cared = false
     },
   }
 }
@@ -159,6 +193,14 @@ export function setSummary(report: Pick<Report, 'reps' | 'sections'>, lang: Lang
   const t = pick(strings, lang)
   const n = report.sections.overview.reps_counted
   if (n === 0) return t.sumEmpty
+  const top = topFix(report)
+  if (!top) return fill(t.sumNone, { n })
+  const rule = labelOf('rule', top.id, lang, top.label)
+  return fill(top.k >= n ? t.sumAll : t.sumSome, { n, k: top.k, rule })
+}
+
+/** 要改最多下的那條規則（同一下同一條只算一次；一樣多時取報告裡先出現的）；沒有要改的是 null。 */
+function topFix(report: Pick<Report, 'reps'>): { id: string; k: number; label: string | null | undefined } | null {
   const tally = new Map<string, { reps: Set<number>; label: string | null | undefined }>()
   for (const r of report.reps)
     for (const c of r.checks) {
@@ -169,7 +211,15 @@ export function setSummary(report: Pick<Report, 'reps' | 'sections'>, lang: Lang
     }
   let top: { id: string; k: number; label: string | null | undefined } | null = null
   for (const [id, row] of tally) if (!top || row.reps.size > top.k) top = { id, k: row.reps.size, label: row.label }
-  if (!top) return fill(t.sumNone, { n })
-  const rule = labelOf('rule', top.id, lang, top.label)
-  return fill(top.k >= n ? t.sumAll : t.sumSome, { n, k: top.k, rule })
+  return top
+}
+
+/**
+ * 整組總結的語音（ROY-796 C，語音第 2 批）：泡泡那句有數字，語音念不寫數字的版本（cueVoice.ts 的名字）。
+ * 有要改的：`<動作>.set.<那條規則>`（錄了後端規則的；前端沒有的規則沒有檔、不出聲）；都過關：`set.ok`；沒有計入：null。
+ */
+export function setSummaryVoice(report: Pick<Report, 'reps' | 'sections'>, exercise: ExerciseId): string | null {
+  if (report.sections.overview.reps_counted === 0) return null
+  const top = topFix(report)
+  return top ? setClipKey(exercise, top.id) : SET_OK_KEY
 }

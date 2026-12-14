@@ -2,7 +2,7 @@
 // 這支測試要讀夾具 JSON，需要 Node 的型別。
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { analyze } from './engine'
+import { analyze, isMidCheck, PEAK_RISE } from './engine'
 import { EXERCISES, EXERCISE_IDS, type Joint } from './exercises'
 import strings from './strings'
 import type { CheckId, ExerciseId, Landmark, PoseFrame, Rep, Side } from './types'
@@ -295,6 +295,92 @@ describe('看不到的點不算', () => {
     const result = analyze('bicep_curl', synth('bicep_curl', sequence(rest, [top]), 'left'), W, H)
     expect(result.side).toBe('left')
     expect(result.reps).toHaveLength(1)
+  })
+})
+
+/**
+ * ROY-796 第 2 個 PR：做到一半的這一下（analysis.pending）。
+ * - B：到位之後往回走 PEAK_RISE 度以上＝過了到位（pastTop），頁面這時先送 peak（top＝極值那刻）。
+ * - A：做到一半就看得出來的檢查（量是「這一下到目前為止的最大」、超過門檻才算錯），一超過就標要改，不等結算。
+ * - C：每一下的幅度（rom，整下主角度的最小、最大）；雙手一起做的動作正面拍時量左右差（sym）。
+ */
+describe('ROY-796：做到一半的這一下（pending）、幅度、左右', () => {
+  const rest = { angle: 170, lean: 0, arm: 5 }
+  const top = { angle: 45, lean: 0, arm: 5 }
+  // 第二下舉的時候上臂往前跑 45°（到位時 arm 50），其他都對
+  const frames = synth('bicep_curl', sequence(rest, [top, { ...top, arm: 50 }]))
+  const at = (t: number) => analyze('bicep_curl', until(frames, t), W, H)
+
+  it('在起點沒有 pending；離開起點往到位走：有 pending、還沒到位（top 是 null、pastTop false）', () => {
+    expect(at(0.5).pending).toBeNull()
+    const going = at(1.2).pending
+    expect(going).toMatchObject({ top: null, pastTop: false })
+    expect(going!.start).toBeCloseTo(0.6, 1)
+  })
+
+  it('B：到位那刻還不算過了到位；往回走 8° 以上才算（頁面這時送 peak），top 是極值那刻；結算後沒有 pending', () => {
+    expect(PEAK_RISE).toBe(8)
+    expect(at(1.6).pending).toMatchObject({ pastTop: false })
+    const back = at(1.9).pending
+    expect(back).toMatchObject({ pastTop: true })
+    expect(back!.top).toBeCloseTo(1.6, 1)
+    expect(at(4.0).reps).toHaveLength(1)
+    expect(at(4.0).pending).toBeNull()
+  })
+
+  it('A：做到一半就看得出來的檢查，每個動作是哪幾條', () => {
+    const mid = Object.fromEntries(EXERCISE_IDS.map((ex) => [ex, EXERCISES[ex].checks.filter(isMidCheck).map((c) => c.id)]))
+    expect(mid).toEqual({
+      bicep_curl: ['upper_arm_still', 'body_still'],
+      shoulder_press: ['no_lean_back'],
+      lateral_raise: ['not_too_high', 'no_momentum'],
+      goblet_squat: ['chest_up'],
+      bent_over_row: ['torso_stable'],
+    })
+  })
+
+  it('A：第一下做到一半都過；第二下舉到一半上臂晃超過門檻就標要改（還沒結算），結算後這一條也要改', () => {
+    expect(at(2.0).pending!.checks.map((c) => [c.id, c.outcome])).toEqual([
+      ['upper_arm_still', 'ok'],
+      ['body_still', 'ok'],
+    ])
+    const half = at(5.05)
+    expect(half.reps).toHaveLength(1)
+    expect(half.pending!.checks.find((c) => c.id === 'upper_arm_still')).toMatchObject({ outcome: 'fix', value: expect.any(Number) })
+    expect(half.pending!.checks.find((c) => c.id === 'body_still')).toMatchObject({ outcome: 'ok' })
+    expect(check(at(9).reps[1], 'upper_arm_still')?.outcome).toBe('fix')
+  })
+
+  it('C：每一下的幅度是整下主角度的最小、最大（不只頂點到結束）', () => {
+    const [first] = at(9).reps
+    // 平滑讓 V 形的極值鈍一點（45° 變約 49°）：最小就是「舉到頂」量到的那個值，最大是起點／結束的 170°
+    expect(first.rom!.min).toBe(check(first, 'reach_top')!.value)
+    expect(first.rom!.min).toBeCloseTo(49, -1)
+    expect(first.rom!.max).toBeGreaterThanOrEqual(check(first, 'reach_bottom')!.value!)
+    expect(first.rom!.max).toBeCloseTo(170, 0)
+  })
+
+  /** 正面拍：左邊是右邊沿 x＝540 px 鏡像過去（肩寬 200 px、軀幹 200 px），兩側的點都看得到。 */
+  function frontal(right: PoseFrame[], left: PoseFrame[]): PoseFrame[] {
+    const mirror = (q: Landmark): Landmark => [(2 * 540 - q[0] * W) / W, q[1], 0.95]
+    return right.map((f, i) => {
+      const p = f.p!.slice()
+      for (const j of Object.keys(IDX) as Joint[]) p[IDX[j][0]] = mirror(left[i].p![IDX[j][1]])
+      return { ...f, p }
+    })
+  }
+
+  it('C：左右差只在雙手一起做的動作、正面拍量得到時才有；側面拍是 null；單手也能做的動作（彎舉）不量', () => {
+    const c = CASES.shoulder_press
+    const right = synth('shoulder_press', sequence(c.rest, [c.top]))
+    const even = analyze('shoulder_press', frontal(right, right), W, H).reps[0]
+    expect(even.sym!.diff).toBeLessThan(3)
+    // 右手少推 40°（只推到 130°）；左右一樣看得清楚時選左邊當主角度，左邊推到頂，照樣算得到這一下
+    const lazy = synth('shoulder_press', sequence(c.rest, [{ ...c.top, angle: 130 }]))
+    const uneven = analyze('shoulder_press', frontal(lazy, right), W, H).reps[0]
+    expect(uneven.sym!.diff).toBeCloseTo(40, -1)
+    expect(analyze('shoulder_press', right, W, H).reps[0].sym).toBeNull()
+    expect(at(9).reps[0].sym).toBeUndefined()
   })
 })
 
