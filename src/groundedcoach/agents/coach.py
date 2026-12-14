@@ -119,23 +119,67 @@ _CODE_TOKEN = re.compile(r"[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+")
 _IMAGE = re.compile(r"base64,|^\s*(?:/9j/|iVBOR)")
 # 鼓勵句（做得好、沒有重點的下一組）不能寫成更正句（ROY-776，emily 片）：要改的只放在要改的那一段，
 # 鼓勵句的事實是「這項檢查通過了」，叫人改的話沒有根據。只收叫人改的說法；「維持」「保持」照常收。
-CORRECTION_CUES_ZH = (
-    "可以試著", "試著", "試試", "不要", "避免", "應該", "注意", "改善", "修正", "調整", "放慢",
-    "加快", "快一點", "慢一點",
-)  # fmt: skip
-# 英文：提示詞第 5 條的「try to …」與叫人別做、該做的說法（單獨的 try 不算，例「Try this:」）
+# ROY-800：看上下文，不看單字。同一個詞有「叫人做」和「已經做到」兩種寫法：「要注意」是更正，
+# 「很注意」是誇獎；「避免擺動」是更正，「成功避免了」是誇獎。誤擋只是退回內建句（安全），
+# 漏擋才會把更正句當成鼓勵（ROY-776 的錯），所以動詞類只排除「已經做到」的寫法，其他都算更正。
+_CORRECTION_ZH = re.compile(
+    "|".join(
+        (
+            # 提示詞第 5 條的建議寫法「可以試著…」、「試試…」
+            r"(?:可以)?試著|試試",
+            # 「可以再貼近」「可以把手肘…」「可以讓…」：叫人怎麼做；「可以看出」這類不算
+            r"可以(?:再|把|讓|多|少|更|稍微)",
+            # 「再收一點」「再貼近一些」：叫人多做一些（同一個分句內）
+            r"再[^，。！？；,.!?;]{0,8}?(?:一點|一些)",
+            # 「快一點」「慢一點」：叫人改節奏
+            r"[快慢]一點",
+            # 「下次…」：講下一次要怎麼做；鼓勵句講的是這一組做到的事
+            r"下次",
+            # 叫人別做：「不要讓手肘外飄」「身體不要擺」；「不要停」「不要放棄」是繼續保持的意思，不算
+            r"不要(?!停|放棄)",
+            # 「應該…」＝英文 should
+            r"應該",
+            # 「要注意」「注意手肘」；「很注意」「有注意到」「注意得很好」是誇做到了，不算
+            r"(?<![很有都])注意(?![到了得])",
+            # 「要避免」「避免擺動」；「成功避免了」「有避免」「避免得很好」是做到了，不算
+            r"(?<!成功)(?<![有都已經])避免(?![了得])",
+            # 叫人改：「要調整」「放慢下放」；「調整得很到位」「有放慢」「改善了」是做到了，不算
+            r"(?<![有都已經])(?:調整|改善|修正|放慢|加快)(?![了得好過到後])",
+        )
+    )
+)
+# 英文：和中文同一套想法。單獨的 try、keep 不算（「Try this:」「Keep it up!」）。
 _CORRECTION_EN = re.compile(
-    r"\b(?:try(?:ing)? (?:to|not)|don['’]t|do not|avoid|should|make sure|slow down|speed up)\b",
+    "|".join(
+        (
+            # 提示詞第 5 條的「try to …」「try not to …」
+            r"\btry(?:ing)?\s+(?:to|not)\b",
+            # 「try keeping …」「try tucking …」
+            r"\btry\s+\w+ing\b",
+            # 「you could keep …」「you should …」：叫人怎麼做；couldn't 不算（\b 擋掉）
+            r"\b(?:could|should)\b",
+            # 「next time …」：講下一次要怎麼做
+            r"\bnext\s+time\b",
+            r"\bmake\s+sure\b",
+            # 叫人別做；「don't stop」「don't change a thing」「don't give up」是繼續保持的意思，不算
+            r"\b(?:don['’]t|do\s+not)\b(?!\s+(?:stop|change|give\s+up|quit)\b)",
+            # 祈使的 avoid；avoided、avoiding 是做到了，不算（和中文「避免了」一樣）
+            r"\bavoid\b",
+            r"\b(?:slow\s+down|speed\s+up)\b",
+            # 祈使句開頭（句首、標點後）叫人做動作：「Tuck your elbows」「…, pull them in」
+            r"(?:^|(?<=[.!?;:,])|(?<=[.!?;:,]\s))(?:tuck|pull|squeeze|pin|brace)\b",
+            # 「keep … tighter」「keep … more still」：叫人比現在多做一些；「keep it up」不算
+            r"\bkeep\b[^.!?;]*?\b(?:tighter|closer|slower|faster|steadier|stiller|straighter"
+            r"|more|less)\b",
+        )
+    ),
     re.IGNORECASE,
 )
 
 
 def correction_cue(text: str) -> str | None:
-    """句子裡叫人改的說法（中文子字串、英文單字）；沒有回 None。"""
-    hit = next((c for c in CORRECTION_CUES_ZH if c in text), None)
-    if hit is not None:
-        return hit
-    m = _CORRECTION_EN.search(text)
+    """句子裡叫人改的說法（中文、英文各一組有上下文的樣式）；沒有回 None。"""
+    m = _CORRECTION_ZH.search(text) or _CORRECTION_EN.search(text)
     return m.group(0) if m else None
 
 
