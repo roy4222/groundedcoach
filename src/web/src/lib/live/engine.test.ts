@@ -365,7 +365,7 @@ describe('ROY-796：做到一半的這一下（pending）、幅度、左右', ()
     expect(first!.reps).toBe(0)
     // 舉的時候不算：極值（> 60°，沒過門檻）往回 PEAK_RISE 那刻還不送，要等放回起點區（settling）
     const ang = analyze('bicep_curl', shallow, W, H).angle
-    const iMin = ang.reduce((m, a, i) => (a != null && (ang[m] == null || a < ang[m]!) ? i : m), 0)
+    const iMin = ang.reduce<number>((m, a, i) => (a != null && (ang[m] == null || a < ang[m]!) ? i : m), 0)
     expect(ang[iMin]!).toBeGreaterThan(60)
     const iBack = ang.findIndex((a, i) => i > iMin && a != null && a >= ang[iMin]! + PEAK_RISE)
     expect(first!.t - shallow[iBack].t).toBeGreaterThan(0.5)
