@@ -2,7 +2,7 @@ import { defineStrings } from '@/lib/i18n'
 
 /**
  * 動作庫（/exercises）。拍攝角度的鍵是 `view_<目錄的 camera.views 值>`。
- * `ex_<動作 id>`：目錄的名稱就是代號時（後端沒有 catalog.json 的動作，例 squat）才用。
+ * `ex_<動作 id>`：目錄的名稱就是代號時（後端沒有 catalog.json 的動作，例 squat、wall_push_up）才用。
  */
 export default defineStrings({
   en: {
@@ -24,6 +24,7 @@ export default defineStrings({
     soonBody: 'Not checked yet. No live or upload for now.',
     more: 'Key points and filming tips',
     ex_squat: 'Squat',
+    ex_wall_push_up: 'Wall push-up',
   },
   zh: {
     title: '動作庫',
@@ -44,5 +45,6 @@ export default defineStrings({
     soonBody: '還不能檢查，暫時不能即時或上傳。',
     more: '要領與拍法',
     ex_squat: '深蹲',
+    ex_wall_push_up: '扶牆挺身',
   },
 })

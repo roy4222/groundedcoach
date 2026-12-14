@@ -7,6 +7,8 @@ export type AppEvents = {
   set_end: { exercise: string; reps: number }
   /** 分析工作結束（useJob 輪詢到 done 或 failed 時發） */
   job_done: { jobId: string; state: 'done' | 'failed'; sessionId: string | null }
+  /** 即時頁按了暫停（paused: true）、繼續或離開（false）：組間休息倒數跟著停、接著倒（ROY-796） */
+  live_pause: { paused: boolean }
 }
 
 type Handler<K extends keyof AppEvents> = (payload: AppEvents[K]) => void

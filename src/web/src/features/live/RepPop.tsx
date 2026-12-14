@@ -9,6 +9,8 @@
  * - 沒問模型的那一下（這組遇過 404、第 31 下以後）就算卡在還在等的前一下後面，也從一開始就是最終的顏色和動畫（event.tone），
  *   不會先中性、前一下回來才換 class 讓動畫從頭再彈一次。
  * - data-settled-at：規則結算的時間（performance.now），e2e 用來確認顏色真的等滿了等待時間。
+ * - data-judged-at、data-judge-source（ROY-796）：這一下定案、顏色換上去的時間（performance.now）和依據（model｜rule-timeout｜rule-only），
+ *   正式建置也有（主腦在正式建置上量延遲用）；每下小卡上也有同樣的屬性。
  * 只用 CSS 動畫（live.css），不加套件、不用 canvas，不拖慢骨架推論。
  * 量延遲：掛上去（React 提交）和之後的下一個畫面（requestAnimationFrame）各記一次時間，減掉規則結算的時間，寫進 data-latency-ms 和 recordLatency。
  * 每一下只量一次（掛上去那次）：之後變色不算。
@@ -63,6 +65,8 @@ function Pop({ event }: { event: RepEvent }) {
       data-rep={n}
       data-tone={tone}
       data-settled-at={settledAt.toFixed(1)}
+      data-judged-at={event.judgedAt?.toFixed(1)}
+      data-judge-source={event.source ?? undefined}
       aria-hidden
       className="pointer-events-none absolute inset-0 z-[7] grid place-items-center overflow-hidden"
     >

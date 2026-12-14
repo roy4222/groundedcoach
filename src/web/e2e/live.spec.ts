@@ -704,7 +704,7 @@ test.describe('每一下經後端問決策模型（ROY-781 第 3a 階段）', ()
     await expect(link).toHaveAttribute('href', `/agent-log/web-${sent[0].meta.set_key}`, { timeout: 5000 })
     await expect(link).toHaveText('看這組的 AI 流程紀錄')
     expect(await link.evaluate((a) => a.closest('details') !== null), '連結在「細節」裡').toBe(true)
-    await page.locator('[data-testid="live-page"] details', { has: link }).locator('summary').click()
+    // 細節一進來就是打開的（ROY-796），不用先點開
     await expect(link).toBeVisible()
     await page.screenshot({ path: info.outputPath('live-judge-log-link.png') })
 
@@ -871,7 +871,7 @@ test.describe('每一下經後端問決策模型（ROY-781 第 3a 階段）', ()
     await page.waitForTimeout(500)
     await expect(link).toHaveAttribute('data-set', 'previous')
     await expect(link).toHaveAttribute('href', set1)
-    await page.locator('[data-testid="live-page"] details', { has: link }).locator('summary').click()
+    await expect(link).toBeVisible() // 細節一進來就是打開的（ROY-796）
     await page.screenshot({ path: info.outputPath('live-judge-log-link-previous.png') })
     const { links } = await log()
     expect(links, '連結只有：這組（第 1 組）→ 上一組（第 1 組），沒有別的').toEqual([`current:${set1}`, `previous:${set1}`])

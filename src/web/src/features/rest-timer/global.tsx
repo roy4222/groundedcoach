@@ -10,7 +10,7 @@ import { useStrings } from '@/lib/i18n'
 import { getSetting } from '@/lib/settings'
 import { useWakeLock } from '@/lib/useWakeLock'
 import strings from './strings'
-import { createRestTimer, FALLBACK_REST_SEC, restSecondsFor, startOnSetEnd, STEP_SEC } from './timer'
+import { createRestTimer, FALLBACK_REST_SEC, listenLivePause, restSecondsFor, startOnSetEnd, STEP_SEC } from './timer'
 
 /**
  * 組間休息倒數：全域浮層，每一頁都在。收到 `set_end`（頁面內錄影按停或到上限）就自動開始，不用按、不用打字。
@@ -159,6 +159,8 @@ export default function RestTimer() {
       }),
     [],
   )
+  // 即時頁按暫停：倒數跟著停，按繼續接著倒（ROY-796）
+  useEffect(() => listenLivePause(timer), [])
   // 手機的觸控要到 click／touchend 才算使用者手勢（pointerdown 不算），聲音在這時解鎖
   useEffect(() => {
     for (const type of UNLOCK_EVENTS) document.addEventListener(type, unlockAudio)
@@ -248,12 +250,12 @@ export default function RestTimer() {
         ref={setPanel}
         aria-label={t.region}
         data-testid="rest-timer"
-        data-phase="running"
+        data-phase={state.phase}
         className={`${PANEL} border-(--gc-border) bg-(--gc-surface)`}
       >
         <div className="flex items-center gap-(--gc-space-2)">
           <div className="flex flex-1 flex-col">
-            <span className="text-(length:--gc-text-sm) text-(--gc-muted)">{t.resting}</span>
+            <span className="text-(length:--gc-text-sm) text-(--gc-muted)">{state.phase === 'paused' ? t.paused : t.resting}</span>
             <span
               role="timer"
               aria-label={t.remaining}
