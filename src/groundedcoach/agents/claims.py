@@ -28,6 +28,7 @@
     below_min_severity；前端把 omitted 畫成小提醒）：嚴重度不到 policy 門檻也一樣（ROY-801）。
     能講的照舊：嚴重度不到記 below_min_severity、名額滿記 over_quota；
   - 下一組的重點是要改的裡排最前面、能講的那條；要改的都不能講時，改用被擠掉的候選裡能講的那條。
+    不能講、嚴重度又不到門檻的候選不當重點，也不觸發改用被擠掉的那條（能講時它也不會當重點；ROY-801）。
   沒給（None）就每下都當能講（舊行為）。
 - 句子照 lang：中文報告的項目名稱用 verifier/templates.py 的 TOPIC_NAMES_ZH，不放英文代號。
 
@@ -1134,23 +1135,28 @@ def build_candidates(
         )
     cands.sort(key=lambda kc: kc[0])
     to_fix: list[CoachSentence] = []
+    focusable: list[CoachSentence] = []  # 下一組可以挑的要改候選（ROY-801，見 _focus）
     omitted: list[dict[str, Any]] = []
     omitted_sents: list[CoachSentence] = []
     min_sev = SEVERITIES.index(pol.min_severity)
     for _key, c in cands:
         assert c.rank_reason is not None
+        below = SEVERITIES.index(c.rank_reason["severity"]) < min_sev
         if not c.sayable:
             # 不能講的先處理、不看嚴重度、不算名額（ROY-776、ROY-801）：一律放進要改的交給查核擋
             # （擋下的進 removed、cannot_judge，sections.to_fix 只列留下的句子），不會被記成 omitted 的
             # over_quota 或 below_min_severity、在前端變成確定的問題或小提醒
             to_fix.append(c)
+            if not below:
+                focusable.append(c)
             continue
-        if SEVERITIES.index(c.rank_reason["severity"]) < min_sev:
+        if below:
             reason = "below_min_severity"
         elif sum(s.sayable for s in to_fix) >= pol.max_to_fix:
             reason = "over_quota"
         else:
             to_fix.append(c)
+            focusable.append(c)
             continue
         omitted.append({"rule_id": c.rule_id, "check_ids": list(c.check_ids), "reason": reason})
         omitted_sents.append(c)
@@ -1176,7 +1182,7 @@ def build_candidates(
         "framing_ok": (session.get("framing") or {}).get("ok"),
     }
     overview_s = _overview_sentence(overview, lang)
-    focus = _focus(to_fix, omitted_sents)
+    focus = _focus(focusable, omitted_sents)
     next_set = _next_set(focus, rest_advice, lang)
     next_s = _next_set_sentence(focus, rs, next_set, lang)
 
@@ -1253,7 +1259,11 @@ def _focus(
 ) -> CoachSentence | None:
     """下一組的重點（ROY-776）：要改的裡排最前面、能講的那條。要改的都不能講（查核一定擋下）時，
     改用被擠掉的候選（over_quota、below_min_severity）裡排最前面、能講的那條，不讓一條判斷不了的規則
-    把下一組也拿掉；都沒有就照舊用第一條（查核換固定句）。沒有要改的 ⇒ None（維持一樣的動作）。"""
+    把下一組也拿掉；都沒有就照舊用第一條（查核換固定句）。沒有要改的 ⇒ None（維持一樣的動作）。
+
+    `to_fix` 只放可以當重點的要改候選（ROY-801）：不能講、嚴重度又不到 policy 門檻的不算。它放進要改的
+    只是為了交給查核擋；能講時它也只記 below_min_severity、下一組是 None，所以不讓它把下一組換成
+    被擠掉的建議，也不讓查核把「維持一樣的動作」換成「判斷不了」的固定句。"""
     if not to_fix:
         return None
     return next((c for c in [*to_fix, *omitted] if c.sayable), to_fix[0])
