@@ -23,8 +23,10 @@
   和決策模型的裁定也能講）。查核擋句的單位是句子引用的檢查，所以：
   - 一條規則有的下能講、有的下不能講 → 句子只引用能講的那幾下；
   - 一下都不能講（或這一場的主要視角不是規則要的，查核 C3 會擋）→ 照舊放全部的下，排在能講的後面，
-    不算名額、一律放進要改的交給查核擋（擋下的進 removed 與 cannot_judge；查核後 sections.to_fix 只列
-    留下的句子，名額不會超過）。不會被記成 omitted 的 over_quota（嚴重度不到的照舊記 below_min_severity）；
+    不看嚴重度、不算名額、一律放進要改的交給查核擋（擋下的進 removed 與 cannot_judge；查核後
+    sections.to_fix 只列留下的句子，名額不會超過）。不會被記成 omitted（over_quota 或
+    below_min_severity；前端把 omitted 畫成小提醒）：嚴重度不到 policy 門檻也一樣（ROY-801）。
+    能講的照舊：嚴重度不到記 below_min_severity、名額滿記 over_quota；
   - 下一組的重點是要改的裡排最前面、能講的那條；要改的都不能講時，改用被擠掉的候選裡能講的那條。
   沒給（None）就每下都當能講（舊行為）。
 - 句子照 lang：中文報告的項目名稱用 verifier/templates.py 的 TOPIC_NAMES_ZH，不放英文代號。
@@ -1137,13 +1139,14 @@ def build_candidates(
     min_sev = SEVERITIES.index(pol.min_severity)
     for _key, c in cands:
         assert c.rank_reason is not None
-        if SEVERITIES.index(c.rank_reason["severity"]) < min_sev:
-            reason = "below_min_severity"
-        elif not c.sayable:
-            # 不能講的不算名額（ROY-776）：一律放進要改的交給查核擋（擋下的進 removed、cannot_judge，
-            # sections.to_fix 只列留下的句子），不會被記成 over_quota、在前端變成確定的問題
+        if not c.sayable:
+            # 不能講的先處理、不看嚴重度、不算名額（ROY-776、ROY-801）：一律放進要改的交給查核擋
+            # （擋下的進 removed、cannot_judge，sections.to_fix 只列留下的句子），不會被記成 omitted 的
+            # over_quota 或 below_min_severity、在前端變成確定的問題或小提醒
             to_fix.append(c)
             continue
+        if SEVERITIES.index(c.rank_reason["severity"]) < min_sev:
+            reason = "below_min_severity"
         elif sum(s.sayable for s in to_fix) >= pol.max_to_fix:
             reason = "over_quota"
         else:
