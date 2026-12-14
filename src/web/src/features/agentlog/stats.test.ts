@@ -10,6 +10,7 @@ import {
   POLL_MS,
   SIDE,
   answerState,
+  answersCount,
   clock,
   costKnown,
   elapsed,
@@ -450,6 +451,30 @@ describe('每題卡片照實寫有問有答、問了沒回、這個視角不問�
     expect(strings.zh.d_not_asked).toBe('這個視角不問')
     expect(strings.zh.no_reply).toBe('沒拿到模型回應')
     expect(strings.zh.d_no_answer).toBe('有問，沒有機率')
+  })
+})
+
+describe('結果欄「N 題答案」的題數（ROY-807）', () => {
+  /** 合約範例 live_timeout.json：第 1 下有回應；這個視角只問 upper_arm_swing、torso_swing，elbow_flare 沒問。 */
+  const live: Data = McpCalls.parse(
+    JSON.parse(readFileSync(new URL('../../../../../contracts/fixtures/mcp_calls/live_timeout.json', import.meta.url), 'utf8')),
+  )
+
+  it('有 question_ids：用它的題數，這個視角不問的題不算（live_timeout 第 1 下 answers 3 筆、只問 2 題）', () => {
+    const rep1 = live.judge.find((j) => j.rep === 1)!
+    expect(rep1.answers).toHaveLength(3)
+    expect(rep1.question_ids).toHaveLength(2)
+    expect(answersCount(rep1)).toBe(2)
+  })
+
+  it('舊紀錄沒有 question_ids：照舊用 answers 的題數（done.json 第 6 下 6 題）', () => {
+    const rep6 = fixture.judge.find((j) => j.rep === 6)!
+    expect(rep6.question_ids).toBeUndefined()
+    expect(answersCount(rep6)).toBe(6)
+  })
+
+  it('question_ids 是空的（整下都不問）：0 題', () => {
+    expect(answersCount(viewNotSupported(judgeRow(1, null)))).toBe(0)
   })
 })
 
