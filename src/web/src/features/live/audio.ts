@@ -6,6 +6,9 @@
  *   頁面打開就先載這個動作、這個語言的（preload）；檔不在（還沒錄）就不出聲，記一筆 voice-skip，畫面照常。
  *   稱讚、建議句都在這一下定案後才播（模型還沒回時不出聲）。同一時間只放一段（play）：新的一下優先，
  *   前一段還在念就先停掉；只有前一句建議還沒念完時，稱讚詞跳過。
+ * - ROY-796 第 2 個 PR：趨勢句、整組總結（語音第 2 批，clip）同一套規則；做到一半的提醒不出聲。
+ *   每段語音接自己的 GainNode：停掉時 15 ms 內把音量降到 0、20 ms 後才 stop（直接 stop 會「喀」一聲）；
+ *   齒輪選單關掉語音時，正在念的那句也馬上這樣停掉（以前會念完）。
  * - 背景音樂（CC0，docs/standards/SOURCES.md）循環播放，音量比稱讚詞小；稱讚詞響的時候音樂再壓低一點。
  * - Start 之後的 3、2、1、GO 每一拍一聲嗶（beep），用振盪器現場產生，不用音檔；跟著「語音」開關。
  * - 用 Web Audio：解碼好的聲音一叫就響（HTMLAudioElement 每次播都有幾十到幾百毫秒的延遲）。
@@ -15,7 +18,7 @@
  */
 import { useCallback, useState } from 'react'
 import type { Lang, PraiseWord } from '@/lib/coach/cues'
-import { cueVoiceName, cueVoiceUrl } from '@/lib/coach/cueVoice'
+import { clipName, clipUrl, cueVoiceName, cueVoiceUrl } from '@/lib/coach/cueVoice'
 
 export const voiceUrl = (word: PraiseWord) => `/audio/voice/${word.toLowerCase()}.mp3`
 export const BGM_URL = '/audio/bgm/juhani-junkala-level-1.mp3'
@@ -24,6 +27,9 @@ const WORDS: PraiseWord[] = ['Good', 'Nice', 'Great', 'Perfect']
 const BGM_GAIN = 0.16
 /** 稱讚詞響的時候音樂壓到這麼小 */
 const BGM_DUCK = 0.06
+/** 停掉一段語音：這麼久（秒）內音量降到 0，FADE_STOP 秒後才真的 stop（不會喀一聲） */
+const FADE_SEC = 0.015
+const FADE_STOP = 0.02
 
 export type AudioEvent = { at: number; what: 'voice' | 'voice-skip' | 'voice-stop' | 'beep' | 'bgm-start' | 'bgm-stop' | 'unlock'; name?: string; state: string }
 
@@ -39,8 +45,8 @@ export class LiveAudio {
   private master: GainNode | null = null
   private bgmGain: GainNode | null = null
   private ready = new Map<string, AudioBuffer>()
-  /** 正在念的那一段語音（建議句或稱讚詞）；念完、被停掉是 null */
-  private speaking: { src: AudioBufferSourceNode; name: string; kind: 'cue' | 'praise' } | null = null
+  /** 正在念的那一段語音（建議句或稱讚詞）和它自己的音量；念完、被停掉是 null */
+  private speaking: { src: AudioBufferSourceNode; gain: GainNode; name: string; kind: 'cue' | 'praise' } | null = null
   private loading = new Map<string, Promise<AudioBuffer | null>>()
   private bgm: AudioBufferSourceNode | null = null
   private wantBgm = false
@@ -86,9 +92,11 @@ export class LiveAudio {
     void this.ctx.resume().then(() => this.note('unlock'))
   }
 
+  /** 齒輪選單的開關。關掉語音時正在念的那句馬上停（淡出），不念完（ROY-796 審查）。 */
   setPrefs(p: { voice: boolean; music: boolean }) {
     this.voiceOn = p.voice
     this.musicOn = p.music
+    if (!p.voice) this.stopSpeaking()
     this.sync()
   }
 
@@ -117,6 +125,11 @@ export class LiveAudio {
     return this.play(cueVoiceUrl(exercise, rule, lang), `cue:${cueVoiceName(exercise, rule, lang)}`, 'cue')
   }
 
+  /** 語音第 2 批（ROY-796 C）：趨勢句、整組總結（key 見 cueVoice.ts）。和建議句同一套（不被稱讚詞切掉）；檔不在就不響（回 false）。 */
+  clip(key: string, lang: Lang): boolean {
+    return this.play(clipUrl(key, lang), `cue:${clipName(key, lang)}`, 'cue')
+  }
+
   /**
    * 同一時間只放一段語音（ROY-796 審查 P1：建議句 2–5 秒，一下約 3 秒，模型回應又會浮動，兩句會疊在一起）：
    * - 新的一下優先：要播的時候前一段還在念，就先停掉前一段（記一筆 voice-stop）。
@@ -132,11 +145,16 @@ export class LiveAudio {
     this.stopSpeaking()
     const src = ctx.createBufferSource()
     src.buffer = buf
-    src.connect(this.master)
-    const now = { src, name, kind }
+    // 每段語音自己的音量（ROY-796 審查）：停掉時淡出，不直接切
+    const gain = ctx.createGain()
+    gain.connect(this.master)
+    src.connect(gain)
+    const now = { src, gain, name, kind }
     this.speaking = now
     src.onended = () => {
       if (this.speaking === now) this.speaking = null
+      src.disconnect()
+      gain.disconnect()
     }
     src.start()
     if (this.bgmGain) {
@@ -149,17 +167,31 @@ export class LiveAudio {
     return true
   }
 
-  /** 停掉正在念的那一段（有的話），記一筆 voice-stop。 */
+  /**
+   * 停掉正在念的那一段（有的話），記一筆 voice-stop。直接 stop() 會在波形中間切斷、「喀」一聲（ROY-796 審查）：
+   * 先在 FADE_SEC 內把它自己的音量降到 0，FADE_STOP 後才 stop；節點在 onended 才拆。AudioContext 已經關了就直接拆。
+   */
   private stopSpeaking() {
     const s = this.speaking
     if (!s) return
     this.speaking = null
+    const ctx = this.ctx
     try {
-      s.src.stop()
+      if (ctx && ctx.state !== 'closed') {
+        const now = ctx.currentTime
+        const g = s.gain.gain
+        g.cancelScheduledValues(now)
+        g.setValueAtTime(g.value, now)
+        g.linearRampToValueAtTime(0, now + FADE_SEC)
+        s.src.stop(now + FADE_STOP)
+      } else {
+        s.src.stop()
+        s.src.disconnect()
+        s.gain.disconnect()
+      }
     } catch {
       // 已經停了
     }
-    s.src.disconnect()
     this.note('voice-stop', s.name)
   }
 

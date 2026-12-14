@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ModelRep } from '@/lib/coach/live'
 import { EXERCISES } from '@/lib/live/exercises'
-import type { LiveAnalysis, Outcome, Rep } from '@/lib/live/types'
+import type { CheckId, LiveAnalysis, Outcome, Rep } from '@/lib/live/types'
 import { createRepFeed, type RepFeed, type RepEvent } from './useRepFeed'
 
 /** 彎舉的一下：下放太快（slow_lower）照 slow 給，其他項都通過。 */
@@ -219,5 +219,88 @@ describe('判斷中、定案時間與依據（ROY-796）', () => {
     expect(h.last().verdicts.map((v) => v.model)).toEqual([{ slow_lower: 'fix' }, { slow_lower: 'ok' }])
     expect(h.last().say).toMatchObject({ n: 2, say: { n: 2, tone: 'ok' } })
     expect(h.said.map((e) => [e.n, e.say?.n, e.say?.tone])).toEqual([[2, 2, 'ok']])
+  })
+})
+
+/**
+ * ROY-796 第 2 個 PR：
+ * - B：做到一半的這一下過了到位（analysis.pending.pastTop）就叫 peak 一次（第 n 下＝已結算的下數＋1），
+ *   送出去的時間記在這一下（結算後小卡的 data-peak-sent-at）。
+ * - A：做到一半就看得出來的檢查一超過門檻就提醒（feed.alert），同一下同一條只提醒一次，換組清掉。
+ */
+describe('最高點先送幀、做到一半的提醒（ROY-796 第 2 個 PR）', () => {
+  type Pending = NonNullable<LiveAnalysis['pending']>
+  const mid = (fix: CheckId[] = []): Pending['checks'] =>
+    EXERCISES.bicep_curl.checks.filter((c) => c.id === 'upper_arm_still' || c.id === 'body_still').map((c) => ({ ...c, value: 1, outcome: fix.includes(c.id) ? 'fix' : 'ok' }))
+  const going = (reps: Rep[], p: Partial<Pending>) => ({
+    analysis: { reps, pending: { start: 10, top: null, pastTop: false, checks: mid(), ...p } } as unknown as LiveAnalysis,
+    now: 11.5,
+  })
+  function peaked() {
+    let t = 500
+    const peaks: [number, { start: number; top: number; now: number }][] = []
+    const feeds: RepFeed[] = []
+    const core = createRepFeed({
+      exercise: 'bicep_curl',
+      lang: 'zh',
+      ask: () => null,
+      peak: (n, p) => (peaks.push([n, p]), true),
+      onChange: (f) => feeds.push(f),
+      now: () => t,
+    })
+    return { core, peaks, feeds, last: () => feeds.at(-1)!, at: (ms: number) => void (t = ms) }
+  }
+
+  it('B：還沒過到位不送；過了到位送一次（第 1 下，帶起點、到位、現在的時間），之後重算不再送', () => {
+    const h = peaked()
+    h.core.update(going([], { top: 11, pastTop: false }))
+    expect(h.peaks).toEqual([])
+    h.at(600)
+    h.core.update(going([], { top: 11, pastTop: true }))
+    h.core.update(going([], { top: 11, pastTop: true }))
+    expect(h.peaks).toEqual([[1, { start: 10, top: 11, now: 11.5 }]])
+  })
+
+  it('B：已經結算 1 下時做到一半的是第 2 下；結算後小卡帶 peak 送出的時間，沒送的那一下沒有', () => {
+    const h = peaked()
+    h.core.update(snap([rep(0, 'ok')]))
+    expect(h.last().verdicts[0].peakSentAt).toBeUndefined()
+    h.at(700)
+    h.core.update(going([rep(0, 'ok')], { top: 4, pastTop: true }))
+    expect(h.peaks.map(([n]) => n)).toEqual([2])
+    h.at(900)
+    h.core.update(snap([rep(0, 'ok'), rep(1, 'ok')]))
+    expect(h.last().verdicts[1]).toMatchObject({ peakSentAt: 700, settledAt: 900 })
+  })
+
+  it('B：peak 沒送出去（回 false）不記時間；換組後同一個下數重新算', () => {
+    let sent = false
+    const feeds: RepFeed[] = []
+    const calls: number[] = []
+    const core = createRepFeed({ exercise: 'bicep_curl', lang: 'zh', ask: () => null, peak: (n) => (calls.push(n), sent), onChange: (f) => feeds.push(f), now: () => 1 })
+    core.update(going([], { top: 11, pastTop: true }))
+    core.update(snap([rep(0, 'ok')]))
+    expect(feeds.at(-1)!.verdicts[0].peakSentAt).toBeUndefined()
+    core.update(snap([]))
+    sent = true
+    core.update(going([], { top: 11, pastTop: true }))
+    expect(calls).toEqual([1, 1])
+  })
+
+  it('A：做到一半上臂晃超過門檻 → 提醒第 1 下的那一條；同一下同一條不重複；做對不提醒；換組清掉', () => {
+    const h = peaked()
+    h.core.update(going([], {}))
+    expect(h.last()?.alert ?? null).toBeNull()
+    h.core.update(going([], { checks: mid(['upper_arm_still']) }))
+    expect(h.last().alert).toMatchObject({ n: 1, rule: 'upper_arm_still' })
+    const count = h.feeds.length
+    h.core.update(going([], { checks: mid(['upper_arm_still']) }))
+    expect(h.feeds.length, '同一下同一條只提醒一次（不再通知）').toBe(count)
+    h.core.update(going([], { checks: mid(['upper_arm_still', 'body_still']) }))
+    expect(h.last().alert).toMatchObject({ n: 1, rule: 'body_still' })
+    h.core.update(going([rep(0, 'ok')], { checks: mid() }))
+    expect(h.last().alert, '第 2 下做對：提醒還是第 1 下的（畫面上第 1 下結算後就不顯示）').toMatchObject({ n: 1 })
+    h.core.update(snap([]))
+    expect(h.last().alert).toBeNull()
   })
 })

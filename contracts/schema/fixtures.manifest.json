@@ -420,6 +420,18 @@
       "valid": true
     },
     {
+      "fixture": "fixtures/live_rep/meta_peak.json",
+      "schema_file": "schema/live_rep.schema.json",
+      "def": "LiveRepMeta",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/live_rep/meta_final.json",
+      "schema_file": "schema/live_rep.schema.json",
+      "def": "LiveRepMeta",
+      "valid": true
+    },
+    {
       "fixture": "fixtures/live_rep/result_jev.json",
       "schema_file": "schema/live_rep.schema.json",
       "def": "LiveRepResult",
@@ -432,12 +444,48 @@
       "valid": true
     },
     {
+      "fixture": "fixtures/live_rep/result_final_no_peak.json",
+      "schema_file": "schema/live_rep.schema.json",
+      "def": "LiveRepResult",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/live_rep/peak_jev.json",
+      "schema_file": "schema/live_rep.schema.json",
+      "def": "LiveRepPeak",
+      "valid": true
+    },
+    {
       "fixture": "fixtures/live_rep/invalid/meta_repeated_rule.json",
       "schema_file": "schema/live_rep.schema.json",
       "def": "LiveRepMeta",
       "valid": false,
       "expect": "rule_id upper_arm_swing 重複",
       "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/live_rep/invalid/meta_final_without_rules.json",
+      "schema_file": "schema/live_rep.schema.json",
+      "def": "LiveRepMeta",
+      "valid": false,
+      "expect": "phase 是 final 時要有 rules",
+      "json_schema_blocks": false
+    },
+    {
+      "fixture": "fixtures/live_rep/invalid/meta_phase_unknown.json",
+      "schema_file": "schema/live_rep.schema.json",
+      "def": "LiveRepMeta",
+      "valid": false,
+      "expect": "$.phase",
+      "json_schema_blocks": true
+    },
+    {
+      "fixture": "fixtures/live_rep/invalid/peak_with_checks.json",
+      "schema_file": "schema/live_rep.schema.json",
+      "def": "LiveRepPeak",
+      "valid": false,
+      "expect": "checks",
+      "json_schema_blocks": true
     },
     {
       "fixture": "fixtures/live_rep/invalid/result_n_issues_wrong.json",
@@ -463,6 +511,12 @@
     },
     {
       "fixture": "fixtures/mcp_calls/other.json",
+      "schema_file": "schema/mcp_calls.schema.json",
+      "def": "McpCalls",
+      "valid": true
+    },
+    {
+      "fixture": "fixtures/mcp_calls/live_timeout.json",
       "schema_file": "schema/mcp_calls.schema.json",
       "def": "McpCalls",
       "valid": true

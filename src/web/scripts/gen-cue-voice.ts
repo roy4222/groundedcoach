@@ -2,12 +2,14 @@
  * 即時頁建議句的語音（ROY-796）：做錯那一下，Coach G 念那條規則的建議句（src/lib/coach/cues.ts 的 live 句，例：「放下太快了，慢慢放、控制住」）。
  * 和稱讚語音（gen-praise-voice.ts）同一個做法：用 OpenRouter 的 google/gemini-3.1-flash-tts-preview 預先生成，
  * 轉成小 mp3 放進 src/web/public/audio/cue/<lang>/<動作>.<規則>.mp3（進 git）；頁面打開就先載入，不在頁面上即時呼叫 TTS。
- * 要錄哪些句子由 src/lib/coach/cueVoice.ts 的 liveCueClips 決定（每個動作的前端規則 × 中英）；句子一樣的只錄一次，複製成各自的檔名。
+ * 要錄哪些句子由 src/lib/coach/cueVoice.ts 決定：第 1 批 liveCueClips（每個動作的前端規則 × 中英），
+ * 第 2 批 extraCueClips（ROY-796 第 2 個 PR：趨勢句、整組總結的不寫數字版本）。句子一樣的只錄一次，複製成各自的檔名；
+ * 已經有檔的跳過（第 1 批錄好了，再跑只錄第 2 批）。
  *
  *   node src/web/scripts/gen-cue-voice.ts --dry-run                 只列要錄的句子、估計秒數和花費；不讀金鑰、不連網
  *   GC_ENV_FILE=<環境檔> node src/web/scripts/gen-cue-voice.ts        錄還沒有檔的句子
  *   GC_ENV_FILE=<環境檔> node src/web/scripts/gen-cue-voice.ts --force 全部重錄
- *   加 --max-usd=<美元> 改花費上限（預設 0.5）
+ *   加 --max-usd=<美元> 改花費上限（預設 0.4：Boss 給語音的總上限 1 美元，第 1 批用了約 0.065）
  *
  * - 花費先估：每句的秒數照字數估（中文每秒 4 個字、英文每秒 14 個字元，再加 0.4 秒），
  *   語音大約每秒 25 token、每百萬輸出 token 20 美元（同 gen-praise-voice.ts）。估計超過上限就停下來（結束碼 3），一句都不錄。
@@ -22,7 +24,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { liveCueClips, type CueClip } from '../src/lib/coach/cueVoice.ts'
+import { extraCueClips, liveCueClips, type CueClip } from '../src/lib/coach/cueVoice.ts'
 
 const MODEL = 'google/gemini-3.1-flash-tts-preview'
 const VOICE = 'Kore'
@@ -80,13 +82,13 @@ const seconds = (file: string) => Number(execFileSync('ffprobe', ['-v', 'error',
 async function main(args: string[]) {
   const known = (a: string) => a === '--dry-run' || a === '--force' || /^--max-usd=\d+(\.\d+)?$/.test(a)
   if (args.some((a) => !known(a))) {
-    console.error('用法：node src/web/scripts/gen-cue-voice.ts [--dry-run] [--force] [--max-usd=0.5]')
+    console.error('用法：node src/web/scripts/gen-cue-voice.ts [--dry-run] [--force] [--max-usd=0.4]')
     process.exit(2)
   }
   const dry = args.includes('--dry-run')
   const force = args.includes('--force')
-  const maxUsd = Number(args.find((a) => a.startsWith('--max-usd='))?.split('=')[1] ?? 0.5)
-  const clips = liveCueClips()
+  const maxUsd = Number(args.find((a) => a.startsWith('--max-usd='))?.split('=')[1] ?? 0.4)
+  const clips = [...liveCueClips(), ...extraCueClips()]
   const todo = plan(clips, (f) => existsSync(join(out, f)), force)
   const estSec = todo.reduce((s, p) => s + p.estSec, 0)
   const files = todo.reduce((n, p) => n + p.files.length, 0)

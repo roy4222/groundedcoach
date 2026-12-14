@@ -72,6 +72,7 @@ export default defineStrings({
     d_outcome: 'Outcome',
     d_answers: 'Decision model answers for this rep (choice and probability)',
     d_not_asked: 'not asked for this view',
+    no_reply: 'no reply from the model',
     d_no_judge: 'No decision model record for this rep.',
     d_llm_title: 'Language model call (OpenRouter, not MCP)',
     d_tokens: 'Tokens in → out',
@@ -93,7 +94,7 @@ export default defineStrings({
     not_found_live: 'No MCP calls for this live set yet.',
     box_camera_live_sub: 'Pose and reps run in the browser',
     log_note_live:
-      'Rows are in call order. Time is from the first call of this set and is approximate (≈): the audit log keeps whole seconds. "Took" is what the MCP server recorded. Click a Judge row with ▸ for the decision model answers.',
+      'Rows are in the order the calls finished, as the audit log records them. Time is from the first call of this set and is approximate (≈): the audit log keeps whole seconds, so a time can be smaller than the row above. "Took" is what the MCP server recorded. Click a Judge row with ▸ for the decision model answers.',
     v_live: 'A live set has no report. Each rep is checked through MCP (verifier_check_rep); the Verifier box above has the count.',
     footer_live:
       "Read from this set's lines in the MCP audit log (two per rep: Judge, Verifier) and the decision model log. No user id, keys, prompts or images are shown.",
@@ -183,6 +184,7 @@ export default defineStrings({
     d_outcome: '結果',
     d_answers: '決策模型對這一下的回答（選項與機率）',
     d_not_asked: '這個視角不問',
+    no_reply: '沒拿到模型回應',
     d_no_judge: '這一下沒有決策模型的紀錄。',
     d_llm_title: '語言模型呼叫（OpenRouter，不經 MCP）',
     d_tokens: 'tokens 輸入 → 輸出',
@@ -204,7 +206,7 @@ export default defineStrings({
     not_found_live: '這一組還沒有經 MCP 的呼叫。',
     box_camera_live_sub: '骨架和計次在瀏覽器裡算',
     log_note_live:
-      '照呼叫的先後排。時間從這組第一次呼叫開始算，是約略值（≈）：稽核檔只記到秒。「花多久」是 MCP server 記下的耗時。有 ▸ 的 Judge 列點一下看決策模型的回答。',
+      '照稽核檔記下的結束先後排。時間從這組第一次呼叫開始算，是約略值（≈）：稽核檔只記到秒，所以時間可能比上一列小。「花多久」是 MCP server 記下的耗時。有 ▸ 的 Judge 列點一下看決策模型的回答。',
     v_live: '即時這組沒有報告。每一下都經 MCP 查核（verifier_check_rep），次數看上面的 Verifier 格。',
     footer_live: '從 MCP 稽核檔裡這一組的列（每一下兩列：Judge、Verifier）和決策模型的紀錄讀出。不顯示使用者代號、金鑰、提示詞、圖。',
     refresh_on: '每 2 秒自動更新',

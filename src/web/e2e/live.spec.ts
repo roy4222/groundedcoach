@@ -216,7 +216,8 @@ function finalTones(pops: string[]): string[] {
 // ---------------------------------------------------------------- ROY-781 第 3a 階段：每一下問決策模型（POST /api/live/reps）
 
 type RuleIn = { rule_id: string; value: number | null; flagged: boolean }
-type MetaIn = { set_key: string; exercise: string; rep: number; view?: string | null; rules: RuleIn[] }
+/** phase（ROY-796 第 2 個 PR）：peak＝到位先送幀（沒有 rules）；final＝結算時只送 meta＋規則；不給＝整包。 */
+type MetaIn = { set_key: string; exercise: string; rep: number; view?: string | null; rules: RuleIn[]; phase?: 'peak' | 'final' }
 type Part = { name: string; filename?: string; type?: string; data: Buffer }
 /** repliedAt：假後端回了的時間（Date.now）；還沒回是 undefined */
 type Sent = { at: number; meta: MetaIn; names: string[]; images: { name: string; type?: string; bytes: number; w: number; h: number }[]; total: number; repliedAt?: number }
@@ -269,6 +270,8 @@ function jpegSize(buf: Buffer): { w: number; h: number } | null {
 /**
  * 假造 `POST /api/live/reps`：記下每一個請求（meta、每張圖的大小和寬高），照 reply 回。
  * reply 沒給 body 時回後端的錯誤格式（例：404 not_found＝GC_LIVE_JUDGE 沒開）。
+ * ROY-796 第 2 個 PR：每一下先送 peak（到位）、結算時送 final；每個請求都問 reply（wait 對同一下的 peak、final 都有效），
+ * peak 回 200 時 body 換成 LiveRepPeak（reply 給的 LiveRepResult 只給 final、整包用）。
  */
 async function liveReps(page: Page, reply: (meta: MetaIn, i: number) => Reply) {
   const sent: Sent[] = []
@@ -283,12 +286,24 @@ async function liveReps(page: Page, reply: (meta: MetaIn, i: number) => Reply) {
     const r = reply(meta, sent.length - 1)
     if (r.delayMs) await new Promise((ok) => setTimeout(ok, r.delayMs))
     if (r.wait) await r.wait
-    const json = r.body ?? { error: { code: r.status === 404 ? 'not_found' : 'busy', message: 'live judge is off (GC_LIVE_JUDGE)' } }
+    const peak = r.status === 200 && meta.phase === 'peak'
+    const json = peak ? livePeak(meta) : (r.body ?? { error: { code: r.status === 404 ? 'not_found' : 'busy', message: 'live judge is off (GC_LIVE_JUDGE)' } })
     await route.fulfill({ status: r.status, json }).catch(() => {}) // 頁面已經關了
     entry.repliedAt = Date.now()
   })
   return sent
 }
+/** 定案用的請求（final 或整包；不是 peak） */
+const judgedReqs = (sent: Sent[]) => sent.filter((s) => s.meta.phase !== 'peak')
+
+/** phase peak 的 200（合約的 LiveRepPeak）：模型看得到、沒有 checks。 */
+const livePeak = (meta: MetaIn) => ({
+  set_key: meta.set_key.toLowerCase(),
+  rep: meta.rep,
+  phase: 'peak',
+  model: { model: 'typesafe/jev-1.14-20261014', judgeable: true, reason: null, latency_ms: 281 },
+  timing: { model_ms: 281, total_ms: 290 },
+})
 
 /** 彎舉送的三條後端規則（src/groundedcoach/exercises/bicep_curl/rules.json）。 */
 const BICEP_RULES: Record<string, { feature: string; op: '>' | '<'; threshold: number; unit: 'deg' | 'sec'; label: string }> = {
@@ -304,7 +319,8 @@ const BICEP_RULES: Record<string, { feature: string; op: '>' | '<'; threshold: n
  */
 function liveRepResult(meta: MetaIn, modelFix: (r: RuleIn) => boolean) {
   const frames = ['bottom', 'mid', 'top'].map((role) => `rep${meta.rep}_${role}`)
-  const checks = meta.rules.map((r) => {
+  // peak 沒有 rules：這裡組出來的不會用到（liveReps 換成 LiveRepPeak）
+  const checks = (meta.rules ?? []).map((r) => {
     const s = BICEP_RULES[r.rule_id]
     const holds = r.value === null ? null : s.op === '>' ? r.value > s.threshold : r.value < s.threshold
     const fix = modelFix(r)
@@ -708,14 +724,22 @@ test.describe('每一下經後端問決策模型（ROY-781 第 3a 階段）', ()
     await expect(link).toBeVisible()
     await page.screenshot({ path: info.outputPath('live-judge-log-link.png') })
 
-    await expect.poll(() => sent.length, { timeout: 60_000 }).toBe(3)
+    await expect.poll(() => judgedReqs(sent).length, { timeout: 60_000 }).toBe(3)
     // 這組結束（最後一下 4 秒後）、夾具播完：不再送
     await replayedTo(page, FIXTURE_END)
     await page.waitForTimeout(500)
-    expect(sent.map((s) => s.meta.rep), '每一下送一次').toEqual([1, 2, 3])
+    // ROY-796 第 2 個 PR：每一下到位送一次 peak（meta＋已經有的 bottom、mid）、結算送一次 final（只有 meta＋規則）
+    const peaks = sent.filter((s) => s.meta.phase === 'peak')
+    const finals = judgedReqs(sent)
+    expect(peaks.map((s) => s.meta.rep), '每一下到位送一次 peak').toEqual([1, 2, 3])
+    expect(finals.map((s) => [s.meta.rep, s.meta.phase]), '每一下結算送一次 final').toEqual([
+      [1, 'final'],
+      [2, 'final'],
+      [3, 'final'],
+    ])
     expect(sent[0].meta.set_key).toMatch(UUID)
     expect(new Set(sent.map((s) => s.meta.set_key)).size, '同一組同一個 set_key').toBe(1)
-    for (const s of sent) {
+    for (const s of finals) {
       expect(s.meta.exercise).toBe('bicep_curl')
       expect(s.meta.view ?? null).toBeNull()
       // 瀏覽器規則換成後端的規則 id（DESIGN §3.2）；到位、放到底沒有對應的後端規則，不送
@@ -724,7 +748,14 @@ test.describe('每一下經後端問決策模型（ROY-781 第 3a 階段）', ()
         expect(typeof r.value).toBe('number')
         expect(r.flagged).toBe(false)
       }
-      expect(s.names).toEqual(['meta', 'bottom', 'mid', 'top'])
+      expect(s.names, 'final 不帶圖').toEqual(['meta'])
+    }
+    for (const s of peaks) {
+      expect(s.meta.exercise).toBe('bicep_curl')
+      expect(s.meta.view ?? null).toBeNull()
+      expect(s.meta.rules, 'peak 不帶規則').toBeUndefined()
+      // 到位時這一下還沒結束：彎舉有 bottom（到位）、mid（舉起的中間），沒有 top（回到起點）
+      expect(s.names).toEqual(['meta', 'bottom', 'mid'])
       for (const img of s.images) {
         expect(img.type, img.name).toBe('image/jpeg')
         expect(img.bytes, img.name).toBeGreaterThan(1000)
@@ -747,7 +778,7 @@ test.describe('每一下經後端問決策模型（ROY-781 第 3a 階段）', ()
     await page.goto(FAST3)
     const log = await record(page)
     await expect.poll(async () => finalTones((await log()).pops), { timeout: 60_000 }).toEqual(['1:fix', '2:fix', '3:fix'])
-    expect(sent.map((s) => s.meta.rules.find((r) => r.rule_id === 'eccentric_fast')?.flagged)).toEqual([true, true, true])
+    expect(judgedReqs(sent).map((s) => s.meta.rules.find((r) => r.rule_id === 'eccentric_fast')?.flagged)).toEqual([true, true, true])
     for (const n of [1, 2, 3]) {
       await expect(card(page, n)).toContainText('95')
       await expect(card(page, n).locator('[data-status="fix"]')).toHaveCount(1)
@@ -801,8 +832,8 @@ test.describe('每一下經後端問決策模型（ROY-781 第 3a 階段）', ()
       expect(req!.repliedAt, `第 ${n} 下：模型還沒回就照規則上色`).toBeUndefined()
       gates[n - 1].open()
     }
-    // 晚到的 200 都回了、頁面也收到了（這組的 AI 流程紀錄連結出現）
-    await expect.poll(() => sent.filter((s) => s.repliedAt).length, { timeout: 10_000 }).toBe(3)
+    // 晚到的 200 都回了（每一下的 peak 放行後才送 final，也回了）、頁面也收到了（這組的 AI 流程紀錄連結出現）
+    await expect.poll(() => sent.filter((s) => s.repliedAt).length, { timeout: 10_000 }).toBe(6)
     await expect(page.getByTestId('live-agent-log')).toHaveAttribute('data-set', 'current', { timeout: 10_000 })
     await page.waitForTimeout(500)
     const { pops, popTimes, settled, waitCards, reactions } = await log()

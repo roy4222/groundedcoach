@@ -259,12 +259,17 @@ export class LiveSession {
    * 每一幀都看有沒有剛結算的一下（ROY-781 驗收：一下結束後 0.7 秒內跳次數），不用等 0.15 秒一次的重算：
    * 次數變多就拿這次的結果馬上重算一次（tick，畫面跟著更新）；沒變就不通知畫面，面板照樣每 0.15 秒重畫。
    * 結算本身照規則引擎（放到底後 0.5 秒、平滑要等後面 2 幀），這裡只省掉等下一次重算的那段（最多 0.15 秒）。
+   * ROY-796：剛過了到位、剛有做到一半的檢查超過門檻，也一樣馬上通知（一下最多多通知幾次）。
    */
   private watchSettle() {
     const size = this.o.source.size()
     if (!size) return
     const analysis = analyze(this.o.exercise, this.frames, size.w, size.h)
-    if (analysis.reps.length > (this.snap.analysis?.reps.length ?? 0)) this.tick(false, analysis)
+    const prev = this.snap.analysis
+    // ROY-796：做到一半的這一下剛過了到位（頁面要送 peak）、剛有一條做到一半的檢查超過門檻（提醒）也馬上通知，不等 0.15 秒的重算
+    const fixes = (a: LiveAnalysis | null) => a?.pending?.checks.filter((c) => c.outcome === 'fix').length ?? 0
+    const peaked = analysis.pending?.pastTop === true && prev?.pending?.pastTop !== true
+    if (analysis.reps.length > (prev?.reps.length ?? 0) || peaked || fixes(analysis) > fixes(prev)) this.tick(false, analysis)
   }
 
   /**
