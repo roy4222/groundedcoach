@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { MID } from '@/lib/coach/cues'
 import type { CoachSay } from '@/lib/coach/live'
 import { pick } from '@/lib/i18n'
-import { bubbleLine, type BubbleInput } from './bubble'
+import { bubbleLine, midAlert, type BubbleInput } from './bubble'
 import strings from './strings'
 
 const say = (n: number, over: Partial<CoachSay> = {}): CoachSay => ({ n, tone: 'fix', kind: 'fix', text: '放下太快了，慢慢放、控制住', rule: 'slow_lower', streak: 0, ...over })
@@ -23,5 +24,25 @@ describe('泡泡那一句（ROY-796：綁定第幾下、模型還沒回時寫判
     expect(bubbleLine(base({ reps: 1, judging: 1, paused: true })).kind).toBe('paused')
     expect(bubbleLine(base({ reps: 1, judging: 1, ready: true })).kind).toBe('ready')
     expect(bubbleLine(base({ reps: 1, judging: 1, setOver: true, stoppedEmpty: true })).kind).toBe('stopped')
+  })
+
+  it('趨勢句（ROY-796 C）也帶第幾下', () => {
+    expect(bubbleLine(base({ say: say(3, { kind: 'trend', tone: 'ok', text: '最近放得有點快，下一下慢慢放就好', trend: 'faster' }), reps: 3 })).text).toBe('第 3 下：最近放得有點快，下一下慢慢放就好')
+  })
+})
+
+/** ROY-796 A：做到一半的提醒放在泡泡下面的小字（不換掉上一下的那一句），帶第幾下；這一下結算了、暫停、這組做完就收起來。 */
+describe('做到一半的提醒（泡泡下面的小提示）', () => {
+  const alert = { n: 2, rule: 'upper_arm_still' as const }
+  it('做到一半（第 2 下還沒結算）：「第 2 下：手肘別往前」（cues.ts 的 mid 句，沒有數字）', () => {
+    expect(midAlert({ alert, reps: 1, exercise: 'bicep_curl', setOver: false, paused: false, t: pick(strings, 'zh'), lang: 'zh' })).toEqual({ n: 2, rule: 'upper_arm_still', text: `第 2 下：${MID.bicep_curl.upper_arm_still!.zh}` })
+    expect(midAlert({ alert, reps: 1, exercise: 'bicep_curl', setOver: false, paused: false, t: pick(strings, 'en'), lang: 'en' })?.text).toBe(`Rep 2: ${MID.bicep_curl.upper_arm_still!.en}`)
+  })
+  it('這一下結算了、暫停、這組做完、沒有提醒：不顯示', () => {
+    const t = pick(strings, 'zh')
+    expect(midAlert({ alert, reps: 2, exercise: 'bicep_curl', setOver: false, paused: false, t, lang: 'zh' })).toBeNull()
+    expect(midAlert({ alert, reps: 1, exercise: 'bicep_curl', setOver: false, paused: true, t, lang: 'zh' })).toBeNull()
+    expect(midAlert({ alert, reps: 1, exercise: 'bicep_curl', setOver: true, paused: false, t, lang: 'zh' })).toBeNull()
+    expect(midAlert({ alert: null, reps: 1, exercise: 'bicep_curl', setOver: false, paused: false, t, lang: 'zh' })).toBeNull()
   })
 })

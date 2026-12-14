@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { CUES } from '../src/lib/coach/cues.ts'
+import { CUES, MID, TRENDS, WHY } from '../src/lib/coach/cues.ts'
 
 /**
  * ROY-796 即時頁回饋改版（Boss 12/14 07:29、07:33，PM 轉達）：
@@ -61,9 +61,59 @@ function full() {
   return { w: KIMMERLE.w, h: KIMMERLE.h, fps: FPS, frames: [...lead, ...KIMMERLE.frames.map((f) => ({ ...f, t: f.t + LEAD_SEC }))] }
 }
 
+/**
+ * ROY-796 A：前 3 下，第 2 下舉的時候上臂往前跑（右肘、右腕繞右肩轉，從起點到到位轉到 50°、到位後 0.65 秒開始轉回去、
+ * 結束前轉回 0°）。整條手臂一起轉，手肘角度（主角度）不變，只有上臂和軀幹的夾角變大：做到一半就超過 35° 的門檻。
+ */
+function armDrift() {
+  const fx = threeReps()
+  const [S, T, HOLD, BACK] = [3.837 + LEAD_SEC, 5.755 + LEAD_SEC, 6.4 + LEAD_SEC, 7.4 + LEAD_SEC]
+  const theta = (t: number) => (t <= S || t >= BACK ? 0 : t < T ? (50 * (t - S)) / (T - S) : t < HOLD ? 50 : 50 * (1 - (t - HOLD) / (BACK - HOLD)))
+  const frames = fx.frames.map((f) => {
+    const deg = theta(f.t)
+    const p = f.p as [number, number, number][] | null
+    if (!deg || !p) return f
+    const rad = (deg * Math.PI) / 180
+    const [cx, cy] = [p[12][0] * fx.w, p[12][1] * fx.h]
+    const turn = ([x, y, v]: [number, number, number]): [number, number, number] => {
+      const [dx, dy] = [x * fx.w - cx, y * fx.h - cy]
+      return [(cx + dx * Math.cos(rad) - dy * Math.sin(rad)) / fx.w, (cy + dx * Math.sin(rad) + dy * Math.cos(rad)) / fx.h, v]
+    }
+    const q = p.slice()
+    q[14] = turn(p[14])
+    q[16] = turn(p[16])
+    return { ...f, p: q }
+  })
+  return { ...fx, frames }
+}
+
+/**
+ * ROY-796 C：Kimmerle 第 2–4 下，下放那段越壓越短（1.0、0.72、0.62 倍：約 1.8 → 1.3 → 0.9 秒，都還慢過 0.8 秒的門檻），
+ * 前面站 1.5 秒、後面停 6 秒。三下都做對，最近三下越放越快。
+ */
+function fasterLower() {
+  const reps: [number, number, number, number][] = [
+    [3.837, 5.755, 7.59, 1],
+    [7.59, 9.342, 11.094, 0.72],
+    [11.094, 13.179, 14.681, 0.62],
+  ]
+  const at = (t: number) => KIMMERLE.frames.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a))
+  const frames: Frame[] = Array.from({ length: Math.round(LEAD_SEC * FPS) }, (_, i) => ({ t: i / FPS, p: at(reps[0][0]).p }))
+  let cursor = LEAD_SEC
+  for (const [s, top, e, k] of reps) {
+    for (const f of KIMMERLE.frames.filter((x) => x.t >= s && x.t < e)) frames.push({ ...f, t: cursor + (f.t <= top ? f.t - s : top - s + (f.t - top) * k) })
+    cursor += top - s + (e - top) * k
+  }
+  const last = frames.at(-1)!
+  const tail = Array.from({ length: Math.round(REST_SEC * FPS) }, (_, i) => ({ t: last.t + (i + 1) / FPS, p: last.p }))
+  return { w: KIMMERLE.w, h: KIMMERLE.h, fps: FPS, frames: [...frames, ...tail] }
+}
+
 const THREE_URL = '/__e2e__/fb-3reps.json'
 const FAST3_URL = '/__e2e__/fb-fast3.json'
 const FULL_URL = '/__e2e__/fb-full.json'
+const DRIFT_URL = '/__e2e__/fb-drift.json'
+const FASTER_URL = '/__e2e__/fb-faster.json'
 const LIVE = `/live/bicep_curl?pose=${encodeURIComponent(THREE_URL)}&speed=2`
 const FAST3 = `/live/bicep_curl?pose=${encodeURIComponent(FAST3_URL)}&speed=1&idle=30`
 
@@ -73,6 +123,8 @@ async function setup(page: Page, settings: Record<string, unknown>) {
   await page.route(`**${THREE_URL}`, (route) => route.fulfill({ json: threeReps() }))
   await page.route(`**${FAST3_URL}`, (route) => route.fulfill({ json: fastThree() }))
   await page.route(`**${FULL_URL}`, (route) => route.fulfill({ json: full() }))
+  await page.route(`**${DRIFT_URL}`, (route) => route.fulfill({ json: armDrift() }))
+  await page.route(`**${FASTER_URL}`, (route) => route.fulfill({ json: fasterLower() }))
   await page.addInitScript((s) => {
     for (const [k, v] of Object.entries(s)) localStorage.setItem(`gc.settings.${k}`, JSON.stringify(v))
   }, settings)
@@ -80,28 +132,44 @@ async function setup(page: Page, settings: Record<string, unknown>) {
 }
 
 type RuleIn = { rule_id: string; value: number | null; flagged: boolean }
-type MetaIn = { set_key: string; exercise: string; rep: number; rules: RuleIn[] }
-type Sent = { meta: MetaIn; repliedAt?: number }
+/** phase（ROY-796 第 2 個 PR）：peak＝到位先送幀（沒有 rules）；final＝結算時只送 meta＋規則；不給＝整包。 */
+type MetaIn = { set_key: string; exercise: string; rep: number; rules?: RuleIn[]; phase?: 'peak' | 'final' }
+/** names：multipart 的 part 名（meta、bottom、mid、top） */
+type Sent = { meta: MetaIn; names: string[]; at: number; repliedAt?: number }
 type Reply = { status: number; body?: unknown; wait?: Promise<void> }
 
-/** 從 multipart 的 body 撈出 meta（JSON）。 */
-function metaOf(body: Buffer): MetaIn {
+/** 從 multipart 的 body 撈出 meta（JSON）和每個 part 的名字。 */
+function parse(body: Buffer): { meta: MetaIn; names: string[] } {
   const s = body.toString('latin1')
   const i = s.indexOf('name="meta"')
   const start = s.indexOf('\r\n\r\n', i) + 4
-  return JSON.parse(Buffer.from(s.slice(start, s.indexOf('\r\n--', start)), 'latin1').toString('utf8')) as MetaIn
+  const meta = JSON.parse(Buffer.from(s.slice(start, s.indexOf('\r\n--', start)), 'latin1').toString('utf8')) as MetaIn
+  return { meta, names: [...s.matchAll(/Content-Disposition: form-data; name="(\w+)"/g)].map((m) => m[1]) }
 }
 
-/** 假造 `POST /api/live/reps`：照 reply 回（wait：等這個 Promise 好了才回）。 */
+/** phase peak 的 200（合約的 LiveRepPeak）：模型看得到、沒有 checks。 */
+const livePeak = (meta: MetaIn) => ({
+  set_key: meta.set_key.toLowerCase(),
+  rep: meta.rep,
+  phase: 'peak',
+  model: { model: 'typesafe/jev-1.14-20261014', judgeable: true, reason: null, latency_ms: 281 },
+  timing: { model_ms: 281, total_ms: 290 },
+})
+
+/**
+ * 假造 `POST /api/live/reps`：照 reply 回（wait：等這個 Promise 好了才回）。每一個請求都問 reply（peak、final、整包都是），
+ * peak 回 200 時 body 換成 LiveRepPeak（reply 給的 LiveRepResult 只給 final、整包用）。
+ */
 async function liveReps(page: Page, reply: (meta: MetaIn) => Reply) {
   const sent: Sent[] = []
   await page.route('**/api/live/reps', async (route) => {
-    const meta = metaOf(route.request().postDataBuffer() ?? Buffer.alloc(0))
-    const entry: Sent = { meta }
+    const { meta, names } = parse(route.request().postDataBuffer() ?? Buffer.alloc(0))
+    const entry: Sent = { meta, names, at: Date.now() }
     sent.push(entry)
     const r = reply(meta)
     if (r.wait) await r.wait
-    await route.fulfill({ status: r.status, json: r.body ?? { error: { code: 'busy', message: 'busy' } } }).catch(() => {})
+    const body = r.status === 200 && meta.phase === 'peak' ? livePeak(meta) : (r.body ?? { error: { code: 'busy', message: 'busy' } })
+    await route.fulfill({ status: r.status, json: body }).catch(() => {})
     entry.repliedAt = Date.now()
   })
   return sent
@@ -116,7 +184,8 @@ const BICEP_RULES: Record<string, { feature: string; op: '>' | '<'; threshold: n
 /** 合合約的 LiveRepResult（同 live.spec.ts）：modelFix 決定模型說不說要改；和規則一樣＝agree，不一樣＝disagree。 */
 function liveRepResult(meta: MetaIn, modelFix: (r: RuleIn) => boolean) {
   const frames = ['bottom', 'mid', 'top'].map((role) => `rep${meta.rep}_${role}`)
-  const checks = meta.rules.map((r) => {
+  // peak 沒有 rules：這裡組出來的不會用到（liveReps 換成 LiveRepPeak）
+  const checks = (meta.rules ?? []).map((r) => {
     const s = BICEP_RULES[r.rule_id]
     const holds = r.value === null ? null : s.op === '>' ? r.value > s.threshold : r.value < s.threshold
     const fix = modelFix(r)
@@ -171,20 +240,28 @@ function liveRepResult(meta: MetaIn, modelFix: (r: RuleIn) => boolean) {
   }
 }
 
-type Log = { texts: string[]; kinds: string[]; pops: string[]; popPraise: string[] }
+/**
+ * alerts（ROY-796 A）：泡泡下面做到一半的提醒，每次換成 `第幾下:規則:那一下的小卡已經有了沒（before｜after）`，沒有提醒是 `-`。
+ */
+type Log = { texts: string[]; kinds: string[]; pops: string[]; popPraise: string[]; alerts: string[]; alertTexts: string[] }
 
-/** 在頁面裡記下泡泡每次換的句子、種類、中央次數（第幾下:顏色）與它下面的稱讚字。 */
+/** 在頁面裡記下泡泡每次換的句子、種類、中央次數（第幾下:顏色）與它下面的稱讚字、做到一半的提醒。 */
 async function record(page: Page) {
   await page.getByTestId('live-coach').waitFor()
   await page.evaluate(() => {
     const w = window as unknown as { fbLog: Log }
-    const log: Log = (w.fbLog = { texts: [], kinds: [], pops: [], popPraise: [] })
+    const log: Log = (w.fbLog = { texts: [], kinds: [], pops: [], popPraise: [], alerts: [], alertTexts: [] })
     const push = (xs: string[], x: string) => xs.at(-1) !== x && xs.push(x)
     const note = () => {
       const coach = document.querySelector('[data-testid="live-coach"]')
       const text = coach?.querySelector('[data-testid="coach-text"]')?.textContent
       if (text) push(log.texts, text)
       if (coach) push(log.kinds, coach.getAttribute('data-kind') ?? '')
+      const alert = document.querySelector('[data-testid="live-mid-alert"]')
+      const rep = alert?.getAttribute('data-rep')
+      const hasCard = rep != null && document.querySelector(`[data-testid="live-reps"] [data-rep="${rep}"]`) !== null
+      push(log.alerts, alert ? `${rep}:${alert.getAttribute('data-rule')}:${hasCard ? 'after' : 'before'}` : '-')
+      if (alert?.textContent) push(log.alertTexts, alert.textContent.trim())
       const pop = document.querySelector('[data-testid="live-rep-pop"]')
       if (pop) {
         push(log.pops, `${pop.getAttribute('data-rep')}:${pop.getAttribute('data-tone')}`)
@@ -420,21 +497,33 @@ test('e2：語音檔在的時候（public/audio/cue 錄好的 mp3），做錯那
 
 /**
  * 同一時間只有一個語音（ROY-796 審查 P1）：建議句長 2–5 秒，一下約 3 秒，模型回應又會浮動，兩次定案可能隔不到一句的長度。
- * 第 1 下模型晚 1.3 秒回、第 2 下馬上回：第 2 下的話開始時，第 1 句還在念。
+ * 確定會重疊、不靠實際時間（第 2 輪審查：以前第 1 下固定晚 1.3 秒，機器忙時偶發紅）：
+ * 第 1 下（peak、final 都是）卡住，等第 2 下的 final 到了才放行；第 2 下的 final 等頁面上第 1 下定案了才馬上回。
+ * 所以第 2 下的話一定緊接在第 1 句開始之後（第 1 句還在念）。
  * - cue→cue：第 2 下也做錯 → 新的一下優先，先停掉第 1 句再念第 2 句。
  * - cue→praise：第 2 下做對 → 第 1 句建議還沒念完，稱讚詞跳過，不疊上去。
  * 斷言：任兩段播出去的語音，後一段開始時前一段已經念完、或已經停掉（voice-stop）。每段多長從真的 mp3 解出來。
  */
 for (const second of ['fix', 'ok'] as const) {
-  test(`P1：同一時間只有一個語音（第 1 下模型晚回、第 2 下${second === 'fix' ? '也做錯：停掉第 1 句再念' : '做對：第 1 句沒念完就不念稱讚'}）`, async ({ page }) => {
+  test(`P1：同一時間只有一個語音（第 1 下等第 2 下送出才回、第 2 下${second === 'fix' ? '也做錯：停掉第 1 句再念' : '做對：第 1 句沒念完就不念稱讚'}）`, async ({ page }) => {
     test.setTimeout(120_000)
     await page.setViewportSize({ width: 1440, height: 900 })
     const { errors } = await setup(page, { lang: 'zh', consentCloud: true })
-    await liveReps(page, (meta) => ({
-      status: 200,
-      body: liveRepResult(meta, (r) => (meta.rep === 2 && second === 'ok' ? false : r.flagged)),
-      wait: meta.rep === 1 ? new Promise<void>((ok) => setTimeout(ok, 1300)) : undefined,
-    }))
+    let openRep1 = () => {}
+    const rep1 = new Promise<void>((ok) => (openRep1 = ok))
+    const rep1Judged = () =>
+      page
+        .waitForFunction(() => document.querySelector('[data-testid="live-reps"] [data-rep="1"]')?.hasAttribute('data-judged-at') ?? false, null, { timeout: 30_000 })
+        .then(() => {})
+    await liveReps(page, (meta) => {
+      const body = liveRepResult(meta, (r) => (meta.rep === 2 && second === 'ok' ? false : r.flagged))
+      if (meta.rep === 1) return { status: 200, body, wait: rep1 }
+      if (meta.rep === 2 && meta.phase !== 'peak') {
+        openRep1()
+        return { status: 200, body, wait: rep1Judged() }
+      }
+      return { status: 200, body }
+    })
     await page.goto(`${FAST3}&judgeWait=8000`)
     const log = await record(page)
     await unlockAudio(page)
@@ -461,6 +550,10 @@ for (const second of ['fix', 'ok'] as const) {
     const summary = events.filter((e) => e.what.startsWith('voice')).map((e) => `${e.what}:${e.name}@${Math.round(e.at)}`).join(' ')
     expect(overlaps, `兩段語音不能疊在一起（全部：${summary}）`).toEqual([])
     expect(played[0]?.name, '第 1 下念建議句').toBe('cue:zh/bicep_curl.slow_lower')
+    // 確定有重疊的情況：第 2 下的那句（或跳過的稱讚）在第 1 句念完之前
+    const firstEnd = played[0].at + durations[urlOf(played[0].name!)] * 1000
+    const secondAt = events.find((e) => e.at > played[0].at && (e.what === 'voice' || (e.what === 'voice-skip' && e.name === 'Good')))?.at
+    expect(secondAt, `第 2 下的話在第 1 句念完之前（${summary}）`).toBeLessThan(firstEnd)
     if (second === 'fix') {
       expect(played.filter((e) => e.name?.startsWith('cue:')).length, `三下都做錯：三句建議都念了（${summary}）`).toBe(3)
       expect(events.some((e) => e.what === 'voice-stop'), `第 2 句開始時停掉第 1 句（${summary}）`).toBe(true)
@@ -544,4 +637,133 @@ test('d：按暫停後 3 秒計時不變、按繼續接著走；組間休息倒�
   await page.getByTestId('live-pause').click()
   await expect(rest).toHaveAttribute('data-phase', 'running')
   await expect.poll(async () => Number(await remaining.getAttribute('data-sec')), { timeout: 5000 }).toBeLessThan(Number(left))
+})
+
+// ---------------------------------------------------------------- ROY-796 第 2 個 PR
+
+/** 第 n 下小卡的 data-peak-sent-at、data-settled-at、data-judged-at（頁面的 performance.now，毫秒）與定案依據 */
+async function cardTimes(page: Page, n: number) {
+  const c = card(page, n)
+  const num = async (k: string) => {
+    const v = await c.getAttribute(k)
+    return v === null ? null : Number(v)
+  }
+  return { peak: await num('data-peak-sent-at'), settled: (await num('data-settled-at'))!, judged: (await num('data-judged-at'))!, source: await c.getAttribute('data-judge-source') }
+}
+
+/**
+ * B（PM 12/14 07:45）：到位就先送幀，模型在使用者放下時就開始判斷，結算後一下子就定案。
+ * 假後端的模型固定 600 ms：peak 收到後 600 ms 才回；final 等同一下的 peak 回了才回（同後端：final 等已收到、還在問的 peak）；
+ * 整包（不送 peak，`?peak=0`）收到後 600 ms 才回。Kimmerle 1 倍速：到位到結算約 1.4–2.4 秒，peak 早就回來了。
+ * 斷言：送 peak 時每一下結算→定案 < 300 ms、依據是模型、peak 在結算之前送出；不送 peak 時每一下結算→定案 ≥ 600 ms。
+ */
+test('B：到位先送幀（peak）：模型 600 ms，結算→定案 < 300 ms；不送 peak（?peak=0）≥ 600 ms', async ({ page }) => {
+  test.setTimeout(180_000)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { errors } = await setup(page, { lang: 'zh', consentCloud: true })
+  const MODEL_MS = 600
+  const sleep = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms))
+  const peaks = new Map<string, Promise<void>>()
+  const sent = await liveReps(page, (meta) => {
+    const key = `${meta.set_key}:${meta.rep}`
+    const body = liveRepResult(meta, () => false)
+    if (meta.phase === 'peak') {
+      const done = sleep(MODEL_MS)
+      peaks.set(key, done)
+      return { status: 200, body, wait: done }
+    }
+    return { status: 200, body, wait: meta.phase === 'final' ? (peaks.get(key) ?? Promise.resolve()) : sleep(MODEL_MS) }
+  })
+  const run = async (peak: boolean) => {
+    await page.goto(`/live/bicep_curl?pose=${encodeURIComponent(THREE_URL)}&speed=1&judgeWait=8000${peak ? '' : '&peak=0'}`)
+    await expect(card(page, 3)).toHaveAttribute('data-judged-at', /\d/, { timeout: 60_000 })
+    return Promise.all([1, 2, 3].map((n) => cardTimes(page, n)))
+  }
+  const fast = await run(true)
+  const withPeak = sent.splice(0)
+  const slow = await run(false)
+  const ms = (xs: Awaited<ReturnType<typeof cardTimes>>[]) => xs.map((x) => Math.round(x.judged - x.settled))
+  console.log(`[peak] 送 peak：結算→定案（毫秒）${ms(fast).join(', ')}；peak 比結算早送（毫秒）${fast.map((x) => Math.round(x.settled - x.peak!)).join(', ')}`)
+  console.log(`[peak] 不送 peak：結算→定案（毫秒）${ms(slow).join(', ')}`)
+  // 送的東西：peak 只有 meta＋已經有的 bottom、mid；final 只有 meta；不送 peak 時是整包
+  expect(withPeak.filter((s) => s.meta.phase === 'peak').map((s) => [s.meta.rep, s.names.join(',')])).toEqual([1, 2, 3].map((n) => [n, 'meta,bottom,mid']))
+  expect(withPeak.filter((s) => s.meta.phase === 'final').map((s) => [s.meta.rep, s.names.join(','), s.meta.rules?.length])).toEqual([1, 2, 3].map((n) => [n, 'meta', 3]))
+  expect(sent.map((s) => [s.meta.phase ?? 'whole', s.names.join(',')])).toEqual([1, 2, 3].map(() => ['whole', 'meta,bottom,mid,top']))
+  for (const [i, x] of fast.entries()) {
+    expect(x.source, `送 peak 第 ${i + 1} 下照模型定案`).toBe('model')
+    expect(x.peak, `第 ${i + 1} 下 peak 在結算之前送出`).toBeLessThan(x.settled)
+    expect(x.judged - x.settled, `送 peak 第 ${i + 1} 下結算→定案`).toBeLessThan(300)
+  }
+  for (const [i, x] of slow.entries()) {
+    expect(x.peak, '不送 peak：小卡沒有 data-peak-sent-at').toBeNull()
+    expect(x.judged - x.settled, `不送 peak 第 ${i + 1} 下結算→定案`).toBeGreaterThanOrEqual(MODEL_MS)
+  }
+  expect(errors).toEqual([])
+})
+
+/**
+ * A（PM 12/14 07:45）：瀏覽器規則做到一半就看得出來的（彎舉上臂往前跑），一超過門檻就在泡泡下面提醒，不等這一下做完。
+ * 只提醒（不扣分、不定案、不出聲）；同一下同一條只提醒一次；做對的那幾下不出現。沒同意送雲端：只看瀏覽器規則。
+ */
+test('A：做到一半上臂往前跑 → 這一下結算前就提醒（泡泡下面、cues.ts 的短句、不出聲）；同一下不重複；做對的不出現', async ({ page }, info) => {
+  test.setTimeout(120_000)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { errors } = await setup(page, { lang: 'zh' })
+  await page.goto(`/live/bicep_curl?pose=${encodeURIComponent(DRIFT_URL)}&speed=1`)
+  const log = await record(page)
+  await unlockAudio(page)
+  await expect(page.getByTestId('live-mid-alert')).toBeVisible({ timeout: 60_000 })
+  await page.screenshot({ path: info.outputPath('mid-alert.png') })
+  const voiceAtAlert = (await audioLog(page)).filter((e) => e.what === 'voice').length
+  await expect.poll(async () => (await log()).texts.some((s) => s.startsWith('第 3 下：')), { timeout: 60_000 }).toBe(true)
+  const { alerts, alertTexts, texts } = await log()
+  const shown = alerts.filter((a) => a !== '-')
+  expect(shown[0], `第 2 下結算前就提醒（全部：${alerts.join(' ')}）`).toBe('2:upper_arm_still:before')
+  expect(new Set(shown.map((a) => a.split(':').slice(0, 2).join(':'))), '只有第 2 下的上臂這一條').toEqual(new Set(['2:upper_arm_still']))
+  expect(alerts.filter((a) => a === '2:upper_arm_still:before'), '同一下只提醒一次（出現一次就收起來，不再跳出來）').toHaveLength(1)
+  expect(alertTexts).toEqual([`第 2 下：${MID.bicep_curl.upper_arm_still!.zh}`])
+  expect(alertTexts[0], '提醒沒有數字').toMatch(/^第 2 下：[^0-9０-９°]+$/)
+  // 不扣分、不定案：第 2 下的定案照舊等這一下結算（規則說上臂晃太大，要改）
+  expect(texts).toContain(`第 2 下：${CUES.bicep_curl.upper_arm_still.live.zh}`)
+  expect(texts.filter((s) => /^第 [13] 下：/.test(s)).every((s) => !s.includes('手肘')), '第 1、3 下做對').toBe(true)
+  // 提醒不出聲：提醒出現的那一刻沒有多播任何語音（之後念的是第 2 下定案的建議句）
+  const voices = (await audioLog(page)).filter((e) => e.what === 'voice')
+  expect(voices.slice(0, voiceAtAlert).every((e) => !e.name?.includes('upper_arm_still')), '提醒出現時沒念上臂那句').toBe(true)
+  expect(errors).toEqual([])
+})
+
+/**
+ * C（PM 12/14 07:45）：每一下的速度、幅度（對目標）在細節；整組越放越快時，做對的第 3 下講趨勢句（固定模板、新手版本、沒有數字）；
+ * 有傷病的使用者（demo_injured）細節寫「不舒服就停」、這組第一次糾正後面也加；做錯那一下細節寫錯在哪、為什麼、怎麼改。
+ */
+test('C：越放越快 → 第 3 下講趨勢句、細節有幅度目標與趨勢；有傷病 → 不舒服就停、細節寫為什麼', async ({ page }, info) => {
+  test.setTimeout(180_000)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { errors } = await setup(page, { lang: 'zh' })
+  await page.goto(`/live/bicep_curl?pose=${encodeURIComponent(FASTER_URL)}&speed=1&idle=30`)
+  const log = await record(page)
+  await expect.poll(async () => (await log()).texts.some((s) => s.startsWith('第 3 下：')), { timeout: 60_000 }).toBe(true)
+  const { texts, kinds } = await log()
+  expect(texts.filter((s) => /^第 \d 下：/.test(s)).at(-1), `全部：${texts.join(' | ')}`).toBe(`第 3 下：${TRENDS.faster.gentle.zh}`)
+  expect(kinds).toContain('trend')
+  await expect(page.getByTestId('live-trend')).toHaveAttribute('data-trend', 'faster')
+  await expect(page.getByTestId('live-trend')).toContainText(TRENDS.faster.gentle.zh)
+  await expect(page.getByTestId('live-rep-range')).toHaveText('目標：最小 < 60°、最大 > 150°')
+  await expect(page.getByTestId('live-status-tempo')).toHaveText(/^第 3 下：舉起 \d+\.\d 秒、下放 \d+\.\d 秒$/)
+  await page.screenshot({ path: info.outputPath('trend.png') })
+
+  // 有傷病（示範使用者 demo_injured）：細節寫不舒服就停；這組第一次糾正（第 1 下下放太快）後面加，第 2 下（長句）不加
+  await page.addInitScript(() => localStorage.setItem('gc.settings.userId', JSON.stringify('demo_injured')))
+  await page.goto(FAST3)
+  const log2 = await record(page)
+  await expect(page.getByTestId('live-care')).toHaveText('你有傷病紀錄：不舒服就停', { timeout: 30_000 })
+  await expect.poll(async () => (await log2()).texts.some((s) => s.startsWith('第 2 下：')), { timeout: 60_000 }).toBe(true)
+  const said = (await log2()).texts.filter((s) => /^第 \d 下：/.test(s))
+  expect(said[0]).toBe(`第 1 下：${CUES.bicep_curl.slow_lower.live.zh}。不舒服就停`)
+  expect(said.find((s) => s.startsWith('第 2 下：')), '第 2 下不再加').not.toContain('不舒服就停')
+  const why = page.getByTestId('live-why')
+  await expect(why).toContainText(WHY.bicep_curl.slow_lower!.zh)
+  await expect(why).toContainText(CUES.bicep_curl.slow_lower.live.zh)
+  await page.screenshot({ path: info.outputPath('care-why.png') })
+  expect(errors).toEqual([])
 })

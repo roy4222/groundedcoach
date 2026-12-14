@@ -6,14 +6,19 @@
  * 2. 這組做完了（次數歸零、範例片播完、按了結束）：送 AI 教練的進度，查核回來就是一句總結（setSummary）＋「看完整總結」。
  * 3. 按了結束但 0 下（沒送）：停了，按「重新開始」。
  * 4. 還沒開始：一句開場。還沒按 Start：叫你按 Start；暫停中：準備好按繼續（這兩個最優先）。
+ * ROY-796 第 2 個 PR：做對時講的趨勢句（kind trend）一樣帶「第 N 下：」；做到一半的提醒不換掉這一句，放在泡泡下面（midAlert）。
  */
+import { MID } from '@/lib/coach/cues'
 import type { CoachSay } from '@/lib/coach/live'
 import { setSummary } from '@/lib/coach/live'
-import type { Lang } from '@/lib/i18n'
+import { pick, type Lang } from '@/lib/i18n'
+import liveStrings from '@/lib/live/strings'
+import type { ExerciseId } from '@/lib/live/types'
 import type { BubbleTone } from '@/components/coach/SpeechBubble'
 import type strings from './strings'
 import { fill } from './strings'
 import type { CoachState } from './useCoach'
+import type { MidAlert } from './useRepFeed'
 
 type T = Record<keyof typeof strings.en, string>
 
@@ -71,6 +76,28 @@ export function bubbleLine({ say, reps, setOver, stoppedEmpty, ready = false, pa
       if (say) return repLine(say, t)
       return { tone: 'info', kind: 'idle', text: t.bubbleIdle }
   }
+}
+
+export type MidAlertInput = {
+  /** 最近一次做到一半的提醒（useRepFeed 的 alert） */
+  alert: MidAlert | null
+  /** 畫面上這組現在幾下（已結算） */
+  reps: number
+  exercise: ExerciseId
+  setOver: boolean
+  paused: boolean
+  t: T
+  lang: Lang
+}
+
+/**
+ * 做到一半的提醒（ROY-796 A）：泡泡下面的小字，不換掉上一下的那一句。「第 N 下：」＋cues.ts 的 mid 句（不寫數字）。
+ * 那一下結算了（之後泡泡會講那一下的定案）、暫停、這組做完就不顯示。只顯示、不出聲。
+ */
+export function midAlert({ alert, reps, exercise, setOver, paused, t, lang }: MidAlertInput): (MidAlert & { text: string }) | null {
+  if (!alert || alert.n <= reps || setOver || paused) return null
+  const text = MID[exercise]?.[alert.rule]?.[lang] ?? pick(liveStrings, lang)[`check_${alert.rule}`]
+  return { ...alert, text: fill(t.bubbleRep, { n: alert.n, text }) }
 }
 
 /** 這組做了多久：mm:ss。 */

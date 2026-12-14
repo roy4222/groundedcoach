@@ -54,7 +54,6 @@
           ]
         },
         "rules": {
-          "minItems": 1,
           "maxItems": 16,
           "type": "array",
           "items": {
@@ -89,13 +88,19 @@
             ],
             "additionalProperties": false
           }
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "peak",
+            "final"
+          ]
         }
       },
       "required": [
         "set_key",
         "exercise",
-        "rep",
-        "rules"
+        "rep"
       ],
       "additionalProperties": false
     },
@@ -607,6 +612,114 @@
         "model",
         "timing",
         "rule_source"
+      ],
+      "additionalProperties": false
+    },
+    "LiveRepPeak": {
+      "type": "object",
+      "properties": {
+        "set_key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "allOf": [
+            {
+              "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+            },
+            {
+              "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+            },
+            {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          ]
+        },
+        "rep": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "phase": {
+          "type": "string",
+          "const": "peak"
+        },
+        "model": {
+          "type": "object",
+          "properties": {
+            "model": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000,
+                  "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "judgeable": {
+              "type": "boolean"
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000,
+                  "pattern": "^(?!\\/9j\\/|iVBOR)(?![\\s\\S]*base64,)[\\s\\S]*$"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "latency_ms": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "model",
+            "judgeable",
+            "reason",
+            "latency_ms"
+          ],
+          "additionalProperties": false
+        },
+        "timing": {
+          "type": "object",
+          "properties": {
+            "model_ms": {
+              "type": "number",
+              "minimum": 0
+            },
+            "total_ms": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "model_ms",
+            "total_ms"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "set_key",
+        "rep",
+        "phase",
+        "model",
+        "timing"
       ],
       "additionalProperties": false
     }
