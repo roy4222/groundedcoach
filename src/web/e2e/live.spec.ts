@@ -631,10 +631,13 @@ test('Start → 倒數 3、2、1、GO 才開始數；暫停時不數、計時停
  *   頁面真的變慢（每一下結算後多花時間）時中位數跟著變大，照樣紅；只有一兩下被機器拖慢，中位數不動。
  * - 每一下照實加起來（不取中位數）另外要 ≤ 1 秒：只有幾下真的變慢、中位數看不到的情況，超過 1 秒照樣紅。
  *   不用 900：4 個 Chromium 一起跑時照實最慢量過 866 毫秒（600＋250＋17），900 只剩 34 毫秒。
+ * - 照實超過 700 的下最多 2 下：中位數最多容忍 4/10 下變慢，固定比例的退化（例：每 3 下有 1 下多 300 毫秒，
+ *   照實約 925）會被中位數和 1 秒上限一起放過（審查實測過）；機器雜訊實測一輪最多 2 下超過 700。
  */
 const FRAME_MS = 1000 / 60
 const LATENCY_TARGET_MS = 700
 const LATENCY_WORST_MS = 1000
+const LATENCY_OVER_TARGET_MAX = 2
 
 /** 中位數（雙數個取中間兩個的平均）。 */
 function median(xs: number[]): number {
@@ -663,6 +666,9 @@ test('每一下做完 0.7 秒內跳出次數（結束點→結算＋結算→掛
   expect(totals, '10 下都要量到').toHaveLength(10)
   expect(Math.max(...typical), `每一下（結算→掛進畫面取中位數 ${ms(commitMid)} 毫秒）：${typical.join(', ')}`).toBeLessThanOrEqual(LATENCY_TARGET_MS)
   expect(Math.max(...totals), `每一下照實（毫秒）：${totals.join(', ')}`).toBeLessThanOrEqual(LATENCY_WORST_MS)
+  expect(totals.filter((t) => t > LATENCY_TARGET_MS).length, `照實超過 ${LATENCY_TARGET_MS} 的下（毫秒）：${totals.join(', ')}`).toBeLessThanOrEqual(
+    LATENCY_OVER_TARGET_MAX,
+  )
 })
 
 test('3D 小人小視窗：按 ＋／− 改大小、有上下限，重新整理後記得', async ({ page }) => {
