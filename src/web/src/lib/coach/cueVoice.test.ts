@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { EXERCISES } from '@/lib/live/exercises'
 import type { ExerciseId } from '@/lib/live/types'
+import { isMidCheck } from '@/lib/live/engine'
 import { estimateSec, plan, usd } from '../../../scripts/gen-cue-voice.ts'
-import { CUES } from './cues'
-import { cueVoiceUrl, liveCueClips, liveCueUrls } from './cueVoice'
+import { CUES, MID, WHY } from './cues'
+import { cueVoiceUrl, extraCueClips, liveCueClips, liveCueUrls } from './cueVoice'
 
 /** 句子裡不能有數字（秒數、角度都不寫，12/13 Boss 定案） */
 const NO_DIGITS = /^[^0-9０-９°]+$/
@@ -58,5 +59,43 @@ describe('建議句的語音檔', () => {
   it('估計秒數：中文照字數、英文照字元，標點不算', () => {
     expect(estimateSec('放下太快了，慢慢放', 'zh')).toBeCloseTo(8 / 4 + 0.4)
     expect(estimateSec('a'.repeat(28), 'en')).toBeCloseTo(2 + 0.4)
+  })
+})
+
+/**
+ * ROY-796 第 2 個 PR：做到一半的提醒（mid，只顯示、不出聲）、為什麼（why，細節裡顯示、不念），
+ * 語音第 2 批（C）：趨勢句（泡泡講、要念）、整組總結（不寫數字的版本，要念）。
+ */
+describe('做到一半的提醒、為什麼、語音第 2 批（ROY-796）', () => {
+  it.each(ids)('%s：做到一半看得出來的規則都有 mid 句；每條前端規則都有 why 句（中英、沒有數字）', (ex) => {
+    for (const spec of EXERCISES[ex].checks) {
+      for (const lang of ['zh', 'en'] as const) {
+        expect(WHY[ex]?.[spec.id]?.[lang], `why ${ex}/${spec.id}/${lang}`).toMatch(NO_DIGITS)
+        if (isMidCheck(spec)) {
+          const mid = MID[ex]?.[spec.id]?.[lang]
+          expect(mid, `mid ${ex}/${spec.id}/${lang}`).toMatch(NO_DIGITS)
+          expect(mid!.length, '提醒比做錯那句短').toBeLessThan(CUES[ex][spec.id].live[lang].length)
+        }
+      }
+    }
+  })
+
+  it('第 2 批的檔：趨勢句（每種 × 溫和／直接 × 中英，深蹲的「越做越快」另一句）、整組總結（每個動作的後端規則＋都過關）', () => {
+    const clips = extraCueClips()
+    const names = clips.map((c) => c.name)
+    expect(new Set(names).size, '名字不重複').toBe(names.length)
+    expect(names).toEqual(expect.arrayContaining(['zh/trend.faster.gentle', 'en/trend.faster.firm', 'zh/trend.faster_squat.firm', 'en/trend.swing.gentle', 'zh/trend.shrink.firm', 'en/trend.uneven.gentle']))
+    expect(names).toEqual(expect.arrayContaining(['zh/set.ok', 'en/set.ok', 'zh/bicep_curl.set.trunk_swing', 'en/goblet_squat.set.trunk_lean']))
+    expect(names, '前端規則的檔在第 1 批').not.toContain('zh/bicep_curl.set.slow_lower')
+    for (const c of clips) expect(c.text, c.name).toMatch(NO_DIGITS)
+    expect(clips.find((c) => c.name === 'zh/bicep_curl.set.trunk_swing')!.text).toContain(CUES.bicep_curl.trunk_swing.fix.zh)
+    // 和第 1 批不重名
+    const first = new Set(liveCueClips().map((c) => c.name))
+    expect(names.filter((n) => first.has(n))).toEqual([])
+  })
+
+  it('第 2 批估計花費在 0.40 美元以內（Boss 總上限 1 美元，第 1 批用了約 0.065）', () => {
+    const todo = plan(extraCueClips(), () => false, false)
+    expect(usd(todo.reduce((s, p) => s + p.estSec, 0))).toBeLessThan(0.4)
   })
 })

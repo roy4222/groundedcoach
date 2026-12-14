@@ -107,16 +107,20 @@ export class FrameRing {
     this.items.push({ t, canvas })
   }
 
-  /** 結算一下：照角色挑最接近的候選幀拿出來，這一下結束（times.top）之前的都丟掉。 */
-  take(times: Record<KeyframeRole, number>): Picked {
+  /**
+   * 結算一下：照角色挑最接近的候選幀拿出來，這一下結束（times.top）之前的都丟掉。
+   * ROY-796：到位就先送 peak 時只有部分角色（彎舉是 bottom、mid）：只挑給了的，丟掉最晚那個角色之前的。
+   */
+  take(times: Partial<Record<KeyframeRole, number>>): Picked {
     const picks = new Map<KeyframeRole, Item>()
     for (const role of KEYFRAME_ROLES) {
-      const it = nearest(this.items, times[role])
+      const t = times[role]
+      const it = t === undefined ? null : nearest(this.items, t)
       if (it) picks.set(role, it)
     }
     const taken = new Set(picks.values())
     this.items = this.items.filter((it) => !taken.has(it))
-    this.prune(times.top)
+    this.prune(Math.max(...KEYFRAME_ROLES.map((role) => times[role] ?? -Infinity)))
     this.moved = false
     let released = false
     const release = () => {
@@ -147,6 +151,12 @@ export class FrameRing {
 
   prune(before: number) {
     while (this.items.length && this.items[0].t < before) this.recycle(this.items.shift()!.canvas)
+  }
+
+  /** 這一下結算了，關鍵幀早在到位時送過（ROY-796 peak）：這一下結束之前的候選幀都用不到了，和 take 一樣當作結算過。 */
+  settled(end: number) {
+    this.prune(end)
+    this.moved = false
   }
 
   /**

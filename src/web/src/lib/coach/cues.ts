@@ -76,6 +76,94 @@ export function cueFor(exercise: string, ruleId: string): Cue | null {
   return CUES[exercise]?.[ruleId] ?? null
 }
 
+type Line = Record<Lang, string>
+const l = (zh: string, en: string): Line => ({ zh, en })
+
+const whySlow = l('放慢才練得到肌肉，關節也比較不容易受傷', 'Lowering slowly works the muscle and protects your joints')
+/**
+ * 為什麼要改（ROY-796 C）：細節裡「錯在哪／為什麼／怎麼改」的「為什麼」。固定句、不寫數字；只顯示、不念。
+ * 只列即時頁的前端規則（exercises.ts 的 checks）。
+ */
+export const WHY: Record<string, Partial<Record<string, Line>>> = {
+  bicep_curl: {
+    reach_top: l('彎到頂，二頭肌才會收縮到最緊', 'Curling all the way up gives your biceps a full squeeze'),
+    reach_bottom: l('放到底，每一下才是完整的一下', 'Going all the way down makes every rep a full rep'),
+    upper_arm_still: l('手肘往前跑就變成肩膀在出力，二頭肌練不到', 'When the elbow drifts, your shoulder takes over the work'),
+    body_still: l('身體一晃就是在借力，二頭肌反而偷懶', 'Swinging your body steals the work from your biceps'),
+    slow_lower: whySlow,
+  },
+  shoulder_press: {
+    lockout: l('推到頂，整個肩膀才用到力', 'Pressing all the way up works the whole shoulder'),
+    reach_shoulder: l('放回肩膀高，動作幅度才完整', 'Coming back to your shoulders keeps the full range'),
+    no_lean_back: l('往後仰會把壓力丟給下背，容易受傷', 'Leaning back loads your lower back and can hurt it'),
+    slow_lower: whySlow,
+  },
+  lateral_raise: {
+    shoulder_height: l('舉到肩膀高，肩膀側邊才練得到', 'Lifting to shoulder height trains the side of your shoulder'),
+    not_too_high: l('舉太高會換成斜方肌出力，肩膀也容易卡住', 'Going too high shifts the work to your traps and can pinch the shoulder'),
+    no_momentum: l('用身體甩上去，肩膀就沒在出力', 'Swinging the weight up takes the work off your shoulders'),
+    slow_lower: whySlow,
+  },
+  goblet_squat: {
+    depth: l('蹲夠深，臀部和大腿才練得到', 'Squatting deep enough trains your glutes and thighs'),
+    chest_up: l('上身往前倒會把壓力丟給下背', 'Leaning forward puts the load on your lower back'),
+    slow_descent: l('慢慢蹲才控制得住，膝蓋也比較安全', 'Squatting down slowly keeps you in control and protects your knees'),
+  },
+  bent_over_row: {
+    full_pull: l('拉到底，背部肌肉才會收緊', 'Pulling all the way back squeezes your back muscles'),
+    torso_stable: l('上身一晃就是在借力，背也容易受傷', 'Moving your body steals the work and strains your back'),
+    slow_lower: whySlow,
+  },
+}
+
+/**
+ * 做到一半的提醒（ROY-796 A）：live 句的短版，放在泡泡下面的小字，只顯示、不出聲（不和建議句搶）。
+ * 只有做到一半就看得出來的規則（engine 的 isMidCheck）。
+ */
+export const MID: Record<string, Partial<Record<string, Line>>> = {
+  bicep_curl: { upper_arm_still: l('手肘別往前跑', 'Elbow back to your side'), body_still: l('身體別晃', 'Keep your body still') },
+  shoulder_press: { no_lean_back: l('別往後仰', "Don't lean back") },
+  lateral_raise: { not_too_high: l('到肩膀高就停', 'Stop at shoulder height'), no_momentum: l('身體別甩', "Don't swing") },
+  goblet_squat: { chest_up: l('胸口挺起來', 'Chest up') },
+  bent_over_row: { torso_stable: l('上身別晃', 'Keep your body still') },
+}
+
+/**
+ * 整組趨勢的句子（ROY-796 C）：泡泡講、要念（語音第 2 批，`trend.<key>.<gentle|firm>`）。不寫數字（「三下」用國字）。
+ * gentle 給新手（沒填背景也算新手），firm 給中階以上。key：趨勢種類，深蹲的「越做越快」另外一句（faster_squat）。
+ */
+export const TRENDS: Record<string, { gentle: Line; firm: Line }> = {
+  faster: {
+    firm: l('最近三下放得越來越快，下一下數兩拍再放', 'Your last three reps came down faster and faster. Count two on the way down'),
+    gentle: l('最近放得有點快，下一下慢慢放就好', "You're lowering a bit faster lately. Take the next one slow"),
+  },
+  faster_squat: {
+    firm: l('最近三下蹲得越來越快，下一下數兩拍再蹲', 'Your last three squats went down faster and faster. Count two on the way down'),
+    gentle: l('最近蹲得有點快，下一下慢慢蹲就好', "You're squatting down a bit faster lately. Take the next one slow"),
+  },
+  swing: {
+    firm: l('最近三下越來越借力，下一下站穩、只動手臂', "You've been swinging more each rep. Brace and move only your arms"),
+    gentle: l('動作開始有點晃，累了可以休息一下', "It's getting a bit swingy. Rest if you're tired"),
+  },
+  shrink: {
+    firm: l('最近三下幅度越來越小，下一下做完整', 'Your range has been shrinking. Go all the way on the next one'),
+    gentle: l('幅度變小了一點，慢慢做完整就好', 'The range is getting a little smaller. Take it slow and go all the way'),
+  },
+  uneven: {
+    firm: l('左右不平均，兩邊一起動', 'Your sides are uneven. Move both together'),
+    gentle: l('左右有點不一樣，兩邊一起慢慢動', 'Your sides look a little different. Move both together, nice and slow'),
+  },
+}
+
+/** 有傷病（Profile）時，這組第一次糾正或講趨勢加在句子後面（ROY-796 C）：只顯示、不念。 */
+export const CARE_TAIL: Line = l('{text}。不舒服就停', '{text}. Stop if it hurts')
+
+/**
+ * 整組總結的語音（ROY-796 C，語音第 2 批）：泡泡那句有數字（計入幾下、幾下有），語音念不寫數字的版本。
+ * top：要改最多下的那條規則（後端規則的「要改時怎麼講」）；ok：每一下都過關。
+ */
+export const SET_VOICE = { ok: l('這組每一下都過關，休息一下', 'Every rep in this set passed. Take a rest'), top: l('這組最常要改的是：{fix}', 'The thing to fix most in this set: {fix}') }
+
 /** 連續做對越多下，稱讚越強（ROY-781：英文、最簡單的字）。streak 從 1 起算。 */
 export const PRAISE_TIERS = [
   { from: 8, word: 'Perfect' },

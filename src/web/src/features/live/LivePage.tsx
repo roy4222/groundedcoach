@@ -11,8 +11,12 @@
  * 細節預設打開；左邊導覽列的 AI 流程紀錄入口跟著這組（`@/lib/live/liveLog`）；暫停時組間休息倒數也停（`live_pause` 事件）。
  * - `/live` 沒帶動作：顯示選動作卡片。`/live/:exerciseId`：直播。換動作＝整個重掛（錄到一半的片段丟掉）。
  * - 來源：鏡頭（預設）、範例影片（只有授權的 Kimmerle 彎舉側面片，`scripts/pose-assets.ts --sample` 放進 public/pose/samples）。
+ * ROY-796 第 2 個 PR：到位就先送幀（peak，結算時送 final，`./repJudge`）；做到一半的提醒放在泡泡下面（不出聲）；
+ * 做對時有整組趨勢就講趨勢句（念語音第 2 批，檔不在就念稱讚詞）；查核回來念整組總結（不寫數字的版本，檔不在不出聲）；
+ * 教練參考使用者背景（Profile：程度、傷病）。
  * - 開發模式（e2e 用）：`?pose=<骨架點夾具網址>&speed=<倍速>&idle=<秒>` 改用重播骨架點來源，不開鏡頭、不載 MediaPipe；
- *   重播不用按 Start，加 `&gate=1` 才照樣要按（測 Start、倒數、暫停用）。`&judgeWait=<毫秒>` 改等模型多久（正式建置一律 1.5 秒）。
+ *   重播不用按 Start，加 `&gate=1` 才照樣要按（測 Start、倒數、暫停用）。`&judgeWait=<毫秒>` 改等模型多久（正式建置一律 1.5 秒）；
+ *   `&peak=0` 不送 peak（量「不送 peak」的延遲用，正式建置一律送）。
  */
 import { ChevronLeft, Pause, Play, Radio, RotateCcw, Settings2, Square, TriangleAlert } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
@@ -36,20 +40,23 @@ import { createReplaySource } from '@/lib/live/sources/replay'
 import { createCameraSource, createVideoSource } from '@/lib/live/sources/videoPose'
 import type { ExerciseId, PoseFrame, Side } from '@/lib/live/types'
 import { setCurrentLiveLog, setLivePageOpen } from '@/lib/live/liveLog'
-import { liveCueUrls } from '@/lib/coach/cueVoice'
+import { extraCueUrls, liveCueUrls } from '@/lib/coach/cueVoice'
+import { coachProfile } from '@/lib/coach/insights'
+import { setSummaryVoice } from '@/lib/coach/live'
 import { setSetting } from '@/lib/settings'
+import { useProfile } from '@/features/profile/api'
 import { LiveAudio, useSoundPref } from './audio'
-import { bubbleLine, clock } from './bubble'
+import { bubbleLine, clock, midAlert } from './bubble'
 import { LivePanel } from './LivePanel'
 import { placeholderSegment, recordStream } from './recorder'
 import { FigureBox } from './FigureBox'
 import { RepPop } from './RepPop'
-import { judgeWaitMs, RepJudge } from './repJudge'
+import { judgeWaitMs, peakOn, RepJudge } from './repJudge'
 import { LiveSession, type SessionSnapshot } from './session'
 import { isLowFps, statsText } from './stats'
 import strings, { fill } from './strings'
 import { useCoach } from './useCoach'
-import { useRepFeed, type AskModel, type RepEvent } from './useRepFeed'
+import { useRepFeed, type AskModel, type PeakModel, type RepEvent } from './useRepFeed'
 
 type SourceKind = 'camera' | 'sample' | 'replay'
 type T = Record<keyof typeof strings.en, string>
@@ -153,7 +160,7 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
   const entry = useGet<z.output<typeof Catalog>>('/api/exercises').data?.exercises.find((e) => e.id === exercise)
   const name = entry && entry.name[lang] !== exercise ? entry.name[lang] : t[`ex_${exercise}`]
   // 每一下問決策模型（這一頁一個動作一個）：同意了才留關鍵幀、才送。等多久只有開發模式能用 ?judgeWait 改（e2e 不靠機器快慢）
-  const [judge] = useState(() => new RepJudge(exercise, { waitMs: judgeWaitMs(params.get('judgeWait'), import.meta.env.DEV) }))
+  const [judge] = useState(() => new RepJudge(exercise, { waitMs: judgeWaitMs(params.get('judgeWait'), import.meta.env.DEV), peak: peakOn(params.get('peak'), import.meta.env.DEV) }))
   useEffect(() => {
     judge.open()
     return () => judge.dispose()
@@ -173,7 +180,11 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
     }
   }, [])
   const ask = useCallback<AskModel>((n, rep) => judge.ask(n, rep), [judge])
+  const peak = useCallback<PeakModel>((n, at) => judge.peak(n, at), [judge])
   const nextSetKey = useCallback(() => judge.newSet(), [judge])
+  // 使用者背景（ROY-796 C）：讀不到、還沒讀到都當新手、無傷病（和後端「還沒填背景」的預設一樣）
+  const userProfile = useProfile().profile
+  const profile = useMemo(() => coachProfile(userProfile), [userProfile])
 
   useEffect(() => {
     if (kind !== 'replay' && !video) return
@@ -278,18 +289,28 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
   useEffect(() => audio.setActive(snap.state === 'live' && phase === 'go' && !paused && stopped === 'no' && !lapDone), [audio, snap.state, phase, paused, stopped, lapDone])
 
   // 每結算一下：中央的次數（pop，馬上跳）；有問模型的那一下等結果回來（定案），才有教練那一句和語音：
-  // 做對播稱讚詞，做錯（ROY-796）念那條規則的建議句（預錄的檔不在就不出聲）
+  // 做對播稱讚詞，做錯（ROY-796）念那條規則的建議句（預錄的檔不在就不出聲）；
+  // 趨勢句（第 2 個 PR）念語音第 2 批的那一句，檔不在就照樣念稱讚詞
   const onRep = useCallback(
     (e: RepEvent) => {
       const s = e.say
+      if (s?.kind === 'trend' && s.voice && audio.clip(s.voice, lang)) return
       if (s?.praise) audio.praise(s.praise)
       else if (s?.rule && (s.kind === 'fix' || s.kind === 'long')) audio.cue(exercise, s.rule, lang)
     },
     [audio, exercise, lang],
   )
-  useEffect(() => audio.preload(liveCueUrls(exercise, lang)), [audio, exercise, lang])
-  const feed = useRepFeed(session, exercise, lang, onRep, ask, nextSetKey)
+  useEffect(() => audio.preload([...liveCueUrls(exercise, lang), ...extraCueUrls(exercise, lang)]), [audio, exercise, lang])
+  const feed = useRepFeed(session, { exercise, lang, onRep, ask, peak, onSetReset: nextSetKey, profile })
   const said = feed.say?.say ? feed.say : null
+  // 查核回來：念整組總結（第 2 個 PR，不寫數字的版本；泡泡那句照舊有數字）。同一組只念一次，檔不在不出聲
+  const summarized = useRef<string | null>(null)
+  useEffect(() => {
+    if (coach.phase !== 'done' || !coach.report || summarized.current === coach.sessionId) return
+    summarized.current = coach.sessionId
+    const key = setSummaryVoice(coach.report, exercise)
+    if (key) audio.clip(key, lang)
+  }, [coach, audio, exercise, lang])
   const bubble = bubbleLine({
     say: said?.say ?? null,
     reps,
@@ -302,6 +323,8 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
     t,
     lang,
   })
+  // 做到一半的提醒（ROY-796 A）：泡泡下面的小字，那一下結算、暫停、這組做完就收起來；只顯示、不出聲
+  const midLine = midAlert({ alert: feed.alert, reps, exercise, setOver: lapDone || stopped !== 'no', paused, t, lang })
   // Coach G：做對跳、做錯搖頭（等模型的那一下等結果回來才反應）；眼睛跟著畫面裡的人（鼻子，看不到就兩肩中點）；休息倒數時半瞇眼
   const reaction = useMemo<CoachGReaction | null>(
     () => (said?.say && said.say.tone !== 'unseen' ? { kind: said.say.tone === 'ok' ? 'good' : 'bad', id: said.settledAt } : null),
@@ -342,11 +365,18 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
         say={bubble.text}
         sayTone={bubble.tone}
         sayExtra={
-          bubble.sessionId && (
-            <Link to={toPath(PATHS.report, { sessionId: bubble.sessionId })} className="relative mt-1.5 inline-block text-sm font-semibold text-(--gc-accent) hover:underline">
-              {t.seeSummary}
-            </Link>
-          )
+          <>
+            {midLine && (
+              <p data-testid="live-mid-alert" data-rep={midLine.n} data-rule={midLine.rule} role="status" className="relative mt-1.5 flex items-center gap-1 text-sm font-semibold text-(--gc-fix)">
+                <TriangleAlert aria-hidden className="size-3.5 shrink-0" /> {midLine.text}
+              </p>
+            )}
+            {bubble.sessionId && (
+              <Link to={toPath(PATHS.report, { sessionId: bubble.sessionId })} className="relative mt-1.5 inline-block text-sm font-semibold text-(--gc-accent) hover:underline">
+                {t.seeSummary}
+              </Link>
+            )}
+          </>
         }
       />
     </div>
@@ -577,6 +607,7 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
         judging={judgeSnap.active}
         logHref={logKey ? toPath(PATHS.agentLog, { jobId: `web-${logKey}` }) : null}
         logPrev={!judgeSnap.logSetKey}
+        profile={profile}
       />
     </div>
   )
