@@ -47,6 +47,8 @@ from groundedcoach.standards.models import Question
 
 ID_RE = re.compile(r"^[A-Za-z0-9_\-]+$")
 PROB_TOL = 0.02  # 機率加總允許的誤差（模型回兩位小數）
+# 呼叫紀錄的 outcome：動作沒有題庫，沒有題目可問、不呼叫模型（只有 judge_ask_live_rep，ROY-785 PR5a）
+NO_QUESTIONS = "no_questions"
 
 
 # ---- 輸入：session、關鍵幀、題目 -------------------------------------------------------
@@ -324,6 +326,8 @@ async def ask_live_rep(
 
     和 ask_rep 只差在找圖（不讀 session）和角度由呼叫端給（null 或 unknown＝不濾題）；
     題目篩選、門檻、judge_calls.jsonl 都走同一段 ask_frames。設定沒給就讀 GC_LIVE_JUDGE_*（judge/live.py）。
+    動作沒有題庫（例：徒手深蹲）又沒指定題號：不丟錯、不呼叫模型，回空的 judge_result[]（只靠規則），
+    呼叫紀錄的 outcome 是 no_questions（ROY-785 PR5a）。輸入照樣檢查。
     """
     from groundedcoach.judge.live import get_live_provider, load_live_judge_settings
 
@@ -343,6 +347,7 @@ async def ask_live_rep(
         question_ids,
         settings=s,
         provider=provider or get_live_provider(s),
+        empty_bank_ok=True,
     )
 
 
@@ -356,14 +361,19 @@ async def ask_frames(
     *,
     settings: JudgeSettings,
     provider: JudgeProvider | None = None,
+    empty_bank_ok: bool = False,
 ) -> list[dict[str, Any]]:
     """找好關鍵幀之後共用的一段：讀題庫、照角度濾題、問模型、判斷、寫 judge_calls.jsonl。
 
     view：這一下的拍攝角度；None＝不知道，不濾題。
+    empty_bank_ok：題庫是空的、又沒指定題號時回 []（outcome no_questions），不丟錯。
     """
     s = settings
     std = load_standards(exercise, s.exercises_dir)
-    all_visibility, all_form = _select_questions(std.questions, exercise, question_ids)
+    if empty_bank_ok and not std.questions and question_ids is None:
+        all_visibility, all_form = [], []
+    else:
+        all_visibility, all_form = _select_questions(std.questions, exercise, question_ids)
     # 這個角度不適用的題目不問（例：只適用側面的題目遇到正面拍的那一下）
     off_view = [
         q.question_id
@@ -377,7 +387,8 @@ async def ask_frames(
     used = [f.id for f in frames]
 
     reply: ProviderReply | None = None
-    outcome: str = VIEW_NOT_SUPPORTED  # 全部題目都不適用時不呼叫模型
+    # 全部題目都不適用這個角度、或根本沒有題目時不呼叫模型
+    outcome: str = VIEW_NOT_SUPPORTED if all_visibility + all_form else NO_QUESTIONS
     error_type: str | None = None
     latency_ms = 0.0
     if asked:

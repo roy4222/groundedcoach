@@ -17,6 +17,7 @@ import copy
 import json
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -769,6 +770,54 @@ def test_station_without_its_inputs_fails_loudly(missing):
     with pytest.raises(StationError) as e:
         asyncio.run(_station().station.run(ctx))
     assert e.value.code == "missing_input"
+    assert ctx.report["reps"] == []
+
+
+class _SessionTool:
+    """假的唯讀 MCP 呼叫器：session_get_session 回 structured_content 是 value 的結果，記下每次呼叫。"""
+
+    def __init__(self, value, job_id: str = "job-690"):
+        self.job_id = job_id
+        self.value = value
+        self.calls: list[tuple[str, dict]] = []
+
+    async def call_tool(self, name, args, timeout=None):
+        self.calls.append((name, args))
+        return SimpleNamespace(structured_content=self.value, meta=None, content=[])
+
+
+def _live_ctx(tool: _SessionTool) -> JobContext:
+    """即時模式（options.start_from_session）、40 站沒放 session：62 自己經唯讀 MCP 取（ROY-785）。"""
+    ctx = JobContext(
+        job_id="job-690",
+        exercise="bicep_curl",
+        options={"start_from_session": "s_live"},
+        mcp_readonly=tool,
+    )
+    ctx.data.update(rules=load_exercise("bicep_curl", EXERCISES_DIR), questions=QUESTIONS)
+    ctx.report.update({"summary": "x", "reps": []})
+    return ctx
+
+
+def test_station_fetches_the_started_session_when_ctx_has_none():
+    tool = _SessionTool(_three_reps())
+    ctx = _live_ctx(tool)
+    asyncio.run(_station().station.run(ctx))
+    assert tool.calls == [("session_get_session", {"session_id": "s_live"})]
+    assert ctx.data["session"] == _three_reps()
+    assert len(ctx.report["reps"]) == 3
+
+
+@pytest.mark.parametrize("value", [["not", "a", "session"], "oops", 3, None])
+def test_station_rejects_a_fetched_session_that_is_not_an_object(value):
+    """取回的不是物件（ROY-785 PR5a）：丟 bad_session，不把它放進 ctx.data、不寫 reps。
+    改前直接放進 ctx.data，後面才在 report_rules 或 missing_input 出錯，原因看不出是取回的 session 不對。"""
+    tool = _SessionTool(value)
+    ctx = _live_ctx(tool)
+    with pytest.raises(StationError) as e:
+        asyncio.run(_station().station.run(ctx))
+    assert e.value.code == "bad_session", (e.value.code, e.value)
+    assert "session" not in ctx.data
     assert ctx.report["reps"] == []
 
 
