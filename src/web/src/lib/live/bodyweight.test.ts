@@ -1,11 +1,11 @@
 /// <reference types="node" />
 // 這支測試要讀後端的規則檔（JSON），需要 Node 的型別。
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { analyze, isMidCheck, RISE_SUSTAIN_SEC } from './engine'
-import { EXERCISES, MIRRORS, type Joint } from './exercises'
-import { H, IDX, sequence, synth, until, W, type Key, type Pose } from './fixtures/synth'
-import { BACKEND_RULE, hasBackendRules } from './repJudge'
+import { analyze, FACING_MIN_SPLIT, FRONT_BOTTOM_NEAR, FRONT_MAX_UNSEEN, isMidCheck, RISE_SUSTAIN_SEC } from './engine'
+import { EXERCISE_IDS, EXERCISES, MIRRORS, type Joint } from './exercises'
+import { H, IDX, lungeShin, sequence, synth, until, W, type Key, type Pose } from './fixtures/synth'
+import { BACKEND_RULE, hasBackendRules, NO_QUESTION_BANK } from './repJudge'
 import type { CheckId, ExerciseId, Landmark, Metric, PoseFrame, Rep, Side } from './types'
 
 /**
@@ -16,10 +16,15 @@ import type { CheckId, ExerciseId, Landmark, Metric, PoseFrame, Rep, Side } from
  */
 
 type FormCheck = { id: string; feature: string; op: string; value: number; min_duration_sec?: number; required_view: string[]; applicable_views: string[]; value_status: string }
-type Rules = { counter: { feature: string; enter_threshold: number; exit_threshold: number; direction: string }; form_checks: FormCheck[] }
+type Rules = {
+  counter: { feature: string; enter_threshold: number; exit_threshold: number; direction: string; max_invisible_ratio: number }
+  form_checks: FormCheck[]
+}
 const BODYWEIGHT = ['squat', 'wall_push_up', 'lunge'] as const
-const backend = (exercise: string) =>
-  JSON.parse(readFileSync(new URL(`../../../../groundedcoach/exercises/${exercise}/rules.json`, import.meta.url), 'utf8')) as Rules
+const backendFile = (exercise: string, file: string) => readFileSync(new URL(`../../../../groundedcoach/exercises/${exercise}/${file}`, import.meta.url), 'utf8')
+const backend = (exercise: string) => JSON.parse(backendFile(exercise, 'rules.json')) as Rules
+/** 後端外掛 features.py 裡的常數（`NAME = 0.5` 這一行） */
+const pyConst = (exercise: string, name: string) => Number(new RegExp(`^${name} = ([\\d.]+)`, 'm').exec(backendFile(exercise, 'features.py'))?.[1])
 
 /** 前端的量 → 後端的特徵（feature）。主角度最小照計次的特徵：膝角是 min_knee、肘角是 min_elbow。 */
 const FEATURE: Partial<Record<Metric, (counter: string) => string>> = {
@@ -74,6 +79,20 @@ describe('前端門檻和後端 rules.json 一致（徒手三個動作）', () =
   it.each(BODYWEIGHT)('%s：不問決策模型（沒有題庫）：BACKEND_RULE 是空的', (ex) => {
     expect(BACKEND_RULE[ex]).toEqual({})
     expect(hasBackendRules(ex)).toBe(false)
+  })
+
+  it('同意框照實寫（ROY-785 PR5b）：NO_QUESTION_BANK＝後端沒有 questions.json 的動作；肩推即時頁不問模型，但有題庫（上傳後照樣問）', () => {
+    const noBank = EXERCISE_IDS.filter((ex) => !existsSync(new URL(`../../../../groundedcoach/exercises/${ex}/questions.json`, import.meta.url)))
+    expect(noBank.sort()).toEqual([...NO_QUESTION_BANK].sort())
+    expect([...NO_QUESTION_BANK].sort()).toEqual([...BODYWEIGHT].sort())
+    expect(hasBackendRules('shoulder_press')).toBe(false)
+    expect(NO_QUESTION_BANK.has('shoulder_press')).toBe(false)
+  })
+
+  it('弓箭步前腿的三個數和後端一樣：判面向的兩腳踝距離、看不清楚的幀最多幾成、最低點前後幾幀（ROY-785 PR5b）', () => {
+    expect(FACING_MIN_SPLIT, 'lunge/features.py 的 FACING_MIN_SPLIT').toBe(pyConst('lunge', 'FACING_MIN_SPLIT'))
+    expect(FRONT_BOTTOM_NEAR, 'lunge/features.py 的 BOTTOM_NEAR_FRAMES').toBe(pyConst('lunge', 'BOTTOM_NEAR_FRAMES'))
+    expect(FRONT_MAX_UNSEEN, 'lunge/rules.json 的 counter.max_invisible_ratio').toBe(backend('lunge').counter.max_invisible_ratio)
   })
 
   it('做到一半就看得出來的：深蹲、弓箭步的上身前傾（最大傾角只會變大）、扶牆挺身的身體直線（最小只會變小）', () => {
@@ -277,5 +296,90 @@ describe('弓箭步（lunge）', () => {
       { lunge_low: 'unknown', chest_up: 'fix', shin_upright: 'unknown' },
     ])
     expect(reps[0].score).toBe(100)
+  })
+
+  /** 左右鏡像（x → 1 − x）：人改面向左邊（同後端 test_lunge.py 的 mirrored） */
+  const mirror = (frames: PoseFrame[]) => frames.map((f) => ({ ...f, p: f.p!.map(([x, y, vis]): Landmark => [1 - x, y, vis]) }))
+
+  describe('前腿小腿分前後傾：膝在踝前面是正、後面是負（ROY-785 PR5b，同後端 shin_lean_deg）', () => {
+    // lungeShin（同後端的合成模型）：前腿大腿從高於水平 75° 蹲到 5°，後膝角 175° → 88°（計次那條）
+    const stand: Pose = { angle: 175, lean: 5, arm: 75 }
+    const low: Pose = { angle: 88, lean: 8, arm: 5 }
+    const lunges = (phi: number, flip: boolean) => {
+      const frames = synth('lunge', sequence(stand, [low, low]), 'right', undefined, lungeShin(phi))
+      return run('lunge', flip ? mirror(frames) : frames).reps
+    }
+
+    it.each([false, true])('膝在踝後面 40°（小腿往後倒）：值是 -40°，不標「前腿小腿直立」（提示是「前膝不要往前推」，方向不對）；鏡像（面向左）：%s', (flip) => {
+      const reps = lunges(-40, flip)
+      expect(reps).toHaveLength(2)
+      for (const rep of reps) {
+        expect(outcomes(rep)).toEqual(only('lunge'))
+        // 平滑（前後各 2 幀）讓最低點的值鈍一點：差 2° 以內
+        expect(Math.abs(value(rep, 'shin_upright')! - -40)).toBeLessThan(2)
+      }
+    })
+
+    it.each([false, true])('膝在踝前面：值和改前一樣是正的，45° 照標、10° 和 30° 不標；鏡像（面向左）：%s', (flip) => {
+      for (const [phi, fix] of [[45, 'shin_upright'], [10, undefined], [30, undefined]] as const) {
+        const reps = lunges(phi, flip)
+        expect(reps.map(outcomes), `${phi}°`).toEqual([only('lunge', fix), only('lunge', fix)])
+        for (const rep of reps) expect(Math.abs(value(rep, 'shin_upright')! - phi), `${phi}°`).toBeLessThan(2)
+      }
+    })
+
+    it('兩腳踝前後分不開（水平距離不到前腿小腿長的一半）：判不出面向，「前腿小腿直立」看不到、不扣分；前腿照樣分得出來，「蹲夠低」照量', () => {
+      // 前腳在左邊的點（visible left：計次看前膝，挪後腳踝不影響計次）；後腳踝（右邊的點）挪到前腳踝後面 30 px，小腿長 140 px
+      const frames = synth('lunge', sequence(rest, [good]), 'left')
+      const together = frames.map((f) => {
+        const p = f.p!.slice()
+        const [front, rear] = [p[IDX.ankle[0]], p[IDX.ankle[1]]]
+        p[IDX.ankle[1]] = [front[0] - 30 / W, rear[1], rear[2]]
+        return { ...f, p }
+      })
+      const [apart] = run('lunge', frames).reps
+      const [rep] = run('lunge', together).reps
+      expect(outcomes(apart)).toEqual(only('lunge'))
+      expect(outcomes(rep)).toEqual({ lunge_low: 'ok', chest_up: 'ok', shin_upright: 'unknown' })
+      expect(value(rep, 'shin_upright')).toBeNull()
+      expect(value(rep, 'lunge_low')!).toBeCloseTo(value(apart, 'lunge_low')!, 6)
+      expect(rep.score).toBe(100)
+    })
+  })
+
+  describe('前腿看不清楚判看不到（ROY-785 PR5b，同後端 _front_leg_seen）', () => {
+    // 第一下 0.6 秒起蹲、1.6 秒蹲到最低（髖最低）、3.1 秒站回來；這一下約 76 幀
+    /** 某幾幀（照時間挑）後膝（far，左邊的點）看不到：分不出前後腿 */
+    const hideRearKnee = (frames: PoseFrame[], when: (t: number) => boolean) =>
+      frames.map((f) => (when(f.t) ? { ...f, p: f.p!.map((q, i): Landmark => (i === IDX.knee[0] ? [q[0], q[1], 0.1] : q)) } : f))
+    const near = (a: number, b: number) => (t: number) => t >= a - 1e-9 && t <= b + 1e-9
+
+    it('蹲低那一大段（1.0–2.3 秒，約一半的幀）看不到：超過三成，「蹲夠低」「前腿小腿直立」看不到、不扣分；照樣計次、判上身', () => {
+      const [rep] = run('lunge', hideRearKnee(synth('lunge', sequence(rest, [good])), near(1.0, 2.3))).reps
+      expect(outcomes(rep)).toEqual({ lunge_low: 'unknown', chest_up: 'ok', shin_upright: 'unknown' })
+      expect(rep.score).toBe(100)
+    })
+
+    it('只有蹲最低那一小段（1.5–1.7 秒，7 幀）看不到：不到三成，但髖最低那幀前後 2 幀都分不出前腿，判看不到（改前從旁邊的幀挑最低點，大腿量得偏大、誤標「蹲夠低」）', () => {
+      // 蹲到膝角 96°：最低點前腿大腿約 16°（沒超過 20°）
+      const deep: Pose = { ...good, angle: 96 }
+      const [seen] = run('lunge', synth('lunge', sequence(rest, [deep]))).reps
+      expect(outcomes(seen)).toEqual(only('lunge'))
+      expect(value(seen, 'lunge_low')!).toBeLessThan(20)
+      const [rep] = run('lunge', hideRearKnee(synth('lunge', sequence(rest, [deep])), near(1.5, 1.7))).reps
+      expect(outcomes(rep)).toEqual({ lunge_low: 'unknown', chest_up: 'ok', shin_upright: 'unknown' })
+      expect(value(rep, 'lunge_low')).toBeNull()
+    })
+
+    it.each([
+      ['蹲下途中一小段（1.1–1.3 秒）', near(1.1, 1.3)],
+      ['最低點那 2 幀（1.6–1.633 秒）：前後 2 幀內還有看得到的', near(1.6, 1.64)],
+    ])('只閃一下看不到（%s）：照量，和沒遮的差不到 1°', (_, when) => {
+      const [full] = run('lunge', synth('lunge', sequence(rest, [good]))).reps
+      const [rep] = run('lunge', hideRearKnee(synth('lunge', sequence(rest, [good])), when)).reps
+      expect(outcomes(rep)).toEqual(only('lunge'))
+      expect(Math.abs(value(rep, 'lunge_low')! - value(full, 'lunge_low')!)).toBeLessThan(1)
+      expect(Math.abs(value(rep, 'shin_upright')! - value(full, 'shin_upright')!)).toBeLessThan(1)
+    })
   })
 })

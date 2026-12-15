@@ -42,7 +42,8 @@ export type CheckId =
  * - `hip_rise_ratio`：到位之後每幀「髖上升速度÷肩上升速度」，持續超過 0.2 秒的那段裡最小值的最大（沒有單位；深蹲 hip_shoulder_rise_ratio）
  * - `body_line_min`：肩-髖-踝的夾角（一直線 180°）這一下的最小（扶牆挺身 min_body_line）
  * - `front_thigh_min`：前腿大腿（髖→膝）高於水平的角度，這一下的最小（弓箭步 min_front_thigh_angle）
- * - `front_shin_tilt`：前腿大腿最低那一幀，前腿小腿對垂直的角度（弓箭步 front_shin_tilt_deg）
+ * - `front_shin_tilt`：前腿大腿最低那一幀，前腿小腿往前傾的角度，膝在踝前面是正、後面是負（弓箭步 front_shin_tilt_deg，ROY-785 PR5b）
+ *   前腿看不清楚、判不出面向時是 null（看不到）
  */
 export type Metric =
   | 'min_angle'

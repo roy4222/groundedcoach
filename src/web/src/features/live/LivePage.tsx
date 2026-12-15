@@ -35,6 +35,7 @@ import { emit } from '@/lib/events'
 import { useLang, useStrings } from '@/lib/i18n'
 import { LANDMARK } from '@/lib/live/engine'
 import { EXERCISES } from '@/lib/live/exercises'
+import { NO_QUESTION_BANK } from '@/lib/live/repJudge'
 import type { ModelSize } from '@/lib/live/sources/landmarker'
 import { createReplaySource } from '@/lib/live/sources/replay'
 import { createCameraSource, createVideoSource } from '@/lib/live/sources/videoPose'
@@ -443,7 +444,9 @@ function LiveView({ exercise }: { exercise: ExerciseId }) {
         : wide
           ? t.hintStart
           : t.hintStartShort
-  const consentBar = <ConsentBar t={t} consent={consent} declined={declined} onDecline={() => setDeclined(true)} />
+  const consentBar = (
+    <ConsentBar t={t} consent={consent} declined={declined} onDecline={() => setDeclined(true)} noModel={NO_QUESTION_BANK.has(exercise)} />
+  )
 
   // 一組結束時全域的休息倒數浮在底部：它設 `--gc-rest-space`（面板頂端離畫面底的距離），這頁的底收到它上方，
   // 不讓倒數蓋住面板的建議（倒數關掉就回到導覽列上方）。
@@ -694,8 +697,11 @@ function StageMessage({ t, session, snap, exercise }: { t: T; session: LiveSessi
   )
 }
 
-/** 同意列：骨架和數次數不需要同意；錄影送雲端要先同意一次（記在這個瀏覽器，上傳頁共用）。不同意：只有即時提示。 */
-function ConsentBar({ t, consent, declined, onDecline }: { t: T; consent: boolean; declined: boolean; onDecline: () => void }) {
+/**
+ * 同意列：骨架和數次數不需要同意；錄影送雲端要先同意一次（記在這個瀏覽器，上傳頁共用）。不同意：只有即時提示。
+ * noModel：這個動作沒有決策模型的題庫（徒手三個，ROY-785 PR5b）：整組影片照樣上傳分析，但關鍵幀不送模型，說明照實寫。
+ */
+function ConsentBar({ t, consent, declined, onDecline, noModel }: { t: T; consent: boolean; declined: boolean; onDecline: () => void; noModel: boolean }) {
   if (consent) return null
   const agree = () => setSetting('consentCloud', true)
   const button = 'rounded-md px-3 py-1.5 text-sm font-semibold'
@@ -711,7 +717,9 @@ function ConsentBar({ t, consent, declined, onDecline }: { t: T; consent: boolea
   return (
     <section data-testid="live-consent" data-state="ask" aria-label={t.consentTitle} className="mb-3 rounded-lg border border-(--gc-accent) p-3 text-sm">
       <h2 className="font-semibold">{t.consentTitle}</h2>
-      <p className="mt-1 opacity-80">{t.consentBody}</p>
+      <p className="mt-1 opacity-80" data-testid="live-consent-body">
+        {noModel ? t.consentBodyNoModel : t.consentBody}
+      </p>
       <p className="mt-1 text-xs opacity-60">{t.consentLocal}</p>
       <div className="mt-2 flex gap-2">
         <button type="button" onClick={agree} className={`${button} bg-(--gc-accent) text-(--gc-accent-fg)`}>

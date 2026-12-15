@@ -5,6 +5,7 @@
  * 每一下的幅度（rom）和雙手動作的左右差（sym）。門檻、計次都不變。
  * ROY-785 PR4：徒手三個動作（深蹲、扶牆挺身、弓箭步）多幾種每一下的量（types.ts 的 Metric），算法照後端外掛；
  * 只有設定裡用到的動作才算，原本 5 個動作的計次和檢查不變。
+ * ROY-785 PR5b：弓箭步前腿小腿傾角分正負、前腿看不清楚判看不到，跟上後端 PR5a。
  */
 import { EXERCISES, SWING_JUNK_DEG, type ExerciseConfig, type Joint } from './exercises'
 import type { CheckResult, CheckSpec, ExerciseId, Landmark, LiveAnalysis, Metric, PendingRep, PhaseKey, PoseFrame, Rep, Side } from './types'
@@ -62,6 +63,15 @@ export const RISE_SUSTAIN_SEC = 0.2
 /** 左右差（ROY-796 C）：肩寬÷軀幹長的中位數至少這麼多才算正面拍；兩側主角度都看得到的幀至少這個比例 */
 const FRONTAL_MIN = 0.5
 const SYM_COVER = 0.8
+/**
+ * 弓箭步的前腿（ROY-785 PR5b，同後端 lunge/features.py；綁定測試讀後端的檔比對）：
+ * - FACING_MIN_SPLIT：判人面向哪邊，兩腳踝水平距離至少要前腿小腿長的這麼多倍（後端同名常數）；
+ * - FRONT_MAX_UNSEEN：一下裡分不出前腿的幀超過這個比例，前腿判看不到（弓箭步 rules.json 的 counter.max_invisible_ratio）；
+ * - FRONT_BOTTOM_NEAR：髖最低那一幀前後各幾幀內要有分得出前腿的幀（後端 BOTTOM_NEAR_FRAMES）。
+ */
+export const FACING_MIN_SPLIT = 0.5
+export const FRONT_MAX_UNSEEN = 0.3
+export const FRONT_BOTTOM_NEAR = 2
 
 type Pt = [number, number]
 
@@ -90,6 +100,17 @@ const dist = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1])
 function thighAngle(hip: Pt, knee: Pt): number | null {
   const [dx, dy] = [Math.abs(knee[0] - hip[0]), knee[1] - hip[1]]
   return Math.hypot(dx, dy) < 1e-6 ? null : toDeg(Math.atan2(dy, dx))
+}
+/**
+ * 前腿小腿往前傾幾度，有正負號（同後端 lunge/features.py 的 shin_lean_deg）：膝在踝前面（人面向的那一邊）是正、在後面是負，
+ * 大小同小腿傾角。人面向哪邊看兩腳踝：前腳踝在後腳踝的哪一邊。兩腳踝水平距離不到前腿小腿長的 FACING_MIN_SPLIT 倍
+ * （判不出面向）、膝和踝重疊都是 null。
+ */
+function shinLean(knee: Pt, ankle: Pt, rearAnkle: Pt): number | null {
+  const split = ankle[0] - rearAnkle[0]
+  const [dx, up] = [knee[0] - ankle[0], ankle[1] - knee[1]] // 影像 y 向下：膝在踝上面 up > 0
+  const len = Math.hypot(dx, up)
+  return len < 1e-6 || Math.abs(split) < FACING_MIN_SPLIT * len ? null : toDeg(Math.atan2(split > 0 ? dx : -dx, up))
 }
 /** 兩側看得到的取中點、只看得到一側取那側（同後端 counting/features.py 的 `_point`）。 */
 function either(a: Pt | null, b: Pt | null): Pt | null {
@@ -156,6 +177,8 @@ export function analyze(exercise: ExerciseId, frames: readonly PoseFrame[], w: n
   const rawShY: (number | null)[] = []
   const rawThigh: [(number | null)[], (number | null)[]] = [[], []]
   const rawLegShin: [(number | null)[], (number | null)[]] = [[], []]
+  const rawLegLean: [(number | null)[], (number | null)[]] = [[], []]
+  const rawLowY: (number | null)[] = []
   for (const f of frames) {
     const at = (i: number) => seen(f.p, i, w, h)
     const [a, b, c] = [at(ia), at(ib), at(ic)]
@@ -188,12 +211,20 @@ export function analyze(exercise: ExerciseId, frames: readonly PoseFrame[], w: n
       rawShY.push(sp && torso > 0 ? sp[1] / torso : null)
     }
     if (wantLegs) {
-      // 弓箭步：每一側整條腿（髖、膝、踝）都看得到才算那一側的大腿角、小腿傾角（同後端 lunge/features.py）
-      for (const s of [0, 1] as const) {
+      // 弓箭步：每一側整條腿（髖、膝、踝）都看得到才算那一側的大腿角、小腿傾角（同後端 lunge/features.py）；
+      // 有正負號的前傾假設這一側是前腿、另一側是後腿（兩條腿都看得全才算，哪條是前腿由 frontLeg 挑）
+      const legs = ([0, 1] as const).map((s) => {
         const [hp, kn, an] = [at(LANDMARK.hip[s]), at(LANDMARK.knee[s]), at(LANDMARK.ankle[s])]
-        rawThigh[s].push(hp && kn && an ? thighAngle(hp, kn) : null)
-        rawLegShin[s].push(hp && kn && an ? Math.abs(tilt(kn, an)) : null)
+        return hp && kn && an ? { hp, kn, an } : null
+      })
+      for (const s of [0, 1] as const) {
+        const [leg, rear] = [legs[s], legs[1 - s]]
+        rawThigh[s].push(leg ? thighAngle(leg.hp, leg.kn) : null)
+        rawLegShin[s].push(leg ? Math.abs(tilt(leg.kn, leg.an)) : null)
+        rawLegLean[s].push(leg && rear ? shinLean(leg.kn, leg.an, rear.an) : null)
       }
+      // 這一下蹲最低的地方：髖的高度（像素，影像 y 向下；同後端 hip_y，兩側看得到取中點）
+      rawLowY.push(either(lh, rh)?.[1] ?? null)
     }
   }
   const angle = smooth(rawAngle)
@@ -215,7 +246,7 @@ export function analyze(exercise: ExerciseId, frames: readonly PoseFrame[], w: n
     shin: wantShin ? smooth(rawShin) : null,
     hipY: wantRise ? smooth(rawHipY) : null,
     shY: wantRise ? smooth(rawShY) : null,
-    front: wantLegs ? frontLeg(rawThigh, rawLegShin) : null,
+    front: wantLegs ? { ...frontLeg(rawThigh, rawLegShin, rawLegLean), hipY: smooth(rawLowY) } : null,
   }
   const { reps, pending } = countReps(cfg, frames, series, opts.final ?? false)
   return {
@@ -234,7 +265,7 @@ type Xs = (number | null)[]
 /**
  * 逐幀的量：主角度、上臂和軀幹的夾角、軀幹傾角；雙手動作另外有另一側的主角度、肩寬÷軀幹長（不量的動作 other 是 null）。
  * 徒手三個動作（ROY-785 PR4，用不到的動作是 null，都平滑過）：line＝主角度那一側的肩-髖-踝夾角；shin＝主角度那一側的小腿傾角；
- * hipY、shY＝髖、肩的高度÷軀幹長；front＝每一幀前腿的大腿角、小腿傾角（frontLeg）。
+ * hipY、shY＝髖、肩的高度÷軀幹長；front＝弓箭步每一幀前腿的大腿角、有正負號的小腿前傾（frontLeg），和髖的高度（像素，找蹲最低的地方）。
  */
 type Series = {
   angle: Xs
@@ -246,20 +277,22 @@ type Series = {
   shin: Xs | null
   hipY: Xs | null
   shY: Xs | null
-  front: { thigh: Xs; shin: Xs } | null
+  front: { thigh: Xs; lean: Xs; hipY: Xs } | null
 }
 
 /**
- * 弓箭步每一幀哪條是前腿（同後端 lunge/features.py 的 front_leg）：小腿對垂直的角度比較小（比較直）的那條，不看左右標籤；
- * 一樣大取左邊（後端 dict 的順序）。任一條腿看不全就分不出來，這一幀前腿的大腿角、小腿傾角都是 null。
- * 每一幀先用沒平滑的值挑好前腿（左右標籤中途對調也一樣），挑出來的前腿大腿角、小腿傾角再照其他量一樣平滑（前後各 2 幀）；後端不平滑。
+ * 弓箭步每一幀哪條是前腿（同後端 lunge/features.py 的 front_leg）：小腿對垂直的角度（不分前後）比較小（比較直）的那條，不看左右標籤；
+ * 一樣大取左邊（後端 dict 的順序）。任一條腿看不全就分不出來，這一幀前腿的大腿角、小腿前傾都是 null（大腿角是 null＝這一幀分不出前腿）。
+ * 前傾有正負號（shinLean）：判不出面向時是 null，但這一幀照樣分得出前腿。
+ * 每一幀先用沒平滑的值挑好前腿（左右標籤中途對調也一樣），挑出來的前腿大腿角、小腿前傾再照其他量一樣平滑（前後各 2 幀）；後端不平滑。
  */
-function frontLeg(thigh: [Xs, Xs], shin: [Xs, Xs]): { thigh: Xs; shin: Xs } {
+function frontLeg(thigh: [Xs, Xs], shin: [Xs, Xs], lean: [Xs, Xs]): { thigh: Xs; lean: Xs } {
   const pick = shin[0].map((l, i) => {
     const r = shin[1][i]
     return l == null || r == null ? null : l <= r ? 0 : 1
   })
-  return { thigh: smooth(pick.map((s, i) => (s == null ? null : thigh[s][i]))), shin: smooth(pick.map((s, i) => (s == null ? null : shin[s][i]))) }
+  const front = (xs: [Xs, Xs]) => smooth(pick.map((s, i) => (s == null ? null : xs[s][i])))
+  return { thigh: front(thigh), lean: front(lean) }
 }
 
 /** 活動量：down 型直接用角度；up 型用 180−角度。> rest＝回到起點，< active＝做到位。 */
@@ -392,12 +425,36 @@ function hipRise(series: Series, frames: readonly PoseFrame[], from: number, to:
   return best
 }
 
-/** 弓箭步：這一段前腿大腿角最小的那一幀（最低點）的前腿大腿角、小腿傾角；整段都分不出前後腿是 null（同後端 `_lowest`）。 */
+/**
+ * 弓箭步這一下前腿看得夠不夠清楚、最低點可不可信（同後端 `_front_leg_seen`）：分不出前腿的幀不超過 FRONT_MAX_UNSEEN，
+ * 而且髖最低的那一幀（這一下蹲最低的地方）前後 FRONT_BOTTOM_NEAR 幀內有分得出前腿的幀。髖都看不到就只看比例。
+ * 不然只能從站高的幀挑最低點，大腿角量得偏大，會誤標「弓步蹲夠低」。
+ */
+function frontSeen(front: NonNullable<Series['front']>, from: number, to: number): boolean {
+  if (to < from) return false
+  let unseen = 0
+  let low = -1
+  for (let i = from; i <= to; i++) {
+    if (front.thigh[i] == null) unseen++
+    const y = front.hipY[i]
+    if (y != null && (low < 0 || y > front.hipY[low]!)) low = i // 影像 y 向下：最大＝髖最低
+  }
+  if (unseen / (to - from + 1) > FRONT_MAX_UNSEEN) return false
+  if (low < 0) return true
+  for (let i = Math.max(from, low - FRONT_BOTTOM_NEAR); i <= Math.min(to, low + FRONT_BOTTOM_NEAR); i++) if (front.thigh[i] != null) return true
+  return false
+}
+
+/**
+ * 弓箭步：這一段前腿大腿角最小的那一幀（最低點）的前腿大腿角、有正負號的小腿前傾（同後端 `_lowest`、rep_features）。
+ * 前腿看不清楚（frontSeen）、整段都分不出前後腿是 null；最低點那一幀判不出面向時前傾是 null。
+ */
 function lowestFront(series: Series, from: number, to: number): { thigh: number | null; shin: number | null } {
   const f = series.front
+  if (!f || !frontSeen(f, from, to)) return { thigh: null, shin: null }
   let at = -1
-  if (f) for (let i = from; i <= to; i++) if (f.thigh[i] != null && f.shin[i] != null && (at < 0 || f.thigh[i]! < f.thigh[at]!)) at = i
-  return at < 0 ? { thigh: null, shin: null } : { thigh: f!.thigh[at], shin: f!.shin[at] }
+  for (let i = from; i <= to; i++) if (f.thigh[i] != null && (at < 0 || f.thigh[i]! < f.thigh[at]!)) at = i
+  return at < 0 ? { thigh: null, shin: null } : { thigh: f.thigh[at], shin: f.lean[at] }
 }
 
 /**

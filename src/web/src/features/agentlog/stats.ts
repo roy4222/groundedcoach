@@ -54,13 +54,19 @@ export function judgeFor(data: Data): Map<number, JudgeCall> {
 export const judgeModel = (data: Data): string | null => data.judge.find((j) => j.model !== null)?.model ?? null
 
 /** 這一下問了模型、但沒拿到回應（逾時、出錯、回應不是物件）：寫入端記 model＝null，每題沒有選項、機率。
- * 畫面不能寫「這個視角不問」或「N 題答案」（ROY-795）。整下都不適用這個視角（view_not_supported）也是 model＝null，
- * 但那是真的沒問，不算。 */
-export const noReply = (j: JudgeCall): boolean =>
-  j.model === null && j.outcome !== 'ok' && j.outcome !== 'view_not_supported'
+ * 畫面不能寫「這個視角不問」或「N 題答案」（ROY-795）。整下都不適用這個視角（view_not_supported）、動作沒有題庫
+ * （no_questions）也是 model＝null，但那是真的沒問，不算。 */
+export const noReply = (j: JudgeCall): boolean => j.model === null && j.outcome !== 'ok' && !notAsked(j)
 
 /** 這一下沒有適合這個視角的題，寫入端沒問模型（outcome view_not_supported）：照設計跳過，不算失敗（ROY-798）。 */
 export const viewNotAsked = (j: JudgeCall): boolean => j.outcome === 'view_not_supported'
+
+/** 這個動作沒有決策模型的題庫（徒手三個動作），寫入端沒問模型（outcome no_questions，question_ids 空的，ROY-785 PR5a）：
+ * 照設計跳過，不算失敗，和 view_not_supported 一樣（ROY-785 PR5b）。 */
+export const noQuestionBank = (j: JudgeCall): boolean => j.outcome === 'no_questions'
+
+/** 照設計沒問模型（這個視角不問、這個動作沒有題庫）：中性色，不算失敗。 */
+export const notAsked = (j: JudgeCall): boolean => viewNotAsked(j) || noQuestionBank(j)
 
 export type Answer = JudgeCall['answers'][number]
 /** 每題卡片寫哪一種（ROY-798）：有問有答（有機率）、問了沒回（整下沒拿到模型回應）、有問但沒有機率
@@ -99,9 +105,9 @@ export function llmFor(data: Data): Map<number, LlmCall[]> {
 export const llmFailed = (l: LlmCall) => !l.ok || l.fallback_from !== null
 
 /** 要標顏色的列：MCP 回錯；決策模型不是 ok（逾時、失敗、改用規則判斷；逾時那一下 model 是 null，ROY-795）；
- * 接著的語言模型失敗或改用備援。這個視角不問模型（view_not_supported）不算（ROY-798）。 */
+ * 接著的語言模型失敗或改用備援。這個視角不問模型（view_not_supported，ROY-798）、動作沒有題庫（no_questions，ROY-785）不算。 */
 export function isFailed(call: Call, judge?: JudgeCall, llms: LlmCall[] = []): boolean {
-  return !call.ok || (judge !== undefined && judge.outcome !== 'ok' && !viewNotAsked(judge)) || llms.some(llmFailed)
+  return !call.ok || (judge !== undefined && judge.outcome !== 'ok' && !notAsked(judge)) || llms.some(llmFailed)
 }
 
 /** 這一組要標顏色的列（call.seq）：摘要的失敗數、每一格的失敗數、時間軸的顏色都用這一份。 */

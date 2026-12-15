@@ -22,8 +22,9 @@ export type RepRule = z.input<typeof LiveRepRule>
  * - 肩推不送（12/14 PM 代 Boss 決定）：兩條門檻一樣但量法不同（瀏覽器用肘角和軀幹擺動，後端用手臂上舉和後仰角），
  *   後端紀錄會掛錯量的名字；肩推只看瀏覽器規則，不問模型。
  * - 沒有對應的不送（例：到位、放到底、深蹲深度）：那幾項只看瀏覽器規則。
- * - 徒手三個動作（深蹲、扶牆挺身、弓箭步，ROY-785 PR4）不送、不問模型（同肩推）：三個都沒有決策模型的題庫，
- *   後端 judge_ask_live_rep 碰到空題庫會丟錯。門檻和後端一樣，對照在 exercises.ts 的 MIRRORS（不送）。
+ * - 徒手三個動作（深蹲、扶牆挺身、弓箭步，ROY-785 PR4）不送、不問模型（同肩推）：三個都沒有決策模型的題庫，問了也沒有題。
+ *   後端 judge_ask_live_rep 碰到空題庫不丟錯、不呼叫模型，回空的結果（只靠規則），紀錄寫 outcome no_questions（ROY-785 PR5a）。
+ *   門檻和後端一樣，對照在 exercises.ts 的 MIRRORS（不送）。
  */
 export const BACKEND_RULE: Record<ExerciseId, Partial<Record<CheckId, string>>> = {
   bicep_curl: { upper_arm_still: 'upper_arm_swing', body_still: 'trunk_swing', slow_lower: 'eccentric_fast' },
@@ -38,6 +39,14 @@ export const BACKEND_RULE: Record<ExerciseId, Partial<Record<CheckId, string>>> 
 
 /** 這個動作有沒有規則可以送（沒有就不問模型）。 */
 export const hasBackendRules = (exercise: ExerciseId) => Object.keys(BACKEND_RULE[exercise]).length > 0
+
+/**
+ * 後端沒有決策模型題庫（`src/groundedcoach/exercises/<動作>/questions.json`）的動作：徒手三個（ROY-785 PR5b）。
+ * 同意後每組影片照樣上傳給 AI 教練分析，但工作的決策模型那站跳過，關鍵幀不送模型；即時頁的同意框照實寫。
+ * 和 BACKEND_RULE 不一樣：肩推即時頁不問模型（BACKEND_RULE 空的），但有題庫，上傳後每一下照樣送 3 張關鍵幀問決策模型。
+ * 綁定測試讀後端資料夾比對。
+ */
+export const NO_QUESTION_BANK: ReadonlySet<ExerciseId> = new Set<ExerciseId>(['squat', 'wall_push_up', 'lunge'])
 
 /**
  * 這一下送給後端的規則結果（meta.rules，照動作設定裡檢查的順序）。
