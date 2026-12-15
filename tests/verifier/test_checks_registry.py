@@ -402,6 +402,36 @@ KNEE_VALGUS_TALK = (
     "Don't let your knees cave in",
     "Your front knee is caving in",
     "Watch for knee valgus",
+    # ROY-785 PR5b-1：審查實測改前擋不到的說法
+    "膝蓋不要往內倒",
+    "膝蓋往內",
+    "Don't let your knees fall in",
+    "Knees drifting inward",
+    "Your knee collapsed",
+    # 同一批補的變化
+    "前膝往內偏了",
+    "Your front knee is falling inward",
+    "Knees are collapsing as you lower",
+)
+
+# 弓箭步能講的正確句子：不能被膝內夾的關鍵字誤擋（ROY-785 PR5b-1）。第 5 句起說明取捨：
+# 不放單獨的「往內」（擋到「肚臍往內收」）、單獨的 collapse（擋到講上身的 chest collapse）、drift（擋到 drift forward）。
+# 第 1 輪審查：英文 in 會吃到 in front of／in line（前膝太前、髖對齊），knee collapse 原形、-ing 會吃到後膝控制下放，
+# 所以 drift 只留 inward，fall in 只留複數 knees 開頭，單數 knee collapse 只留描述毛病的 collapses／collapsed／is collapsing。
+CORRECT_LUNGE_CUES = (
+    "前膝對準腳踝上方",
+    "後膝往地板慢慢放",
+    "大腿內側用力夾緊",
+    "Keep your front knee over your ankle",
+    "肚臍往內收、核心收緊",
+    "Don't let your chest collapse forward",
+    "Don't let your torso drift forward",
+    "Your front knee drifts in front of your ankle; keep your shin more upright",
+    "Your front knee is drifting in front of your foot as you lower",
+    "Your front knee falls in front of your ankle",
+    "Don't let your back knee collapse onto the floor; lower with control",
+    "Avoid your back knee collapsing onto the floor",
+    "Let your hips fall in line with your shoulders as you lower",
 )
 
 
@@ -411,6 +441,12 @@ def test_c2_blocks_knee_valgus_talk_for_the_lunge(said):
     hit = _c2("lunge", "lunge_depth", said)
     assert hit is not None and hit[0] == "unobservable", said
     assert "knee_valgus_from_side" in hit[1], (said, hit)
+
+
+@pytest.mark.parametrize("said", CORRECT_LUNGE_CUES)
+def test_c2_does_not_block_correct_lunge_cues(said):
+    """弓箭步講前膝位置、後膝往下、核心、上身的正確句子，C2 不能擋（關鍵字不能太短，ROY-785 PR5b-1）。"""
+    assert _c2("lunge", "lunge_depth", said) is None, said
 
 
 def test_c2_knee_valgus_keywords_are_the_lunges_own():

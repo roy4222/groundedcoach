@@ -60,6 +60,6 @@
   ],
   "unobservable": ["knee_valgus_from_side", "heel_lift", "toe_alignment", "spine_flexion", "torso_rotation"],
   "unobservable_keywords": {
-    "knee_valgus_from_side": ["valgus", "cave", "caves", "caved", "caving", "knock-kneed", "knees inward", "knee inward", "collapse inward", "collapses inward", "collapsing inward", "內夾", "內扣", "膝外翻"]
+    "knee_valgus_from_side": ["valgus", "cave", "caves", "caved", "caving", "knock-kneed", "knees inward", "knee inward", "collapse inward", "collapses inward", "collapsing inward", "fall inward", "falls inward", "falling inward", "fell inward", "knees fall in", "knees falling in", "knees fell in", "knees are falling in", "drift inward", "drifts inward", "drifting inward", "drifted inward", "knee collapses", "knee collapsed", "knee is collapsing", "knees collapse", "knees collapsed", "knees collapsing", "knees are collapsing", "內夾", "內扣", "內倒", "膝往內", "膝蓋往內", "膝向內", "膝蓋向內", "膝外翻"]
   }
 }

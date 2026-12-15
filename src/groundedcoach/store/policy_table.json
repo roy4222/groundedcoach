@@ -154,11 +154,11 @@
         {
           "exercises": "*",
           "text": {
-            "zh": "膝蓋有舊傷：膝蓋對準腳尖、不要內夾；會痛就停下來。",
-            "en": "Knee injury: keep your knees in line with your toes; stop if it hurts."
+            "zh": "膝蓋有舊傷：動作放慢、幅度量力而為；會痛就停下來。",
+            "en": "Knee injury: move slowly and keep the range comfortable; stop if it hurts."
           },
           "basis": "proposed",
-          "why": "提案"
+          "why": "提案；不寫「腳尖」「內夾」（ROY-785 PR5b-1）：那是骨架看不到的項目（toe_alignment、弓箭步的 knee_valgus_from_side），查核 C2 會把整句連提醒一起拿掉"
         }
       ],
       "basis": "proposed",

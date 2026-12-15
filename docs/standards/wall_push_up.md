@@ -102,7 +102,7 @@
 | `elbow_flare_from_side`（新） | 側拍時手肘往外張是朝鏡頭或背向鏡頭，2D 看不出來。ACE 伏地挺身頁甚至寫 "Allow your elbows to flare outwards"，跪姿頁寫 "flare outwards slightly"，扶牆的出處都沒提 |
 
 Verifier C2：PR2 時 `elbow_flare_from_side` 不在 C2 的關鍵字表，C2 退回用英文片語「elbow flare from side」比對，中文「手肘外張」擋不到
-（C2 註解說可以在規則檔放 `unobservable_keywords`，但 `load_exercise` 不讀這個欄位，`docs/standards/lateral_raise.md` 已記）。
+（當時 `load_exercise` 不讀規則檔的 `unobservable_keywords`；ROY-785 PR5a 起會讀、載入時檢查型別，優先於全域表，例：弓箭步的膝內夾關鍵字放在自己的 `rules.json`）。
 ROY-785 PR3 在 `verifier/checks/c2_unobservable.py` 的關鍵字表補上 flare／flares／flared／flaring／elbows out、外張／外開／外飄：
 「手肘不要外張，貼近身體」「手肘往外開了」"Keep your elbows tucked; don't let them flare out" 都會被擋。只作用在 unobservable 有這個代號的動作（目前只有扶牆挺身），
 彎舉判得到的 `elbow_flare` 不受影響（測試在 `tests/verifier/test_checks_registry.py`）。

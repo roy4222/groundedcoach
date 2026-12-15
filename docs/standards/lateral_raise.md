@@ -77,7 +77,9 @@ Verifier C2 的兩個副作用（共用程式，這張票不改）：
 - `lower_back_rounding` 的關鍵字「腰」也會擋到「用腰甩來借力」這種講借力的說法。規則的 `message` 用「身體」不用「腰」；
   教練若改寫成「腰」，那句會被當成講看不到的東西。寧可多擋，不放過講下背的句子。
 - `dumbbell_rotation` 不在 C2 的關鍵字表，C2 退回用英文片語「dumbbell rotation」比對，中文說法擋不到。
-  C2 註解說新動作可以在規則檔放 `unobservable_keywords`，但 `load_exercise` 不讀這個欄位，放了也沒用；已回報到票上。
+  ROY-785 PR5a 起 `load_exercise` 會讀規則檔的選填欄 `unobservable_keywords`（代號 → 關鍵字，優先於 C2 的全域表，載入時檢查型別；
+  例：弓箭步的膝內夾關鍵字）。側平舉的 `rules.json` 目前沒放這欄，所以中文說法照樣擋不到；要擋就在這裡補
+  `unobservable_keywords.dumbbell_rotation`（中英文都給）。
 
 規則自己的說法都避開這些關鍵字（測試 `test_rule_messages_avoid_unobservable_keywords`）。
 

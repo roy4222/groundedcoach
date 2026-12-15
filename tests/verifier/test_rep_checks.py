@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import dataclasses
 import json
 import re
 from pathlib import Path
@@ -28,8 +29,9 @@ from groundedcoach.agents.orchestrator import load_stations
 from groundedcoach.agents.verifier_agent import verify_report
 from groundedcoach.config import EXERCISES_DIR
 from groundedcoach.counting.rules import load_exercise
+from groundedcoach.standards.loader import load_standards
 from groundedcoach.verifier import arbitration
-from groundedcoach.verifier.rep_checks import _unit, build_rep_checks, rep_status
+from groundedcoach.verifier.rep_checks import _unit, build_rep_checks, normalize_rules, rep_status
 from groundedcoach.verifier.rules_verifier import verify_claim
 from groundedcoach.verifier.settings import load_xcheck_settings
 from tests.agents import coach_data
@@ -464,6 +466,29 @@ def test_accepts_the_shapes_other_stations_store(rules):
     assert _build(judges=flat) == want
     assert _build(judges=str_keys) == want
     assert _build(judges={"results": flat}) == want
+
+
+def test_normalize_rules_keeps_the_rule_files_unobservable_keywords():
+    """ROY-785 PR5b-1：三種規則輸入都要帶上規則檔的 unobservable_keywords（弓箭步的膝內夾關鍵字）。
+    改前從 dict 重建 ExerciseRules 時沒帶這欄，C2 退回全域表（knee_valgus_from_side 是空的），講膝內夾擋不到。
+    standards 的 rules 文件照合約沒有這欄；文件帶了（例：之後合約加上）也要照抄。"""
+    real = load_exercise("lunge", EXERCISES_DIR)
+    want = real.unobservable_keywords
+    assert want["knee_valgus_from_side"]  # 前提：弓箭步自己有關鍵字
+    raw = _read(EXERCISES_DIR / "lunge" / "rules.json")
+    doc = {
+        **load_standards("lunge", EXERCISES_DIR).rules_doc(),
+        "unobservable_keywords": raw["unobservable_keywords"],
+    }
+    session = {"reps": [], "summary": {"reps_counted": 0}}
+    claim = {"id": "t", "type": "form", "text": "前膝往內夾了", "evidence": [], "rule_id": None}
+    for shape, rules in (("ExerciseRules", real), ("rules.json", raw), ("standards", doc)):
+        obj, _ = normalize_rules(rules)
+        assert obj.unobservable_keywords == want, shape
+        v = verify_claim(claim, session, obj)
+        assert (v.verdict, v.check) == ("unobservable", "unobservable_topic"), (shape, v)
+    # 拿 dataclass 轉成的 dict 再轉回來（50 Coach 的 asdict）：一樣
+    assert normalize_rules(dataclasses.asdict(real))[0] == real
 
 
 def test_provider_and_model_come_from_the_result_or_its_wrapper():
