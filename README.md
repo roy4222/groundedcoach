@@ -12,6 +12,7 @@
 <p align="center">
   <a href="https://youtu.be/_QfYY-fNc3k">Demo video (1 min)</a> ·
   <a href="https://groundedcoach-demo.roy422roy.workers.dev">Offline demo site</a> ·
+  <a href="VERIFICATION_LOG.md">Verification log</a> ·
   <a href="LICENSE">MIT license</a> ·
   <a href="README.zh.md">中文 README</a>
 </p>
@@ -174,15 +175,15 @@ Seven sub-servers are mounted as namespaces on one main MCP server. Names follow
 
 | Metric | Value | Source |
 | --- | --- | --- |
-| Advice grounding rate | TBD | TBD: the measurement record is not in the repo yet |
+| Advice grounding rate | TBD | No full-session measurement is in the repo. Fixture checks are in [VERIFICATION_LOG.md](VERIFICATION_LOG.md): `grounding 1/1 = 100.0%` and `grounding 0/1 = 0.0%` (`tests/verifier/test_grounding.py`). A live-session capture is still pending. |
 | Pi 5 pose speed | 21.1 fps | [`experiments/X4c_pi_pose/RESULT.md`](experiments/X4c_pi_pose/RESULT.md): Step 1 speed table, `MediaPipe full`, 2 cores, 21.09 fps; "Live mode model" in the Conclusion |
 | Rep-count MAE | 1.00 reps/set | [`experiments/D2b2_pose_backend_compare/RESULT.md`](experiments/D2b2_pose_backend_compare/RESULT.md): answer table, `mediapipe_full` MAE 1.00 |
 
-Until there is a measurement record in the repo, the grounding rate stays TBD.
+The grounding rate stays TBD until a full session report is measured. [VERIFICATION_LOG.md](VERIFICATION_LOG.md) records the System 1 failures, the verifier verdicts, and the fixture command output above. It does not substitute a live-session rate.
 
 How each one is measured:
 
-- **Advice grounding rate**: among the form and tempo sentences in the report's `to_fix` and `did_well` sections, the share that carry a rule ID or a model probability and have evidence. Compute it with `uv run python -m groundedcoach.verifier.grounding <report file>` ([`src/groundedcoach/verifier/grounding.py`](src/groundedcoach/verifier/grounding.py)).
+- **Advice grounding rate**: among the form and tempo sentences in the report's `to_fix` and `did_well` sections, the share that carry a rule ID or a model probability and have evidence. Compute it with `uv run python -m groundedcoach.verifier.grounding <report file>` ([`src/groundedcoach/verifier/grounding.py`](src/groundedcoach/verifier/grounding.py)). The cases and the fixture runs are written up in [VERIFICATION_LOG.md](VERIFICATION_LOG.md).
 - **Pi 5 pose speed**: Raspberry Pi 5, MediaPipe full, 2 cores, 1080×1920 video. Inference only (frame in, keypoints out); decoding and rep counting are not included. The end-to-end live load (target 15 fps) also holds: 14.92 / 15.0 fps (Step 2 of the same RESULT.md).
 - **Rep-count MAE**: 9 public CC BY videos (5 curls, 4 squats). Mean absolute error between the reps MediaPipe full counted and the answer key, one video counted as one set. The answers were read by an AI (ROY-712), not hand-labelled.
 
