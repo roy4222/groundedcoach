@@ -4,7 +4,7 @@
 
 輔大資管「AI語言模型系統整合」（115-1）期末專案，Group_03。
 
-**GitHub**：<https://github.com/roy4222/groundedcoach> · **Demo**：部署後補上 · **授權**：MIT（[LICENSE](LICENSE)）
+**GitHub**：<https://github.com/roy4222/groundedcoach> · **Demo**：部署後補上 · **查核紀錄**：[VERIFICATION_LOG.md](VERIFICATION_LOG.md)（英文） · **授權**：MIT（[LICENSE](LICENSE)）
 
 ## 這是什麼
 
@@ -105,15 +105,15 @@ flowchart TB
 
 | 指標 | 數字 | 出處 |
 | --- | --- | --- |
-| 建議根據率 | TBD | TBD：repo 裡還沒有這份量測紀錄 |
+| 建議根據率 | TBD | repo 裡沒有完整一組的量測紀錄。fixture 檢查見 [VERIFICATION_LOG.md](VERIFICATION_LOG.md)：`grounding 1/1 = 100.0%` 與 `grounding 0/1 = 0.0%`（`tests/verifier/test_grounding.py`）。真實一組的量測還沒有。 |
 | Pi 5 骨架速度 | 21.1 fps | [`experiments/X4c_pi_pose/RESULT.md`](experiments/X4c_pi_pose/RESULT.md)：Step 1 速度表 `MediaPipe full`、2 核 21.09 fps；Conclusion 的 Live mode model |
 | 計次平均誤差 | 1.00 下／組 | [`experiments/D2b2_pose_backend_compare/RESULT.md`](experiments/D2b2_pose_backend_compare/RESULT.md)：對答案的表 `mediapipe_full` MAE 1.00 |
 
-建議根據率的數字待補出處：repo 裡有量測紀錄之前一律寫 TBD。
+建議根據率在完整一組的報告被量到之前維持 TBD。[VERIFICATION_LOG.md](VERIFICATION_LOG.md) 記的是 System 1 的失敗案例、查核裁定，和上面這個 fixture 指令的輸出，不是拿來填這一格的實測值。
 
 怎麼量：
 
-- **建議根據率**：報告 `to_fix`、`did_well` 兩段裡 form／tempo 的句子中，帶規則代號或模型機率、而且有證據的比例。算法：`uv run python -m groundedcoach.verifier.grounding <報告檔>`（[`src/groundedcoach/verifier/grounding.py`](src/groundedcoach/verifier/grounding.py)）。
+- **建議根據率**：報告 `to_fix`、`did_well` 兩段裡 form／tempo 的句子中，帶規則代號或模型機率、而且有證據的比例。算法：`uv run python -m groundedcoach.verifier.grounding <報告檔>`（[`src/groundedcoach/verifier/grounding.py`](src/groundedcoach/verifier/grounding.py)）。案例與 fixture 輸出寫在 [VERIFICATION_LOG.md](VERIFICATION_LOG.md)。
 - **Pi 5 骨架速度**：Raspberry Pi 5、MediaPipe full、2 核、1080×1920 的片。只算推論（影格進、關鍵點出），不含解碼與計次。端到端的即時負載（目標 15 fps）也撐得住：14.92／15.0 fps（同一份 RESULT.md 的 Step 2）。
 - **計次平均誤差**：9 支 CC BY 公開片（彎舉 5、深蹲 4），MediaPipe full 數到的次數和答案的平均絕對誤差，一支片算一組。答案是 AI 判讀的（ROY-712），不是人工標註。
 
