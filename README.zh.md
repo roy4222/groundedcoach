@@ -36,6 +36,10 @@ GroundedCoach 的做法：
 
 ## 架構
 
+![GroundedCoach MCP & System 2 系統架構圖](docs/architecture.png)
+
+高解析度架構圖，與 A3 海報（v2）相同。[向量 SVG](docs/architecture.svg)。
+
 ```mermaid
 flowchart TB
   subgraph EDGE["Edge（裝置端）"]
@@ -180,6 +184,16 @@ npm --prefix src/web test    # 前端 vitest；typecheck、lint、e2e 見 src/we
 - 固定句、改寫的句子照報告的 `lang`；中文報告的固定句用 `TOPIC_NAMES_ZH` 稱呼項目，改寫或 Coach 的句子帶英文字就不收。
 - 改寫失敗的句子整句移到報告的 `removed`（原句不改），固定句放 `cannot_judge`；概況句也一樣，合約必填的概況段改指一句新 id（`<原 id>_undecidable`）的固定句。`summary`、`next_set_tip` 照合約跟著換成查核後的概況句、下一組句。不是 verified 的句子各寫一列 `runs/verification_log.csv`（19 欄，mode＝system2）。
 - 建議根據率：`uv run python -m groundedcoach.verifier.grounding <報告檔>`。分母只算 `to_fix`、`did_well` 兩段裡 type 是 form 或 tempo 的句子（次數句、稱讚句、概況、下一組建議都不算；`removed`、`cannot_judge` 也不算）；分子是其中帶 `rule_id` 或模型機率（`basis.model`）、而且 `evidence` 不是空的句子。不是 100% 結束碼 1；出站時不是 100% 這個工作失敗。
+
+## 團隊分工
+
+| 組員 | 學號 | 負責模組 | 貢獻度 |
+| --- | --- | --- | --- |
+| 盧柏宇 (Po-Yu Lu) | 412401355 | 核心系統架構設計、MCP Server/Client 整合、Multi-Agent 協調、網頁介面與 Live Demo | 60% |
+| 李政廣 (Cheng-Kuang Li) | 412401329 | 動作偵測實驗、動作標準規則整理與海報簡報 | 20% |
+| 劉惟恩 (Wei-En Liu) | 412401496 | 系統驗證測試、動作標準文件整理與海報簡報 | 20% |
+
+指導老師：王冠云。
 
 ## 授權
 
