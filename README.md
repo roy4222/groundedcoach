@@ -109,6 +109,10 @@ Re-shoot the mock screens: `node docs/readme/shoot.mjs exercises upload`.
 
 ## Architecture
 
+![GroundedCoach MCP & System 2 Architecture](docs/architecture.png)
+
+High-resolution diagram matching the A3 poster (v2). [vector SVG](docs/architecture.svg).
+
 ```mermaid
 flowchart TB
   subgraph EDGE["Edge (on device)"]
@@ -256,11 +260,11 @@ npm --prefix src/web test    # frontend vitest; typecheck, lint, and e2e are in 
 
 ## Team
 
-| Member | Responsibilities | Contribution |
-| --- | --- | --- |
-| 李政廣 (Cheng-Kuang Li) | TBD | TBD |
-| 盧柏宇 (Po-Yu Lu) | TBD | TBD |
-| 劉惟恩 (Wei-En Liu) | TBD | TBD |
+| Member | Student ID | Responsibilities | Contribution |
+| --- | --- | --- | --- |
+| 盧柏宇 (Po-Yu Lu) | 412401355 | System architecture, MCP Server/Client integration, Multi-Agent orchestration, web UI & live demo | 60% |
+| 李政廣 (Cheng-Kuang Li) | 412401329 | Pose estimation experiments, exercise form standards & poster presentation | 20% |
+| 劉惟恩 (Wei-En Liu) | 412401496 | Verification testing, exercise standards documentation & poster presentation | 20% |
 
 Advisor: Guan-Yun Wang.
 
